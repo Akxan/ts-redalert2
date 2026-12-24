@@ -3,11 +3,13 @@ import { LEAST_GRIT } from '@/engine/vfx/terrain/crater/strata';
 import { LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
 import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
 import { LAND_PAINTER } from '@/engine/vfx/terrain/paint/landPainter';
+import { LAND_SNAKES } from '@/engine/vfx/terrain/paint/landSnakes';
 import { PUDDLE_DEPTH } from '@/engine/vfx/terrain/TerrainFlow';
 import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage';
 import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/engine/vfx/terrain/terrainShader';
 import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
+import { MOVED_SNOW } from './movedSnow';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
 import { SNOW_COVER } from './snowShader';
@@ -124,10 +126,12 @@ vec2 pressAt(vec2 p) {
 }
 ${LAND_KINDS}
 ${LAND_PAINTER}
+${LAND_SNAKES}
 ${LAND_AIR}
 ${PAGES}
 ${PIT_PAINTER}
 ${COVER_PAINTER}
+${MOVED_SNOW}
 ${SNOW_COVER}
 #ifdef SHORE
 uniform highp sampler2D uShore;
@@ -249,9 +253,14 @@ void main() {
     landFrost = uFrozen;
     landRain = uWeather.w;
     survey(p);
+    findMoved(p);
+    // The heat of an explosion leaves it wet, later it freezes again.
+    wet = max(wet, 0.8 * moved.z);
+    mud = soaks ? max(mud, 0.4 * moved.z) : mud;
     // Ice of freezing rain grows patch by patch. Where something has driven it is broken.
     float iced = uCovers.y > 0.0 ? clamp((uCovers.y + (landFine.r - 0.5) * 0.5) * 2.2 - 0.12, 0.0, 1.0) : 0.0;
     float broken = iced > 0.0 && uTrailed > 0.0 ? trailAt(p).r : 0.0;
+    iced = max(iced, (1.0 - moved.z) * smoothstep(0.1, 0.8, moved.w - 0.5 * landFine.r));
     bool isFrozen = uFrozen > 0.5 || (iced > 0.0 && water < uCovers.y * uCovers.y * 60.0 + (landFine.b - 0.45) * 5.0 * uCovers.y);
     landIced = iced * (1.0 - 0.8 * broken);
     landParched = uCovers.z;
@@ -264,7 +273,7 @@ void main() {
     bool isSea = isDeep && water > 0.6 && isSeaWater(p);
     isFrozen = isFrozen && !isSea;
     // Snow that has fallen, or what is left of the snow of a winter map.
-    float fall = surface == ${Surface.Snow} ? 1.0 : uWeather.y;
+    float fall = surface == ${Surface.Snow} ? 1.0 : max(uWeather.y, 0.5 * moved.y);
     Snow snow = Snow(-1.0, 0.0, vec2(0.0), 0.0);
     // A blast throws it off in one piece, elsewhere it thins out.
     float covered = isPitted ? smoothstep(0.2, 0.8, cover) : cover;
@@ -272,8 +281,8 @@ void main() {
         snow = snowAt(p, fall, surface, length(slope), -relief, water);
         // It slips off steep walls, but not off every clod on the rim.
         snow.over -= isPitted ? smoothstep(0.55, 1.1, length(slope - vSlope)) * (relief < -5.0 ? 0.9 : 0.25) : 0.0;
-        landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered;
-        landThaw = surface == ${Surface.Snow} ? 0.0 : 1.0 - smoothstep(0.0, 0.05, uClimate.w);
+        landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered * (1.0 - moved.x * (0.6 + 0.4 * movedLane)) * (1.0 - moved.z);
+        landThaw = max(moved.z, surface == ${Surface.Snow} ? 0.0 : 1.0 - smoothstep(0.0, 0.05, uClimate.w));
     }
     float lies = snow.over;
     int kind = surface == ${Surface.Snow} && lies <= 0.0 ? ${Surface.Soil} : surface;
@@ -282,7 +291,11 @@ void main() {
 #if DETAIL > 0
     // Also what stands in front of it may lie, as far as grass is high.
     landLie = pressAt(p);
-    landBlown = uRushCount > 0 ? rushAt(p) : vec2(0.0);
+    if (uRushCount > 0) {
+        landBlown = rushAt(p);
+        landWave = rushWave;
+        landVeil = rushVeil;
+    }
     float laid = length(landLie);
     landTrench = laid > 0.2 ? max(0.0, laid - length(pressAt(p + SUNWARD * 24.0))) : 0.0;
     landTrodden = max(laid, max(length(pressAt(p - uView * 28.0)), length(pressAt(p - uView * 56.0)))) > 0.03;
@@ -299,8 +312,10 @@ void main() {
     Ground base;
     // The first snow falls between the blades, and they vanish in it as it gets deeper. The dry tufts of a winter map never do.
     float sunk = (3.0 + 2.2 * snow.high) * (kind == ${Surface.Grass} ? mix(0.28, 1.0, smoothstep(0.08, 0.62, fall * covered)) : 1.0);
+    // Only what the air brings buries them there.
+    sunk = surface == ${Surface.Snow} ? 80.0 * smoothstep(0.01, 0.34, moved.y) : sunk;
     bool stood = !isBare && paintStanding(p, kind, soil, soaked, base);
-    if (!stood || (lies > 0.0 && surface != ${Surface.Snow} && base.lift <= sunk)) {
+    if (!stood || (lies > 0.0 && sunk > 0.0 && base.lift <= sunk)) {
         float closed = smoothstep(0.0, mix(0.1, 0.05, landThaw), lies);
         if (closed < 1.0 && !stood) {
             int below = kind == ${Surface.Snow} ? ${Surface.Soil} : kind;
@@ -329,9 +344,19 @@ void main() {
                 vec4 frost = frostFilm(p) * landFrost;
                 base.color = frost.rgb + base.color * (1.0 - frost.a);
             }
-            if (landSnow > 0.0) {
-                base.color = dustedWith(p, base.color, landSnow);
+            // The air never gets the last of it: some stays in every hollow.
+            float dust = max(landSnow, moved.x * min(0.44, 2.0 * fall) * (1.0 - moved.z));
+            if (dust > 0.0) {
+                base.color = dustedWith(p, base.color, dust);
             }
+            if (landVeil > 0.0 && lies <= 0.0 && kind != ${Surface.Snow} && kind != ${Surface.Sand} && wet < 0.2 && mud < 0.2) {
+                // Dust runs over bare earth, and a thin film of it over roads and rock. Between snow it is powder.
+                bool isPowder = fall > 0.12 && uSnowMoved.y > 0.2;
+                base.color = mix(base.color, isPowder ? blend(SNOW, 4.6 + 1.2 * landGrain) : blend(CRUST, 5.0 + 1.6 * landGrain), landVeil * (isPowder ? 0.5 * uSnowMoved.y : kind == ${Surface.Soil} ? 0.62 : 0.3));
+            }
+#if DETAIL > 0
+            base.color = runOver(p, base.color, wet);
+#endif
             // On ground that is white already the edge of a drift is hardly seen.
             base.color *= 1.0 - vec3(0.42, 0.37, 0.28) * snow.shade * (1.0 - 0.8 * min(1.0, 1.4 * landSnow));
             base.lift = 0.0;
@@ -426,6 +451,12 @@ void main() {
             color = mix(color * (1.0 - 0.35 * min(1.0, rim)), pool, smoothstep(0.0, 0.9, rim) * min(1.0, 0.5 + water * 0.07 + mixed * 0.3));
             gloss = mix(gloss, 0.9, min(1.0, rim));
         }
+        if (!isFrozen && uRushCount > 0) {
+            // The wash of a rotor drives small waves over it. The sky breaks on them.
+            tilt -= landBlown * rushRipple * 0.5;
+            color *= 1.0 - 0.22 * length(landBlown);
+            color += vec3(0.3, 0.33, 0.35) * smoothstep(0.25, 0.8, rushRipple);
+        }
         normal = normalize(vec3(tilt.x, 1.0, tilt.y));
         base.lift = 0.0;
     }
@@ -442,7 +473,8 @@ void main() {
     }
     if (uCovers.x > 0.0) {
         // They hang between the blades of a meadow, the tips hide some of them.
-        float share = hailShare(p, surface, -relief, isFrozen ? 0.0 : water), floorAt = kind == ${Surface.Grass} ? 7.0 : lies > 0.0 ? base.lift : 0.0;
+        // Air rolls them away and leaves them in heaps where it gets slower, heat takes them all.
+        float share = hailShare(p, surface, -relief, isFrozen ? 0.0 : water) * (1.0 - 0.9 * moved.x) * (1.0 - moved.z) + 0.35 * moved.y, floorAt = kind == ${Surface.Grass} ? 7.0 : lies > 0.0 ? base.lift : 0.0;
         Stone stone = hailAt(p, share, floorAt);
         if (stone.lift > base.lift) {
             float light = 0.5 + 0.5 * dot(stone.normal.xz, SUNWARD);

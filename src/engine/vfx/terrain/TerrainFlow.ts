@@ -1,4 +1,5 @@
 import { VfxRandom } from "../core/VfxRandom";
+import type { TrackDrift } from "../snow/trackDrift";
 import { levelPools } from "./crater/levelPools";
 import { getDrying, getHeatFactor } from "./crater/pitFlow";
 import { getOoze, MudFlow, SOFT } from "./MudFlow";
@@ -21,6 +22,8 @@ export interface Climate {
     parched: number;
     /** 0 to 1, wind that carries snow into hollows. */
     gale: number;
+    /** Snow that the wind drives over the ground. */
+    drift?: TrackDrift;
 }
 /** World units of water per second that heavy rain leads into a hollow, with what runs in from around it. */
 const RAIN_INFLOW = 0.24;
@@ -87,7 +90,8 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
         return;
     }
     const { relief, fill, water, blood, oil, stain, soot, soil, mire, crust, cover, redSnow, buried, base, hollow, bed, grit } = page;
-    const { rain, snowfall, wetness, snow, frozen, gale } = climate;
+    const { rain, snowfall, wetness, snow, frozen, gale, drift } = climate;
+    const blown = drift ? drift.rate * dt : 0, windward = drift ? drift.x + drift.z * STRIDE : 0;
     const thaw = frozen || snowfall ? 0 : THAW * dt;
     const rainStep = frozen ? 0 : rain * RAIN_INFLOW * dt;
     const snowStep = snowfall * SNOW_INFLOW * (1 + DRIFTING * gale) * dt;
@@ -145,6 +149,16 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
         else if (cover[i] < 1 && (snowfall || !cold)) {
             const step = cold ? (1 - cover[i]) * coverStep : dt * 0.1;
             cover[i] = cover[i] > 0.98 ? 1 : Math.min(1, cover[i] + step);
+            lively = true;
+        }
+        if (blown && cold && cover[i] < 1 && depth <= OPEN_WATER) {
+            // What the wind drives along lies down right behind the edge of a track: it fills from the side of the wind.
+            const share = 1 - Math.exp(-blown * cold * (0.04 + cover[i + windward] ** 3));
+            cover[i] = cover[i] > 0.98 ? 1 : cover[i] + (1 - cover[i]) * share;
+            if (relief[i] < 0 && !grit[i]) {
+                relief[i] *= 1 - share;
+                level = relief[i] + fill[i];
+            }
             lively = true;
         }
         if (snowStep && level + depth < -1) {

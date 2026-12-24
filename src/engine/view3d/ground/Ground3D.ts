@@ -3,6 +3,7 @@ import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
 import { landAir } from '@/engine/vfx/terrain/paint/LandAir';
 import { landCovers } from '@/engine/vfx/terrain/paint/LandCovers';
+import { snowLand } from '@/engine/vfx/snow/SnowLand';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { shoreAt, softnessAt } from '@/engine/vfx/terrain/water/ShoreField';
 import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
@@ -68,7 +69,7 @@ export class Ground3D {
             vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(layer && { SHORE: '' }) },
             uniforms: {
                 ...picture.uniforms, ...(layer && { uShore: layer.uniforms.uShore, uField: layer.uniforms.uField }), ...own,
-                uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
+                uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms, ...snowLand.uniforms,
             },
         });
         this.land = createLand(0);
@@ -96,7 +97,7 @@ export class Ground3D {
             layer.tiles.forEach((index) => (isWater[index] = 1));
             const bankAt = (x: number, z: number) => ({ distance: shoreAt(field, x, z), softness: softnessAt(field, x, z) });
             this.water = new SolidMaterial({
-                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own },
+                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own, ...landAir.uniforms, ...snowLand.uniforms, uLandWind: picture.uniforms.uWind, uWindWay: picture.uniforms.uWindWay },
                 defines: { WATER_DETAIL: 1, WATER_RAIN: '', WATER_SOFT: '', ...(ground.isSnowy && { WATER_ICE: 1 }) },
             });
             for (let top = 0; top < ground.height; top += CHUNK) {
@@ -133,7 +134,6 @@ export class Ground3D {
     }
     /** Gives the drawing back to the effects of the terrain. */
     dispose(): void {
-        this.built.dispose();
         this.press.dispose();
         this.terrain.isDrawnIn3D = false;
         landAir.isUsed = false;

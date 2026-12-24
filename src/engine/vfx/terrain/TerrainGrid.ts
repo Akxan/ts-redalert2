@@ -67,8 +67,6 @@ export class TerrainGrid implements TerrainSurface {
     isFlat = false;
     /** Tells the picture about new and removed pages. */
     onPage?: (page: TerrainPage, exists: boolean) => void;
-    /** Something has just torn a hole into the ground. */
-    onBlast?: (x: number, z: number, radius: number) => void;
     readonly slides: Landslides;
     readonly waves = new PoolWaves(this);
     private digging: Digging;
@@ -97,7 +95,6 @@ export class TerrainGrid implements TerrainSurface {
             this.digging.age(x, z, radius);
             return;
         }
-        this.onBlast?.(x, z, radius);
         this.slides.start(x, z, radius * SLIDE_REACH);
         if (pool > 1) {
             this.waves.push(x, z, radius, depth * 0.4);

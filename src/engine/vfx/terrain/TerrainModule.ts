@@ -9,7 +9,7 @@ import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
 import { MapCraters } from "./MapCraters";
 import { MudClimate } from "./MudClimate";
-import { landAir } from "./paint/LandAir";
+import { readTrackDrift } from "../snow/trackDrift";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
 import { getTileParts } from "./TileParts";
@@ -66,7 +66,6 @@ export class TerrainModule implements VfxModule {
                 this.craters?.restore(page);
             }
         };
-        this.grid.onBlast = (x, z, radius) => landAir.blast(x, z, radius);
         this.updateDepth();
         this.pitFx = new PitFx(ctx, this.grid);
         this.grid.slides.onSlide = this.pitFx.slide;
@@ -180,8 +179,9 @@ export class TerrainModule implements VfxModule {
         snowCover.value = snow;
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;
+        climate.drift = readTrackDrift(wind);
         // Pages at rest have to notice that something changes.
-        const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8)].join();
+        const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8), climate.drift.rate > 0].join();
         if (state !== this.lastWeather) {
             this.lastWeather = state;
             this.grid.wake();

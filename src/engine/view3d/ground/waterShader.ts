@@ -1,5 +1,7 @@
+import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
 import { WATER_PAINTER } from '@/engine/vfx/terrain/paint/waterSurface';
 import { BANK, RIPPLES } from '@/engine/vfx/terrain/water/waterShader';
+import { ICE_SNOW } from './iceSnow';
 /** How far the water lies below the level of the ground around it, in world units. */
 export const WATER_DROP = 9;
 export const WATER_VERTEX_SHADER = `
@@ -29,6 +31,10 @@ vec4 shoreAt(vec2 p) {
 ${WATER_PAINTER}
 ${BANK}
 ${RIPPLES}
+${LAND_AIR}
+#ifdef WATER_ICE
+${ICE_SNOW}
+#endif
 void main() {
 #ifndef SHADOW
     vec2 p = vPoint.xz;
@@ -47,7 +53,21 @@ void main() {
 #else
     vec3 ripple = vec3(0.0);
 #endif
+#if WATER_DETAIL > 1
+    if (uRushCount > 0) {
+        // The wash of a rotor: small waves that run outwards, and streaks of foam that it tears off them.
+        vec2 rush = rushAt(p);
+        ripple.xy -= rush * (0.11 * rushRipple + 0.05 * rushWave);
+        ripple.z = max(ripple.z, 0.85 * rushVeil * rushVeil);
+    }
+#endif
     Water water = paintWater(p, bank, ripple);
+#ifdef WATER_ICE
+    // Nothing but a floe shines as little as this without any foam on it.
+    if (water.gloss == 0.3 && water.foam == 0.0) {
+        water.color = snowOnIce(p, water.color, uRushCount > 0 ? rushAt(p) : vec2(0.0));
+    }
+#endif
     writeSurface(water.color * vLamp, water.normal, water.gloss * 0.4, 0.0, 0);
 #endif
 }`;
