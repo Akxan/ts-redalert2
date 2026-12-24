@@ -581,6 +581,7 @@ export class Projectile extends GameObject {
         }
         return this.collisionHelper.checkCollisions(this.position, oldPosition, {
             cliffs: this.rules.subjectToCliffs,
+            brokenGround: game.map.tiles.brokenGround,
             ground: this.isHoming(),
             shore: this.rules.level,
             walls: this.rules.subjectToWalls,

@@ -8,6 +8,9 @@ import { CurvePath } from "@/game/math/CurvePath";
 import { LineCurve } from "@/game/math/LineCurve";
 import { QuadraticBezierCurve } from "@/game/math/QuadraticBezierCurve";
 import * as math from "@/util/math";
+import { LandType } from "@/game/type/LandType";
+/** Share of their speed at which wheels get off the stones of a rock fall that has caught them. */
+const RUBBLE_SPEED = 0.45;
 enum WaypointType {
     None = 0,
     Start = 1,
@@ -115,7 +118,7 @@ export class DriveLocomotor {
             unit.moveTrait.lastTileSpeed = terrainSpeed;
         }
         else {
-            terrainSpeed = unit.moveTrait.lastTileSpeed || 1;
+            terrainSpeed = unit.tile.landType === LandType.Rubble ? RUBBLE_SPEED : unit.moveTrait.lastTileSpeed || 1;
         }
         speed *= terrainSpeed;
         if (speed > 1) {

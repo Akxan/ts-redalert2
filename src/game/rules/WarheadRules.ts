@@ -1,7 +1,7 @@
 import { InfDeathType } from '../gameobject/infantry/InfDeathType';
 export class WarheadRules {
     private rules: any;
-    private verses: Map<number, number>;
+    readonly verses: Map<number, number>;
     public affectsAllies!: boolean;
     public animList!: string[];
     public bombDisarm!: boolean;

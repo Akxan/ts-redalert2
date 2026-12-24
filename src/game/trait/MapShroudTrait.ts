@@ -147,6 +147,10 @@ export class MapShroudTrait implements NotifyTick, NotifyOwnerChange, NotifyAlli
         this.markOwnGapTiles(gameState, player);
         this.updateGaps(gameState);
     }
+    /** The ground of tiles has moved, see `MapShroud.moveTiles`. */
+    moveTiles(tiles: any[], before: number[]) {
+        this.shroudByPlayer.forEach((shroud) => shroud.moveTiles(tiles, before, this.map.tiles));
+    }
     resetShroud(player: any, gameState: any) {
         const shroud = this.shroudByPlayer.get(player);
         if (shroud) {

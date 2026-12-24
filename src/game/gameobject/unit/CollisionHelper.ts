@@ -2,6 +2,7 @@ import { TerrainType } from '@/engine/type/TerrainType';
 import { LandType } from '@/game/type/LandType';
 import { CollisionType } from '@/game/gameobject/unit/CollisionType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
+import type { BrokenGround } from '@/game/map/TileCollection';
 interface TileOccupation {
     getObjectsOnTile(tile: any): any[];
     getBridgeOnTile(tile: any): any;
@@ -13,6 +14,8 @@ interface CollisionOptions {
     shore?: boolean;
     ground?: boolean;
     cliffs?: boolean;
+    /** Only in a match with breakable terrain: walls of rock that are lower than the cliffs of the maps. */
+    brokenGround?: BrokenGround;
 }
 interface CollisionResult {
     type: CollisionType;
@@ -68,7 +71,7 @@ export class CollisionHelper {
         }
         if (options.cliffs) {
             const heightDiff = sourceTile.z - target.tile.z;
-            if (source.tileElevation < 0 && heightDiff >= 4) {
+            if (source.tileElevation < 0 && (heightDiff >= 4 || (heightDiff > 1 && options.brokenGround?.isEdge(sourceTile)))) {
                 return { type: CollisionType.Cliff };
             }
         }

@@ -46,6 +46,7 @@ interface Game {
         multiEngineer: boolean;
         noDogEngiKills: boolean;
         burningTrees?: boolean;
+        breakableTerrain?: boolean;
     };
     rules: {
         mpDialogSettings: {

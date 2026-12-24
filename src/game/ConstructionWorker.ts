@@ -7,6 +7,7 @@ import { TaskGroup } from '@/game/gameobject/task/system/TaskGroup';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { EventType } from '@/game/event/EventType';
 import { NotifyTick } from '@/game/gameobject/trait/interface/NotifyTick';
+import type { BrokenGround } from '@/game/map/TileCollection';
 interface PlacementOptions {
     normalizedTile?: boolean;
     ignoreObjects?: any[];
@@ -26,6 +27,7 @@ interface Rect {
 interface Tile {
     rx: number;
     ry: number;
+    z: number;
     landType: any;
     rampType: number;
 }
@@ -67,6 +69,7 @@ interface Game {
 }
 interface GameMap {
     tiles: {
+        brokenGround?: BrokenGround;
         getByMapCoords(x: number, y: number): Tile | null;
     };
     tileOccupation: {
@@ -201,13 +204,13 @@ export class ConstructionWorker {
                     previewTiles.push({
                         rx: tileCoords.x,
                         ry: tileCoords.y,
-                        buildable: canPlace && this.isTileBuildable(tile, buildingRules, ignoreObjects),
+                        buildable: canPlace && this.isTileBuildable(tile, buildingRules, ignoreObjects) && this.isLevel(tile, targetTile),
                     });
                 }
             }
         }
         if (buildingRules.wall && previewTiles[0].buildable) {
-            const connectingTiles = this.getWallConnectingTiles(placementTile, buildingRules);
+            const connectingTiles = this.getWallConnectingTiles(placementTile, buildingRules, targetTile);
             connectingTiles.forEach((tile) => {
                 previewTiles.push({ rx: tile.rx, ry: tile.ry, buildable: true });
             });
@@ -235,7 +238,7 @@ export class ConstructionWorker {
             for (let y = 0; y < foundation.height; y++) {
                 const tileCoords = { x: placementTile.rx + x, y: placementTile.ry + y };
                 const tile = this.map.tiles.getByMapCoords(tileCoords.x, tileCoords.y);
-                if (!tile || !this.isTileBuildable(tile, buildingRules, ignoreObjects)) {
+                if (!tile || !this.isTileBuildable(tile, buildingRules, ignoreObjects) || !this.isLevel(tile, targetTile)) {
                     return false;
                 }
             }
@@ -309,7 +312,7 @@ export class ConstructionWorker {
         this.game.spawnObject(building, tile);
         return building;
     }
-    private getWallConnectingTiles(placementTile: Tile, buildingRules: any): Tile[] {
+    private getWallConnectingTiles(placementTile: Tile, buildingRules: any, level = placementTile): Tile[] {
         const guardRange = buildingRules.guardRange + 1;
         const connectingTiles: Tile[] = [];
         const directions = [
@@ -326,7 +329,7 @@ export class ConstructionWorker {
                     y: placementTile.ry + direction[1] * distance,
                 };
                 const tile = this.map.tiles.getByMapCoords(coords.x, coords.y);
-                if (!tile)
+                if (!tile || !this.isLevel(tile, level))
                     break;
                 const existingWall = this.map
                     .getObjectsOnTile(tile)
@@ -343,6 +346,10 @@ export class ConstructionWorker {
             }
         }
         return connectingTiles;
+    }
+    /** Where ground breaks down flat cells of different levels lie side by side. A building needs one level. Computer players only name the place of the target. */
+    private isLevel(tile: Tile, { rx, ry }: Tile): boolean {
+        return !this.map.tiles.brokenGround || tile.z === this.map.tiles.getByMapCoords(rx, ry)?.z;
     }
     private isTileBuildable(tile: Tile, buildingRules: any, ignoreObjects?: any[]): boolean {
         if (!this.map.isWithinBounds(tile)) {
