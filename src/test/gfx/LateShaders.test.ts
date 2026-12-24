@@ -15,6 +15,7 @@ const KNOWN: Record<string, readonly string[]> = {
         'gfx/Renderer.ts Renderer.enlarge',
         'renderable/builder/BatchShpBuilder.ts BatchShpBuilder.build',
         'renderable/entity/Overlay.ts Overlay.createBridgeShadowSurface',
+        'renderable/entity/map/MapRenderable.ts MapRenderable.showOreField',
         'renderable/entity/map/MapShroudLayer.ts MapShroudLayer.createTileObjects',
         'renderable/entity/map/MapSurface.ts MapSurface.createObject',
         'renderable/entity/map/MapTileLayer.ts MapTileLayer.createTileObjects',

@@ -122,7 +122,7 @@ export class TerrainGrid implements TerrainSurface {
     }
     dig(x: number, z: number, radius: number, depth: number = radius / 3, isOld: boolean = false): void {
         const pool = this.waterAt(x, z);
-        ({ x, z, radius } = this.road?.strike(x, z, radius, depth) ?? { x, z, radius });
+        ({ x, z, radius, depth } = this.road?.strike(x, z, radius, depth) ?? { x, z, radius, depth });
         this.digging.dig(x, z, radius, depth);
         this.road?.crush(x, z, radius);
         if (isOld) {

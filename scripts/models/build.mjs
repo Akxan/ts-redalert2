@@ -4,7 +4,7 @@
 //   node scripts/models/build.mjs allied --each                         every model of a source as a pack of its own, into public/res/models
 //   node scripts/models/build.mjs --each --model GAPOWR,GAREFN          only these, all others stay as they are. Their sources are found
 //   node scripts/models/build.mjs --each                                all sources; those whose name begins with _ are only built by name
-//   node scripts/models/build.mjs _try --out $WORK/replay/tmp/t2/try                   somewhere else. A folder that has a packs.json gets a new one
+//   node scripts/models/build.mjs _try --out /tmp/try                   somewhere else. A folder that has a packs.json gets a new one
 //   Things that the game needs at the same time share a pack also with --each: models that name the same one, `pack: 'GAWALL'`, and
 //   everything of a source that says `export const together = true`. Without --each all models of a source go into one pack.
 //   node scripts/models/build.mjs --palette                             writes src/engine/view3d/model/MasterPalette.ts

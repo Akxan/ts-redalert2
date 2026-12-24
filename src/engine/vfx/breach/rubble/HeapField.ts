@@ -75,7 +75,7 @@ const BEDS: Record<Bedding, Bed> = {
     [Loose.None]: { amount: 0, spill: 0, knee: 22, beside: 92, corner: 70, wall: 60, foot: 70 },
     [Loose.Rubble]: { amount: 1, spill: 1, knee: 26, beside: 70, corner: 58, wall: 130, foot: 140 },
     [Loose.Gravel]: { amount: 0.66, spill: 1.08, knee: 15, beside: 32, corner: 44, wall: 108, foot: 112 },
-    [Loose.Cleared]: { amount: 0.3, spill: 1.02, knee: 6, beside: 16, corner: 16, wall: 74, foot: 84 },
+    [Loose.Cleared]: { amount: 0.5, spill: 1.02, knee: 8, beside: 32, corner: 38, wall: 96, foot: 108 },
     [CRUMBS]: { amount: 0.72, spill: 0.72, knee: 24, beside: 0, corner: 34, wall: 60, foot: 70 },
 };
 /** Steps up to this height are no walls. */
@@ -100,6 +100,15 @@ const SPILLED = [0.42, 0.15] as const;
 const LEFT_ABOVE = [0.14, 0] as const;
 const FAR = 1e6;
 const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
+/** How high a stone may be that reaches this far around a place, so that no soldier ever stands in it up to his hips. */
+export function clearanceAt(x: number, z: number, reach: number): number {
+    let nearest = FAR;
+    for (const [standX, standZ] of STANDS) {
+        nearest = Math.min(nearest, Math.hypot(wrap(x / TILE - standX), wrap(z / TILE - standZ)) * TILE);
+    }
+    const share = nearest / reach;
+    return share < 1 ? STEPPED_ON / Math.sqrt(1 - share * share) : FAR;
+}
 /** Soft noise 0..1 that is the same everywhere for everybody. */
 export function noise(x: number, z: number, kind: number): number {
     const cx = Math.floor(x), cz = Math.floor(z), fx = x - cx, fz = z - cz, sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
@@ -184,15 +193,6 @@ export class HeapField {
     private isOnBrink(x: number, z: number): boolean {
         const cx = Math.floor(x / TILE), cz = Math.floor(z / TILE), sides = this.brinksOf(cx, cz);
         return sides !== 0 && SIDES.some(({ dx, dy }, i) => (sides & 1 << i) !== 0 && RAGGED > (dx ? (dx > 0 ? (cx + 1) * TILE - x : x - cx * TILE) : dy > 0 ? (cz + 1) * TILE - z : z - cz * TILE));
-    }
-    /** How high a stone may be that reaches this far around a place, so that no soldier ever stands in it up to his hips. */
-    clearanceAt(x: number, z: number, reach: number): number {
-        let nearest = FAR;
-        for (const [standX, standZ] of STANDS) {
-            nearest = Math.min(nearest, Math.hypot(wrap(x / TILE - standX), wrap(z / TILE - standZ)) * TILE);
-        }
-        const share = nearest / reach;
-        return share < 1 ? STEPPED_ON / Math.sqrt(1 - share * share) : FAR;
     }
     /**
      * Height of the gravel and grit that fills the gaps, below 0 where the ground shows. It lies high at the walls, thin

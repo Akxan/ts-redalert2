@@ -66,6 +66,11 @@ export function getPartKind({ numbers, masks }: TileParts, index: number, x: num
     const row = Math.floor((z / TILE - Math.floor(z / TILE)) * PART_CELLS) + Math.floor(mask / PART_COLUMNS) * PART_CELLS;
     return masks[column + row * PART_COLUMNS * PART_CELLS];
 }
+/** The same for a place of the map, undefined as long as nobody has read the pictures of the tiles. */
+export function kindShownAt(ground: GroundModel, x: number, z: number): Surface | undefined {
+    const parts = byGround.get(ground), index = Math.floor(x / TILE) + Math.floor(z / TILE) * ground.width;
+    return parts && (getPartKind(parts, index, x, z) ?? parts.kinds[index]);
+}
 /**
  * Where a picture shows the ground of its tile. A slope rises above the diamond, or it covers only the upper part.
  * Below it is the side of the hill then, which the next tile hides.

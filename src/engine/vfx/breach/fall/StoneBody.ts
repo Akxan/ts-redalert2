@@ -36,6 +36,7 @@ export class StoneBody {
     /** What lies on it, 0..1. */
     soot = 0;
     dust = 0;
+    snow = 0;
     readonly volume: number;
     /** From the middle to the furthest corner, and how close another stone can come. */
     readonly reach: number;

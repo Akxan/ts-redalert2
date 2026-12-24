@@ -43,6 +43,8 @@ export interface OreField {
     richnessAt(x: number, z: number, kind?: OreKind): number;
     /** 0 untouched to 1 for earth out of which the ore has been taken. Grass grows back there after minutes. */
     bareAt(x: number, z: number): number;
+    /** 0 untouched to 1 for ground that is worn around and below the ore, dug or not. */
+    wornAt(x: number, z: number): number;
     /** Grows whenever ore of this cell or of its neighbours was taken, thrown out or has grown, until it looks like it. */
     versionAt(rx: number, ry: number): number;
     /**

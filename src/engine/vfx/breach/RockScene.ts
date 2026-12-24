@@ -22,15 +22,17 @@ const TILE = 256;
 const DETAILS: Record<EffectsQuality, FallDetail | undefined> = {
     [EffectsQuality.Auto]: undefined,
     [EffectsQuality.Minimal]: undefined,
-    [EffectsQuality.Low]: { coarse: 1.6, isDeep: false, isFine: false, most: 14, crumbs: 0.4, stay: 8 },
-    [EffectsQuality.Medium]: { coarse: 1.25, isDeep: false, isFine: true, most: 38, crumbs: 1, stay: 14, settled: 150 },
-    [EffectsQuality.High]: { coarse: 1, isDeep: true, isFine: true, most: 80, crumbs: 1.6, stay: 22, settled: 420 },
-    [EffectsQuality.Ultra]: { coarse: 0.88, isDeep: true, isFine: true, most: 105, crumbs: 2, stay: 34, settled: 700 },
+    [EffectsQuality.Low]: { coarse: 1.6, isDeep: false, isFine: false, most: 14, crumbs: 0.4, stay: 8, thrown: 0.3 },
+    [EffectsQuality.Medium]: { coarse: 1.25, isDeep: false, isFine: true, most: 38, crumbs: 1, stay: 14, settled: 220, thrown: 0.6 },
+    [EffectsQuality.High]: { coarse: 1, isDeep: true, isFine: true, most: 80, crumbs: 1.6, stay: 22, settled: 640, thrown: 1 },
+    [EffectsQuality.Ultra]: { coarse: 0.88, isDeep: true, isFine: true, most: 105, crumbs: 2, stay: 34, settled: 1000, thrown: 1.3 },
 };
 /** The cells around one. */
 const NEXT = [[-1, 0], [1, 0], [0, -1], [0, 1]] as const;
 /** Seconds without a 3D view until this is the classic one: at the start of a match the 3D view needs a moment. */
 const CLASSIC_WAIT = 0.5;
+/** Where no blocks fall any more those that lie there stay for so many seconds, and then sink. */
+const LAST = { stay: 3 };
 /** Of a stone, in cubic world units: from which size on one hears it land by itself. A cube of 60 has 216000. */
 const HEAVY = 1.2e5;
 /** World units per second at which such a stone has to land for that. */
@@ -118,11 +120,13 @@ export class RockScene {
         this.surge.update(dt);
         this.lines.update(dt);
     }
-    clear(): void {
-        this.fall?.clear();
-        this.trickle.clear();
-        this.dust.clear();
-        this.surge.clear();
+    /** Nothing that one sees may vanish because the device was given less or more to do. */
+    changeQuality(): void {
+        this.fall?.prepare(this.detail ?? LAST);
+    }
+    /** The graphics card has forgotten where the stones are. */
+    invalidate(): void {
+        this.field?.invalidate();
     }
     dispose(): void {
         this.leaveView();
@@ -178,7 +182,7 @@ export class RockScene {
             broke: ({ body }) => this.dust.burst(body.x, body.y, body.z, 0, 0, 1.2, 4),
             splashed: ({ body }, level) => this.dust.splash(body.x, level, body.z, Math.cbrt(body.volume), body.speed),
             settled: () => { },
-        });
+        }, () => models.source?.expose());
         bodies.heavies.add(this.fall);
     }
     private leaveView(): void {

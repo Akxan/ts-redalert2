@@ -42,7 +42,7 @@ function createCliffScene({ tier = EffectsQuality.High as QualityTier, is3D = tr
     const { ctx } = system, notes: RockNote[] = [], stones = () => group.children.length - 1;
     ctx.signals.rock.on((note) => notes.push({ ...note }));
     if (is3D) {
-        ctx.models.source = { isSimple: false, stage: { group, uniforms: { uClimate: { value: 0 }, uPixel3: { value: 1 } } }, find: () => undefined, get: () => undefined, make: () => undefined } as any;
+        ctx.models.source = { isSimple: false, stage: { group, uniforms: { uClimate: { value: 0 }, uPixel3: { value: 1 } } }, find: () => undefined, get: () => undefined, make: () => undefined, expose: () => undefined } as any;
     }
     let time = 1000;
     const run = (seconds: number) => {
@@ -86,13 +86,16 @@ describe('rock that breaks in a match', () => {
         let tremors = 0;
         ctx.signals.tremor.on(() => tremors++);
         fall();
-        expect(stones()).toBe(1);
         expect(tremors).toBe(1);
         expect(kinds()).toContain('fall');
+        // The blocks are made in the next frame, when the wall still stands before them.
+        run(1 / 30);
+        // The blocks of the wall, and what the hit has thrown into the open.
+        expect(stones()).toBe(2);
         run(4);
         expect(kinds()).toContain('thud');
         run(110);
-        expect(stones()).toBe(1);
+        expect(stones()).toBe(2);
         expect(ctx.particles.count).toBe(0);
     });
     test('goes on being crushed while the first stones still lie there', () => {
@@ -194,7 +197,8 @@ describe('rock that breaks in a match', () => {
                 const { crack, fall, crush, run, stones, kinds } = createCliffScene({ tier, is3D });
                 crack(3);
                 fall();
-                is3D && expect(stones()).toBe(tier === EffectsQuality.Minimal ? 0 : 1);
+                run(1 / 30);
+                is3D && expect(stones()).toBe(tier === EffectsQuality.Minimal ? 0 : 2);
                 run(1);
                 crush();
                 run(1);
@@ -216,8 +220,8 @@ describe('rock that breaks in a match', () => {
         fall();
         run(1);
         expect(count()).toBe(0);
-        // The first mesh only has the shader built, the other one is the wall.
-        expect(solid.children).toHaveLength(2);
+        // The first mesh only has the shader built, the others are the wall and what has flown out of it.
+        expect(solid.children).toHaveLength(3);
         const { surface } = solid.children[1].userData.solid;
         expect(surface.fragmentShader).toContain('uLit');
         expect(surface.fragmentShader).not.toContain('outShape');
@@ -252,6 +256,19 @@ describe('rock that breaks in a match', () => {
         run(0.5);
         getVisualQuality().setDeviceTier(EffectsQuality.Low);
         run(0.5);
+    });
+    test('goes on falling when the device gets less to do', () => {
+        const { fall, run, stones, ctx } = createCliffScene();
+        fall();
+        run(1);
+        const count = stones(), blocks = () => [...ctx.bodies.heavies].map((heavy: any) => heavy.stones?.length ?? 0).reduce((sum, one) => sum + one, 0), before = blocks();
+        getVisualQuality().setDeviceTier(EffectsQuality.Minimal);
+        run(1 / 60);
+        expect(stones()).toBe(count);
+        expect(blocks()).toBeGreaterThan(before * 0.9);
+        run(70);
+        expect(blocks()).toBe(0);
+        getVisualQuality().setDeviceTier(EffectsQuality.High);
     });
     test('forgets everything when the match is over', () => {
         const { crack, fall, run, system, stones } = createCliffScene();

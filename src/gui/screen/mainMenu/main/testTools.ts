@@ -8,7 +8,7 @@ export const testTools: Record<TestGroup, readonly TestTool[]> = {
     asset: [['TS:TestVxl', '/vxltest'], ['TS:TestShp', '/shptest'], ['TS:TestSound', '/soundtest']],
     mechanic: [['TS:TestBuildings', '/buildtest'], ['TS:TestVehicles', '/vehicletest'], ['TS:TestInfantry', '/inftest'], ['TS:TestAircraft', '/airtest']],
     scene: [
-        ['TS:TestLobby', '/lobbytest'], ['TS:TestWorld', '/worldscenetest'], ['TS:TestMovement', '/unitmovementtest'], ['TS:TestSandbox', '/scenesandbox'], ['TS:TestSpeed', '/perftest'],
+        ['TS:TestWorld', '/worldscenetest'], ['TS:TestMovement', '/unitmovementtest'], ['TS:TestSandbox', '/scenesandbox'], ['TS:TestSpeed', '/perftest'],
         ['TS:TestParts', '/tests/parts'],
     ],
 };

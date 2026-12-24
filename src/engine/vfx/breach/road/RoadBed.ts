@@ -112,8 +112,8 @@ export class RoadBed {
             bed.laid.fill(0, first, first + PAGE / PAGE_TILES);
         }
     }
-    /** A shell comes down. @returns The hole that it digs: on loose ground a little beside the last one, and wider in it */
-    strike(x: number, z: number, radius: number, depth: number): { x: number; z: number; radius: number } {
+    /** A shell comes down. @returns The hole that it digs: on loose ground a little beside the last one, wider and deeper */
+    strike(x: number, z: number, radius: number, depth: number): { x: number; z: number; radius: number; depth: number } {
         const { grid } = this, isLoose = this.holds(this.ground.indexAt(x, z));
         return this.shells.note(x, z, radius, depth, grid.time, !isLoose && grid.kindAt(x, z) === Surface.Rock, isLoose);
     }

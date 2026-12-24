@@ -2,7 +2,8 @@ import type { RockPiece, SplitRock } from '@/engine/view3d/things/cutRock';
 import { RAMP_START } from '@/engine/view3d/model/MasterPalette';
 import type { VfxRandom } from '../../core/VfxRandom';
 import type { CrackedBoulder, PiecePose } from '../BoulderMap';
-import { crumble, knock } from './breakWall';
+import { knock } from './breakWall';
+import { shatter } from './shatter';
 import { type Stone, weighStone } from './Stone';
 /** Colours of the rock that stones were cut from. */
 export enum RockSort {
@@ -39,7 +40,7 @@ export function breakBoulder({ pieces }: SplitRock, boulder: CrackedBoulder | un
     return pieces.flatMap((piece, number) => {
         const { x: moveX, y: moveY, z: moveZ, axisX, axisZ, angle } = boulder?.place(piece, number, pose) ?? { ...pose, x: 0, y: 0, z: 0, angle: 0 };
         const sin = Math.sin(angle / 2), turn = [axisX * sin, 0, axisZ * sin, Math.cos(angle / 2)] as const, footX = x + piece.foot[0], footZ = z + piece.foot[2];
-        return crumble(shift(piece, x, y, z), random, largest).map((part) => knock(part, random, 2)).filter((part) => weighStone(part).volume > LEAST).map((stone): BoulderPart => {
+        return shatter(shift(piece, x, y, z), random, largest).map((part) => knock(part, random, 2)).filter((part) => weighStone(part).volume > LEAST).map((stone): BoulderPart => {
             const { x: homeX, y: homeY, z: homeZ } = weighStone(stone), [px, py, pz] = turned(turn, homeX - footX, homeY - y, homeZ - footZ);
             return { stone, x: footX + px + moveX, y: y + py + moveY, z: footZ + pz + moveZ, turn };
         });

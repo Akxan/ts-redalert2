@@ -98,7 +98,10 @@ void main() {
     float broad = lumps(own / 22.0 + seed * 9.0), grain = mix(0.5, lumps(own / 3.6 + seed * 31.0), 0.35 + 0.65 * near);
     vec3 color;
     if (kind == ${StoneFace.Turf}) {
-        color = ink(GRASSY, 1.7 + broad * 1.5 + grain * 2.2);
+        // Blades in tufts, bruised and full of dust, and bare earth where it has been torn.
+        float tuft = lumps(vec3(own.x / 2.6, 0.0, own.z / 6.5) + seed * 13.0), bare = smoothstep(0.5, 0.62, lumps(own / 13.0 + seed * 21.0) + (grain - 0.5) * 0.3);
+        color = mix(ink(MOSSY, 1.2 + broad * 1.6 + tuft * 2.4), ink(GRASSY, 0.6 + broad * 1.8 + tuft * 2.6), 0.55);
+        color = mix(color, ink(EARTHY, 1.6 + grain * 2.2), 0.25 + 0.65 * bare);
     }
     else if (kind == ${StoneFace.Skin}) {
         color = vMore.w > ${Fabric.Asphalt - 0.5} ? ink(ASPHALT, 1.1 + broad * 0.9 + grain) : ink(EARTHY, 1.2 + broad * 1.5 + grain * 1.3);
@@ -249,15 +252,15 @@ void main() {
         discard;
     }
     float fresh = textureLod(uRock, p / 256.0 * uRockScale, 0.0).g, bright = mix(0.42, 1.0, fresh), sunk = mix(3.2, 0.9, share);
-    float grain = lumps(p / 3.6), snow = uCover.x, slope = -dot(vLie.yz, SUN_WAY) * 2.2, lift = clamp(piece.high * 0.5, 0.0, 8.0);
+    float grain = lumps(p / 3.6), snow = uCover.x, slope = clamp(-dot(vLie.yz, SUN_WAY) * 3.2, -1.7, 1.5), lift = clamp(piece.high * 0.5, 0.0, 8.0);
     vec3 normal = normalize(vec3(-vLie.y, 1.0, -vLie.z));
-    vec3 color = mix(ink(EARTHY, 1.9 + rough * 1.5 + grain * 1.1 + slope), rockAt(1.7 + rough + grain * 1.2 + slope, bright), 0.3 + 0.3 * share);
+    vec3 color = mix(ink(EARTHY, 1.9 + rough * 1.5 + grain * 1.1 + slope), rockAt(1.7 + rough + grain * 1.2 + slope, bright), 0.52 + 0.33 * share);
     if (piece.high > sunk) {
         normal = normalize(vec3(piece.lean.x - vLie.y, 1.0, piece.lean.y - vLie.z));
         // Fresh faces are light. Some pieces come from the old outside of the rock and are dark, others are full of earth.
         float own = piece.own < 0.2 ? -1.4 : (piece.own - 0.6) * 1.5, tone = 2.5 + 3.2 * smoothstep(0.05, 0.95, dot(normal, SUN)) + own + (grain - 0.5) * 0.8 + slope * 0.4 + (piece.edge < 2.2 ? 0.6 : 0.0);
         vec3 stone = rockAt(tone, bright);
-        stone = mix(stone, ink(EARTHY, tone + 0.3), piece.own > 0.78 ? 0.45 : 0.4 * smoothstep(0.55, 0.8, lumps(p / 57.0 + 3.0)) * (1.0 - 0.6 * share));
+        stone = mix(stone, ink(EARTHY, tone + 0.3), piece.own > 0.86 ? 0.45 : 0.3 * smoothstep(0.55, 0.8, lumps(p / 57.0 + 3.0)) * (1.0 - 0.6 * share));
         color = mix(color, stone, smoothstep(0.0, 2.4, piece.high - sunk));
     }
     color = mix(color, ink(MOSSY, 1.8 + grain * 2.0), 0.75 * smoothstep(0.0, 0.2, uOld * 0.8 - 0.25 - lumps(p / 33.0 + 9.0) * 0.6));

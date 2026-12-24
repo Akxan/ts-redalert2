@@ -537,7 +537,7 @@ void main() {
         burnt *= smoothstep(0.0, 0.4, landAsh) * (1.0 - landYoung) * landSooted;
     }
     // Rock does not burn, and every shell throws clean pieces over the soot of the last one.
-    burnt = churned.b > 0.06 ? min(0.5, burnt * (0.15 + 0.95 * clump)) : burnt;
+    burnt = churned.b > 0.06 ? min(0.3, burnt * (0.1 + 0.6 * clump)) : burnt;
     if (kind == ${Surface.Grass} && burnt > 0.0 && lies <= 0.0 && !isBare) {
         // Black at first, with some pale flecks. Soon all of it lies below grey ash, that the wind and the rain take away patch by patch.
         float aged = smoothstep(${ASHES.black.toFixed(2)}, ${ASHES.grey.toFixed(2)}, landAsh + 0.2 * (clump - 0.5));

@@ -663,7 +663,6 @@ export class Application {
         this.routing.addRoute("/inftest", () => openShowRoom('infantry'));
         this.routing.addRoute("/airtest", () => openShowRoom('aircraft'));
         this.routing.addRoute("/vehicletest", () => openShowRoom('vehicle'));
-        this.routing.addRoute("/lobbytest", () => openTester('LobbyFormTester', (tester) => tester.main(this.rootEl!, this.strings, this.createTestToolContext())));
         this.routing.addRoute("/soundtest", () => openTester('SoundTester', (tester) => tester.main(Engine.vfs, this.rootEl!, this.createTestToolContext())));
         this.routing.addRoute("/shptest", () => openTester('ShpTester', (tester) => tester.main(this.strings, this.createTestToolContext())));
         this.routing.addRoute("/worldscenetest", () => openTester('WorldSceneTester', (tester) => tester.main(this.strings, this.createTestToolContext())));

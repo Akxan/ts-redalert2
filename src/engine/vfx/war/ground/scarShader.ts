@@ -14,19 +14,25 @@ const CHURNED: readonly Tone[] = [[0.082, 0.062, 0.045], [0.133, 0.1, 0.067], [0
 const STRAW: readonly Tone[] = [[0.27, 0.225, 0.094], [0.365, 0.31, 0.133]];
 /** World units for a pixel of the litter in the 3D view. */
 const LITTER_UNITS = 5;
+/** World units above and below the ground of the map over which the traces fade away in the 3D view: on stones and machines, and over holes. */
+const ABOVE = [9, 30], BELOW = [7, 24];
 export const SCAR_VERTEX_SHADER = `
 uniform mat4 projectionMatrix;
 uniform mat4 modelViewMatrix;
 in vec3 position;
-in float aSoil;
+in vec2 aSoil;
 out vec2 vPlace;
 out vec2 vMap;
 flat out float vSoil;
+out float vBroken;
+out float vDistance;
 ${MAP_PIXELS}
 void main() {
     vPlace = position.xz;
-    vSoil = aSoil;
+    vSoil = aSoil.x;
+    vBroken = aSoil.y;
     vec4 view = modelViewMatrix * vec4(position, 1.0);
+    vDistance = -view.z;
     // In front of the tile images and of the changed ground, which stands 16 units before them.
     view.z += 17.0;
     gl_Position = projectionMatrix * view;
@@ -46,9 +52,16 @@ uniform vec2 uTurfSize;
 uniform vec3 uLight;
 uniform float uPixel;
 uniform float uSolid;
+/** Distance of what is seen in the 3D view, 1 = uFar world units, and the way to the viewer. */
+uniform highp sampler2D uSolidDepth;
+uniform float uFar;
+uniform vec3 uBack;
 in vec2 vPlace;
 in vec2 vMap;
 flat in float vSoil;
+/** 1 where rock has broken. */
+in float vBroken;
+in float vDistance;
 out vec4 fragColor;
 const vec3 CHURNED[${CHURNED.length}] = vec3[](${toGlsl(CHURNED)});
 const vec3 STRAW[${STRAW.length}] = vec3[](${toGlsl(STRAW)});
@@ -96,7 +109,18 @@ void main() {
     vec2 way = uSolid > 0.5 ? vec2(0.0) : (floor(vMap) + 0.5 - vMap) * uPixel * vec2(1.0, -1.0);
     mat2 stride = mat2(dFdx(vPlace), dFdy(vPlace));
     vec2 place = vPlace + stride * way;
-    vec4 war = texture(uWar, place / uSize);
+    float clings = 1.0;
+    if (uSolid > 0.5) {
+        // The traces lie on the ground as it is seen, not on the flat one of the map: that one would span every hole like a pane of
+        // brown glass. Broken rock shows its own fresh faces, soot and craters.
+        float nearer = vDistance - texelFetch(uSolidDepth, ivec2(gl_FragCoord.xy), 0).r * uFar, above = nearer * uBack.y;
+        clings = smoothstep(${ABOVE[1].toFixed(1)}, ${ABOVE[0].toFixed(1)}, above) * smoothstep(-${BELOW[1].toFixed(1)}, -${BELOW[0].toFixed(1)}, above) * smoothstep(0.95, 0.35, vBroken);
+        if (clings <= 0.0) {
+            discard;
+        }
+        place += uBack.xz * nearer;
+    }
+    vec4 war = texture(uWar, place / uSize) * clings;
     if (soil == ${Soil.None} || war.g + war.b + war.a < 0.02) {
         discard;
     }

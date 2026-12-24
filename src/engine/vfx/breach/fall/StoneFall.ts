@@ -15,14 +15,30 @@ const BOUNCE = 0.24, LEAST_BOUNCE = 70, FRICTION = 0.62;
 const DRAG = 1.1, SPIN_DRAG = 2.6;
 /** Below this speed it finds hold between other stones, and stops this much sooner. */
 const HOLDING = 75, HOLD_DRAG = 7;
+/** Rubble swallows a hit: this share of the bounce is lost in it, and a stone finds hold there at so much more speed and so much faster. */
+const SWALLOWED = 0.8, SOFT_HOLDING = 0.6, SOFT_DRAG = 1.6;
+/** Seconds after which a stone that still trembles between others finds more and more hold, and how much more per second. */
+const TIRING = 3.2, TIRED_DRAG = 3.5;
+/** Half heights from its middle down to the ground at most, or it only hangs on a brink with a corner. Its weight pulls it over then, with this share of gravity. */
+const HELD = 2.2, PULLED = 0.9;
 /** World units per second at which it counts as still, at its middle and at its corners, and the seconds until it stays. */
 const STILL = 17, STILL_CORNERS = 24, STILL_SECONDS = 0.25;
-/** Nobody waits longer than that for a stone that cannot find its place. */
-const LONGEST = 9;
-/** Speed towards the ground at which a block falls apart. */
-const BREAKING = [165, 330] as const;
+/** Loose rock does not rest on anything steeper than this, 39 degrees. Seen from the middle of a stone so many of its half heights away and at least so far, how fast it tips over then, and how often at most. */
+const STEEPEST = 0.81, TIPPING_WAY = 1.7, LEAST_WAY = 48, TIPPING = [45, 95] as const, TIPS = 1;
+/** Nobody waits longer than that for a stone that cannot find its place, and as much of it at most counts for its pieces as well. */
+const LONGEST = 9, SPENT = 6;
+/** Half height of a stone that rolls as the values above say, in world units. Smaller ones get stuck between others, large ones roll over them and get furthest. */
+const ROLLING_SIZE = 30, GRIP = [0.3, 2.4] as const;
+/** Share of its half height that a stone sinks into fresh rubble when it falls on it. */
+const SINKS = [0.3, 0.95] as const;
+/** Speed towards the ground at which a block falls apart, what is left of that for one full of fissures, and from how many pieces on it is one. */
+const BREAKING = [120, 300] as const, ROTTEN = 0.4, ROTTEN_PIECES = 6;
+/** How hard a block that is still whole when it comes to rest falls apart then: it crumbles where it lies. */
+const CRUMBLING = 70;
 /** Seconds after it began to move from which on a stone feels its neighbours: before that they touch all over. */
 const LONELY = 0.2;
+/** Half height in world units from which on a stone pushes others aside, 0.7 metres high. */
+const BULKY = 15;
 /** Speed at which a stone sinks in water, and how fast it is held up there. */
 const SINKING = 70, WATER_DRAG = 5;
 /** World units per second at which a stone goes into the ground when its time is over, at least, and the seconds that the way down from a high heap takes. */
@@ -35,6 +51,10 @@ const SAG_WORK = 45;
 const RIDING = 2.2;
 /** Share of the stones that stay for good, as much of them as people and tracks can step over, and how unlike they are in that. */
 const STAYING = 0.62, UNLIKE = [0.45, 1.35] as const;
+/** Ways around a stone in which it can fall over. */
+const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const;
+/** The same share on firm ground. There a stone lies on top, or the grass would hide what is left of it. */
+const STAYING_ON_TOP = 0.92;
 export enum State {
     /** Part of the wall. */
     Waiting = 0,
@@ -56,6 +76,8 @@ export class FallingStone {
     /** Seconds since it moved, and in which it has hardly moved. */
     age = 0;
     quiet = 0;
+    /** How often it has tipped over because it lay too steep. */
+    tips = 0;
     /** Its pieces go on without it. */
     isInPieces = false;
     /** Seconds until it is drawn. The wall that it is a part of has a picture of its own, which goes down behind it. */
@@ -64,17 +86,26 @@ export class FallingStone {
     isHanging = false;
     /** World units from the ground to its middle when it had settled. */
     above = 0;
+    /** It has settled on firm ground and not among rubble. */
+    isInTheOpen = false;
     /** Speed towards the ground that it does not stand. */
     breaksAt: number;
     /** 0..1, its own number: whether it stays and how much of it looks out then. */
     own: number;
+    /** Seconds for which the block that it is a piece of had been under way. */
+    spent = 0;
+    /** World units that it goes into fresh rubble, and how well it finds hold on the ground, 1 for a usual one. */
+    readonly sinks: number;
+    readonly grip: number;
     /**
      * @param wait Seconds until it breaks off, and later until it vanishes
      * @param pieces What is left of it after a hard hit. They have to be bodies of its own parts
      */
     constructor(readonly body: StoneBody, public wait: number, readonly pieces: readonly StoneBody[], random: VfxRandom) {
-        this.breaksAt = pieces.length > 1 ? random.range(...BREAKING) : Infinity;
+        this.breaksAt = pieces.length > 1 ? random.range(...BREAKING) * (pieces.length < ROTTEN_PIECES ? 1 : ROTTEN) : Infinity;
         this.own = random.next();
+        this.sinks = body.inner * random.range(...SINKS);
+        this.grip = Math.min(GRIP[1], Math.max(GRIP[0], ROLLING_SIZE / body.inner));
     }
 }
 /** Stones above each other that lean out of the wall together, turning around the foot of their column. */
@@ -114,8 +145,7 @@ export class StoneFall {
     private readonly falling: FallingStone[] = [];
     /** Those that have settled for good, the oldest first. */
     private readonly settled = new Set<FallingStone>();
-    /** How many of them there may be. The oldest ones go for good when there are more. */
-    mostSettled = 0;
+    private most = 0;
     /** Something that others lay on has gone or goes down, and the seconds since that was looked at. */
     private isPileStale = false;
     private sagged = 0;
@@ -123,6 +153,14 @@ export class StoneFall {
     private readonly heap: FallingStone[] = [];
     private seen = 0;
     constructor(private readonly ground: StoneGround, private readonly random: VfxRandom, private readonly listener: FallListener) { }
+    get mostSettled(): number {
+        return this.most;
+    }
+    /** How many may stay for good. When there are more, those that are seen least sink as slowly as all others, see `findLeastSeen`. */
+    set mostSettled(most: number) {
+        this.most = most;
+        this.thinOut();
+    }
     get isBusy(): boolean {
         return this.stones.length > 0;
     }
@@ -141,6 +179,10 @@ export class StoneFall {
         this.sagged += dt;
         if (this.heap.length || (this.sagged > SAGGING && this.isPileStale)) {
             this.sag();
+        }
+        // Most stones lie there or sink, which needs no small steps.
+        for (const stone of this.stones) {
+            this.goDown(stone, dt);
         }
         for (let step = 0; step < steps; step++) {
             this.falling.length = 0;
@@ -180,7 +222,7 @@ export class StoneFall {
             if (!isLying && stone.state !== State.Burying) {
                 continue;
             }
-            const gap = isLying ? -this.findDepth(stone.body, true) : 0;
+            const gap = isLying ? -this.findDepth(stone, true) : 0;
             stone.isHanging = gap > HANGING;
             gap > UNHELD ? this.rouse(stone) : ground.pile(stone.body, true);
         }
@@ -206,7 +248,17 @@ export class StoneFall {
             stone.state = State.Falling;
             stone.isHanging = false;
             stone.age = LONELY;
+            stone.spent = 0;
             stone.quiet = 0;
+        }
+    }
+    /** Whoever builds on a place takes away what lies there. */
+    clearCovered(): void {
+        for (const stone of this.settled) {
+            if (this.ground.isCovered(stone.body.x, stone.body.z)) {
+                this.settled.delete(stone);
+                stone.state = State.Gone;
+            }
         }
     }
     clear(): void {
@@ -214,29 +266,42 @@ export class StoneFall {
         this.stones.length = this.columns.length = this.falling.length = this.heap.length = 0;
         this.settled.clear();
     }
-    /** Lets the top of a stone look out that has sunk in deep enough, if there is loose ground around it. @returns Whether it stays */
+    /** Lets the top of a stone look out that has sunk in deep enough. Firm ground carries what nobody stumbles over as it is. @returns Whether it stays */
     private settle(stone: FallingStone): boolean {
-        const { body, own } = stone, { ground, settled } = this, floor = ground.floorAt(body.x, body.z, -Infinity);
-        if (!this.mostSettled || own > STAYING) {
+        const { body, own } = stone, { ground, settled } = this, floor = ground.floorAt(body.x, body.z, -Infinity), isFirm = ground.isFirm(body.x, body.z);
+        if (!this.mostSettled || own > (isFirm ? STAYING_ON_TOP : STAYING)) {
             return false;
         }
-        const room = ground.roomAt(body.x, body.z) * (UNLIKE[0] + (UNLIKE[1] - UNLIKE[0]) * own / STAYING);
-        if (room <= 0 || body.y + body.top - floor > room) {
+        const room = ground.roomAt(body.x, body.z, body.reach) * (isFirm ? 1 : UNLIKE[0] + (UNLIKE[1] - UNLIKE[0]) * own / STAYING);
+        if (room <= 0 || body.y + body.top - floor > room || ground.isBrink(body.x, body.z, body.reach)) {
             return false;
         }
         stone.state = State.Settled;
         stone.above = body.y - floor;
         stone.wait = 0;
+        stone.isInTheOpen = isFirm;
         settled.add(stone);
-        for (const oldest of settled) {
-            if (settled.size <= this.mostSettled) {
-                break;
-            }
-            settled.delete(oldest);
-            oldest.state = State.Burying;
-            oldest.own = 1;
-        }
+        this.thinOut();
         return true;
+    }
+    /** When there are more that stay than there may be, some go for good. */
+    private thinOut(): void {
+        while (this.settled.size > this.most) {
+            const least = this.findLeastSeen();
+            this.settled.delete(least);
+            least.state = State.Burying;
+            least.own = 1;
+        }
+    }
+    /** The oldest one among the rubble, where nobody misses it. Only when none is left there the oldest one in the open. */
+    private findLeastSeen(): FallingStone {
+        const [oldest] = this.settled;
+        for (const stone of this.settled) {
+            if (!stone.isInTheOpen) {
+                return stone;
+            }
+        }
+        return oldest;
     }
     private tip(column: Column, h: number): void {
         if ((column.wait -= h) > 0) {
@@ -257,7 +322,7 @@ export class StoneFall {
             body.qy = 0;
             body.qz = -outX * half;
             body.qw = Math.cos(column.angle / 2);
-            if (column.angle > letsGo || (column.angle > 0.2 && this.findDepth(body) > 6)) {
+            if (column.angle > letsGo || (column.angle > 0.2 && this.findDepth(stone) > 6)) {
                 // It goes on as it was moving.
                 const { speed } = column, away = out + further, high = body.y - y;
                 body.vx = outX * high * speed;
@@ -273,14 +338,42 @@ export class StoneFall {
             }
         }
     }
-    /** @param isAnew See `StoneGround.startAnew` */
-    private findDepth(body: StoneBody, isAnew = false): number {
+    /** @param isAnew Of a stone that lies there, see `StoneGround.startAnew` */
+    private findDepth({ body, sinks }: FallingStone, isAnew = false): number {
         let depth = -Infinity;
         for (let i = 0; i < body.corners.length; i += 3) {
-            const y = body.y + body.cornerY(i);
-            depth = Math.max(depth, this.ground.floorAt(body.x + body.cornerX(i), body.z + body.cornerZ(i), y, isAnew) - y);
+            const y = body.y + body.cornerY(i), own = this.ground.floorAt(body.x + body.cornerX(i), body.z + body.cornerZ(i), y, isAnew, sinks) - y;
+            // A corner that scratches along a wall does not hold a stone up.
+            depth = isAnew && own > WALL ? depth : Math.max(depth, own);
         }
         return depth;
+    }
+    private goDown(stone: FallingStone, dt: number): void {
+        const { body } = stone;
+        if (stone.state === State.Lying) {
+            if (stone.isHanging) {
+                body.y -= FOLLOWING * dt;
+                this.isPileStale = true;
+            }
+            if ((stone.wait -= dt) < 0) {
+                stone.state = State.Burying;
+            }
+        }
+        else if (stone.state === State.Settled && stone.wait > 0) {
+            body.y = this.ground.floorAt(body.x, body.z, -Infinity) + stone.above;
+            if ((stone.wait -= dt) <= 0) {
+                this.settled.delete(stone);
+                stone.state = State.Burying;
+            }
+        }
+        else if (stone.state === State.Burying) {
+            const left = body.y + body.reach - this.ground.floorAt(body.x, body.z, -Infinity);
+            body.y -= Math.max(BURYING, left / BURYING_SECONDS) * dt;
+            this.isPileStale = true;
+            if (!this.settle(stone) && left < 0) {
+                stone.state = State.Gone;
+            }
+        }
     }
     private move(stone: FallingStone, h: number): void {
         const { body } = stone;
@@ -297,33 +390,6 @@ export class StoneFall {
             case State.Drowning:
                 this.drown(stone, h);
                 return;
-            case State.Lying:
-                if (stone.isHanging) {
-                    body.y -= FOLLOWING * h;
-                    this.isPileStale = true;
-                }
-                if ((stone.wait -= h) < 0) {
-                    stone.state = State.Burying;
-                }
-                return;
-            case State.Settled:
-                if (stone.wait > 0) {
-                    body.y = this.ground.floorAt(body.x, body.z, -Infinity) + stone.above;
-                    if ((stone.wait -= h) <= 0) {
-                        this.settled.delete(stone);
-                        stone.state = State.Burying;
-                    }
-                }
-                return;
-            case State.Burying: {
-                const left = body.y + body.reach - this.ground.floorAt(body.x, body.z, -Infinity);
-                body.y -= Math.max(BURYING, left / BURYING_SECONDS) * h;
-                this.isPileStale = true;
-                if (!this.settle(stone) && left < 0) {
-                    stone.state = State.Gone;
-                }
-                return;
-            }
             default:
                 return;
         }
@@ -348,24 +414,23 @@ export class StoneFall {
     }
     /** Every corner that is below the ground is pushed out again, with the speed that a hit leaves. */
     private meetGround(stone: FallingStone, h: number): void {
-        const { body } = stone, { ground } = this, { x, y, z, reach, inner } = body;
-        const floor = ground.floorAt(x, z, y), beside = inner * 0.6;
-        const left = ground.floorAt(x - beside, z, y), right = ground.floorAt(x + beside, z, y), back = ground.floorAt(x, z - beside, y), front = ground.floorAt(x, z + beside, y);
+        const { body, sinks, grip } = stone, { ground } = this, { x, y, z, reach, inner } = body, soft = ground.softnessAt(x, z), bounce = BOUNCE * (1 - SWALLOWED * soft);
+        const floorAt = (atX: number, atZ: number, atY: number) => ground.floorAt(atX, atZ, atY, false, sinks);
+        const floor = floorAt(x, z, y), beside = inner * 0.6;
+        const left = floorAt(x - beside, z, y), right = floorAt(x + beside, z, y), back = floorAt(x, z - beside, y), front = floorAt(x, z + beside, y);
         if (body.y - reach > Math.max(floor, left, right, back, front) && !this.isNearWall(body)) {
             stone.quiet = 0;
             return;
         }
-        // The ground below it as one slope. A wall beside it is none.
-        const flat = (a: number, b: number) => Math.max(-0.9, Math.min(0.9, Math.abs(a - floor) > WALL ? (floor - b) / beside : Math.abs(b - floor) > WALL ? (a - floor) / beside : (a - b) / (2 * beside)));
-        let sx = flat(left, right), sz = flat(back, front);
-        sx = Math.abs(left - floor) > WALL && Math.abs(right - floor) > WALL ? 0 : sx;
-        sz = Math.abs(back - floor) > WALL && Math.abs(front - floor) > WALL ? 0 : sz;
+        // The ground below it as one slope. A wall that rises beside it is none, but over a brink it slides.
+        const flat = (a: number, b: number) => (a - floor > WALL && b - floor > WALL ? 0 : Math.max(-0.9, Math.min(0.9, a - floor > WALL ? (floor - b) / beside : b - floor > WALL ? (a - floor) / beside : (a - b) / (2 * beside))));
+        const sx = flat(left, right), sz = flat(back, front);
         const size = 1 / Math.sqrt(sx * sx + 1 + sz * sz), slopeX = sx * size, slopeY = size, slopeZ = sz * size;
         const cellX = Math.floor(x / TILE), cellZ = Math.floor(z / TILE), speed = -(body.vx * slopeX + body.vy * slopeY + body.vz * slopeZ);
         let deepest = 0, hardest = 0, hitX = x, hitY = body.y, hitZ = z, isTouching = false;
         for (let i = 0; i < body.corners.length; i += 3) {
             const rx = body.cornerX(i), ry = body.cornerY(i), rz = body.cornerZ(i), px = x + rx, py = body.y + ry, pz = z + rz;
-            const depth = ground.floorAt(px, pz, py) - py;
+            const depth = floorAt(px, pz, py) - py;
             if (depth <= 0) {
                 continue;
             }
@@ -389,7 +454,7 @@ export class StoneFall {
             if (towards <= 0) {
                 continue;
             }
-            const push = towards * (towards > LEAST_BOUNCE ? 1 + BOUNCE : 1) / body.yieldAt(nx, ny, nz, rx, ry, rz);
+            const push = towards * (towards > LEAST_BOUNCE ? 1 + bounce : 1) / body.yieldAt(nx, ny, nz, rx, ry, rz);
             body.push(nx * push, ny * push, nz * push, rx, ry, rz);
             // What slides along the ground is held back by as much as its weight allows.
             const tx = vx + nx * towards, ty = vy + ny * towards, tz = vz + nz * towards, along = Math.hypot(tx, ty, tz);
@@ -406,12 +471,17 @@ export class StoneFall {
         }
         if (isTouching) {
             body.y += deepest * 0.4;
-            const hold = body.speed < HOLDING ? HOLD_DRAG : 0, keep = Math.max(0, 1 - (DRAG + hold) * h), keepSpin = Math.max(0, 1 - (SPIN_DRAG + hold) * h);
+            const isHeld = floor > body.y - inner * HELD, hold = (body.speed < HOLDING * grip * (1 + SOFT_HOLDING * soft) ? HOLD_DRAG * (1 + SOFT_DRAG * soft) : 0) + (isHeld ? Math.max(0, stone.age + stone.spent - TIRING) * TIRED_DRAG : 0), keep = Math.max(0, 1 - (DRAG * grip + hold) * h), keepSpin = Math.max(0, 1 - (SPIN_DRAG + hold) * h);
             body.vx *= keep;
             body.vz *= keep;
             body.wx *= keepSpin;
             body.wy *= keepSpin;
             body.wz *= keepSpin;
+            if (!isHeld && hitY < y) {
+                const awayX = x - hitX, awayZ = z - hitZ, pull = PULLED * GRAVITY * h / (Math.hypot(awayX, awayZ) || 1);
+                body.vx += awayX * pull;
+                body.vz += awayZ * pull;
+            }
         }
         if (hardest > LEAST_BOUNCE) {
             this.listener.hit(stone, hardest, hitX, hitY, hitZ);
@@ -429,7 +499,14 @@ export class StoneFall {
     private rest(stone: FallingStone, isTouching: boolean, h: number): void {
         const { body } = stone;
         stone.quiet = isTouching && body.speed < STILL && body.spin * body.reach < STILL_CORNERS ? stone.quiet + h : 0;
-        if (stone.quiet > STILL_SECONDS || (stone.age > LONGEST && isTouching)) {
+        if (stone.quiet > STILL_SECONDS || (stone.age + stone.spent > LONGEST && isTouching)) {
+            if (stone.pieces.length > 1) {
+                this.shatter(stone, CRUMBLING);
+                return;
+            }
+            if (stone.age + stone.spent < LONGEST && this.tipOver(stone)) {
+                return;
+            }
             stone.state = State.Lying;
             stone.age = 0;
             body.vx = body.vy = body.vz = body.wx = body.wy = body.wz = 0;
@@ -437,6 +514,30 @@ export class StoneFall {
             this.isPileStale = true;
             this.listener.settled(stone);
         }
+    }
+    /** @returns Whether it has started to roll again, because the heap falls off too steeply beside it */
+    private tipOver(stone: FallingStone): boolean {
+        const { body, sinks } = stone, { ground, random } = this, { x, y, z } = body, way = Math.max(LEAST_WAY, body.inner * TIPPING_WAY), floor = Math.max(y - body.inner * HELD, ground.floorAt(x, z, y, false, sinks));
+        let lowest = floor - STEEPEST * way, outX = 0, outZ = 0;
+        for (const [dx, dz] of AROUND) {
+            const beside = ground.floorAt(x + dx * way, z + dz * way, y, false, sinks);
+            if (beside < lowest) {
+                lowest = beside;
+                outX = dx;
+                outZ = dz;
+            }
+        }
+        if ((!outX && !outZ) || stone.tips++ >= TIPS) {
+            return false;
+        }
+        const speed = random.range(...TIPPING);
+        stone.quiet = 0;
+        body.vx = outX * speed + random.spread(20);
+        body.vz = outZ * speed + random.spread(20);
+        body.vy = random.range(10, 40);
+        body.wx = body.vz / body.inner;
+        body.wz = -body.vx / body.inner;
+        return true;
     }
     /** The fissures of a block give way, and its pieces go apart. */
     private shatter(stone: FallingStone, speed: number): void {
@@ -459,6 +560,7 @@ export class StoneFall {
             const part = new FallingStone(piece, 0, [piece], random);
             part.state = State.Falling;
             part.age = LONELY / 2;
+            part.spent = Math.min(SPENT, stone.age + stone.spent);
             parts.push(part);
             this.stones.push(part);
         }
@@ -481,17 +583,17 @@ export class StoneFall {
             stone.state = State.Gone;
         }
     }
-    /** Stones that fly or roll do not go through each other. */
+    /** Stones that fly or roll do not go through each other. Of two small ones nobody would see it. */
     private keepApart(): void {
         const { falling } = this, count = falling.length;
         for (let i = 0; i < count; i++) {
             const a = falling[i].body;
-            if (falling[i].age < LONELY || falling[i].state !== State.Falling) {
+            if (a.inner < BULKY || falling[i].age < LONELY || falling[i].state !== State.Falling) {
                 continue;
             }
-            for (let k = i + 1; k < count; k++) {
+            for (let k = 0; k < count; k++) {
                 const b = falling[k].body, room = a.inner + b.inner, dx = b.x - a.x;
-                if (dx > room || dx < -room || falling[k].age < LONELY || falling[k].state !== State.Falling) {
+                if (dx > room || dx < -room || (k <= i && b.inner >= BULKY) || falling[k].age < LONELY || falling[k].state !== State.Falling) {
                     continue;
                 }
                 const dy = b.y - a.y, dz = b.z - a.z, square = dx * dx + dy * dy + dz * dz;

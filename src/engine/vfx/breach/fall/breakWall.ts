@@ -1,6 +1,7 @@
 import type { VfxRandom } from '../../core/VfxRandom';
 import type { FallingWall } from './findFallingWalls';
-import { Coat, createStone, cutStone, splitStone, type Stone, weighStone } from './Stone';
+import { shatter } from './shatter';
+import { Coat, createStone, cutStone, type Stone, weighStone } from './Stone';
 /** World units between two upright joints and between two layers of the rock, on average. */
 const COLUMN = 122, LAYER = 104;
 /** How thick the front of the cliff is that comes down in slabs, and what lies behind it. */
@@ -9,7 +10,7 @@ const FRONT = [66, 112] as const, BACK = [78, 128] as const;
 const LEAN = 0.11, SKEW = 0.24;
 /** Layers of the rock dip a little to one side, the same everywhere in a wall. */
 const DIP = 0.07;
-/** Stones above this volume hold together until they hit something hard. A cube of a metre has 134,000. */
+/** Volume of the largest pieces that a usual block falls apart into when it hits something hard. A cube of a metre has 134,000. */
 const FRAGMENT = 420000;
 /** Smaller splinters than this are not worth a stone. */
 const LEAST = 9000;
@@ -82,8 +83,9 @@ export function breakWall(wall: FallingWall, cover: Coat, random: VfxRandom, { c
                 if (volume < LEAST || y < wall.floorAt(x) - LAYER * 0.55) {
                     continue;
                 }
-                const fragments = (isFine ? crumble(block, random, FRAGMENT * coarse) : [block]).map((stone) => (isFine ? knock(stone, random) : stone));
-                blocks.push({ fragments: fragments.map((stone) => placeStone(stone, wall)), along: x, column, isFront });
+                const fragments = (isFine ? shatter(block, random, FRAGMENT * coarse) : [block]).map((stone) => (isFine ? knock(stone, random) : stone));
+                // Of some blocks nothing but grit is left.
+                fragments.length && blocks.push({ fragments: fragments.map((stone) => placeStone(stone, wall)), along: x, column, isFront });
             }
         }
     });
@@ -93,29 +95,12 @@ export function breakWall(wall: FallingWall, cover: Coat, random: VfxRandom, { c
 function halve(stone: Stone, nx: number, ny: number, nz: number, distance: number): [Stone | undefined, Stone | undefined] {
     return [cutStone(stone, nx, ny, nz, distance, Coat.Fresh), cutStone(stone, -nx, -ny, -nz, -distance, Coat.Fresh)];
 }
-/** Places along a line at uneven distances, some of them twice as far apart as others. The last one is its end. */
+/** Places along a line at uneven distances: here a mighty block, there a bundle of thin ones. The last one is its end. */
 function placeJoints(length: number, usual: number, random: VfxRandom): number[] {
-    const count = Math.max(1, Math.round(length / usual)), sizes = Array.from({ length: count }, () => (random.chance(0.4) ? random.range(1.15, 1.75) : random.range(0.6, 1.05)));
+    const count = Math.max(1, Math.round(length / usual)), sizes = Array.from({ length: count }, () => 0.42 * 6 ** random.next() ** 1.25);
     const share = length / sizes.reduce((sum, size) => sum + size, 0);
     let at = 0;
     return sizes.map((size, i) => (i < count - 1 ? (at += size * share) : length));
-}
-/** Fissures right through a block, so that it falls apart when it hits the ground. */
-export function crumble(block: Stone, random: VfxRandom, largest: number): Stone[] {
-    let parts = [block];
-    for (let i = 0; i < 3; i++) {
-        parts = parts.flatMap((part) => {
-            const { volume, x, y, z } = weighStone(part);
-            if (volume < largest * random.range(0.6, 1.5)) {
-                return [part];
-            }
-            // Mostly upright and across, seldom flat.
-            const turn = random.range(0, Math.PI), lift = random.spread(0.55), nx = Math.cos(turn) * Math.cos(lift), ny = Math.sin(lift), nz = Math.sin(turn) * Math.cos(lift);
-            const reach = Math.cbrt(volume) * 0.14;
-            return splitStone(part, nx, ny, nz, nx * (x + random.spread(reach)) + ny * (y + random.spread(reach)) + nz * (z + random.spread(reach)));
-        });
-    }
-    return parts.filter((part) => weighStone(part).volume > LEAST);
 }
 /** Knocks some corners off. */
 export function knock(stone: Stone, random: VfxRandom, count = 4): Stone {

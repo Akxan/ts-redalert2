@@ -37,6 +37,7 @@ export function getLessonHints(): Record<Lesson, LessonHint> {
         [Lesson.AttackMove]: { label: "TS:HintAttackMove", parts: [command(KeyCommandType.ToggleAlliance), then, mouse(Gesture.Click)] },
     };
 }
-export function paintHint({ parts }: LessonHint, painter: HintPainter, x: number): void {
-    parts.reduce((left, paint) => paint(painter, left) + PART_GAP, x);
+/** @returns The right edge */
+export function paintHint({ parts }: LessonHint, painter: HintPainter, x: number): number {
+    return parts.reduce((left, paint) => paint(painter, left) + PART_GAP, x) - PART_GAP;
 }

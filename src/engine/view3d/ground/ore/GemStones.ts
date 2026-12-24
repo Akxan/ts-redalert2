@@ -134,6 +134,7 @@ export class GemStones {
         if (this.ore.gems === this) {
             this.ore.gems = undefined;
         }
+        this.ore.forget(this);
         this.geometry.dispose();
         this.material.dispose();
         this.loose.dispose();

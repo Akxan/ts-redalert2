@@ -5,11 +5,14 @@ import { TerrainType } from '../../type/TerrainType';
 import { coverOf } from './fall/coverOf';
 import { type FallingWall, findFallingWalls, LEVEL } from './fall/findFallingWalls';
 import { findShock } from './fall/findShock';
+import { flingStones } from './fall/flingStones';
 import type { FallDetail, Shock } from './fall/RockFall';
 import type { RockScene } from './RockScene';
 const TILE = 256;
 /** Stones that are thrown out of every cell of a slope that sinks. */
 const LUMPS = 0.9;
+/** Share of the stones that a hit throws out of a wall which it throws out of a slope. */
+const FROM_SLOPE = 0.9;
 /** World units of a wall that are a section of three cells, the usual one. */
 const SECTION = 3 * TILE;
 /** After a wall has fallen: seconds until single stones run down its slope, for how long, and how many of them per second. */
@@ -22,13 +25,14 @@ const TREMBLING = 0.9, TREMOR = 0.75;
 export class CliffFall {
     constructor(private readonly scene: RockScene) { }
     collapse(event: TerrainBreachEvent): void {
-        const { scene } = this, { ctx: { ground, signals }, blasts, fall, dust, trickle, detail } = scene, { cells, cause, center, power } = event;
+        const { scene } = this, { ctx } = scene, { ground, signals } = ctx, { blasts, fall, dust, trickle, detail } = scene, { cells, cause, center, power } = event;
         const walls = findFallingWalls(cells, ground).filter((wall) => this.isSeen(wall)), centre = { x: (center.rx + 0.5) * TILE, z: (center.ry + 0.5) * TILE };
         for (const wall of walls) {
             const { x, z, low, top, outX, outZ, length } = wall, height = (top - low) / (4 * LEVEL);
             const hitAt = Math.min(length, Math.max(0, (centre.z - z) * outX - (centre.x - x) * outZ)), at = { x: x - outZ * hitAt, y: low + (top - low) * 0.4, z: z + outX * hitAt };
             const shock = findShock({ ...event, direction: { x: -outX as -1 | 0 | 1, y: -outZ as -1 | 0 | 1 } }, at, blasts.find(at.x, at.z));
             detail && fall?.breakWall(wall, this.findCover(cells, wall), hitAt, shock, detail);
+            detail?.thrown && fall?.fling(flingStones({ x: at.x, z: at.z, low, high: top, outX, outZ, wide: Math.min(1.3 * TILE, length / 2) }, power, detail.thrown, ctx.random), detail);
             dust.collapse(wall, Math.min(1.5, height * Math.sqrt(Math.max(1, power / 1000))));
             const middle = { x: x - outZ * length / 2, z: z + outX * length / 2 }, size = Math.min(2.5, length / SECTION * height);
             scene.note('fall', middle.x, (low + top) / 2, middle.z, size);
@@ -61,6 +65,7 @@ export class CliffFall {
         }
         const at = { ...centre, y: ground.groundY(centre.x, centre.z) }, shock: Shock = findShock(event, at, blasts.find(centre.x, centre.z)), outX = -direction.x, outZ = -direction.y;
         detail && places.length && fall?.throwOut(places, { ...shock, y: shock.y - 60 }, outX, outZ, detail);
+        detail?.thrown && fall?.fling(flingStones({ x: at.x, z: at.z, low: at.y + 20, high: at.y + 60, outX, outZ, wide: TILE }, event.power, detail.thrown * FROM_SLOPE, random), detail);
         for (let i = 0; i < places.length; i += 3) {
             dust.burst(places[i], places[i + 1], places[i + 2], outX * 0.5, outZ * 0.5, 1.3, 2.4);
         }

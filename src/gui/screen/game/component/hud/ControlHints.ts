@@ -12,7 +12,7 @@ import { HintPainter } from "@/gui/screen/game/component/hud/hints/HintPainter";
 import { getLessonHints, paintHint } from "@/gui/screen/game/component/hud/hints/lessonHints";
 import { KeyCommandType } from "@/gui/screen/game/worldInteraction/keyboard/KeyCommandType";
 import { CanvasLayer } from "@/engine/gfx/pixel/CanvasLayer";
-import { drawPixelPanel, HUD_FONT } from "@/engine/gfx/pixel/PixelPainter";
+import { drawPixelPanel, fitText, HUD_FONT } from "@/engine/gfx/pixel/PixelPainter";
 import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
 interface Point {
     x: number;
@@ -45,7 +45,9 @@ enum Place {
     Back = 2,
     Next = 3
 }
+/** The least while it is open, and the most there is room for. */
 const WIDTH = 286;
+const MOST_WIDTH = 360;
 const TITLE_HEIGHT = 24;
 const ROW_HEIGHT = 26;
 /** Below the last row. */
@@ -54,7 +56,8 @@ const MOST_ROWS = 6;
 const HEIGHT = TITLE_HEIGHT + ROW_HEIGHT * MOST_ROWS + FOOT;
 const PADDING = 10;
 const HINTS_LEFT = PADDING + 22;
-const LABEL_LEFT = 178;
+/** Between the widest signs of a page and its words. */
+const LABEL_GAP = 10;
 /** Between the longest title and the arrows. */
 const TITLE_GAP = 8;
 const ARROW_WIDTH = 22;
@@ -86,7 +89,7 @@ export class ControlHints extends HudPart<ControlHintsProps> {
         const root = new UiObject(new THREE.Object3D(), new HtmlContainer());
         root.setPosition(x, bottom - HEIGHT);
         root.setZIndex(zIndex);
-        this.layer = new CanvasLayer(WIDTH, HEIGHT);
+        this.layer = new CanvasLayer(MOST_WIDTH, HEIGHT);
         this.hitArea = new HitArea();
         this.panel = new UiObject(this.layer.mesh);
         this.panel.setVisible(false);
@@ -199,13 +202,14 @@ export class ControlHints extends HudPart<ControlHintsProps> {
     private paint(): void {
         const { layer: { ctx }, height, props: { strings, keyNames } } = this, { pages, page, lessons, isOpen } = controlLessons;
         const theme = getActiveHudTheme(), top = HEIGHT - height, getKeyName = (command: string) => keyNames.get(command);
-        this.layer.clear();
         ctx.textBaseline = "middle";
         ctx.font = `500 12px ${HUD_FONT}`;
         const line = new HintPainter(ctx, top + TITLE_HEIGHT / 2 + 1, getKeyName), toggleKey = getKeyName(KeyCommandType.ToggleControlHints);
         const getColor = (place: Place): string => this.hovered === place ? theme.text : theme.textDim;
         const title = strings.get("TS:HintTitle"), capWidth = toggleKey ? line.measureCap(toggleKey) + 6 : 0;
-        const width = isOpen ? WIDTH : Math.ceil(PADDING * 2 + capWidth + line.measure(title));
+        const signs = isOpen ? this.measureSigns(line) : 0, labels = HINTS_LEFT + signs + LABEL_GAP;
+        const width = isOpen ? this.measureWidth(line, labels) : Math.ceil(PADDING * 2 + capWidth + line.measure(title));
+        this.layer.clear();
         drawPixelPanel(ctx, 0, top, width, height, theme.panel);
         this.hitArea.set(0, top, width, height);
         if (!isOpen) {
@@ -230,9 +234,17 @@ export class ControlHints extends HudPart<ControlHintsProps> {
             const row = new HintPainter(ctx, top + TITLE_HEIGHT + ROW_HEIGHT * (i + 0.5), getKeyName), isKnown = controlLessons.knows(lesson), hint = this.hints[lesson];
             row.paintBox(isKnown, PADDING);
             paintHint(hint, row, HINTS_LEFT);
-            row.write(strings.get(hint.label), LABEL_LEFT, isKnown ? theme.textDim : theme.text);
+            row.write(fitText(ctx, strings.get(hint.label), width - labels - PADDING), labels, isKnown ? theme.textDim : theme.text);
         });
         this.layer.commit();
+    }
+    /** Width of the widest signs on all pages, so that the words stay in place when a page is turned. Leaves paint behind. */
+    private measureSigns(line: HintPainter): number {
+        return Math.ceil(Math.max(...controlLessons.pages.flatMap(({ lessons }) => lessons.map((lesson) => paintHint(this.hints[lesson], line, 0)))));
+    }
+    private measureWidth(line: HintPainter, labels: number): number {
+        const words = controlLessons.pages.flatMap(({ lessons }) => lessons.map((lesson) => line.measure(this.props.strings.get(this.hints[lesson].label))));
+        return Math.min(MOST_WIDTH, Math.max(WIDTH, Math.ceil(labels + Math.max(...words) + PADDING)));
     }
     /** Two arrows with the number of the page between them. */
     private paintPages(line: HintPainter, left: number, getColor: (place: Place) => string): void {

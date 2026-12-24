@@ -77,8 +77,8 @@ Ground paintRoad(vec3 at, vec3 wall, vec4 dug, vec2 broken, int surface, float w
     // Below its beaches and meadows the hill is the same everywhere, or one would see the cells of the map.
     int layer = layerOf(surface == ${Surface.Grass} || (surface == ${Surface.Sand} && origin > 34.0) ? ${Surface.Soil} : surface, origin);
     bool isRock = layer == ${Layer.Bedrock} || layer == ${Layer.Gravel}, isSandy = layer == ${Layer.Sand} || layer == ${Layer.WetSand};
-    // Earth that has slid down has buried many of them.
-    share *= isRock ? 1.0 : 0.6;
+    // Earth that has slid down has buried some of them.
+    share *= isRock ? 1.0 : 0.9;
     // Humps in the light and hollows in the shade. The light of the view only knows the shadows of high things and of deep holes.
     float level = heightOf(ground(p));
     float around = heightOf(ground(p + vec2(21.0, 0.0))) + heightOf(ground(p - vec2(21.0, 0.0))) + heightOf(ground(p + vec2(0.0, 21.0))) + heightOf(ground(p - vec2(0.0, 21.0)));
@@ -96,9 +96,12 @@ Ground paintRoad(vec3 at, vec3 wall, vec4 dug, vec2 broken, int surface, float w
     // Splinters, each a few pixels of the painting.
     vec4 chip = dice(ivec2(floor(vec2(p.x * 0.8 + p.y * 0.6, p.y * 0.8 - p.x * 0.6) / 7.0)));
     tone += chip.w > 0.8 - 0.2 * share ? (chip.x > 0.35 ? 1.5 : -1.4) * (1.0 - smoothed) : 0.0;
-    // Clay is lighter than the soil right below the turf, and rock that has just broken is lighter than all of them.
+    // Clay is lighter than the soil right below the turf, and rock that has just broken is lighter than all of them. On its way down
+    // the earth has mixed with crushed stone, here more and there less.
     vec3 earth = isSandy ? blend(WET_SAND, tone) : blend(EARTH, tone - (layer == ${Layer.Clay} || layer == ${Layer.FrozenClay} ? 0.3 : 1.3));
-    vec3 color = isRock ? blend(ROCK, tone + 0.3) : mix(earth, blend(ROCK, tone), 0.08 + 0.14 * share);
+    // The dust of it takes the yellow out of the earth.
+    earth = mix(earth, dot(earth, vec3(0.3, 0.59, 0.11)) * vec3(1.05, 1.0, 0.92), 0.34);
+    vec3 color = isRock ? blend(ROCK, tone + 0.3) : mix(earth, blend(ROCK, tone), 0.24 + 0.2 * share + 0.4 * smoothstep(0.38, 0.62, fine * 0.7 + grains * 0.3));
     vec3 normal = wall;
     if (isRock && steep > 0.62 && share < 0.75) {
         // A sill: the layers of the hill lie on each other in it.

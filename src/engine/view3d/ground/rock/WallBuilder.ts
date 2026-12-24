@@ -27,6 +27,8 @@ const LEAST_LAYER = 3;
 const MOST_SCREE = 62;
 /** The same for the rock itself as high up as a vehicle reaches. */
 const MOST_ROCK = 60;
+/** Share of the layers of a fresh corner without their outermost block. */
+const CHIPPED = 0.36;
 /** Vertices of one row. */
 const COLUMNS = 40;
 /** One layer of a wall: places along it with their depth at its lower and its upper side. */
@@ -49,6 +51,8 @@ interface Row {
     readonly at: number[];
     readonly vertex: number[];
 }
+/** A corner that has just broken goes up in steps: of some layers a block is missing there, others stand out. Both walls know the same number. */
+const chippedAt = (chance: number): number => (chance < CHIPPED ? -14 - 110 * chance : 22 * (chance - CHIPPED));
 function createLayer(): Layer {
     const numbers = () => new Float64Array(COLUMNS);
     return { count: 0, number: 0, at: numbers(), deepLow: numbers(), deepHigh: numbers(), low: numbers(), high: numbers(), tint: numbers(), open: numbers() };
@@ -196,7 +200,7 @@ export class WallBuilder {
             const isEnd = i === 0 || i === folds, a = isEnd ? wall.x / TILE + (i ? wall.alongX : 0) : rx * 9 + i, b = isEnd ? wall.z / TILE + (i ? wall.alongZ : 0) : ry, kind = isEnd ? 0 : 1 + side;
             const x = isEnd ? 0 : (hash(a, b, 720 + kind) - 0.5) * 0.62 * wide, place = i * wide + x, broken = brokenAt(wall, place);
             // The folds run from the foot to the edge, now sharper and now flatter.
-            const fold = (hash(a, b, 725 + kind) - 0.5) * mix(38, 62, broken) * (0.75 + 0.45 * noise2(number * 0.37, a * 7 + b * 31, 730 + kind));
+            const fold = (isEnd && hasLayers ? broken * chippedAt(hash(a, b + 512 * number, 760)) : 0) + (hash(a, b, 725 + kind) - 0.5) * mix(38, 62, broken) * (0.75 + 0.45 * noise2(number * 0.37, a * 7 + b * 31, 730 + kind));
             const crackHere = hash(a, b, 735 + kind), isCrack = !isEnd && hasLayers && crackHere < 0.2 * extras && (crackHere < 0.1 || number % 5 !== 0);
             const tint = hash(a, b + 512 * number, 740 + kind), sway = isEnd ? 0 : (hash(a, b + 512 * number, 745 + kind) - 0.5) * 0.3 * wide;
             // The line between two layers belongs to both of them.

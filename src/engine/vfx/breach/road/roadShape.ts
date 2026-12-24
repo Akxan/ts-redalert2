@@ -1,3 +1,4 @@
+import type { Cut } from '@/game/breach/Cut';
 import { Loose } from '@/game/breach/GroundPlan';
 import { Coords } from '@/game/Coords';
 import type { GroundModel } from '../../core/GroundModel';
@@ -207,11 +208,13 @@ export class RoadShape {
     private fillLoose(i: number, x: number, z: number, y: number, ax: number, az: number, { cut }: LooseCell): void {
         const { sheet, ways, ground } = this;
         const upper = ways[Rim.Upper], foot = ways[Rim.Foot], beside = ways[Rim.Level], wall = ways[Rim.Wall];
-        const { coarse, stones, worn } = this.mixStages(ax, az);
+        const mixed = this.mixStages(ax, az), { worn } = mixed, verge = cut ? vergeOf(cut, ax, az) : 0;
+        // Only the way itself is cleared: beside it lies what was there before.
+        const coarse = Math.max(mixed.coarse, 0.95 * verge), stones = Math.max(mixed.stones, 0.74 * verge);
         const index = ground.indexAt(x, z), isSlope = ground.isRamp(index) ? 1 : 0.3;
         // Heaps, and pieces of rock that stand at different heights.
         const steps = BLOCKS.at(x, z) * 3.6, step = Math.floor(steps) + between(0.32, 0.68, steps - Math.floor(steps)) - 1.8;
-        let level = (HEAPS.at(x, z) - 0.5) * 34 * coarse + step * 8.5 * coarse;
+        let level = (HEAPS.at(x, z) - 0.5) * (34 + 22 * verge) * coarse + step * 8.5 * coarse;
         // Harder layers stick out of the slope as sills, and break off again and again.
         const hard = between(0.38, 0.62, HARD.at(x, z)) * isSlope, layers = (y + (FOLDS.at(x, z) - 0.5) * 80) / SILL, layer = layers - Math.floor(layers);
         level += (layer < TREAD ? 0.5 - layer / TREAD : (layer - TREAD) / (1 - TREAD) - 0.5) * 28 * hard * (0.5 + 0.5 * coarse);
@@ -338,15 +341,19 @@ export class RoadShape {
                     soot[i] = Math.max(soot[i], share * (0.45 - 0.35 * r));
                 }
                 else if (r < 1.5) {
-                    pit[i] += depth * share * 0.34 * (1 - (r - 1) / 0.5) * between(0.25, 0.75, RIMS.at(dx + x, dz + z));
+                    pit[i] += depth * share * 0.5 * (1 - (r - 1) / 0.5) * between(0.25, 0.75, RIMS.at(dx + x, dz + z));
                 }
             }
         }
     }
     /** What many holes in one place come to. */
     static limit(level: number): number {
-        return level < 0 ? -DEEPEST_PIT * (1 - Math.exp(level / DEEPEST_PIT)) : Math.min(level, 24);
+        return level < 0 ? -DEEPEST_PIT * (1 - Math.exp(level / DEEPEST_PIT)) : Math.min(level, 32);
     }
+}
+/** How far beside the way through a cut a place is, 0 on it to 1. */
+function vergeOf({ direction, column, edges }: Cut, x: number, z: number): number {
+    return between(RUT + 50, RUT + 170, Math.abs((direction.x ? z : x) - (column + edges.length / 2) * TILE));
 }
 /** From a noise, which is near its middle most of the time, to a way aside of -1 to 1, which seldom is. */
 const swing = (noise: number): number => Math.min(1, Math.max(-1, (noise - 0.5) * 2.9));

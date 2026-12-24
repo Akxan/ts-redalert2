@@ -3,7 +3,6 @@ import { BreachCause } from '@/game/breach/groundTypes';
 import { EventType } from '@/game/event/EventType';
 import type { RockDamageEvent } from '@/game/event/RockDamageEvent';
 import type { TerrainBreachEvent } from '@/game/event/TerrainBreachEvent';
-import type { QualityProfile } from '@/performance/quality/VisualQuality';
 import { TerrainType } from '../../type/TerrainType';
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from '../core/VfxContext';
 import { BoulderBreak } from './BoulderBreak';
@@ -54,9 +53,12 @@ export class BreachModule implements VfxModule {
         this.scene.rehearse();
         rubbleField.rehearse();
     }
-    onQualityChange(profile: QualityProfile): void {
-        this.scene.clear();
-        rubbleField.setQuality(profile);
+    onQualityChange(): void {
+        this.scene.changeQuality();
+        rubbleField.changeQuality();
+    }
+    onContextRestored(): void {
+        this.scene.invalidate();
     }
     dispose(): void {
         this.scene.dispose();

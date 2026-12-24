@@ -9,6 +9,8 @@ import { GRIT_FRAGMENT_SHADER, GRIT_VERTEX_SHADER } from './rubbleShader';
 const FLOATS = 7;
 /** Down to this height single stones lie on the ground, this high above it. */
 const SINGLE = -9, FLAT = 1.5;
+/** Holes that are deeper than this have blown the grit out: they show their own layers and rims, and this share of the rest of their depth is free of it. */
+const OPEN = 8, BLOWN = 0.9;
 /** Keeps the outermost corners on their own side of a wall. */
 const INSIDE = 0.01;
 /** The grit of one cell. */
@@ -43,6 +45,17 @@ export function findDelays({ cx, cz }: Grit, lies: Float32Array): Float32Array {
         return APART * (0.65 * thin + 0.35 * noise((cx * TILE + (i % row) * step) / PATCHES, (cz * TILE + Math.floor(i / row) * step) / PATCHES, 74));
     });
 }
+/** The same heights at the corners of more or fewer squares. */
+export function spreadGrit(lies: Float32Array, squares: number): Float32Array {
+    const old = Math.round(Math.sqrt(lies.length)) - 1, row = squares + 1, next = new Float32Array(row * row);
+    for (let j = 0; j <= squares; j++) {
+        for (let i = 0; i <= squares; i++) {
+            const x = i / squares * old, z = j / squares * old, left = Math.min(old - 1, Math.floor(x)), back = Math.min(old - 1, Math.floor(z)), fx = x - left, fz = z - back, at = back * (old + 1) + left;
+            next[j * row + i] = (lies[at] * (1 - fx) + lies[at + 1] * fx) * (1 - fz) + (lies[at + old + 1] * (1 - fx) + lies[at + old + 2] * fx) * fz;
+        }
+    }
+    return next;
+}
 /** The gravel on a piece of the map: a skin over the ground that dips into it where the last stones lie. */
 export class GritPatch {
     readonly mesh: THREE.Mesh;
@@ -51,14 +64,15 @@ export class GritPatch {
     readonly old = { value: 0 };
     private readonly material: SolidMaterial;
     private cells: readonly Grit[] = [];
+    /** Along the side of a cell. */
+    private squares = 0;
     private values = new Float32Array(0);
     private buffer?: THREE.InterleavedBuffer;
     /**
      * @param view What all shaders of the 3D view share
-     * @param squares Along the side of a cell
      * @param detail How finely it is painted, 0..2
      */
-    constructor(private readonly ground: GroundModel, private readonly light: LightGrid, view: Record<string, THREE.IUniform>, private readonly squares: number, detail: number) {
+    constructor(private readonly ground: GroundModel, private readonly light: LightGrid, view: Record<string, THREE.IUniform>, detail: number) {
         const { uPixel3, uNearer } = view;
         this.material = new SolidMaterial({
             vertex: GRIT_VERTEX_SHADER, fragment: GRIT_FRAGMENT_SHADER, uniforms: { uPixel3, uNearer, ...rockMap.uniforms, uCover: this.cover, uOld: this.old }, defines: { DETAIL: detail },
@@ -67,10 +81,18 @@ export class GritPatch {
         this.mesh = createSolidMesh(new THREE.BufferGeometry(), this.material, false);
         this.mesh.visible = false;
     }
-    /** Takes over the grit of these cells. */
-    build(cells: readonly Grit[]): void {
-        const { squares, mesh } = this, row = squares + 1, corners = row * row;
+    /** @param detail How finely it is painted, 0..2 */
+    setGrain(detail: number): void {
+        this.material.define('DETAIL', detail);
+    }
+    /**
+     * Takes over the grit of these cells.
+     * @param squares Of them along the side of a cell
+     */
+    build(cells: readonly Grit[], squares: number): void {
+        const { mesh } = this, row = squares + 1, corners = row * row;
         this.cells = cells;
+        this.squares = squares;
         this.values = new Float32Array(cells.length * corners * FLOATS);
         const buffer = this.buffer = new THREE.InterleavedBuffer(this.values, FLOATS), geometry = skipMeasuring(new THREE.BufferGeometry());
         buffer.setUsage(THREE.DynamicDrawUsage);
@@ -117,9 +139,11 @@ export class GritPatch {
         const tint = this.light.tintAt((cx + 0.5) * TILE, (cz + 0.5) * TILE);
         for (let j = 0; j <= squares; j++) {
             for (let i = 0; i <= squares; i++) {
-                const corner = j * row + i, at = first + corner * FLOATS, x = cx * TILE + i * step, z = cz * TILE + j * step, lie = gritNow(grit, corner);
+                const corner = j * row + i, at = first + corner * FLOATS, x = cx * TILE + i * step, z = cz * TILE + j * step;
+                const ownX = i < squares ? x : x - INSIDE, ownZ = j < squares ? z : z - INSIDE;
+                const lie = gritNow(grit, corner) - BLOWN * Math.max(0, -OPEN - (ground.relief?.(ownX, ownZ) ?? 0));
                 values[at] = x;
-                values[at + 1] = ground.groundY(i < squares ? x : x - INSIDE, j < squares ? z : z - INSIDE) + (lie > SINGLE ? Math.max(FLAT, lie) : lie);
+                values[at + 1] = ground.groundY(ownX, ownZ) + (lie > SINGLE ? Math.max(FLAT, lie) : lie);
                 values[at + 2] = z;
                 values[at + 3] = lie;
                 values[at + 6] = tint;

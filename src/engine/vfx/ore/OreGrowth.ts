@@ -22,6 +22,8 @@ const CRACK_LIFE = [9, 15] as const;
 const QUIET = [1.6, 3.4] as const;
 /** New ore comes slowly out of the ground: earth breaks open above it and crumbles off. */
 export class OreGrowth {
+    /** False where the player sees only shroud: he does not hear either what grows there. The match sets it. */
+    isRevealed: (x: number, z: number) => boolean = () => true;
     /** How rich the cells were when they were looked at last. */
     private readonly known = new Map<number, number>();
     private readonly lump: ParticleType;
@@ -58,7 +60,7 @@ export class OreGrowth {
         for (const { rx, ry } of field.takeChanges(this)) {
             const x = (rx + 0.5) * TILE, z = (ry + 0.5) * TILE, key = rx * 4096 + ry, rich = field.richnessAt(x, z), before = known.get(key) ?? 0;
             known.set(key, rich);
-            if (isShown && rich > before + RISE && view.contains(x, ground.groundY(x, z), z, MARGIN)) {
+            if (isShown && rich > before + RISE && view.contains(x, ground.groundY(x, z), z, MARGIN) && this.isRevealed(x, z)) {
                 this.push(x, z);
             }
         }

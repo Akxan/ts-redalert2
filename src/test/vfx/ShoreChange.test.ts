@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { TerrainType } from '@/engine/type/TerrainType';
+import { Surface } from '@/engine/vfx/core/GroundModel';
+import { Coast } from '@/engine/vfx/terrain/water/Coast';
 import { changeShore, createShoreField, SHORE_SAMPLES, type ShoreField, type ShoreSource } from '@/engine/vfx/terrain/water/ShoreField';
 
 const SIZE = 60;
@@ -47,5 +50,18 @@ describe('rock that falls into the water', () => {
             return x >= left && x < left + columns && y >= top && y < top + rows;
         };
         field.distance.forEach((value, i) => isInside(i, field) || expect(value).toBe(before[i]));
+    });
+
+    test('has no straight bank of its own: the water comes in between its stones, but never as far as the middle of a cell', () => {
+        const size = 24, tongue = new Set(Array.from({ length: 48 }, (_, i) => 8 + (i % 6) + (6 + Math.floor(i / 6)) * size)), all = Array.from({ length: size * size }, (_, i) => i);
+        const ground = { width: size, height: size, contains: () => true, looseOf: (index: number) => Number(tongue.has(index)), surfaceOf: () => Surface.Soil } as any;
+        const coast = new Coast(ground, all.map((i) => ({ rx: i % size, ry: Math.floor(i / size), terrainType: tongue.has(i) || i < 6 * size ? TerrainType.Dirt : TerrainType.Water })), { numbers: new Uint8Array(size * size * 2) } as any);
+        const left = Array.from({ length: 28 }, (_, i) => [0, 1, 2, 3].map((column) => coast.waterAt(8 + (6 + (i >> 2)) * size, column, i & 3)));
+        expect(left.every(([, , third, last]) => third === 0 && last === 0)).toBe(true);
+        const ways = left.map(([first, second]) => first + second);
+        expect(Math.max(...ways) - Math.min(...ways)).toBeGreaterThan(0.6);
+        // On the side of the land, and inside of the rubble, all stays dry.
+        expect(coast.waterAt(10 + 8 * size, 0, 0)).toBe(0);
+        expect(coast.waterAt(10 + 6 * size, 1, 0)).toBe(0);
     });
 });

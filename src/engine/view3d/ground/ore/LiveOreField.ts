@@ -28,6 +28,8 @@ const EVENS_OUT = 0.6;
 const WORN_MORE = 0.7;
 /** Where all of it ends for sure. */
 const ENDS = 0.12;
+/** The trodden earth ends up to this much earlier here and there, or its outline would be the straight side of a row of cells. The noise of that lies askew to them. */
+const NIBBLED = 0.62, NIBBLE = { size: 8200, x: 0.829, z: 0.559, from: 0.25, to: 0.75 } as const;
 /** Seconds until the neighbours of an emptied cell notice that nothing is there any more. */
 const FORGOTTEN = 6;
 /** That is too slow to be painted anew each time: steps in which it shows. */
@@ -159,6 +161,9 @@ export class LiveOreField implements OreField {
     bareAt(x: number, z: number): number {
         return Math.max(0, (this.read(x / PLACE - 0.5, z / PLACE - 0.5, EARTH) - WORN) / (1 - WORN));
     }
+    wornAt(x: number, z: number): number {
+        return Math.min(1, this.read(x / PLACE - 0.5, z / PLACE - 0.5, EARTH) / WORN);
+    }
     /** How much lies on a place, without fray and lodes: what a stone compares with its need. */
     liesAt(x: number, z: number, kind = OreKind.Gold): number {
         return this.read(x / PLACE - 0.5, z / PLACE - 0.5, GOLD + kind);
@@ -198,6 +203,14 @@ export class LiveOreField implements OreField {
         const cells = Array.from(changes, (index) => ({ rx: index % width, ry: Math.floor(index / width) }));
         changes.clear();
         return cells;
+    }
+    /** Whoever does not come back has to say so, or its changes would be collected until the match ends. */
+    forget(reader: object): void {
+        this.readers.delete(reader);
+    }
+    /** The cells around the ore of the beginning that are worn, further out than anything ever changes. */
+    listWorn(): OreCell[] {
+        return Array.from(this.apron?.cells ?? [], (index) => ({ rx: index % this.width, ry: Math.floor(index / this.width) }));
     }
     /** Whether a cell itself has ore, or had it a moment ago, and not only what reaches over from beside it. */
     isHome(rx: number, ry: number): boolean {
@@ -487,7 +500,9 @@ export class LiveOreField implements OreField {
             const ends = smoothstep(0, ENDS, all), inside = smoothstep(last - fades, last + fades, all) * ends / all;
             gold *= inside;
             gems *= inside;
-            worn = Math.sqrt(smoothstep(last - fades - WORN_MORE * (1 - bay), last + fades, all) * ends) * WORN;
+            const { size, x: right, z: down } = NIBBLE;
+            const nibbled = all < 1 ? smoothstep(0, ENDS + NIBBLED * smoothstep(NIBBLE.from, NIBBLE.to, noiseAt(x * right + z * down, z * right - x * down, size, 2)), all) : 1;
+            worn = Math.sqrt(smoothstep(last - fades - WORN_MORE * (1 - bay), last + fades, all) * nibbled) * WORN;
         }
         found[0] = toByte(gold);
         found[1] = toByte(gems);

@@ -201,9 +201,6 @@ export class RockDust {
         }
         this.unveil(dt);
     }
-    clear(): void {
-        this.waves.length = this.palls.length = this.veils.length = 0;
-    }
     private cloud(type: ParticleType, x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, row: number, lifeScale = 1): void {
         const { random, particles } = this.ctx, parts = this.isClassic && size > FINE ? Math.min(MOST_PARTS, Math.ceil(Math.pow(size / FINE, 1.5))) : 1;
         if (parts === 1) {

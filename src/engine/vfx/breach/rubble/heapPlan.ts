@@ -2,7 +2,7 @@ import { hash } from '@/engine/view3d/things/hash';
 import { type Cut, fromFrame } from '@/game/breach/Cut';
 import { Loose } from '@/game/breach/GroundPlan';
 import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
-import { type Bedding, HeapField, type HeapSite, TILE } from './HeapField';
+import { type Bedding, clearanceAt, HeapField, type HeapSite, TILE } from './HeapField';
 import type { Lost } from './HeapWorld';
 import { combine, type Extent, leanWith, measure, type Turn, turnAround } from './pose';
 import { getStoneShapes, listShapes, StoneSort } from './stoneShapes';
@@ -28,7 +28,11 @@ export interface Stone {
     /** The stone that it has come to rest on, and by how much that lifts it. */
     readonly on?: number;
     readonly rise?: number;
+    /** The highest rank of those below it that are too small to be shown in any case. */
+    readonly held?: number;
 }
+/** Longest half in world units from which on a stone is always shown, however many others there are. */
+export const ALWAYS_SHOWN = 38;
 /** What one of the four sizes of stones is looked for with. */
 interface Search {
     /** Places per cell. */
@@ -41,11 +45,13 @@ const BIG: Search = { places: 3, first: 0 }, MIDDLE: Search = { places: 3, first
 const PILED: Search = { places: 4, first: 15 };
 const SOD_NUMBER = 20, NUMBERS = 32;
 /** Share of the free cells that have such a pile, and where it lies in the cell: no soldier ever stands in this quarter. */
-const PILES: Partial<Record<Bedding, number>> = { [Loose.Rubble]: 0.86, [Loose.Gravel]: 0.45 }, PILE_AT = 0.2, PILE_WIDTH = 0.31;
+const PILES: Partial<Record<Bedding, number>> = { [Loose.Rubble]: 0.72, [Loose.Gravel]: 0.5, [Loose.Cleared]: 0.34 }, PILE_AT = 0.2, PILE_WIDTH = 0.31;
 /** World units from a wall to the blocks that have piled up below it. */
 const PILED_AT_WALL = [16, 100] as const;
 /** How high a stone may lie on top of others, as a share of the room for a single one. */
 const ON_TOP = 1.35, ON_PILE = 1.6;
+/** Longest halves in world units of what lies on and beside the largest stone of a pile. */
+const LEANING_SIZE = [15, 70] as const;
 /** Longest halves in world units: 1.5 to 3 metres, 0.9 to 1.6, 0.4 to 0.9, and handfuls of pebbles. */
 const BIG_SIZE = [38, 78] as const, MIDDLE_SIZE = [22, 40] as const, SMALL_SIZE = [10, 23] as const, LOOSE_SIZE = [26, 50] as const, SOD_SIZE = [30, 54] as const;
 /** Where there is less room than this only slabs lie, flat. */
@@ -228,10 +234,10 @@ export class HeapPlan {
             const angle = draw(1) * FULL, away = PILE_WIDTH * Math.sqrt(draw(2)) * (i ? 1 : 0.3), side = draw(1) * 1.9 - 0.95, out = between(PILED_AT_WALL, draw(2));
             const x = wall ? wall.x + wall.alongX * side + wall.outX * out : (cx + PILE_AT + Math.cos(angle) * away) * TILE;
             const z = wall ? wall.z + wall.alongZ * side + wall.outZ * out : (cz + PILE_AT + Math.sin(angle) * away) * TILE;
-            // The largest one is the foot of the pile.
-            const size = between(BIG_SIZE, i ? draw(5) * 0.75 : 0.5 + 0.5 * draw(5)), sort = draw(8) < 0.3 ? StoneSort.Slab : StoneSort.Block;
+            // The largest one is the foot of the pile. What lies on it and against it is seldom half as large, or it looks as if somebody had stacked it.
+            const size = i ? between(LEANING_SIZE, draw(5) ** 1.5) : between(BIG_SIZE, 0.3 + 0.7 * draw(5)), sort = draw(8) < 0.3 ? StoneSort.Slab : StoneSort.Block;
             const stone = this.lay(numberOf(cx, cz, PILED.first + i), pick(sort, draw(9)), x, z, size, field.roomAt(x, z), draw);
-            if (stone && stone.size > 24) {
+            if (stone && stone.size > 13) {
                 stones.push(stone);
             }
         }
@@ -347,7 +353,7 @@ export class HeapPlan {
         measure(form, turn, extent);
         const height = extent.high - extent.low, least = more.sunk ?? between(SUNK, draw(15));
         // First it sinks deeper, then it has to be a smaller one.
-        const most = Math.min(room, this.field.clearanceAt(x, z, extent.reach * Math.min(size, room / (height * (1 - DEEPEST))) * 0.85));
+        const most = Math.min(room, clearanceAt(x, z, extent.reach * Math.min(size, room / (height * (1 - DEEPEST))) * 0.85));
         const fitting = Math.min(size, most / (height * (1 - DEEPEST)));
         if (fitting < size * 0.42 || fitting < 6) {
             return undefined;
@@ -361,7 +367,7 @@ export class HeapPlan {
     private rest(stone: Stone, below: Stone, rise: number): Stone {
         const wayX = stone.x - below.x, wayZ = stone.z - below.z, way = Math.hypot(wayX, wayZ) || 1, lean = Math.min(0.5, 0.75 * way / below.reach);
         const turn = combine(turnAround(wayZ / way, 0, -wayX / way, lean), stone.turn);
-        return { ...stone, turn, lift: stone.lift + rise, top: stone.top + rise, rank: Math.max(stone.rank, leastRankOn(stone.sort, below)), on: below.id, rise };
+        return { ...stone, turn, lift: stone.lift + rise, top: stone.top + rise, rank: Math.max(stone.rank, leastRankOn(stone.sort, below)), on: below.id, rise, held: Math.max(below.held ?? 0, below.size < ALWAYS_SHOWN ? below.rank : 0) };
     }
     /**
      * Finds the place of a smaller stone among larger ones: on top of one of them, or at its foot where it has rolled down.

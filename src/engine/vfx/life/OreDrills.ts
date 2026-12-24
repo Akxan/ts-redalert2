@@ -87,7 +87,7 @@ export class OreDrills {
                 continue;
             }
             this.follow(drill);
-            if (dt > 0 && ctx.view.contains(drill.x, ctx.ground.groundY(drill.x, drill.z), drill.z, MARGIN)) {
+            if (dt > 0 && ctx.view.contains(drill.x, ctx.ground.groundY(drill.x, drill.z), drill.z, MARGIN) && this.world!.isRevealed(drill.x, drill.z)) {
                 this.work(drill, dt);
             }
             drill.spits -= dt;

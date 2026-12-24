@@ -1,4 +1,4 @@
-import type { VfxContext, VfxFrame, VfxModule } from "../core/VfxContext";
+import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { OreAir } from "./OreAir";
 import { OreBlasts } from "./OreBlasts";
 import { OreGrowth } from "./OreGrowth";
@@ -15,6 +15,9 @@ export class OreModule implements VfxModule {
         this.blasts = new OreBlasts(ctx, this.ore);
         this.growth = new OreGrowth(ctx, this.ore);
         this.air = new OreAir(ctx, this.ore);
+    }
+    connect(world: VfxWorld): void {
+        this.growth.isRevealed = world.isRevealed;
     }
     update({ dt }: VfxFrame): void {
         if (!dt) {

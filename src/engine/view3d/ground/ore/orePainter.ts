@@ -39,7 +39,7 @@ Ore oreAt(vec2 p, vec4 lot) {
 /** How little grass is left: short and thin where the dust begins, tufts between the first stones, nothing where the ore lies close. */
 float wornBy(vec2 p, Ore ore) {
     float ragged = noiseAt(p + 57.0, 2300.0).g * 0.5 + ore.fine.g * 0.3 + landFine.a * 0.2 - 0.5;
-    float worn = 0.48 * smoothstep(0.0, 0.16, ore.worn) + 0.14 * smoothstep(0.1, 1.0, ore.worn) + 0.36 * ragged * smoothstep(0.0, 0.3, ore.worn)
+    float worn = 0.48 * smoothstep(0.0, 0.4, ore.worn) + 0.14 * smoothstep(0.1, 1.0, ore.worn) + 0.36 * ragged * smoothstep(0.0, 0.3, ore.worn)
         + 0.36 * smoothstep(0.1, 0.5, ore.rich);
     return max(worn, smoothstep(0.1, 0.6, ore.bare + 0.3 * ragged));
 }
@@ -140,10 +140,12 @@ void paintOre(vec2 p, Ore ore, float wet, int kind, inout Ground base) {
 #endif
     float tone = 3.1 + 1.5 * ore.rich * (ore.lode - 0.25) + clods * (0.7 + 0.5 * ore.rich) + (landFine.g - 0.5) * 1.1 + grain * 0.8 - 1.3 * wet - 0.85 * rolled;
     vec3 earth = isGems ? gemRock(p, ore.rich, fine, clods, grain, wet) : blend(ORE_EARTH, tone);
-    // Rust is not spread evenly: in between lies ordinary earth, and yellow clay.
-    earth = isGems ? earth : mix(earth, blend(EARTH, tone + 0.3), 0.75 * smoothstep(0.45, 0.85, lumps.g * 0.6 + landFine.r * 0.4));
+    // Rust is not spread evenly: in between lies ordinary earth, and yellow clay. Beyond the last stones there is hardly any.
+    earth = isGems ? earth : mix(earth, blend(EARTH, tone + 0.3), max(0.75 * smoothstep(0.45, 0.85, lumps.g * 0.6 + landFine.r * 0.4), 0.8 - 0.8 * smoothstep(0.0, 0.24, ore.rich)));
+    // Trodden earth between the blades is greyer than rust, or it would look like red spots in the green.
+    earth *= isGems ? vec3(1.0) : mix(vec3(0.92, 1.0, 1.05), vec3(1.0), smoothstep(0.0, 0.24, ore.rich));
     // In the desert it is sand that the metal has coloured.
-    earth = kind == ${Surface.Sand} ? mix(earth, blend(SAND, tone + 0.2) * vec3(1.0, 0.9, 0.76), 0.75 - 0.5 * ore.rich) : earth;
+    earth = kind == ${Surface.Sand} ? mix(earth, blend(SAND, tone + 0.2) * vec3(1.0, 0.9, 0.76), 0.72 - 0.6 * ore.rich) : earth;
 #if DETAIL > 1
     // Thin seams of metal with dark lips, broken off again and again.
     float seam = abs(noiseAt(p + lumps.rg * 60.0, 2300.0).r - 0.5);

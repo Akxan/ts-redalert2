@@ -28,8 +28,8 @@ out vec3 vNormal;
 out float vRim;
 flat out vec3 vFace;
 flat out uvec3 vKind;
-/** Soot and dust, 0..1, and 1 for a stone that is no part of a larger block any more. */
-flat out vec3 vDirt;
+/** Soot and dust, 0..1, 1 for a stone that is no part of a larger block any more, and the snow that has fallen on it since it lies there. */
+flat out vec4 vDirt;
 vec3 turned(vec4 q, vec3 v) {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
@@ -43,7 +43,7 @@ void main() {
     vNormal = turned(turn, aFace);
     vKind = uvec3(aStone.z, aStone.w, (aStone.w & 1u) == 1u ? uint(number % 255 + 1) : 0u);
     float dirt = floor(move.w);
-    vDirt = vec3(mod(dirt, 128.0) / 127.0, fract(move.w), step(127.5, dirt));
+    vDirt = vec4(mod(dirt, 128.0) / 127.0, fract(move.w), step(127.5, mod(dirt, 256.0)), floor(dirt / 256.0) / 63.0);
     // One that is not there has no turn at all.
     gl_Position = dot(turn, turn) < 0.5 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(turned(turn, aPlace.xyz) + move.xyz, 1.0);
 }`;
@@ -53,7 +53,7 @@ in vec3 vNormal;
 in float vRim;
 flat in vec3 vFace;
 flat in uvec3 vKind;
-flat in vec3 vDirt;
+flat in vec4 vDirt;
 /** Snow, wetness, rain, snowfall. */
 uniform vec4 uClimate;
 /** World units per pixel. */
@@ -97,6 +97,21 @@ vec3 insideOf(float tone, float bright) {
 vec3 rockOf(int sort, float tone) {
     return sort == ${RockSort.Sandstone} ? ink(SANDSTONE, tone + 0.3) : sort == ${RockSort.Redstone} ? ink(REDSTONE, tone + 0.2) : ink(ROCK, tone);
 }
+/** Rock splits into flat facets that meet in straight creases. xyz: which way one leans, w: a number of its own. */
+vec4 facetAt(vec2 p, float kind) {
+    vec2 cell = floor(p - 0.5), found = cell;
+    float nearest = 9.0;
+    for (int i = 0; i < 4; i++) {
+        vec2 at = cell + vec2(float(i % 2), float(i / 2)), way = p - at - 0.5 - 0.62 * (vec2(chance(vec3(at, kind)), chance(vec3(at, kind + 4.0))) - 0.5);
+        // Corners instead of bubbles.
+        float far = max(abs(way.x + 0.4 * way.y), abs(way.y - 0.3 * way.x)) + 0.4 * min(abs(way.x), abs(way.y));
+        if (far < nearest) {
+            nearest = far;
+            found = at;
+        }
+    }
+    return vec4(chance(vec3(found, kind + 1.0)) - 0.5, chance(vec3(found, kind + 2.0)) - 0.5, chance(vec3(found, kind + 3.0)) - 0.5, chance(vec3(found, kind + 5.0)));
+}
 void main() {
 #ifndef SHADOW
     vec3 p = vRock.xyz;
@@ -106,15 +121,19 @@ void main() {
     // The same layers that the wall shows.
     float high = (p.y + (broad - 0.5) * 60.0) / 26.0, layer = floor(high), within = high - layer, band = chance(vec3(layer, 3.0, 7.0));
     vec3 color, normal = normalize(vNormal);
-    float gloss = 0.35 * uClimate.y, snow = 0.0;
+    float gloss = 0.5 * uClimate.y, snow = 0.0;
     if (coat == ${Coat.Fresh}) {
-        // Harder and softer layers of uneven height, and joints across them that end at the next one. None of them runs all the way through.
-        float torn = lumps(vec3(p.x / 34.0, layer, p.z / 34.0)), row = (abs(vFace.x) > abs(vFace.z) ? p.z : p.x) / 52.0 + 5.0 * band + 0.5 * (broad - 0.5), piece = floor(row), side = row - piece;
-        float facet = chance(vec3(piece, layer, 11.0));
-        float seam = smoothstep(0.13, 0.0, min(within, 1.0 - within)) * smoothstep(0.52, 0.66, torn) + smoothstep(0.06, 0.0, min(side, 1.0 - side)) * step(0.45, facet) * (0.4 + torn);
-        float tone = 4.1 + ((band - 0.5) * 1.2 + (facet - 0.5) * 1.1) * upright + (own - 0.5) * 1.3 + (fine - 0.5) * 1.7 + (grain - 0.5) * 1.3 * close - 1.5 * min(1.0, seam) * upright;
-        // Its edges are knocked off and lighter here and there. In a block that still holds together they are fissures.
-        tone += mix(-1.6 * smoothstep(3.0, 1.0, vRim), 1.2 * smoothstep(4.0, 0.8, vRim) * smoothstep(0.35, 0.6, fine + 0.3 * (own - 0.5)), vDirt.z);
+        // Seen on its most open side. Facets are longer along the layers, and small ones lie within the large ones.
+        vec2 flatly = abs(vFace.y) > 0.65 ? p.xz : vec2((abs(vFace.x) > abs(vFace.z) ? p.z : p.x) + 0.3 * p.y, p.y * 1.45);
+        flatly += (vec2(fine, broad) - 0.5) * 16.0;
+        vec4 facet = facetAt(flatly / 61.0 + own * 17.0, 1.0), flake = facetAt(flatly / 23.0 + own * 29.0, 11.0);
+        float few = step(0.45, flake.w);
+        normal = normalize(normal + facet.xyz * 0.75 + flake.xyz * 0.6 * few * close);
+        // Some of the layers are softer and have crumbled along a part of their seam.
+        float seam = smoothstep(0.1, 0.02, min(within, 1.0 - within)) * smoothstep(0.55, 0.75, lumps(vec3(p.x / 41.0, layer * 3.0, p.z / 41.0))) * step(0.5, band);
+        float tone = 4.5 + (band - 0.5) * 1.1 * upright + (facet.w - 0.5) * 0.9 + (flake.w - 0.6) * 0.9 * few * close + (own - 0.5) * 1.1 + (fine - 0.5) * 0.5 + (grain - 0.5) * 1.2 * close - 1.4 * seam * upright;
+        // Its edges have splintered and are lighter here and there.
+        tone += 0.9 * smoothstep(2.6, 0.6, vRim) * smoothstep(0.5, 0.75, lumps(p / 15.0 + 3.0)) * vDirt.z;
         color = sort == ${RockSort.Cliff} ? insideOf(tone, 0.62 + 0.38 * own) : rockOf(sort, tone + 0.3);
         // Water has run through some of the joints for ages.
         color = mix(color, ink(EARTH, tone + 0.6), 0.4 * smoothstep(0.62, 0.8, lumps(p / 88.0 + 17.0)));
@@ -134,29 +153,41 @@ void main() {
             normal = normalize(normal + cross(normal, vec3(0.0, 1.0, 0.0)) * (shade - 0.5) * 0.9);
         }
         color = rockOf(sort, tone);
-        color = moss > 0.78 && (sort == ${RockSort.Cliff} || sort == ${RockSort.Greystone}) ? ink(MOSS, 2.4 + (grain - 0.5) * 2.6 + 0.8 * shade) : color;
+        color = moss + (grain - 0.5) * 0.3 > 0.82 && (sort == ${RockSort.Cliff} || sort == ${RockSort.Greystone}) ? ink(MOSS, 2.4 + (grain - 0.5) * 2.6 + 0.8 * shade) : color;
     }
     else {
-        float tone = 3.6 + (broad - 0.5) * 2.2 + (fine - 0.5) * 1.8 + (grain - 0.5) * 2.4 * close;
-        color = coat == ${Coat.Meadow} ? mix(ink(SHADE, tone + 1.3), ink(MEADOW, tone + 1.1), smoothstep(0.2, 0.55, lumps(p / 420.0 + 3.0)))
-            : coat == ${Coat.Snow} ? ink(SNOW, tone + 2.4) : coat == ${Coat.Sand} ? ink(SAND, tone + 0.8) : coat == ${Coat.Paving} ? ink(PAVING, tone) : ink(EARTH, tone);
-        // Where it was torn, the earth shows.
-        color = mix(color, ink(EARTH, 2.2 + grain), (1.0 - smoothstep(1.0, 5.0 + 6.0 * fine, vRim)) * 0.85 * vDirt.z);
+        // Blades stand in tufts, and what has come down with the rock is bruised and full of dust.
+        float tuft = lumps(vec3(p.x / 5.0, p.y / 9.0, p.z / 13.0)), tone = 3.0 + (broad - 0.5) * 2.0 + (fine - 0.5) * 2.4 + (tuft - 0.5) * 3.2 * close;
+        color = coat == ${Coat.Meadow} ? mix(ink(SHADE, tone + 0.9), ink(MEADOW, tone + 0.2), smoothstep(0.35, 0.75, lumps(p / 130.0 + 3.0)))
+            : coat == ${Coat.Sand} ? ink(SAND, tone + 1.4) : coat == ${Coat.Paving} ? ink(PAVING, tone + 0.6) : ink(EARTH, tone);
+        // Where it was torn, the earth shows: along its edge in lobes, and in rags within.
+        float torn = max(1.0 - smoothstep(2.0, 5.0 + 34.0 * fine * fine, vRim), coat == ${Coat.Paving} ? 0.0 : smoothstep(0.56, 0.66, lumps(p / 44.0 + 9.0) + (grain - 0.5) * 0.25));
+        color = mix(color, ink(EARTH, 1.8 + 2.2 * grain), torn * 0.92 * vDirt.z);
+        if (coat == ${Coat.Snow}) {
+            // The fall has shaken most of it off. A crust with a sharp edge is left where the side does not hang over, and thin remains on frozen earth.
+            float crust = lumps(p / 40.0 + 21.0) * 0.8 + fine * 0.35 + clamp(normal.y, -0.6, 0.9) * 0.55 - 0.72 - 0.25 * torn;
+            color = mix(ink(EARTH, 2.4 + 1.6 * grain + 0.8 * fine), ink(SNOW, 3.4 + 2.6 * grain), 0.35 * smoothstep(-0.3, 0.0, crust));
+            color = mix(color, ink(SNOW, 5.4 + (fine - 0.5) * 1.4 + 0.6 * grain), smoothstep(0.0, 0.03, crust));
+        }
         snow = uClimate.x;
     }
-    // Earth with its roots lies on the rock.
-    float soil = coat > ${Coat.Fresh} ? 0.0 : smoothstep(3.0, -3.0, vRock.w - ${SOIL.toFixed(1)} * (0.45 + 1.3 * fine));
-    color = mix(color, ink(EARTH, 1.7 + 2.4 * grain), soil);
+    // Earth with its roots lies on the rock, reaches down into it in pockets and ends in crumbs.
+    float soil = coat > ${Coat.Fresh} ? 0.0 : smoothstep(2.5, -2.5, vRock.w - ${SOIL.toFixed(1)} * (0.15 + 3.4 * broad * fine + 1.1 * (grain - 0.4) * close));
+    color = mix(color, ink(EARTH, 1.5 + 2.0 * grain + 1.6 * fine), soil);
     // Broken sides are never flat.
     vec3 bent = p / 52.0;
-    normal = normalize(normal + (vec3(lumps(bent + 31.0), lumps(bent + 57.0), lumps(bent + 83.0)) - 0.5) * (coat > ${Coat.Fresh} ? 0.3 : 0.62));
+    normal = normalize(normal + (vec3(lumps(bent + 31.0), lumps(bent + 57.0), lumps(bent + 83.0)) - 0.5) * (coat > ${Coat.Fresh} ? 0.3 : 0.22));
     if (close > 0.0) {
         vec3 q = p / 11.0;
-        normal = normalize(normal + (vec3(lumps(q + 31.0), lumps(q + 57.0), lumps(q + 83.0)) - 0.5) * 0.75 * close);
+        normal = normalize(normal + (vec3(lumps(q + 31.0), lumps(q + 57.0), lumps(q + 83.0)) - 0.5) * (coat == ${Coat.Fresh} ? 0.3 : 0.75) * close);
     }
-    color *= 1.0 - 0.28 * uClimate.y;
+    // As dark as the stones that stay, which lie between them.
+    color *= mix(vec3(1.0), vec3(0.62, 0.65, 0.72), uClimate.y);
     color = mix(color, vec3(0.72, 0.66, 0.56), vDirt.y * (0.25 + 0.45 * clamp(normal.y, 0.0, 1.0)) * (0.6 + 0.8 * fine) * (1.0 - 0.8 * uClimate.y));
-    color = mix(color, vec3(0.93, 0.95, 0.99), snow * smoothstep(0.35, 0.6, normal.y));
+    snow = max(snow, vDirt.w);
+    // It lies on what is level first, in patches with a clear edge, as it does on all other stones.
+    float lying = snow * 1.25 - 0.1 - (1.0 - clamp((normal.y - 0.2) * 1.6, 0.0, 1.0)) * 0.95 - broad * 0.3 - fine * 0.2 - grain * 0.12;
+    color = mix(color, ink(SNOW, 5.6 + (fine - 0.5) * 1.2), snow > 0.0 ? smoothstep(0.0, 0.08, lying) : 0.0);
     color *= 1.0 - 0.8 * vDirt.x * (0.6 + 0.6 * fine);
     writeSurface(color, normal, gloss, 0.0, int(vKind.z));
 #endif

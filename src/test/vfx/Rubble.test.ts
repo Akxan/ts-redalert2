@@ -258,6 +258,17 @@ describe('RubbleField', () => {
         wait(0.2);
         expect(shown()).toBeGreaterThan(seen[7] * 0.5);
     });
+    test('gravel is as clean and as dry as the weather has left it from its first picture on', () => {
+        breakIt();
+        for (let i = 0; i < 40; i++) {
+            const seen = new Set([...inside().pieces.values()].filter(({ patch }: any) => patch));
+            wait(FRAME);
+            for (const piece of inside().pieces.values()) {
+                piece.patch && !seen.has(piece) && expect(piece.patch.cover.value.toArray()).toEqual([0, 0, 0, 0]);
+            }
+        }
+        expect([...inside().pieces.values()].some(({ patch }: any) => patch)).toBe(true);
+    });
     test('what is still the same after another hit stays where it is', () => {
         breakIt();
         wait(6);
@@ -280,6 +291,18 @@ describe('RubbleField', () => {
         expect(near()).toBeLessThan(before);
         stones().forEach(({ y, lift, x, z }) => expect(y - lift).toBeCloseTo(cliff.ground.groundY(x, z), 3));
     });
+    test('a hundred shells in one place heap up a rim, not towers', () => {
+        breakIt();
+        wait(6);
+        const grit = () => [...inside().heaps.values()].map(({ lies }: any) => [...lies] as number[]), before = grit();
+        for (let hit = 0; hit < 100; hit++) {
+            blast.emit({ x: 20.5 * TILE + (hit * 37) % 40 - 20, z: 18.5 * TILE + (hit * 53) % 40 - 20, y: 0, power: 1.5 });
+            wait(0.2);
+        }
+        const grown = grit().flatMap((lies, heap) => lies.filter((lie, i) => lie > (before[heap]?.[i] ?? 0) + 0.01));
+        expect(grown.length).toBeGreaterThan(20);
+        expect(Math.max(...grown)).toBeLessThan(18);
+    });
     test('a tank crushes the small ones and pushes the large ones out of its way', () => {
         breakIt();
         wait(6);
@@ -296,6 +319,32 @@ describe('RubbleField', () => {
         expect(stones().length).toBeLessThan(count);
         expect(stones().length).toBeGreaterThan(count * 0.7);
         // Everybody is in the list of the cell that he lies on.
+        stones().forEach(({ x, z, heap, stone }) => stone.id >= 0 && Math.hypot(x - stone.x, z - stone.z) > 1 && expect([heap.cx, heap.cz]).toEqual([Math.floor(x / TILE), Math.floor(z / TILE)]));
+    });
+    test('stones that come down where a tank stands land beside it, slowly enough to be followed, and then lie still', () => {
+        const hull = { front: 95, rear: 95, side: 60 }, tanks = [[19.6, 17.6], [21.4, 18.4], [20.6, 19.6]].map(([x, z]) => ({ x: x * TILE, z: z * TILE }));
+        const stand = () => tanks.forEach(({ x, z }) => field.meet({ x, y: cliff.ground.groundY(x, z), z, dirX: 0, dirZ: -1, vx: 0, vz: 0 } as any, hull as any, 20));
+        const inHulls = () => stones().filter(({ x, z, stone, left, size, crushed }) => crushed === undefined && stone.top * left >= 15 && stone.sort !== StoneSort.Heap
+            && tanks.some((tank) => Math.abs(x - tank.x) < hull.side + size * 0.2 && Math.abs(z - tank.z) < hull.front + size * 0.2)).length;
+        breakIt();
+        wait(0.4);
+        expect(inHulls()).toBeGreaterThan(2);
+        let last = new Map<number, any>(), fastest = 0;
+        for (let i = 0; i < 6 / FRAME; i++) {
+            stand();
+            for (const { x, z, stone } of stones()) {
+                const before = last.get(stone.id);
+                fastest = Math.max(fastest, before ? Math.hypot(x - before.x, z - before.z) : 0);
+            }
+            last = new Map(stones().map(({ x, z, stone }) => [stone.id, { x, z }]));
+            wait(FRAME);
+        }
+        expect(inHulls()).toBe(0);
+        expect(fastest).toBeLessThan(8);
+        const at = stones().map(({ x, z }) => x + z);
+        stand();
+        wait(FRAME);
+        expect(stones().map(({ x, z }) => x + z)).toEqual(at);
         stones().forEach(({ x, z, heap, stone }) => stone.id >= 0 && Math.hypot(x - stone.x, z - stone.z) > 1 && expect([heap.cx, heap.cz]).toEqual([Math.floor(x / TILE), Math.floor(z / TILE)]));
     });
     test('a stone comes down when the one that it rests on has gone', () => {
@@ -335,7 +384,7 @@ describe('RubbleField', () => {
         const count = stones().length;
         expect(count).toBeGreaterThan(8);
         stones().forEach(({ x, z }) => expect(Math.hypot(x / TILE - 30.5, z / TILE - 30.5)).toBeLessThan(3.6));
-        field.setQuality(undefined as any);
+        field.changeQuality();
         wait(1);
         expect(stones().length).toBe(count);
     });
@@ -354,10 +403,74 @@ describe('RubbleField', () => {
         breakIt();
         wait(6);
         const seen = stones().map(({ stone }) => stone.id).sort((a, b) => a - b);
-        field.setQuality(undefined as any);
+        inside().lieDown();
         wait(1);
         expect(stones().map(({ stone }) => stone.id).sort((a, b) => a - b)).toEqual(seen);
         expect(inside().moving.size).toBe(0);
+    });
+    test('another level of quality only lets small stones go and come: nothing else moves, and nothing vanishes at once', () => {
+        const { quality } = inside().ctx, ids = () => stones().filter(({ crushed }) => crushed === undefined).map(({ stone: { id } }) => id).sort((a, b) => a - b);
+        breakIt();
+        wait(6);
+        const all = ids(), before = new Map(stones().map((lying) => [lying.stone.id, { x: lying.x, y: lying.y, z: lying.z, turn: [...lying.turn], size: lying.size }]));
+        // One of the smallest ones is run over: it must not come back.
+        const pressed = stones().find(({ stone, rise }) => stone.rank > 0.95 && stone.sort === StoneSort.Rock && !rise);
+        inside().crush(pressed);
+        wait(1);
+        quality.tier = EffectsQuality.Low;
+        field.changeQuality();
+        wait(FRAME);
+        expect(stones().length).toBe(all.length - 1);
+        expect(stones().every(({ size, stone }) => size > stone.size * 0.6)).toBe(true);
+        wait(4);
+        const few = stones();
+        expect(few.length).toBeLessThan(all.length * 0.5);
+        expect(few.length).toBeGreaterThan(20);
+        const same = () => few.forEach(({ stone: { id } }) => {
+            const now = stones().find(({ stone }) => stone.id === id), { x, y, z, turn, size } = now;
+            expect({ x, y, z, turn: [...turn], size }).toEqual(before.get(id)!);
+        });
+        same();
+        expect(inside().heaps.get(20 + 16 * 40).lies).toHaveLength(25);
+        quality.tier = EffectsQuality.Ultra;
+        field.changeQuality();
+        wait(9);
+        same();
+        expect(ids()).toEqual(all.filter((id) => id !== pressed.stone.id));
+        expect(inside().heaps.get(20 + 16 * 40).lies).toHaveLength(81);
+        expect(inside().moving.size).toBe(0);
+    });
+    test('small ones go one by one while the player looks from further away, and what rests on another one never stays without it', () => {
+        const drawn = () => inside().batches.reduce((sum: number, { mesh }: any) => sum + (mesh.visible ? mesh.geometry.instanceCount : 0), 0), unit = pipeline.uniforms.uPixel3.value;
+        breakIt();
+        wait(6);
+        const counts: number[] = [];
+        for (let size = 6; size < 16; size += 0.2) {
+            unit.set(size, size);
+            wait(FRAME);
+            counts.push(drawn());
+        }
+        expect(counts[counts.length - 1]).toBeLessThan(counts[0] * 0.8);
+        counts.reduce((last, now) => (expect(last - now).toBeGreaterThanOrEqual(0), expect(last - now).toBeLessThan(counts[0] * 0.09), now));
+        const all = new Map(stones().map(({ stone }) => [stone.id, stone]));
+        for (const { on, held = 0 } of all.values()) {
+            const below = on === undefined ? undefined : all.get(on);
+            below && below.size < 38 && expect(held).toBeGreaterThanOrEqual(below.rank);
+        }
+    });
+    test('nothing comes back into a building when rock falls beside it', () => {
+        breakIt();
+        wait(6);
+        const isOver = ({ cx, cz }: any) => cx === 20 && cz === 17;
+        cliff.ground.hasRoof = (x: number, z: number) => isOver({ cx: Math.floor(x / TILE), cz: Math.floor(z / TILE) });
+        inside().makeRoom();
+        wait(1);
+        const under = () => stones().filter(({ x, z }) => isOver({ cx: Math.floor(x / TILE), cz: Math.floor(z / TILE) }));
+        expect(under()).toHaveLength(0);
+        field.breach(cliff.crush(cliff.cuts[0]));
+        wait(5);
+        expect(under()).toHaveLength(0);
+        expect(inside().heaps.get(20 + 17 * 40)?.hasGrit).toBeFalsy();
     });
     test('goes with the 3D view and gives back what it had', () => {
         breakIt();

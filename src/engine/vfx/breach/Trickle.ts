@@ -61,9 +61,6 @@ export class Trickle {
         const at = this.sources.findIndex((source) => source.key === key);
         at >= 0 && this.sources.splice(at, 1);
     }
-    clear(): void {
-        this.sources.length = 0;
-    }
     update(dt: number): void {
         const { ctx: { random }, sources } = this;
         for (let i = sources.length - 1; i >= 0; i--) {

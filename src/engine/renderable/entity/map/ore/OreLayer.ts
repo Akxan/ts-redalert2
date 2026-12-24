@@ -10,6 +10,7 @@ import { ShpTextureAtlas } from "@/engine/renderable/builder/ShpTextureAtlas";
 import { Surface, type GroundModel } from "@/engine/vfx/core/GroundModel";
 import { viewFrame } from "@/engine/vfx/core/ViewFrame";
 import type { LiveOreField } from "@/engine/view3d/ground/ore/LiveOreField";
+import { kindShownAt } from "@/engine/vfx/terrain/TileParts";
 import { Coords } from "@/game/Coords";
 import { choosePictures, listOrePlaces, NO_PICTURE, ORE_PICTURES, type OrePlace } from "./orePictures";
 import * as THREE from "three";
@@ -37,6 +38,7 @@ interface Spot extends OrePlace {
     readonly near: number;
     /** Where its pictures are anchored. */
     readonly at: THREE.Vector3;
+    readonly isSand: boolean;
     stones: number;
     patch: number;
 }
@@ -45,6 +47,8 @@ interface Cell {
     readonly spots: Spot[];
     /** Slot of the first one, the others follow. */
     readonly first: number;
+    /** Some of its places are on a street, where only ore of its own may lie. */
+    readonly isPart: boolean;
 }
 interface Corners {
     readonly places: Float32Array;
@@ -198,9 +202,15 @@ export class OreLayer {
     }
     private follow(): void {
         const { cells, scenery: { field, ground } } = this, used = this.used;
-        for (const { rx, ry } of field.takeChanges(this)) {
-            const index = rx + ry * ground.width, cell = cells.get(index) ?? this.addCell(rx, ry);
+        // The worn ground around the ore lies there from the beginning.
+        for (const { rx, ry } of used ? field.takeChanges(this) : [...field.takeChanges(this), ...field.listWorn()]) {
+            const index = rx + ry * ground.width, known = cells.get(index);
+            // A drill also throws ore onto a street next to it.
+            const cell = !known || known.isPart && field.isHome(rx, ry) ? this.addCell(rx, ry) : known;
             if (cell) {
+                if (known && known !== cell) {
+                    this.clear(known);
+                }
                 cells.set(index, cell);
                 this.show(cell);
             }
@@ -214,10 +224,10 @@ export class OreLayer {
         if (!tile) {
             return undefined;
         }
-        const spots = listOrePlaces(rx, ry).filter(({ x, z }) => scenery.field.isHome(rx, ry) || this.isOpen(x, z)).map((place) => ({
-            ...place, near: place.x + place.z, at: this.findAnchor(place), stones: NO_PICTURE, patch: NO_PICTURE,
+        const places = listOrePlaces(rx, ry), spots = places.filter(({ x, z }) => scenery.field.isHome(rx, ry) || this.isOpen(x, z)).map((place) => ({
+            ...place, near: place.x + place.z, at: this.findAnchor(place), isSand: this.kindAt(place.x, place.z) === Surface.Sand, stones: NO_PICTURE, patch: NO_PICTURE,
         }));
-        const cell = { tile, spots, first: this.used };
+        const cell = { tile, spots, first: this.used, isPart: spots.length < places.length };
         this.used += spots.length;
         if (this.used > this.room) {
             this.makeRoom(Math.max(this.used, this.room * 2));
@@ -227,8 +237,13 @@ export class OreLayer {
     }
     /** Ore reaches over the border of its cell, but not into the water, onto streets and up cliffs. */
     private isOpen(x: number, z: number): boolean {
-        const surface = this.scenery.ground.surfaceAt(x, z);
+        const surface = this.kindAt(x, z);
         return surface !== Surface.Water && surface !== Surface.Rock && surface !== Surface.Hard;
+    }
+    /** What the picture of the map shows there. The map itself takes sand for a meadow, and a cell that is half a road for one thing. */
+    private kindAt(x: number, z: number): Surface {
+        const { ground } = this.scenery, surface = ground.surfaceAt(x, z);
+        return surface === Surface.Water || surface === Surface.Rock ? surface : kindShownAt(ground, x, z) ?? surface;
     }
     /** The place on the map that is seen exactly at a pixel of the picture of the map, so that no row of a picture is left out or shown twice. */
     private findAnchor({ x, z }: OrePlace): THREE.Vector3 {
@@ -239,7 +254,7 @@ export class OreLayer {
     private show({ spots, first }: Cell): void {
         const { chosen, scenery: { field } } = this;
         spots.forEach((spot, i) => {
-            choosePictures(field, spot, chosen);
+            choosePictures(field, spot, chosen, spot.isSand);
             if (chosen.stones !== spot.stones) {
                 spot.stones = chosen.stones;
                 this.stones.set(first + i, this.getCorners(chosen.stones), spot.at);
@@ -248,6 +263,13 @@ export class OreLayer {
                 spot.patch = chosen.patch;
                 this.patches.set(first + i, this.getCorners(chosen.patch), spot.at);
             }
+        });
+    }
+    /** Another one takes its place, with slots of its own. */
+    private clear({ spots, first }: Cell): void {
+        spots.forEach(({ at }, i) => {
+            this.stones.set(first + i, undefined, at);
+            this.patches.set(first + i, undefined, at);
         });
     }
     private light({ tile, spots, first }: Cell): void {

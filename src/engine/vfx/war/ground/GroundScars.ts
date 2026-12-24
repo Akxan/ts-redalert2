@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Surface, type GroundModel } from "../../core/GroundModel";
 import type { VfxContext } from "../../core/VfxContext";
+import { viewFrame } from "../../core/ViewFrame";
 import { getTerrainNoise, NOISE_SIZE } from "../../terrain/terrainNoise";
 import { WeatherLayer } from "../../weather/layers/WeatherLayer";
 import { toPlace } from "../../weather/places";
@@ -12,15 +13,25 @@ const TILE = 256;
 /** Tiles along the side of an area. */
 const TILES = (AREA * CELL) / TILE;
 const corners = [0, 0, 0, 0];
+/** Corners of a tile in the order of its points in the layer: near, front, back, right. */
+const POINTS: readonly (readonly [number, number])[] = [[0, 1], [1, 1], [0, 0], [1, 0]];
 class ScarLayer extends WeatherLayer {
     /** @param cells Number of the first corner of every tile in it */
     constructor(uniforms: Record<string, THREE.IUniform>, positions: number[], soils: number[], indices: number[], private cells: ReadonlyMap<number, number>) {
         super({ vertexShader: SCAR_VERTEX_SHADER, fragmentShader: SCAR_FRAGMENT_SHADER, uniforms, renderOrder: RENDER_ORDER });
         this.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-        this.geometry.setAttribute("aSoil", new THREE.Float32BufferAttribute(soils, 1));
+        this.geometry.setAttribute("aSoil", new THREE.Float32BufferAttribute(soils, 2));
         this.geometry.setIndex(indices);
         this.geometry.computeBoundingSphere();
         this.mesh.frustumCulled = true;
+        const prepare = this.mesh.onBeforeRender;
+        this.mesh.onBeforeRender = (...seen) => {
+            const { surfaces } = viewFrame;
+            uniforms.uSolidDepth.value = surfaces?.uDepth.value ?? null;
+            uniforms.uFar.value = surfaces?.uEye.value.w ?? 1;
+            surfaces && uniforms.uBack.value.copy(surfaces.uBack.value);
+            prepare.apply(this.mesh, seen);
+        };
     }
     /** Breaking ground takes its scars along. */
     move(tile: number, [near, back, right, front]: readonly number[]): void {
@@ -51,8 +62,9 @@ export class GroundScars {
             uSize: { value: new THREE.Vector2(map.columns * CELL, map.rows * CELL) },
             uShore: { value: null }, uField: { value: new THREE.Vector4() }, uTurf: { value: null },
             uTurfSize: { value: new THREE.Vector2() },
+            uSolidDepth: { value: null }, uFar: { value: 1 }, uBack: { value: new THREE.Vector3() },
         };
-        this.sample = new ScarLayer(this.uniforms, new Array(9).fill(0), [0, 0, 0], [0, 1, 2], new Map());
+        this.sample = new ScarLayer(this.uniforms, new Array(9).fill(0), new Array(6).fill(0), [0, 1, 2], new Map());
         this.sample.mesh.visible = false;
         ctx.root.add(this.sample.mesh);
     }
@@ -92,13 +104,15 @@ export class GroundScars {
             layers.get(areaOf(index))?.move(index, corners);
         }
         for (const index of layers.size ? turned : []) {
-            // Its soil is another one now. It is made anew when the next frame needs it.
-            const area = areaOf(index), layer = layers.get(area);
-            if (layer) {
-                root.remove(layer.mesh);
-                layer.dispose();
+            // Its soil is another one now, and its neighbours in the next area end at it. They are made anew when the next frame needs them.
+            for (const area of new Set([-1 - ground.width, 1 - ground.width, ground.width - 1, ground.width + 1].map((way) => areaOf(index + way)))) {
+                const layer = layers.get(area);
+                if (layer) {
+                    root.remove(layer.mesh);
+                    layer.dispose();
+                }
+                layers.delete(area);
             }
-            layers.delete(area);
             this.version = -1;
         }
     }
@@ -124,7 +138,9 @@ export class GroundScars {
                 cells.set(index, first);
                 positions.push(rx * TILE, near, (ry + 1) * TILE, (rx + 1) * TILE, front, (ry + 1) * TILE,
                     rx * TILE, back, ry * TILE, (rx + 1) * TILE, right, ry * TILE);
-                soils.push(soil, soil, soil, soil);
+                for (const [dx, dy] of POINTS) {
+                    soils.push(soil, isBroken(ground, rx + dx, ry + dy) ? 1 : 0);
+                }
                 indices.push(first, first + 1, first + 2, first + 3, first + 2, first + 1);
             }
         }
@@ -135,6 +151,17 @@ export class GroundScars {
         root.add(layer.mesh);
         return layer;
     }
+}
+/** Rock lies in pieces on one of the four tiles that meet at this corner. */
+function isBroken(ground: GroundModel, cx: number, cy: number): boolean {
+    for (let ry = Math.max(0, cy - 1); ry <= Math.min(ground.height - 1, cy); ry++) {
+        for (let rx = Math.max(0, cx - 1); rx <= Math.min(ground.width - 1, cx); rx++) {
+            if (ground.looseOf(rx + ry * ground.width)) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 function getSoil(ground: GroundModel, index: number): Soil {
     switch (ground.surfaceOf(index)) {

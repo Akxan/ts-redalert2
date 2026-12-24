@@ -7,16 +7,16 @@ import type { ViewPipeline } from '@/engine/view3d/pipeline/ViewPipeline';
 import { BreachCause } from '@/game/breach/groundTypes';
 import { EventType } from '@/game/event/EventType';
 import type { TerrainBreachEvent } from '@/game/event/TerrainBreachEvent';
-import { EffectsQuality, type QualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
+import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 import type { Heavy, SolidPlace, SolidSize } from '../../core/BodyPool';
 import type { ModelPlaces } from '../../core/ModelPlaces';
 import { Signal } from '../../core/Signal';
 import type { VfxContext, VfxWorld } from '../../core/VfxContext';
 import { isWood } from '../../fire/match/matchFires';
 import { getBreachSeconds, LOOSENING_SECONDS } from '../breachTiming';
-import { findDelays, type Grit, GritPatch, gritNow, NO_GRIT } from './GritPatch';
+import { findDelays, type Grit, GritPatch, gritNow, NO_GRIT, spreadGrit } from './GritPatch';
 import { TILE } from './HeapField';
-import { HeapPlan, SHOWN, type Stone } from './heapPlan';
+import { ALWAYS_SHOWN, HeapPlan, SHOWN, type Stone } from './heapPlan';
 import { HeapWorld, type Lost } from './HeapWorld';
 import { combine, type Extent, measure, type Turn, turnAround } from './pose';
 import { Rockfall } from './Rockfall';
@@ -36,8 +36,8 @@ const FRESH_SECONDS = 240, BARE_SECONDS = 600, MOSS_SECONDS = 2400;
 const FEELERS: readonly (readonly [number, number])[] = [[0.2, 0.35], [0.45, 0.85], [0.6, 0.15], [0.85, 0.6]], FELT = 0.8;
 /** Seconds between two looks at snow, water and moss, and at the ground. */
 const COVER_STEP = 0.7;
-/** World units per pixel from which on pebbles and small stones are too small to be seen. */
-const PEBBLES_UNTIL = 9.5, SMALL_UNTIL = 13, SMALL = 15;
+/** World units per pixel between which one after the other of the pebbles and of the small stones gets too small to be seen, and in how many steps. */
+const PEBBLES_UNTIL = [8.3, 10.8] as const, SMALL_UNTIL = [11.5, 14.5] as const, SMALL = 15, STEPS = 12;
 /** Stones that are drawn at once. If more are in view the smaller ones go first. */
 const MOST_STONES: Record<QualityTier, number> = {
     [EffectsQuality.Minimal]: 500, [EffectsQuality.Low]: 900, [EffectsQuality.Medium]: 1800, [EffectsQuality.High]: 3200, [EffectsQuality.Ultra]: 5000,
@@ -54,10 +54,16 @@ const GRAIN: Record<QualityTier, number> = {
 const VEHICLE = 4;
 /** What lies lower than this goes under the tracks, and is ground to dust. */
 const UNDER = 15;
+/** World units per second below which a unit stands, at which stones that come down there give way to its hull, and after which way at most one of them breaks between hulls and walls. */
+const STANDING = 14, YIELDING = 130, YIELDED = 170;
+/** World units that a stone may reach into a hull that stands. */
+const TOUCHING = 3;
 /** Seconds after the rock has come loose in which the first gravel shows below the dust, and after the ground lies still in which the last one does. */
 const GRAVEL_FROM = 0.3, GRAVEL_UNTIL = 1.1;
 /** Seconds until a crushed stone is gone. */
 const CRUSHED_SECONDS = 0.35;
+/** Seconds within which small stones go or come, one after the other, when the device can show fewer or more of them, and that one of them takes to come. */
+const CHANGING_SECONDS = 2.5, COMING_SECONDS = 3;
 /** Seconds that a stone takes to come down when the one below it has gone, and how far it hops then. */
 const DROP_SECONDS = 0.7, DROP_HOP = 5;
 /** World units a pushed stone turns by one radian on, and the way from one furrow to the next. */
@@ -67,6 +73,8 @@ const MOST_SNOW = 1.3;
 const OUTLINES = 249;
 /** Of a blast of power 1: how far it throws stones. */
 const BLAST_REACH = 105, BLAST_MORE = 75;
+/** Height in world units that no rim of grit gets above, however many shells come down in one place. */
+const HIGHEST_RIM = 17;
 /** Force of a blast from which on stones up to this size burst, how much of one is left each time, and when nothing is. */
 const BURSTING = 0.72, BURSTING_SIZE = 60, LEFT = 0.62, DUST = 0.45;
 /** Seconds after a blast in which the ground around it still slides. */
@@ -106,6 +114,8 @@ interface Lying {
     crushed?: number;
     /** World units that it has been pushed since its last furrow. */
     pushed: number;
+    /** World units that it has given way to hulls that stand. */
+    yielded?: number;
     /** It has moved from its place, and whatever rested on it has come down. */
     hasGone?: boolean;
     /** Where it made its last print while it rolled through the meadow. */
@@ -128,6 +138,8 @@ interface Piece {
     readonly heaps: Heap[];
     readonly x: number;
     readonly z: number;
+    /** Squares of its gravel along the side of a cell. */
+    squares: number;
     patch?: GritPatch;
     cover?: Cover;
     /** What the weather had left on it when it was drawn last. */
@@ -140,6 +152,8 @@ interface Job {
     readonly plan: HeapPlan;
     readonly cells: number[];
     readonly fall?: Rockfall;
+    /** Nothing has moved. The device can show more of what lies there. */
+    readonly isMore?: boolean;
 }
 const spot: Tumbling = { x: 0, y: 0, z: 0, turn: [0, 0, 0, 1], size: 1 }, extent: Extent = { low: 0, high: 0, reach: 0 };
 /**
@@ -168,11 +182,15 @@ export class RubbleField implements Heavy {
     private readonly unsettled = new Set<Heap>();
     /** Cuts whose heaviest stones have rolled away already, and things of wood that lie in the rubble. */
     private readonly rolled = new Set<number | Lost>();
+    /** Numbers of stones that were crushed, or that lie in another cell now. */
+    private readonly gone = new Set<number>();
     /** When the rock of a cell broke, also while the heaps are made anew. */
     private readonly births = new Map<number, number>();
     /** What was destroyed in this tick. If the ground below it has fallen it lies in the rubble. */
     private felled: Lost[] = [];
     private time = 0;
+    /** Seconds of the last frame. */
+    private step = 0;
     private coverClock = 0;
     private groundVersion = 0;
     private lightVersion = 0;
@@ -180,6 +198,8 @@ export class RubbleField implements Heavy {
     /** Which quarter of the sinking heaps is next. */
     private turn = 0;
     private unit = 6;
+    /** Of the quality for which everything lies there. */
+    private tier: QualityTier = EffectsQuality.Medium;
     private readonly groundAt = (x: number, z: number): number => this.ctx.ground.groundY(x, z);
     open(ctx: VfxContext): void {
         this.close();
@@ -204,6 +224,7 @@ export class RubbleField implements Heavy {
     }
     update({ dt, time }: { readonly dt: number; readonly time: number }): void {
         this.time = time;
+        this.step = dt;
         if (!this.land) {
             return;
         }
@@ -233,8 +254,45 @@ export class RubbleField implements Heavy {
             this.sample ??= this.createPatch();
         }
     }
-    setQuality(_profile: QualityProfile): void {
-        this.lieDown();
+    /** The device was given more or less to do. All stones that it goes on showing stay as they lie, the others go and come one by one. */
+    changeQuality(): void {
+        if (!this.pipeline || !this.land) {
+            return;
+        }
+        const { tier } = this.ctx.quality, shown = SHOWN[tier], cells = new Set(this.jobs.flatMap(({ cells }) => cells));
+        for (const [index, heap] of this.heaps) {
+            cells.add(index);
+            for (const lying of heap.stones) {
+                const { id, rank, sort, own } = lying.stone;
+                if (id >= 0 && rank >= shown[sort] && lying.crushed === undefined) {
+                    this.crush(lying, false);
+                    lying.crushed += own * CHANGING_SECONDS;
+                    this.gone.delete(id);
+                }
+            }
+        }
+        for (const piece of this.pieces.values()) {
+            this.changeGrit(piece, SQUARES[tier], GRAIN[tier]);
+        }
+        if (tier > this.tier && cells.size) {
+            this.jobs.push({ plan: new HeapPlan(this.land, shown), cells: [...cells], isMore: true });
+        }
+        this.tier = tier;
+    }
+    private changeGrit(piece: Piece, squares: number, grain: number): void {
+        piece.patch?.setGrain(grain);
+        if (squares === piece.squares) {
+            return;
+        }
+        piece.squares = squares;
+        for (const heap of piece.heaps) {
+            if (heap.lies.length) {
+                heap.lies = spreadGrit(heap.lies, squares);
+                heap.old &&= spreadGrit(heap.old, squares);
+                heap.delays &&= spreadGrit(heap.delays, squares);
+            }
+        }
+        piece.isOutdated ||= !!piece.patch;
     }
     close(): void {
         this.detach();
@@ -245,13 +303,16 @@ export class RubbleField implements Heavy {
         this.moving.clear();
         this.unsettled.clear();
         this.rolled.clear();
+        this.gone.clear();
         this.births.clear();
         this.felled.length = 0;
         this.ctx = this.world = this.land = undefined;
     }
     /** Units drive over small stones and push larger ones out of their way. */
     meet({ x, y, z, dirX, dirZ, vx, vz }: SolidPlace, { front, rear, side }: SolidSize, mass: number): void {
-        if (mass < VEHICLE || !this.heaps.size || Math.hypot(vx, vz) < 14) {
+        const isStanding = Math.hypot(vx, vz) < STANDING;
+        // Stones still get their places, and some rest on others.
+        if (mass < VEHICLE || !this.heaps.size || (isStanding && this.jobs.length)) {
             return;
         }
         const reach = Math.hypot(Math.max(front, rear), side), { ground } = this.ctx;
@@ -264,18 +325,23 @@ export class RubbleField implements Heavy {
                 // A stone that is pushed over the border goes to the end of another list.
                 for (let i = heap.stones.length - 1; i >= 0; i--) {
                     const lying = heap.stones[i];
-                    if (lying.trip || lying.crushed !== undefined || Math.abs(lying.y - y) > 90) {
+                    if ((lying.trip && !isStanding) || lying.crushed !== undefined || Math.abs(lying.y - y) > (isStanding ? 90 + lying.size : 90)) {
                         continue;
                     }
                     const wayX = lying.x - x, wayZ = lying.z - z, along = wayX * dirX + wayZ * dirZ, across = wayZ * dirX - wayX * dirZ, wide = lying.stone.reach * lying.left * 0.62;
                     if (along > front + wide || along < -rear - wide || Math.abs(across) > side + wide) {
                         continue;
                     }
-                    if (lying.stone.top * lying.left < UNDER || lying.stone.sort === StoneSort.Heap) {
+                    const isLow = lying.stone.top * lying.left < UNDER || lying.stone.sort === StoneSort.Heap, sign = across < 0 ? -1 : 1, beside = side + wide - Math.abs(across);
+                    if (isStanding) {
+                        const ahead = (along < 0 ? rear + along : front - along) + wide, isBeside = beside < ahead, way = along < 0 ? -1 : 1;
+                        isLow || this.giveWay(lying, isBeside ? -dirZ * sign : dirX * way, isBeside ? dirX * sign : dirZ * way, Math.min(beside, ahead));
+                    }
+                    else if (isLow) {
                         this.press(lying, across, side);
                     }
                     else {
-                        this.push(lying, dirX, dirZ, across, side + wide - Math.abs(across));
+                        this.push(lying, -dirZ * sign, dirX * sign, Math.min(beside, 7), sign);
                     }
                 }
             }
@@ -299,12 +365,25 @@ export class RubbleField implements Heavy {
         }
         this.crush(lying, stone.size > 16);
     }
-    private push(lying: Lying, dirX: number, dirZ: number, across: number, deep: number): void {
-        const { ctx } = this, sign = across < 0 ? -1 : 1, step = Math.min(deep, 7), wayX = -dirZ * sign, wayZ = dirX * sign;
-        const x = lying.x + wayX * step, z = lying.z + wayZ * step;
+    /** Rock comes down where a vehicle stands: it lands beside the hull, and what finds no room there breaks. */
+    private giveWay(lying: Lying, wayX: number, wayZ: number, deep: number): void {
+        const step = Math.min(deep, YIELDING * this.step), yielded = lying.yielded ?? 0;
+        if (deep < TOUCHING || !step) {
+            return;
+        }
+        if (yielded < YIELDED && this.push(lying, wayX, wayZ, step, 1)) {
+            lying.yielded = yielded + step;
+        }
+        else if (!lying.trip) {
+            this.crush(lying);
+        }
+    }
+    /** @param spin To which side something flat turns while it slides. @returns False where it has no room */
+    private push(lying: Lying, wayX: number, wayZ: number, step: number, spin: number): boolean {
+        const { ctx } = this, x = lying.x + wayX * step, z = lying.z + wayZ * step;
         // It gives way until it leans against a wall or lies at the water.
         if (Math.abs(ctx.ground.mapY(x, z) - ctx.ground.mapY(lying.x, lying.z)) > 60 || ctx.ground.hasRoof(x, z) || ctx.ground.isAwash(x, z)) {
-            return;
+            return false;
         }
         this.letDown(lying);
         // Pushed off the one below it, it slides down beside it.
@@ -313,16 +392,18 @@ export class RubbleField implements Heavy {
         lying.lift -= sunk;
         lying.x = x;
         lying.z = z;
-        lying.turn = combine(FLAT.has(lying.stone.sort) ? turnAround(0, 1, 0, sign * step / lying.size * 0.3) : turnAround(wayZ, 0, -wayX, step / lying.size * 0.55), lying.turn);
+        lying.turn = combine(FLAT.has(lying.stone.sort) ? turnAround(0, 1, 0, spin * step / lying.size * 0.3) : turnAround(wayZ, 0, -wayX, step / lying.size * 0.55), lying.turn);
         this.rehome(lying);
         this.settle(lying);
-        lying.pushed += step;
+        this.isDirty = true;
+        // Nothing is ploughed by what is still in the air.
+        lying.pushed += lying.trip ? 0 : step;
         if (lying.pushed > FURROW) {
             lying.pushed = 0;
             ctx.terrain.press(x, z, wayX, wayZ, FURROW, lying.stone.reach * 0.4, 2);
             ctx.kit.burst(ctx.kit.dust, ctx.amount(0.8), x, lying.floor + 5, z, 40, 40, 0.7, ctx.kit.surfaceRow(ctx.ground.surfaceAt(x, z)));
         }
-        this.isDirty = true;
+        return true;
     }
     private crush(lying: Lying, isSeen = true): void {
         if (lying.crushed !== undefined) {
@@ -330,6 +411,7 @@ export class RubbleField implements Heavy {
         }
         this.letDown(lying);
         lying.crushed = this.time;
+        this.gone.add(lying.stone.id);
         lying.trip = undefined;
         this.moving.add(lying);
         if (isSeen) {
@@ -444,7 +526,8 @@ export class RubbleField implements Heavy {
         heap.lies.forEach((lies, i) => {
             const way = Math.hypot(heap.cx * TILE + (i % row) * step - atX, heap.cz * TILE + Math.floor(i / row) * step - atZ) / reach;
             // Out of the hole, on to its rim.
-            const moved = way < 0.45 ? -14 * (1 - way / 0.45) : way < 0.9 && lies > -4 ? 5 * (1 - Math.abs(way - 0.62) / 0.28) : 0;
+            // The higher the rim is already, the less of what falls on it stays there: grit slides down and does not grow into towers.
+            const moved = way < 0.45 ? -14 * (1 - way / 0.45) : way < 0.9 && lies > -4 ? 5 * (1 - Math.abs(way - 0.62) / 0.28) * Math.max(0, 1 - lies / HIGHEST_RIM) : 0;
             heap.lies[i] = Math.max(-20, lies + moved);
         });
     }
@@ -485,6 +568,7 @@ export class RubbleField implements Heavy {
     /** Lets everything lie that a match has broken until now, without any fall. */
     private lieDown(): void {
         const { land, ctx } = this;
+        this.tier = ctx.quality.tier;
         this.clear();
         if (!land || !this.pipeline) {
             return;
@@ -513,6 +597,7 @@ export class RubbleField implements Heavy {
         this.moving.clear();
         this.unsettled.clear();
         this.rolled.clear();
+        this.gone.clear();
         this.isDirty = true;
     }
     private work(): void {
@@ -530,8 +615,29 @@ export class RubbleField implements Heavy {
                 job.cells.push(index);
                 continue;
             }
-            this.lay(cx, cz, job.plan.stonesOf(cx, cz), job);
+            job.isMore ? this.layMore(cx, cz, job.plan.stonesOf(cx, cz)) : this.lay(cx, cz, job.plan.stonesOf(cx, cz), job);
         }
+    }
+    /** Small stones come up between those that lie there. */
+    private layMore(cx: number, cz: number, stones: readonly Stone[]): void {
+        const heap = this.heaps.get(cx + cz * this.ctx.ground.width);
+        if (!heap) {
+            return;
+        }
+        const known = new Set(heap.stones.map(({ stone: { id }, crushed }) => (crushed === undefined ? id : NaN)));
+        for (const stone of stones) {
+            if (!this.hasPlace(stone) || known.has(stone.id) || this.gone.has(stone.id)) {
+                continue;
+            }
+            const { x, z, own } = stone;
+            this.put(heap, stone, {
+                x, y: this.groundAt(x, z) + stone.lift, z, start: this.time + own * CHANGING_SECONDS, seconds: COMING_SECONDS, hop: 0, hops: 1, wayX: 1, wayZ: 0, angle: 0, arc: 0, emerges: true, hasHit: true,
+            });
+        }
+    }
+    /** The device can show it, and nobody has built there. */
+    private hasPlace({ x, z, sort, rank }: Stone): boolean {
+        return rank < SHOWN[this.ctx.quality.tier][sort] && !this.ctx.ground.hasRoof(x, z);
     }
     private rollOut({ plan, fall }: Job): void {
         const put = (stone: Stone, trip?: Trip): Lying => this.put(this.heapAt(Math.floor(stone.x / TILE), Math.floor(stone.z / TILE)), stone, trip);
@@ -551,8 +657,9 @@ export class RubbleField implements Heavy {
         }
     }
     /** Replaces what lies on a cell. What stays the same stays where it is. */
-    private lay(cx: number, cz: number, stones: readonly Stone[], { plan, fall }: Job): void {
-        const known = this.heaps.get(cx + cz * this.ctx.ground.width), lies = plan.gritOf(cx, cz, SQUARES[this.ctx.quality.tier]);
+    private lay(cx: number, cz: number, planned: readonly Stone[], { plan, fall }: Job): void {
+        const known = this.heaps.get(cx + cz * this.ctx.ground.width), { ctx: { ground, quality } } = this, isBuiltOver = ground.hasRoof((cx + 0.5) * TILE, (cz + 0.5) * TILE);
+        const lies = isBuiltOver ? undefined : plan.gritOf(cx, cz, SQUARES[quality.tier]), stones = planned.filter((stone) => this.hasPlace(stone));
         if (!known && !stones.length && !lies) {
             return;
         }
@@ -566,6 +673,7 @@ export class RubbleField implements Heavy {
         const news: Stone[] = [];
         for (const stone of stones) {
             const old = olds.get(stone.id);
+            this.gone.delete(stone.id);
             if (old?.stone.shape === stone.shape) {
                 olds.delete(stone.id);
                 this.shift(heap, old, stone);
@@ -627,6 +735,7 @@ export class RubbleField implements Heavy {
         const cx = Math.floor(lying.x / TILE), cz = Math.floor(lying.z / TILE), { heap } = lying;
         if (cx !== heap.cx || cz !== heap.cz) {
             this.remove(lying);
+            this.gone.add(lying.stone.id);
             lying.heap = this.heapAt(cx, cz);
             lying.heap.stones.push(lying);
         }
@@ -651,7 +760,7 @@ export class RubbleField implements Heavy {
         const px = Math.floor(cx / PIECE), pz = Math.floor(cz / PIECE), key = px + pz * 1024;
         let piece = this.pieces.get(key);
         if (!piece) {
-            piece = { heaps: [], x: (px + 0.5) * PIECE * TILE, z: (pz + 0.5) * PIECE * TILE, cover: this.expose(), look: 0, isSeen: false, isOutdated: false };
+            piece = { heaps: [], x: (px + 0.5) * PIECE * TILE, z: (pz + 0.5) * PIECE * TILE, squares: SQUARES[this.ctx.quality.tier], cover: this.expose(), look: 0, isSeen: false, isOutdated: false };
             this.pieces.set(key, piece);
         }
         return piece;
@@ -679,7 +788,7 @@ export class RubbleField implements Heavy {
             heap.grown = heap.grown < 1 ? Math.min(1, Math.max(0, (time - heap.gravelFrom) / (heap.gravelUntil - heap.gravelFrom))) : 1;
             // Gravel has many corners. Half as often is enough for it.
             if (isLast || (heap.cx + heap.cz) % 4 === this.turn) {
-                piece.patch?.refresh(heap);
+                piece.isOutdated || piece.patch?.refresh(heap);
             }
             if (isLast) {
                 unsettled.delete(heap);
@@ -691,7 +800,7 @@ export class RubbleField implements Heavy {
     private advance(lying: Lying): void {
         const { trip, stone, crushed } = lying;
         if (crushed !== undefined) {
-            const share = Math.min(1, (this.time - crushed) / CRUSHED_SECONDS);
+            const share = Math.min(1, Math.max(0, this.time - crushed) / CRUSHED_SECONDS);
             lying.size = stone.size * lying.left * (1 - share * share);
             lying.y = lying.floor + lying.lift * (1 - share);
             if (share === 1) {
@@ -752,12 +861,11 @@ export class RubbleField implements Heavy {
     private makeRoom(): void {
         const { ground } = this.ctx;
         for (const heap of this.heaps.values()) {
-            if (ground.hasRoof((heap.cx + 0.5) * TILE, (heap.cz + 0.5) * TILE)) {
-                heap.stones.forEach((lying) => this.crush(lying, false));
-                if (heap.hasGrit) {
-                    heap.hasGrit = false;
-                    this.pieceOf(heap).isOutdated = true;
-                }
+            // Some stones lie just beyond the border of their cell.
+            heap.stones.forEach((lying) => ground.hasRoof(lying.x, lying.z) && this.crush(lying, false));
+            if (heap.hasGrit && ground.hasRoof((heap.cx + 0.5) * TILE, (heap.cz + 0.5) * TILE)) {
+                heap.hasGrit = false;
+                this.pieceOf(heap).isOutdated = true;
             }
         }
     }
@@ -773,17 +881,22 @@ export class RubbleField implements Heavy {
             piece.cover ??= this.expose();
             piece.cover?.update(this.coverClock);
             const { snow, ice, wet, dust } = piece.cover ?? BARE, age = this.findAge(piece.heaps[0]);
-            if (piece.patch) {
-                piece.patch.cover.value.set(snow, ice, wet, dust);
-                piece.patch.old.value = Math.max(0, -age);
-                isRelit && piece.patch.refresh();
-            }
+            this.cover(piece);
+            isRelit && !piece.isOutdated && piece.patch?.refresh();
             const look = packLook(snow, ice, wet, dust, age);
             this.isDirty ||= piece.isSeen && look !== piece.look;
             piece.look = look;
             piece.isSeen && this.feel(piece);
         }
         this.coverClock = 0;
+    }
+    /** Shows on the grit of a piece what the weather has left there. */
+    private cover({ patch, cover, heaps }: Piece): void {
+        if (patch) {
+            const { snow, ice, wet, dust } = cover ?? BARE;
+            patch.cover.value.set(snow, ice, wet, dust);
+            patch.old.value = Math.max(0, -this.findAge(heaps[0]));
+        }
     }
     /** Lets everything lie down again where the ground is no longer as it was. */
     private feel({ heaps }: Piece): void {
@@ -806,7 +919,7 @@ export class RubbleField implements Heavy {
     private look(): void {
         const { view, ground } = this.ctx, half = PIECE * TILE / 2;
         const unit = this.pipeline.uniforms.uPixel3.value.x;
-        this.isDirty ||= sizeStep(unit) !== sizeStep(this.unit);
+        this.isDirty ||= shareLeft(unit, PEBBLES_UNTIL) !== shareLeft(this.unit, PEBBLES_UNTIL) || shareLeft(unit, SMALL_UNTIL) !== shareLeft(this.unit, SMALL_UNTIL);
         this.unit = unit;
         for (const piece of this.pieces.values()) {
             const isSeen = view.contains(piece.x, ground.mapY(piece.x, piece.z), piece.z, half * 0.19 + 60);
@@ -828,19 +941,21 @@ export class RubbleField implements Heavy {
         }
     }
     private createPatch(): GritPatch {
-        const { ctx, pipeline } = this, patch = new GritPatch(ctx!.ground, ctx!.light, pipeline!.uniforms, SQUARES[ctx!.quality.tier], GRAIN[ctx!.quality.tier]);
+        const { ctx, pipeline } = this, patch = new GritPatch(ctx!.ground, ctx!.light, pipeline!.uniforms, GRAIN[ctx!.quality.tier]);
         pipeline!.land.add(patch.mesh);
         return patch;
     }
     private buildPatch(piece: Piece): void {
         if (!piece.patch) {
             piece.patch = this.createPatch();
+            // At once: until the next look at the weather it would lie there full of dust.
+            this.cover(piece);
         }
         piece.isOutdated = false;
-        piece.patch.build(piece.heaps.filter(({ hasGrit }) => hasGrit));
+        piece.patch.build(piece.heaps.filter(({ hasGrit }) => hasGrit), piece.squares);
     }
     private show(): void {
-        const { batches, pieces, time, unit } = this, smallest = unit > SMALL_UNTIL ? SMALL : 0, hasPebbles = unit < PEBBLES_UNTIL;
+        const { batches, pieces, time, unit } = this, pebbles = shareLeft(unit, PEBBLES_UNTIL), small = shareLeft(unit, SMALL_UNTIL);
         let count = 0;
         for (const { isSeen, heaps } of pieces.values()) {
             count += isSeen ? heaps.reduce((sum, { stones }) => sum + stones.length, 0) : 0;
@@ -856,7 +971,8 @@ export class RubbleField implements Heavy {
                 const age = this.findAge(heap);
                 for (const lying of heap.stones) {
                     const { stone, trip } = lying;
-                    if ((trip && time < trip.start) || (stone.sort === StoneSort.Heap ? !hasPebbles : stone.size < smallest) || ((stone.rank > share || (share < 1 && lying.rise > 0)) && stone.size < 38)) {
+                    if ((trip && time < trip.start) || (stone.sort === StoneSort.Heap ? stone.own >= pebbles : stone.size < SMALL && stone.own >= small)
+                        || (stone.size < ALWAYS_SHOWN && Math.max(stone.rank, stone.held ?? 0) > share)) {
                         continue;
                     }
                     this.write(lying, batches[stone.shape], age, cold, moist);
@@ -918,6 +1034,6 @@ export class RubbleField implements Heavy {
 const BARE = { snow: 0, ice: 0, wet: 0, dust: 0 };
 /** Another number as soon as one of them has changed so much that one could see it. */
 const packLook = (snow: number, ice: number, wet: number, dust: number, age: number): number => [snow, ice, wet, dust, age + 1].reduce((sum, share) => sum * 61 + Math.round(share * 30), 0);
-const sizeStep = (unit: number): number => (unit < PEBBLES_UNTIL ? 0 : unit < SMALL_UNTIL ? 1 : 2);
+const shareLeft = (unit: number, [from, to]: readonly [number, number]): number => Math.round(Math.min(1, Math.max(0, (to - unit) / (to - from))) * STEPS) / STEPS;
 /** The rubble of the match that is on. */
 export const rubbleField = new RubbleField();

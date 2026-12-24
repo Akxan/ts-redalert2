@@ -84,9 +84,6 @@ export class Surge {
             }
         }
     }
-    clear(): void {
-        this.waiting.length = 0;
-    }
     private burst({ x, z, outX, outZ, force }: Fountain): void {
         const { ctx, ctx: { ground, particles, random, kit, signals, view, quality } } = this;
         // Meanwhile more of the bank may have come down here.

@@ -258,6 +258,7 @@ export class OreStones {
         if (this.field.stones === this) {
             this.field.stones = undefined;
         }
+        this.field.forget(this);
         this.group.clear();
         this.lumps.dispose();
         this.boulders.dispose();
@@ -336,8 +337,16 @@ export class OreStones {
     private loosen(cell: number, number: number, lies: number, room: number, isBurst: boolean): TakenStone {
         const laid = this.cells.get(cell)!, { lumps: { places, looks } } = laid, look = number * STONE_BYTES;
         const x = places[number * STONE_FLOATS], z = places[number * STONE_FLOATS + 2], { radius, foot, above } = this.measure(places, looks, number, lies, room);
-        const dice = looks.slice(look + 4, look + 8);
-        this.gaps.push({ cell, x, z, fromX: x + frayOf(looks[look + 2]), fromZ: z + frayOf(looks[look + 3]), need: looks[look + 1], told: NEVER, age: -dice[1] / 255 * MISSING_SPREAD });
+        const dice = looks.slice(look + 4, look + 8), age = -dice[1] / 255 * MISSING_SPREAD;
+        // One that was just coming up again has its gap still, and the need in the list is not its own.
+        const open = this.gaps.find((gap) => gap.cell === cell && gap.x === x && gap.z === z);
+        if (open) {
+            open.told = NEVER;
+            open.age = age;
+        }
+        else {
+            this.gaps.push({ cell, x, z, fromX: x + frayOf(looks[look + 2]), fromZ: z + frayOf(looks[look + 3]), need: looks[look + 1], told: NEVER, age });
+        }
         looks[look + 1] = NEVER;
         this.lumps.need(laid.at + number, NEVER);
         return { x, y: places[number * STONE_FLOATS + 1] + (isBurst ? above : foot), z, angle: -dice[0] / 255 * Math.PI * 2, radius, dice, foot: above };

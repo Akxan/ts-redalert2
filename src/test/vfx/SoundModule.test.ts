@@ -218,10 +218,10 @@ describe('pieces', () => {
         const splash = async (size: number) => (await hear(() => ctx.signals.splash.emit({ ...place, size }), 2.5))[0].name;
         expect([await splash(0.3), await splash(1), await splash(2.5), await splash(6)]).toEqual(['plop', 'splashSmall', 'splashBig', 'splashHuge']);
         const big = await hear(() => {
-            for (let i = 0; i < 6; i++) {
+            for (let i = 0; i < 20; i++) {
                 ctx.signals.splash.emit({ ...place, size: 3 });
             }
-        }, 1);
+        }, 1.5);
         const bubbles = big.find(({ name }) => name === 'bubbles')!;
         expect(bubbles.startTime - big[0].startTime).toBeGreaterThan(0.3);
     });

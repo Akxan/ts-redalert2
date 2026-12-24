@@ -1,17 +1,22 @@
 import { Loose } from '@/game/breach/GroundPlan';
 import type { GroundModel } from '../../core/GroundModel';
+import { clearanceAt } from '../rubble/HeapField';
 import { MOST_CORNERS, type StoneBody } from './StoneBody';
 const TILE = 256;
 /** World units along a side of the squares in which heaps are measured, and how many of them a cell has along each side. */
 const STEP = 32, STEPS = TILE / STEP;
 /** Far below everything. */
 const NOTHING = -1e5;
-/** Of a stone that lies in a heap others can sink in so far before they touch it, in world units. */
-const GIVE = 5;
+/** Of a stone that lies in a heap others can sink in so far before they touch it, in world units and as a share of its height: small stuff fills the gaps between them. */
+const GIVE = 5, WEDGED = 0.24;
 /** What is this deep in a heap has come from the side or was there before: the heap does not lift it up. */
 const INSIDE = 30;
-/** World units that a stone may look out for good where rubble lies, and where it has been crushed: people and vehicles go over it. */
-const ROOM: Partial<Record<Loose, number>> = { [Loose.Rubble]: 52, [Loose.Gravel]: 26 };
+/** World units that a stone may look out for good where rubble lies, where it has been crushed, on a cleared way: people and vehicles go over it. On firm ground it lies in grass that is up to 25 units high, and nobody has to pass there. */
+const ROOM: Record<Loose, number> = { [Loose.Rubble]: 52, [Loose.Gravel]: 30, [Loose.Cleared]: 24, [Loose.None]: 72 };
+/** How soft the ground is that a stone falls on: firm land not at all, crushed rock a little, fresh rubble a lot. */
+const SOFTNESS: Partial<Record<Loose, number>> = { [Loose.Rubble]: 1, [Loose.Gravel]: 0.55 };
+/** World units by which the upper edge of a wall may have broken off, and from which drop on it is one. */
+const RAGGED = 24, DROP = 120;
 /** Working memory of `pile`: the corners of a stone as it is turned now. */
 const spread = new Float32Array(3 * MOST_CORNERS);
 export type FloorSource = Pick<GroundModel, 'groundY' | 'roofY' | 'isAwash' | 'indexAt' | 'surfaceAt' | 'looseOf'>;
@@ -35,9 +40,13 @@ export class StoneGround {
             this.fresh = undefined;
         }
     }
-    /** What something at this height can touch there: the land, a roof or other stones. */
-    floorAt(x: number, z: number, y: number, isAnew = false): number {
-        const { ground } = this, index = ground.indexAt(x, z), floor = Math.max(ground.groundY(x, z), ground.roofY(x, z)), heaps = isAnew && this.fresh || this.heaps;
+    /**
+     * What something at this height can touch there: the land, a roof or other stones.
+     * @param sinks World units that it goes into fresh rubble by its weight
+     */
+    floorAt(x: number, z: number, y: number, isAnew = false, sinks = 0): number {
+        const { ground } = this, index = ground.indexAt(x, z), heaps = isAnew && this.fresh || this.heaps, soft = sinks && index >= 0 ? sinks * (SOFTNESS[ground.looseOf(index)] ?? 0) : 0;
+        const floor = Math.max(ground.groundY(x, z) - soft, ground.roofY(x, z));
         const heap = index < 0 || !heaps.size ? undefined : heaps.get(index);
         if (!heap) {
             return floor;
@@ -45,10 +54,35 @@ export class StoneGround {
         const top = heap[this.placeIn(x, z)];
         return top > floor && top < y + INSIDE ? top : floor;
     }
-    /** How much of a stone may stay there for good, nothing where the ground is firm or has been swept. */
-    roomAt(x: number, z: number): number {
+    /** 0 for firm land, 1 for fresh rubble. */
+    softnessAt(x: number, z: number): number {
         const index = this.ground.indexAt(x, z);
-        return index < 0 ? 0 : ROOM[this.ground.looseOf(index)] ?? 0;
+        return index < 0 ? 0 : SOFTNESS[this.ground.looseOf(index)] ?? 0;
+    }
+    /** How much of a stone that reaches so far may stay there for good, nothing on a roof or a bridge. */
+    roomAt(x: number, z: number, reach: number): number {
+        const index = this.ground.indexAt(x, z);
+        return index < 0 || this.isCovered(x, z) ? 0 : Math.min(ROOM[this.ground.looseOf(index)], this.isFirm(x, z) ? clearanceAt(x, z, reach) : Infinity);
+    }
+    /** Nothing has broken there. */
+    isFirm(x: number, z: number): boolean {
+        const index = this.ground.indexAt(x, z);
+        return index >= 0 && this.ground.looseOf(index) === Loose.None;
+    }
+    /** The ground falls off steeply so near that a stone which reaches this far would hang in the air there. */
+    isBrink(x: number, z: number, reach: number): boolean {
+        const { ground } = this, far = reach + RAGGED, level = ground.groundY(x, z) - DROP;
+        for (let i = 0; i < 8; i++) {
+            const turn = i * Math.PI / 4;
+            if (ground.groundY(x + Math.cos(turn) * far, z + Math.sin(turn) * far) < level) {
+                return true;
+            }
+        }
+        return false;
+    }
+    /** Something has been built there. */
+    isCovered(x: number, z: number): boolean {
+        return this.ground.roofY(x, z) > NOTHING;
     }
     isOutside(x: number, z: number): boolean {
         return this.ground.indexAt(x, z) < 0;
@@ -85,7 +119,7 @@ export class StoneGround {
                     wide = Math.max(wide, along);
                 }
                 if (far < wide) {
-                    const high = y + top * Math.sqrt(1 - (far / wide) ** 2 * 0.75) - GIVE, at = this.placeIn(px, pz);
+                    const high = y + top * ((1 - WEDGED) * Math.sqrt(1 - (far / wide) ** 2 * 0.75)) - GIVE, at = this.placeIn(px, pz);
                     if (!isAnew) {
                         this.raise(this.heaps, index, at, high);
                     }

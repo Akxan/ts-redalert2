@@ -74,7 +74,7 @@ describe('test tools', () => {
                 route && expect(getTestMenuRoute(route)).toBe(`/tests/${id}`);
             }
         }
-        expect(testGroups.flatMap(({ id }) => testTools[id])).toHaveLength(13);
+        expect(testGroups.flatMap(({ id }) => testTools[id])).toHaveLength(12);
     });
     test('opens at the group of the address, and the address follows the tabs', async () => {
         const screen = open(new TestEntryScreen(strings, undefined as never, '1.2.3'));

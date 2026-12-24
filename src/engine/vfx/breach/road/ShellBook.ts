@@ -14,17 +14,19 @@ export interface Hit {
     time: number;
 }
 /** Shells that come down this close to each other, in radii, dig one hole. How much wider it gets than that of one of them, and how deep. */
-const SAME = 0.34, WIDEST = 1.75, DEEPEST = 0.62;
+const SAME = 0.34, WIDEST = 1.5, DEEPEST = 0.58;
 /** Holes that are remembered in a square of four by four cells. */
 const MOST = 48;
 /** Share of a hole that is still there after the ground has moved below it. A shell that has just struck makes its hole in what comes down. */
-const KEPT = 0.55, FRESH_SECONDS = 0.6;
+const KEPT = 0.68, FRESH_SECONDS = 0.6;
 /** Less is not worth remembering. */
 const TRACE = 0.18;
 /** World units that shells miss each other by on rock, where nobody has seen their marks before it breaks, and what is left of most of them then. */
 const SCATTER = 240, SPLINTERED = 0.6;
 /** All shells of a match aim at the middle of a cell. On loose ground their holes lie so many world units beside each other. */
-const SPREAD = 52;
+const SPREAD = 135;
+/** Broken rock holds together less than soil: a shell digs a hole in it that is so much wider, and at least so deep for its radius. */
+const WIDER = 1.32, DEEP = 0.4;
 /**
  * Every hole that a shell has dug, also those in rock, where none is seen as long as it stands. When the ground moves its
  * picture is made anew, and the holes of the very shells that brought it down have to be in it.
@@ -36,7 +38,11 @@ export class ShellBook {
      * @param isLoose Holes lie close together here
      * @returns The hole that it digs, which is wider in the hole of others
      */
-    note(x: number, z: number, radius: number, depth: number, time: number, isRock: boolean, isLoose: boolean): { x: number; z: number; radius: number } {
+    note(x: number, z: number, radius: number, depth: number, time: number, isRock: boolean, isLoose: boolean): { x: number; z: number; radius: number; depth: number } {
+        if (isLoose || isRock) {
+            radius *= WIDER;
+            depth = Math.max(depth, DEEP * radius);
+        }
         const spread = isRock ? SCATTER : isLoose ? SPREAD : 0;
         if (spread) {
             const count = this.near(x, z, SCATTER).length, tick = Math.round(time * 15), turn = 6.28 * chanceAt(Math.round(x), Math.round(z), count * 2 + tick);
@@ -58,7 +64,7 @@ export class ShellBook {
         else {
             this.add({ x, z, radius, depth, share, lastRadius: radius, lastDepth: depth, time });
         }
-        return { x, z, radius: wide };
+        return { x, z, radius: wide, depth };
     }
     /** The ground of some cells has moved. It has filled up a part of the holes in them, but the shells that moved it have made new ones. */
     bury(isMoved: (x: number, z: number) => boolean, time: number): void {
