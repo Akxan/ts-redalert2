@@ -40,6 +40,8 @@ export class Figure implements PlacedModel {
     heat = 0;
     /** World units from its middle to its end where that is less than its model tells, as for a limb of a person. */
     reach?: number;
+    /** How the wind bends it, see `swayShader`. Only plants have that. */
+    sway?: THREE.Vector4;
     /** What lies on it like paint, such as the marks of hits: models whose vertices belong to the parts of this one. */
     coats?: readonly LoadedModel[];
     /** Was the thing or its shadow in the picture in the last frame? */

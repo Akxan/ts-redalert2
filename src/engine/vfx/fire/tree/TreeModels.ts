@@ -148,6 +148,8 @@ export class TreeModels {
                 shown.place.copy(standing.place);
                 shown.turn.copy(standing.turn);
             }
+            // The wind goes on bending it as long as it stands.
+            shown.sway = lean ? undefined : standing.sway;
             shown.state = state;
             shown.scale = scale;
             shown.soot = soot;

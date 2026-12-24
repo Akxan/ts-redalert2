@@ -1,9 +1,11 @@
+import { AirModule } from "./air/AirModule";
 import { CombatModule } from "./combat/CombatModule";
 import type { VfxModule, VfxSettings } from "./core/VfxContext";
 import { VfxSystem, type MatchView } from "./core/VfxSystem";
 import { EnergyModule } from "./energy/EnergyModule";
 import { ExposureModule } from "./exposure/ExposureModule";
 import { FireModule } from "./fire/FireModule";
+import { FloraModule } from "./flora/FloraModule";
 import { GoreModule } from "./gore/GoreModule";
 import { HitsModule } from "./hits/HitsModule";
 import { HitSurfaces } from "./hits/HitSurfaces";
@@ -19,11 +21,12 @@ import { TrafficModule } from "./traffic/TrafficModule";
 import { WarModule } from "./war/WarModule";
 import { WeatherModule } from "./weather/WeatherModule";
 import { WreckModule } from "./wreck/WreckModule";
-/** In update order: the ground, the weather on it, everything that happens there, and at last what one hears and sees of it. */
+/** In update order: the air, the ground, the weather on it, everything that happens there, and at last what one hears and sees of it. */
 function createModules(): VfxModule[] {
     const surfaces = new HitSurfaces();
     const motion = new MotionModule();
     return [
+        new AirModule(),
         new TerrainModule(),
         new WeatherModule(),
         new PatinaModule(),
@@ -39,6 +42,7 @@ function createModules(): VfxModule[] {
         new ExposureModule(),
         new LifeModule(),
         new OutdoorsModule(),
+        new FloraModule(),
         new WarModule(),
         new VfxSoundModule(),
         new ScreenModule(),

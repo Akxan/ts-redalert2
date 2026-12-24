@@ -63,7 +63,7 @@ bool paintGuest(vec2 p, inout Meadow m, out float up, inout vec3 color) {
     if (isBush || isStone) {
         m.tone -= 1.5 * (1.0 - smoothstep(0.6, 1.0, length((q - vec2(3.0, -1.0)) / vec2(size.x * 0.9, 4.0))));
 #ifdef FINE_MEADOW
-        q.x -= isBush && q.y > 2.0 ? clamp(m.bend * 0.003 * q.y * q.y, -3.0, 3.0) : 0.0;
+        q.x -= isBush && q.y > 2.0 ? clamp((m.bend + dot(grassBlown, landRight) * 26.0) * 0.003 * q.y * q.y, -4.0, 4.0) + 0.45 * grassStir * sin(uTime * 9.0 + q.y * 0.9 + chance.x * 40.0) : 0.0;
 #else
         q.x -= isBush && q.y > 2.0 ? floor(m.bend * 0.012 * q.y * q.y + 0.5) : 0.0;
 #endif
@@ -85,7 +85,7 @@ bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
     if (!landPlain) {
 #ifdef FINE_MEADOW
         float rise;
-        vec2 step2 = bladeWay(m.lie * m.laid + landBlown, rise) * m.tall;
+        vec2 step2 = bladeWay(m.lie * m.laid + grassBlown, rise) * m.tall;
 #else
         vec2 step2 = uView * m.tall * landDepth;
 #endif

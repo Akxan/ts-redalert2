@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { blowRocket } from "../air/rockets";
 import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
 import { viewFrame } from "../core/ViewFrame";
@@ -123,6 +124,7 @@ export class FlightFx {
         }
         this.findTail(track, at, nose.set(dx, dy, dz));
         const { x, y, z } = tail;
+        blowRocket(ctx, track, tail, nose, distance / Math.max(dt, 0.001), look.fire);
         if (viewFrame.isSolid) {
             this.shine(track, x, y, z, dx * distance, dy * distance, dz * distance, dt);
         }

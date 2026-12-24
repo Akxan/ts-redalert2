@@ -7,11 +7,14 @@ import type { VfxSystem } from '@/engine/vfx/core/VfxSystem';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
+import { EffectsQuality } from '@/performance/quality/VisualQuality';
 import type { BoxedVar } from '@/util/BoxedVar';
 import { Ground3D } from './ground/Ground3D';
 import { ShroudPicture, type ShroudSource } from './ground/ShroudPicture';
 import { applyDayTime } from './light/dayTime';
 import { getModelLibrary } from './model/ModelLibrary';
+import { LeafPicture } from './plants/LeafPicture';
+import { plantWind } from './plants/plantWind';
 import { Cover, readClimate } from './things/Cover';
 import { SkinKeeper, type MapLayers } from './things/SkinKeeper';
 import { Wardrobe, type Moment } from './things/Skin';
@@ -53,6 +56,7 @@ export class Battlefield3D {
     private readonly wardrobe: Wardrobe;
     private readonly ground: Ground3D;
     private readonly keeper: SkinKeeper;
+    private readonly leaves: LeafPicture;
     private readonly shroud: ShroudPicture;
     private readonly quality = getVisualQuality();
     private readonly moment: Moment = { time: 0, dt: 0, tick: 0, progress: 1 };
@@ -73,6 +77,8 @@ export class Battlefield3D {
         const { pipeline } = view;
         this.ground = new Ground3D(terrain, ground, pipeline.uniforms);
         pipeline.land.add(this.ground.group);
+        this.leaves = new LeafPicture(pipeline.uniforms);
+        pipeline.solids.add(this.leaves.mesh);
         this.shroud = new ShroudPicture(ground.width, ground.height, game.map.tiles.getAll(), shroud);
         pipeline.setShroud(this.shroud.texture, ground.width, ground.height);
         pipeline.uniforms.uWind = terrain.picture.uniforms.uWind as typeof pipeline.uniforms.uWind;
@@ -106,6 +112,8 @@ export class Battlefield3D {
         this.parts.vfx.ctx.covers = undefined;
         this.keeper.dispose();
         this.ground.dispose();
+        this.leaves.dispose();
+        plantWind.clear();
         this.shroud.dispose();
         this.view.dispose();
         this.hidePictures(false);
@@ -120,6 +128,7 @@ export class Battlefield3D {
         this.view.setQuality(profile, SHADOW_SIZES[this.parts.shadows.value]);
         this.ground.setQuality(profile);
         this.keeper.quality = profile;
+        this.leaves.mesh.castShadow = profile.tier >= EffectsQuality.High;
     };
     /** Everything has moved and the camera is where it will be. */
     private readonly handleFrame = (): void => {
@@ -150,7 +159,11 @@ export class Battlefield3D {
             batch.light(lamps);
         }
         lamps.end();
-        this.ground.update(view.pipeline.area.focus, moment.dt);
+        const { area } = view.pipeline, { weather, wind } = vfx.ctx;
+        // The ground is seen from the side, so it reaches further into the picture than that is high.
+        this.ground.breeze.update(weather, wind, area.focus, Math.hypot(area.halfWidth, area.halfHeight * 2), moment.dt);
+        this.ground.update(area.focus, moment.dt);
+        this.leaves.update();
         this.shroud.update(frame.realDt);
         view.update(frame.time);
     }
@@ -162,6 +175,7 @@ export class Battlefield3D {
         around.update(dt);
         uniforms.uClimate.value.set(around.snow, around.wet, weather.rain, weather.snowfall);
         uniforms.uFrost.value.set(around.ice, around.dust);
+        plantWind.update(wind, around.ice, dt);
     }
     /** They come and go with the player who is watched, so this looks after them again and again. */
     private hidePictures(isHidden: boolean): void {

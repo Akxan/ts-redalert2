@@ -1,6 +1,8 @@
 import { Coords } from '@/game/Coords';
 import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
 import type { Figure } from '../model/Figure';
+import { natureOf } from '../plants/plantNature';
+import { TreeSway } from '../plants/TreeSway';
 import { Bedding } from './Bedding';
 import type { Cover } from './Cover';
 import { hash } from './hash';
@@ -53,6 +55,7 @@ abstract class ScenerySkin extends FigureSkin {
 export class TreeSkin extends ScenerySkin {
     private isPlaced = false;
     private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z);
+    private sway?: TreeSway;
     protected findName(): string | undefined {
         const name = this.thing.art.imageName.toUpperCase();
         return this.wardrobe.has(name) ? name : undefined;
@@ -68,7 +71,10 @@ export class TreeSkin extends ScenerySkin {
             const isGrown = /^(TREE|TIBTRE|TROCK)/.test(figure.model.name);
             figure.face(isGrown ? hash(rx, ry) * Math.PI * 2 : 0);
             figure.scale = isGrown ? TREE_SCALE * (0.9 + hash(rx, ry, 1) * 0.22) : 1;
+            const nature = natureOf(figure.model);
+            this.sway = nature && new TreeSway(figure, nature);
         }
+        this.sway?.update(dt);
         if (this.bedding.look(dt)) {
             figure.place.y = this.drawn.getPosition().y + this.bedding.level;
         }

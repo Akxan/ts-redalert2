@@ -2,6 +2,7 @@ import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SUN_DIRECTION } from '../light/Sun';
+import { PLANT_SWAY } from '../plants/swayShader';
 import { RAMP_START } from './MasterPalette';
 import { POSITION_STEP } from './ModelPack';
 /**
@@ -12,6 +13,7 @@ import { POSITION_STEP } from './ModelPack';
  * aWear   rust, soot, mud, snow and ice (see `packShares`, below 0 = as on everything around)
  * aLook   row of the player's colour, number for the outline, white flash, share that is built (1 = finished)
  * aMore   share that can be seen, power, number of the first part in the poses, water and dust
+ * aSway   how a plant leans, see `swayShader`, 0 for everything else
  *
  * With PIECE it draws pieces that were cut out of a model. The last byte of `aPart` says what they show there:
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
@@ -55,6 +57,7 @@ vec2 unpack(float both, vec2 around) {
 vec3 turned(vec4 q, vec3 v) {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
+${PLANT_SWAY}
 uint four(vec4 shares) {
     uvec4 b = uvec4(clamp(shares, 0.0, 1.0) * 255.0 + 0.5);
     return b.x | b.y << 8 | b.z << 16 | b.w << 24;
@@ -73,10 +76,13 @@ void main() {
     vec4 c = texelFetch(uPoses, at + ivec2(2, 0), 0);
     vec4 own = vec4(position * ${POSITION_STEP.toFixed(1)}, 1.0);
     vec3 local = vec3(dot(a, own), dot(b, own), dot(c, own));
-    vec3 place = turned(aTurn, local * aPlace.w) + aPlace.xyz;
-    // Leaves and flags follow the wind: long waves that run across the map, and a flutter of their own.
+    vec3 offset = turned(aTurn, local * aPlace.w), place = offset + aPlace.xyz;
     float sway = float(aPart.z) / 255.0;
-    if (sway > 0.0) {
+    if (aSway.w > 0.0) {
+        place += swayPlant(local, offset, sway);
+    }
+    // Flags follow the wind: long waves that run across the map, and a flutter of their own.
+    else if (sway > 0.0) {
         float wave = sin(uTime * 1.7 + dot(place.xz, uWind.xy) * 0.006) * 0.6 + sin(uTime * 4.3 + place.x * 0.021 + place.z * 0.017) * 0.25 + 0.55;
         place.xz += uWind.xy * wave * sway * (6.0 + 34.0 * uWind.z);
         place.y += sin(uTime * 5.1 + place.x * 0.05 + place.z * 0.04) * sway * 3.0 * uWind.z;
@@ -97,6 +103,7 @@ void main() {
     vNormal = vec3(0.0, 1.0, 0.0);
 #else
     vNormal = turned(aTurn, normalize(vec3(dot(a.xyz, aNormal), dot(b.xyz, aNormal), dot(c.xyz, aNormal))));
+    vNormal = aSway.w > 0.0 ? tiltPlant(vNormal) : vNormal;
     vMarks.x = four(vec4(aWear.xyz, aLook.z));
     vMarks.y = four(vec4(unpack(aWear.w, vec2(uClimate.x, uFrost.x)) * vec2(0.5, 1.0), unpack(aMore.w, vec2(uClimate.y, uFrost.y))));
     vMarks.w = four(vec4(folded(turned(aTurn, vec3(a.x, b.x, c.x))), folded(turned(aTurn, vec3(a.y, b.y, c.y)))));

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PaletteTexture } from '../material/PaletteTexture';
 import { SolidMaterial, type SolidShader } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
+import { plantWind } from '../plants/plantWind';
 import { Figure } from './Figure';
 import { FigureBatch } from './FigureBatch';
 import type { LoadedModel, LoadedPack, ModelLibrary } from './ModelLibrary';
@@ -217,7 +218,7 @@ export class FigureField {
         return new SolidMaterial({
             vertex: MODEL_VERTEX_SHADER, fragment: MODEL_FRAGMENT_SHADER,
             uniforms: {
-                uTime, uWind, uClimate, uFrost, uPixel3, uPoses: this.poses.uniform, uPicture: { value: picture },
+                uTime, uWind, uPlants: plantWind.uniform, uClimate, uFrost, uPixel3, uPoses: this.poses.uniform, uPicture: { value: picture },
                 uPalette: { value: this.palette.texture }, uSurfaces: this.palette.surfaces, uCoarsest: { value: Math.max(1, picture.mipmaps?.length ?? 0) - 1 },
             },
             ...more,

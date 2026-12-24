@@ -11,8 +11,6 @@ import { LandmarkKind, placeInCrown, type Landmark } from "./Landmarks";
 /** All rates are per second and tree at full strength on a good device. Most leaves go when a gust arrives. */
 const LEAVES = { gale: 2.4, front: 30, hail: 1 };
 const WHIRLED_LEAVES = 9;
-/** Share of the leaves that the 3D view shows: each is a model there, which can be seen until it lies on the ground. */
-const MODEL_LEAVES = 0.4;
 /** Trees that lose as much as they can. In a forest they share it. */
 const CROWD = 14;
 const TWIGS = { gale: 0.09, whirl: 0.5, hail: 0.08 };
@@ -46,15 +44,11 @@ export class TreeWeather {
             }
             this.count++;
             const gale = air.galeAt(x, z), force = gale * gale, pull = air.pullAt(x, z) ** 2;
-            if (crown.leaf !== undefined) {
-                const isSolid = viewFrame.isSolid, torn = (LEAVES.gale * force + LEAVES.front * air.frontAt(x, z) + LEAVES.hail * hail) * share;
-                for (let i = random.round(isSolid ? torn * MODEL_LEAVES : torn); i > 0; i--) {
-                    if (isSolid) {
-                        if (this.flyers.load < LEAF_LOAD) {
-                            this.lose(tree, crown.leaf === LeafKind.Dry ? "dryLeaf" : "greenLeaf");
-                        }
-                    }
-                    else if (placeInCrown(tree, crown, random, spot)) {
+            // The 3D view has leaves of its own, see `FloraModule`.
+            if (crown.leaf !== undefined && !viewFrame.isSolid) {
+                const torn = (LEAVES.gale * force + LEAVES.front * air.frontAt(x, z) + LEAVES.hail * hail) * share;
+                for (let i = random.round(torn); i > 0; i--) {
+                    if (placeInCrown(tree, crown, random, spot)) {
                         particles.spawn(types.leaves[crown.leaf], spot.x, spot.y, spot.z, random.spread(280), random.range(-40, 260), random.spread(280));
                     }
                 }

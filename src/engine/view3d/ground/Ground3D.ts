@@ -11,6 +11,9 @@ import type { ViewUniforms } from '../pipeline/ViewUniforms';
 import { BuiltPicture } from './BuiltPicture';
 import { createLandGeometry, createWallGeometry, createWaterGeometry } from './groundMesh';
 import { LAND_FRAGMENT_SHADER, LAND_VERTEX_SHADER, WALL_FRAGMENT_SHADER, WALL_VERTEX_SHADER } from './landShader';
+import { MeadowEddies } from './MeadowEddies';
+import { MeadowMemory } from './MeadowMemory';
+import { MeadowWind } from './MeadowWind';
 import { PressField } from './PressField';
 import { WATER_DROP, WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './waterShader';
 /** Tiles along one side of a piece of the mesh. */
@@ -44,6 +47,10 @@ const DETAILS: Record<QualityProfile['tier'], Detail> = {
 export class Ground3D {
     readonly group = new THREE.Group();
     readonly press = new PressField();
+    /** Gusts that run over the grass, and what rotors and explosions leave behind in it. */
+    readonly breeze = new MeadowWind();
+    private readonly memory = new MeadowMemory(this.press);
+    private readonly eddies: MeadowEddies;
     /** Tiles in reach of a crater are drawn with a shader of their own, so that all others are spared its work. They share the shadow. */
     private readonly land: SolidMaterial;
     private readonly dugLand: SolidMaterial;
@@ -63,12 +70,13 @@ export class Ground3D {
         const layer = terrain.water.layer;
         const { uTime, uPixel3, uView, uReach, uNearer, uClimate } = view;
         this.built = new BuiltPicture(ground);
+        this.eddies = new MeadowEddies(ground);
         const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate };
         const createLand = (pits: number) => new SolidMaterial({
             vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(layer && { SHORE: '' }) },
             uniforms: {
                 ...picture.uniforms, ...(layer && { uShore: layer.uniforms.uShore, uField: layer.uniforms.uField }), ...own,
-                uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
+                uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms, ...this.breeze.uniforms, ...this.eddies.uniforms,
             },
         });
         this.land = createLand(0);
@@ -96,7 +104,7 @@ export class Ground3D {
             layer.tiles.forEach((index) => (isWater[index] = 1));
             const bankAt = (x: number, z: number) => ({ distance: shoreAt(field, x, z), softness: softnessAt(field, x, z) });
             this.water = new SolidMaterial({
-                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own },
+                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own, ...landAir.uniforms },
                 defines: { WATER_DETAIL: 1, WATER_RAIN: '', WATER_SOFT: '', ...(ground.isSnowy && { WATER_ICE: 1 }) },
             });
             for (let top = 0; top < ground.height; top += CHUNK) {
@@ -126,6 +134,8 @@ export class Ground3D {
         this.press.follow(focus.x, focus.z);
         this.press.update(dt);
         landAir.update(dt, focus.x, focus.z);
+        this.memory.update(dt, this.breeze.funnel);
+        this.eddies.update(focus);
         for (const { dug, left, top } of this.pieces) {
             // Drawn once without any crater, or the graphics card would build the shader when the first shell hits.
             dug.visible = !this.isDugReady || this.terrain.picture.hasPits(left, top, CHUNK);

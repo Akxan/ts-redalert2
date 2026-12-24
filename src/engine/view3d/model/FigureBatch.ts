@@ -3,9 +3,9 @@ import { createSolidMesh, skipMeasuring, type SolidMaterial } from '../material/
 import type { Figure } from './Figure';
 import type { LoadedPack } from './ModelLibrary';
 import type { Range } from './ModelPack';
-const FLOATS = 20;
+const FLOATS = 24;
 const FIRST_ROOM = 8;
-const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore'];
+const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore', 'aSway'];
 /** Steps of two values that share a number: small enough for the eye, and few enough that a slow change is no work in every frame. */
 const COARSE = 128;
 const FINE = 64;
@@ -41,13 +41,14 @@ export class FigureBatch {
         if (this.count === this.room) {
             this.reserve(this.room * 2);
         }
-        const { place, turn } = figure;
+        const { place, turn, sway } = figure;
         let at = this.count++ * FLOATS;
         at = this.put(at, place.x, place.y, place.z, figure.scale);
         at = this.put(at, turn.x, turn.y, turn.z, turn.w);
         at = this.put(at, figure.rust, figure.soot, figure.mud, packShares(figure.snow, figure.ice));
         at = this.put(at, figure.team, hasLine ? figure.id : 0, figure.flash, this.isPiece ? packShares(figure.heat, figure.eaten) : figure.built);
-        this.put(at, figure.opacity, figure.hasPower ? 1 : 0, slot, packShares(figure.wet, figure.dust));
+        at = this.put(at, figure.opacity, figure.hasPower ? 1 : 0, slot, packShares(figure.wet, figure.dust));
+        sway ? this.put(at, sway.x, sway.y, sway.z, sway.w) : this.put(at, 0, 0, 0, 0);
     }
     /** Hands over what has changed since the last frame. */
     end(): void {

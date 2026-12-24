@@ -1,4 +1,5 @@
 import { GRAVITY } from "@/engine/view3d/things/proportions";
+import { landAir, type Flow } from "../terrain/paint/LandAir";
 import type { GroundModel } from "./GroundModel";
 import { NEUTRAL_TINT, type LightGrid } from "./LightGrid";
 import { CloudKind, Drop, Shine, Thrown } from "./cloudShader";
@@ -44,7 +45,7 @@ export interface ParticleOptions {
     gravity?: number;
     /** Share of the speed lost per second, roughly. */
     drag?: number;
-    /** How much it is carried along by the wind, 0 to 1. */
+    /** How much it is carried along by the wind and by the air below a rotor, 0 to 1. */
     wind?: number;
     /** Random push in world units per second squared. */
     jitter?: number;
@@ -211,6 +212,7 @@ const APART = 0.45;
 const PARTING = 1.1;
 /** Decoration is refused above this share of the pool, so that hits always get through. */
 const DECORATION_SHARE = 0.8;
+const flow: Flow = { x: 0, y: 0, z: 0 };
 /** Small short-lived things: smoke, sparks, drops. Fixed number of slots, no allocation while running. */
 export class ParticlePool {
     count = 0;
@@ -309,7 +311,7 @@ export class ParticlePool {
         return isThere;
     }
     update(seconds: number): void {
-        const { x, y, z, vx, vy, vz, age, life, types, ground, wind, random } = this;
+        const { x, y, z, vx, vy, vz, age, life, types, ground, wind, random } = this, { isBlowing } = landAir;
         for (let i = 0; i < this.count;) {
             const dt = seconds * types[i].pace;
             age[i] += dt;
@@ -333,6 +335,9 @@ export class ParticlePool {
             x[i] += (vx[i] + wind.x * type.wind) * dt;
             y[i] += vy[i] * dt;
             z[i] += (vz[i] + wind.z * type.wind) * dt;
+            if (isBlowing && type.wind) {
+                this.blow(i, type.wind * dt);
+            }
             if (!type.aimed) {
                 this.turn[i] += this.spin[i] * dt;
             }
@@ -362,6 +367,16 @@ export class ParticlePool {
                 }
             }
             i++;
+        }
+    }
+    /** What floats goes along with the air that a rotor presses down and drives over the ground. */
+    private blow(i: number, share: number): void {
+        const { x, y, z } = this;
+        flow.x = flow.y = flow.z = 0;
+        if (landAir.blow(x[i], y[i], z[i], flow)) {
+            x[i] += flow.x * share;
+            y[i] += flow.y * share;
+            z[i] += flow.z * share;
         }
     }
     draw(solid: SpriteBatch, glow: SpriteBatch, lights: SpriteBatch): void {

@@ -123,6 +123,38 @@ export class PressField {
         }
     }
     /**
+     * Air that runs outwards over the ground lays the grass down, away from a middle.
+     * @param from World units from the middle to the inner edge of the ring, @param to and to its outer edge
+     * @param inner How flat it lies at the inner edge, 0..1, @param outer and at the outer edge
+     * @param swirl Radians by which its tips point aside
+     * @param part Only every so many-th row, so that a large place can be shared out among several frames
+     */
+    spread(x: number, z: number, from: number, to: number, inner: number, outer: number, swirl = 0, part = 0, parts = 1): void {
+        const { flat, angle } = this, middleX = x / TEXEL - 0.5, middleZ = z / TEXEL - 0.5, near = from / TEXEL, reach = to / TEXEL, way = 1 / Math.max(0.001, reach - near);
+        const top = Math.max(this.top, Math.ceil(middleZ - reach)), bottom = Math.min(this.top + SIZE - 1, middleZ + reach), turn = swirl * TURN;
+        for (let row = top; row <= bottom; row++) {
+            if ((row % parts + parts) % parts !== part) {
+                continue;
+            }
+            const away = row - middleZ, half = Math.sqrt(Math.max(0, reach * reach - away * away)), line = wrap(row);
+            const last = Math.min(this.left + SIZE - 1, middleX + half);
+            for (let column = Math.max(this.left, Math.ceil(middleX - half)); column <= last; column++) {
+                const aside = column - middleX, far = Math.sqrt(aside * aside + away * away), share = (far - near) * way;
+                if (share < 0 || share > 1) {
+                    continue;
+                }
+                const at = line * SIZE + wrap(column), value = Math.round(255 * (inner + (outer - inner) * share));
+                if (flat[at] < value) {
+                    // What lies flat already below a track stays as it is.
+                    if (flat[at] < value * SETTLED || flat[at] < 40) {
+                        angle[at] = Math.round(Math.atan2(away, aside) * TURN + turn) & 255;
+                    }
+                    this.set(at, line, value);
+                }
+            }
+        }
+    }
+    /**
      * A body that is longer than wide.
      * @param angle Direction of its length, see `Figure.face`
      * @param isDriving Whether the grass lies down along its way, not to all sides

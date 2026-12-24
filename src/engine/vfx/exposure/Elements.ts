@@ -3,6 +3,7 @@ import { EffectsQuality } from "@/performance/quality/VisualQuality";
 import type { Whirl } from "../core/VfxSignals";
 import type { VfxContext, VfxFrame } from "../core/VfxContext";
 import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
+import { landAir } from "../terrain/paint/LandAir";
 import { toPlace, type Place } from "../weather/places";
 import { WeatherKind } from "../WeatherInfo";
 /** World units per second of a wind that hardly anybody can stand in. */
@@ -99,8 +100,12 @@ export class Elements {
         this.cold = Math.min(1, Math.max(weather.snowfall * 1.5, weather.ice * 1.5, weather.snow, frosty ? 0.8 : 0));
         this.lookThroughCamera();
     }
-    /** The wind right there in world units per second, with the gusts that run over the map and what the tornado adds. */
-    airAt(x: number, z: number, air: Place): Place {
+    /**
+     * The wind right there in world units per second, with the gusts that run over the map and what the tornado and the rotors
+     * of helicopters add.
+     * @param y For what is not on the ground
+     */
+    airAt(x: number, z: number, air: Place, y?: number): Place {
         const gust = this.ctx.weather.gustAt?.(x, z) ?? USUAL_GUST;
         const speed = this.steadySpeed * (1 + GUST_SHARE * (gust - USUAL_GUST));
         air.x = this.windX * speed;
@@ -119,6 +124,9 @@ export class Elements {
                 air.x += (dz - dx * pull) * force;
                 air.z += (-dx - dz * pull) * force;
             }
+        }
+        if (landAir.isBlowing) {
+            landAir.blowAlong(x, y ?? this.ctx.ground.groundY(x, z), z, air);
         }
         return air;
     }

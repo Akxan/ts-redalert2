@@ -1,6 +1,8 @@
 import { PACE, TREE_SCALE } from "@/engine/view3d/things/proportions";
 import { Surface } from "../../core/GroundModel";
 import type { PieceModel } from "../../core/pieces/LoosePiece";
+import { viewFrame } from "../../core/ViewFrame";
+import { throwLeaves } from "../../flora/throwLeaves";
 import type { ObjectLook } from "../art/ArtSource";
 import { cutTree } from "../skin/cutTree";
 import type { Foliage } from "../sprites/natureSprites";
@@ -48,13 +50,13 @@ export class TreeBreak {
         }
         if (!pictures || row === undefined) {
             if (kind === "tree") {
-                this.scatter(x, y + 120, z, "green", 1);
+                this.scatter(x, y + 120, z, "green", 1, look);
             }
             return;
         }
         const foliage = kind === "tree" ? pictures.foliage : undefined;
         if (foliage) {
-            this.dropLeaves(x, y, z, pictures.height, foliage, 14);
+            this.dropLeaves(x, y, z, pictures.height, foliage, 14, look);
         }
         trees.fell({
             art: pictures, row, figure: look?.figure, x, y, z, dirX, dirZ, push: PACE * random.range(0.5, 1.1),
@@ -62,7 +64,7 @@ export class TreeBreak {
                 debris.hitHard(px, py, pz, 520, kind === "sign" ? "metal" : "wood");
                 this.raiseDust(px, py, pz, pictures.width);
                 if (foliage) {
-                    this.scatter(px, py + 20, pz, foliage, pictures.width / 34);
+                    this.scatter(px, py + 20, pz, foliage, pictures.width / 34, look);
                 }
             },
         });
@@ -70,14 +72,17 @@ export class TreeBreak {
     /** A blast shakes a standing tree. `strength` 1 = a tank blew up beside it. */
     shake({ x, y, z, look }: Pick<TreeDeath, "x" | "y" | "z" | "look">, strength: number): void {
         const pictures = look && this.tools.art.getTree(look);
-        this.dropLeaves(x, y, z, pictures?.height ?? USUAL_HEIGHT, pictures?.foliage ?? "green", 14 * strength);
+        this.dropLeaves(x, y, z, pictures?.height ?? USUAL_HEIGHT, pictures?.foliage ?? "green", viewFrame.isSolid ? 0 : 14 * strength, look);
     }
     /** `height` in pixels. */
-    private dropLeaves(x: number, y: number, z: number, height: number, foliage: Foliage, count: number): void {
+    private dropLeaves(x: number, y: number, z: number, height: number, foliage: Foliage, count: number, look?: ObjectLook): void {
         const { ctx, debris } = this.tools;
         const { random, particles, weather } = ctx;
+        if (viewFrame.isSolid && foliage !== "snowy") {
+            throwLeaves(ctx, look?.figure?.model, count * 5, x, y + height * 4.7, z, 120, 170, 120);
+        }
         // Wet leaves stick, and snow on them comes down as a cloud.
-        for (let n = ctx.amount(count * (1 - 0.4 * weather.wetness)); n > 0; n--) {
+        for (let n = viewFrame.isSolid ? 0 : ctx.amount(count * (1 - 0.4 * weather.wetness)); n > 0; n--) {
             particles.spawn(debris.leaf[foliage], x + random.spread(110), y + height * random.range(3, 6.4), z + random.spread(110),
                 random.spread(150), random.range(-20, 160), random.spread(150));
         }
@@ -98,7 +103,7 @@ export class TreeBreak {
             particles.spawn(kit.wisp, x + dx * reach, y + 6, z + dz * reach, dx * 170, 30, dz * 170, 1, kit.surfaceRow(surface));
         }
     }
-    private scatter(x: number, y: number, z: number, foliage: Foliage, size: number): void {
+    private scatter(x: number, y: number, z: number, foliage: Foliage, size: number, look?: ObjectLook): void {
         const { ctx, debris } = this.tools;
         const { random, bodies, particles } = ctx;
         for (let n = ctx.amount(5 * size); n > 0; n--) {
@@ -108,6 +113,10 @@ export class TreeBreak {
         for (let n = ctx.amount(1.4 * size); n > 0; n--) {
             bodies.spawn(debris.log, x + random.spread(60), y + 10, z + random.spread(60),
                 random.spread(95), random.range(60, 150), random.spread(95));
+        }
+        if (viewFrame.isSolid) {
+            throwLeaves(ctx, look?.figure?.model, 70 * size, x, y + 40, z, 120, 330, 420);
+            return;
         }
         for (let n = ctx.amount(16 * size); n > 0; n--) {
             particles.spawn(debris.leaf[foliage], x + random.spread(120), y + 20, z + random.spread(120),
