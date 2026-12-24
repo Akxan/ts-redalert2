@@ -1,0 +1,40 @@
+// Requests whose key does not stand in the code: which data answers them, and why. One line per place; a request that is
+// neither followed nor explained here makes the audit fail, so nothing slips through when the code changes.
+const names = (...origins) => ({ found }) => found.filter(({ origin }) => origins.includes(origin)).map(({ key }) => key);
+const numbered = (stem, count) => () => Array.from({ length: count }, (_, index) => stem + (index + 1));
+const fixed = (...keys) => () => keys;
+const OBJECTS = ['building', 'infantry', 'vehicle', 'aircraft', 'terrain', 'overlay'];
+
+const EXPLAINED = [
+    { text: /gameModes?\b.*\.label|electedGameMode\.label/, words: names('mode'), why: 'kinds of match in mpmodescd.ini' },
+    { text: /gameMode\.description/, words: names('mode-tooltip'), why: 'kinds of match in mpmodescd.ini' },
+    { file: /TooltipTextResolver|RosterTooltip|SidebarItemTooltip|SidebarCard|InfantryDisguise/, text: /uiName|^key$/i, words: names(...OBJECTS, 'super-weapon'), why: 'UIName in the rules' },
+    { file: /SuperWeaponTimers/, text: /rules\.uiName/, words: names('super-weapon'), why: 'UIName in the rules' },
+    { file: /PlayerStatsCard/, text: /superWeapon\.rules\.uiName/, words: names('super-weapon'), why: 'UIName in the rules' },
+    { file: /PlayerStatsCard/, text: /^uiName$/, words: names(...OBJECTS), why: 'UIName in the rules' },
+    { file: /PlayerStatsCard/, text: /^key$/, words: names('country'), why: '"Name:" and the country' },
+    { file: /SuperWeaponTimers/, text: /countdownTimer\.text/, words: names('trigger'), why: 'texts in the triggers of a map' },
+    { file: /MapManifest/, text: /this\.uiName/, words: names('map'), why: 'lists of maps' },
+    { file: /CountrySelect|LoadingScreen/, text: /countryUiNames/, words: (data) => [...names('country')(data), 'GUI:RandomEx', 'GUI:Observer'], why: 'countries in the rules' },
+    { file: /CountrySelect/, text: /countryUiTooltips/, words: (data) => [...names('country-tooltip')(data), 'STT:PlayerSideRandom', 'STT:PlayerSideObserver'], why: 'countries in the rules' },
+    { file: /MusicJukebox/, text: /item\.name/, words: names('music'), why: 'theme.ini' },
+    { file: /LobbyForm/, text: /^name$/, words: fixed('GUI:AIDummy', 'GUI:AINormal', 'GUI:AICustom'), why: 'aiUiNames, handed over by PregameController without a type' },
+    { file: /ChannelUser/, text: /RANK_LABELS/, words: fixed(), why: 'RANK_LABELS of RankIndicator, followed there' },
+    { file: /SidebarTabs/, text: /Tip:Tab/, words: numbered('Tip:Tab', 4), why: 'number of a tab' },
+    { file: /KeyOpts/, text: /labelOrFunc/, words: fixed(), why: 'configurableCmds, followed; what is left goes through other methods called get' },
+    { file: /Credits\.tsx/, text: /^key$/, words: ({ credits }) => credits, why: 'words in braces in creditscd.txt' },
+    { file: /customGame|quickGame/, text: /TXT_LOB_/, words: numbered('TXT_LOB_', 10), why: 'number of a lobby' },
+];
+const used = new Set();
+
+/** What the data answers to a request that cannot be followed in the code. */
+export function explain({ place, text }, data) {
+    const found = EXPLAINED.find((entry) => (!entry.file || entry.file.test(place)) && entry.text.test(text));
+    if (found) {
+        used.add(found);
+        return { words: found.words(data), why: found.why };
+    }
+    return undefined;
+}
+/** The explanations nobody needs any more. */
+export const answersOf = () => ({ all: EXPLAINED, unused: EXPLAINED.filter((entry) => !used.has(entry)) });
