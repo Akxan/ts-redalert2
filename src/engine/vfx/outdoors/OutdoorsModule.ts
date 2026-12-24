@@ -18,6 +18,7 @@ import { LocalAir } from "./LocalAir";
 import { CornerWhirls } from "./loose/CornerWhirls";
 import { Flyers } from "./loose/Flyers";
 import { describeLoose } from "./loose/looseKinds";
+import { StreetLitter } from "./loose/StreetLitter";
 import { OutdoorsStage } from "./OutdoorsStage";
 import { OutdoorsTypes } from "./OutdoorsTypes";
 import { Smoulder } from "./Smoulder";
@@ -54,6 +55,7 @@ export class OutdoorsModule implements VfxModule {
     private straps!: Straps;
     private smoulder!: Smoulder;
     private whirls!: CornerWhirls;
+    private litter!: StreetLitter;
     private field?: WindField;
     private light?: Sunlight;
     private stage?: OutdoorsStage;
@@ -84,14 +86,12 @@ export class OutdoorsModule implements VfxModule {
         this.drifts = new Drifts(ctx, stage, types);
         this.trees = new TreeWeather(ctx, air, this.flyers, kinds, types);
         this.whirls = new CornerWhirls(ctx, air, this.flyers, kinds);
-        const wires = (this.wires = new Wires(ctx, air, stage, types, motion));
+        this.litter = new StreetLitter(ctx, this.flyers, kinds);
+        this.wires = new Wires(ctx, air, stage, types, motion);
         this.lamps = new StreetLamps(ctx, air, stage, types, motion);
         this.straps = new Straps(ctx, air, stage, types);
         this.smoulder = new Smoulder(ctx);
-        ctx.signals.blast.on((blast) => {
-            this.shocks.spread(blast, this.houses.list);
-            wires.kick(blast);
-        });
+        ctx.signals.blast.on((blast) => this.shocks.spread(blast, this.houses.list));
         this.shocks.felt.on((shock) => {
             snow.shake(shock);
             ice.shake(shock);
@@ -117,6 +117,7 @@ export class OutdoorsModule implements VfxModule {
         stage.begin();
         // There is a limit on what the stage shows: first what everybody would miss, last the snow on the roofs.
         this.wires.update(dt, landmarks.masts);
+        this.litter.update(dt);
         this.flyers.update(dt);
         this.shocks.update(houses.list);
         for (const part of [this.wind, this.windows, this.tarps, this.ice!, this.rain, this.weather, this.smoke!, this.lee, this.whirls]) {

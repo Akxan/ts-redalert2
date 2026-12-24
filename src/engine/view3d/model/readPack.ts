@@ -1,4 +1,5 @@
 import { parseModelPack, VERTEX_BYTES, VertexOffset, type ModelPack, type PackIndex } from './ModelPack';
+import { findLoose } from './cloth/findLoose';
 import { readPackPicture, type PackPicture } from './readPicture';
 /** A pack as it goes to the graphics card. Only plain arrays, so that a worker can make it and hand it over. */
 export interface PackData {
@@ -38,6 +39,7 @@ export function arrangePack({ name, index, vertices: bytes, indices }: ModelPack
         texel[i * 2] = view.getUint16(from + VertexOffset.Texel, true);
         texel[i * 2 + 1] = view.getUint16(from + VertexOffset.Texel + 2, true);
     }
+    findLoose(index, indices, position, normal, part);
     return { name, index, picture, indices, position, part, normal, texel };
 }
 /** What can be handed over instead of being copied. */

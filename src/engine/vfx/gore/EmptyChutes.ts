@@ -1,9 +1,8 @@
-import * as THREE from "three";
 import { Coords } from "@/game/Coords";
 import { Animation, GroundRule, ParticleType } from "../core/ParticlePool";
 import { PIXEL_RISE, SpriteFlag } from "../core/SpriteBatch";
-import type { LoosePiece } from "../core/pieces/LoosePiece";
 import type { VfxContext } from "../core/VfxContext";
+import { Canopies } from "./Canopies";
 import { MASTER_INKS } from "./goreSprites";
 import type { Figure } from "./dying/FigureArt";
 import type { Chute, ShownPicture, SoldierArt } from "./SoldierArt";
@@ -11,12 +10,6 @@ import { thud } from "./thud";
 /** The match draws a parachute that far above the feet of its soldier. */
 const HANGING = Coords.tileHeightToWorld(1);
 const CLOTH_SECONDS = 100;
-/** World units per second at which an empty one comes down, share of the wind that it follows, and how fast it does. */
-const SINK_SPEED = 170;
-const DRIFT = 0.7;
-const FOLLOW = 1.2;
-/** Radians that it swings to and fro. */
-const SWAY = 0.2;
 /** Seconds in which the model of a canopy falls together once the man below it is down. */
 export const COLLAPSING = 1.1;
 /** Cloth that is going to lie on the ground in a moment. */
@@ -27,26 +20,18 @@ interface Landing {
     readonly z: number;
     wait: number;
 }
-/** One of the 3D view on its way down. */
-interface Canopy {
-    readonly chute: Chute;
-    readonly piece: LoosePiece;
-    x: number;
-    y: number;
-    z: number;
-    vx: number;
-    vz: number;
-    age: number;
-    /** Way around the upright axis, and where it is in its swing. */
-    readonly turn: number;
-}
-const lean = new THREE.Vector3();
 /** Parachutes of those who died on the way down: the wind carries them off, and the cloth stays where it comes to the ground. */
 export class EmptyChutes {
     private types = new Map<string, ParticleType>();
-    private canopies: Canopy[] = [];
     private landings: Landing[] = [];
-    constructor(private ctx: VfxContext, private art: SoldierArt) { }
+    /** Those of the 3D view. */
+    private readonly canopies: Canopies;
+    constructor(private ctx: VfxContext, private art: SoldierArt) {
+        this.canopies = new Canopies(ctx);
+    }
+    clear(): void {
+        this.canopies.clear();
+    }
     /**
      * @param shown The parachute as the match shows it, or a drawn one
      * @param wasHeld A dead man hung on it until now
@@ -58,42 +43,21 @@ export class EmptyChutes {
             this.landings.push({ chute, x, y, z, wait: COLLAPSING });
             return;
         }
-        const piece = chute && this.ctx.pieces.pick(["PARACH"]);
-        if (piece) {
-            this.canopies.push({ chute, piece, x, y, z, vx: 0, vz: 0, age: 0, turn: this.ctx.random.next() * Math.PI * 2 });
-        }
-        else if (chute) {
+        if (chute && !this.canopies.drop(x, y, z)) {
             this.ctx.particles.spawn(this.getType(chute), x, y + HANGING + (chute.rise - (wasHeld ? chute.gap : 0)) * PIXEL_RISE, z);
         }
     }
     update(dt: number): void {
-        const { ground, wind } = this.ctx;
+        const { ground } = this.ctx;
         this.landings = this.landings.filter((landing) => {
             const { chute, x, y, z } = landing;
             landing.wait -= dt;
-            if (landing.wait <= 0) {
+            if (landing.wait <= 0 && !this.canopies.drop(x, ground.floorY(x, z, y), z, 0)) {
                 this.land(chute, x, ground.floorY(x, z, y), z);
             }
             return landing.wait > 0;
         });
-        this.canopies = this.canopies.filter((canopy) => {
-            const { chute, piece, age, turn } = canopy, follow = 1 - Math.exp(-FOLLOW * dt);
-            canopy.age += dt;
-            canopy.vx += (wind.x * DRIFT - canopy.vx) * follow;
-            canopy.vz += (wind.z * DRIFT - canopy.vz) * follow;
-            canopy.x += canopy.vx * dt;
-            canopy.y -= SINK_SPEED * dt;
-            canopy.z += canopy.vz * dt;
-            const { x, y, z } = canopy, swing = SWAY * Math.sin(age * 1.9 + turn) * Math.min(1, age);
-            piece.stand(x, y, z, turn, lean.set(Math.cos(turn) * swing, 1, Math.sin(turn) * swing).normalize());
-            const floor = ground.floorY(x, z, y + SINK_SPEED);
-            if (y > floor) {
-                return true;
-            }
-            piece.remove();
-            this.land(chute, x, floor, z);
-            return false;
-        });
+        this.canopies.update(dt);
     }
     /** The same while somebody hangs on it. */
     findOpen(shown?: ShownPicture): Figure | undefined {

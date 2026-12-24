@@ -1,5 +1,5 @@
 import { PACE } from "@/engine/view3d/things/proportions";
-import type { Heavy, SolidPlace, SolidSize } from "../../core/BodyPool";
+import type { Heavy, HeavyBlock, SolidPlace, SolidSize } from "../../core/BodyPool";
 import type { VfxContext } from "../../core/VfxContext";
 import type { DebrisTypes } from "../pieces/DebrisTypes";
 import { floorBelow, hitsWall } from "../pieces/motion";
@@ -43,6 +43,13 @@ export class Shoving implements Heavy {
             }
         }
     }
+    each(visit: (block: HeavyBlock) => void): void {
+        for (const piece of this.pieces()) {
+            if (!piece.isFixed && piece.isSkinned && !piece.sunk) {
+                visit(piece.body);
+            }
+        }
+    }
     private shove(piece: Piece, { vx, vz }: SolidPlace, mass: number): void {
         const { ctx: { ground } } = this, { body, body: { x, y, z, radius } } = piece, way = Math.hypot(push.x, push.z);
         const floor = floorBelow(ground, x, y, z);
@@ -63,7 +70,7 @@ export class Shoving implements Heavy {
         this.scratch(piece, dirX, dirZ, way, floor, speed);
     }
     /** It leaves a furrow, dust and noise behind. */
-    private scratch(piece: Piece, dirX: number, dirZ: number, way: number, floor: number, speed: number): void {
+    scratch(piece: Piece, dirX: number, dirZ: number, way: number, floor: number, speed: number): void {
         const { ctx: { terrain }, debris } = this, { body: { x, z, radius }, material } = piece;
         const ways = this.ways.get(piece) ?? { furrow: 0, noise: NOISE * 0.7 };
         this.ways.set(piece, ways);

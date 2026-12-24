@@ -27,8 +27,8 @@ const CLOTH = 104;
 const FOLLOWING = 0.35;
 /** How fast it stands upright once he is down, and how high and wide it is when it has fallen together. */
 const RIGHTING = 4;
-const FLAT = 0.06;
-const GATHERED = 0.6;
+const FLAT = 0.07;
+const GATHERED = 0.9;
 const UPRIGHT = new THREE.Quaternion();
 /** The parachute of somebody who has a figure. */
 interface Canopy {

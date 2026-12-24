@@ -282,7 +282,11 @@ void main() {
 #if DETAIL > 0
     // Also what stands in front of it may lie, as far as grass is high.
     landLie = pressAt(p);
-    landBlown = uRushCount > 0 ? rushAt(p) : vec2(0.0);
+    if (uRushCount > 0) {
+        landBlown = rushAt(p);
+        landWave = rushWave;
+        landVeil = rushVeil;
+    }
     float laid = length(landLie);
     landTrench = laid > 0.2 ? max(0.0, laid - length(pressAt(p + SUNWARD * 24.0))) : 0.0;
     landTrodden = max(laid, max(length(pressAt(p - uView * 28.0)), length(pressAt(p - uView * 56.0)))) > 0.03;
@@ -331,6 +335,10 @@ void main() {
             }
             if (landSnow > 0.0) {
                 base.color = dustedWith(p, base.color, landSnow);
+            }
+            if (landVeil > 0.0 && lies <= 0.0 && kind != ${Surface.Snow} && kind != ${Surface.Sand} && wet < 0.2 && mud < 0.2) {
+                // Dust runs over bare earth, and a thin film of it over roads and rock.
+                base.color = mix(base.color, blend(CRUST, 5.0 + 1.6 * landGrain), landVeil * (kind == ${Surface.Soil} ? 0.62 : 0.3));
             }
             // On ground that is white already the edge of a drift is hardly seen.
             base.color *= 1.0 - vec3(0.42, 0.37, 0.28) * snow.shade * (1.0 - 0.8 * min(1.0, 1.4 * landSnow));
@@ -425,6 +433,12 @@ void main() {
             // At its edge the wet ground shows through.
             color = mix(color * (1.0 - 0.35 * min(1.0, rim)), pool, smoothstep(0.0, 0.9, rim) * min(1.0, 0.5 + water * 0.07 + mixed * 0.3));
             gloss = mix(gloss, 0.9, min(1.0, rim));
+        }
+        if (!isFrozen && uRushCount > 0) {
+            // The wash of a rotor drives small waves over it. The sky breaks on them.
+            tilt -= landBlown * rushRipple * 0.5;
+            color *= 1.0 - 0.22 * length(landBlown);
+            color += vec3(0.3, 0.33, 0.35) * smoothstep(0.25, 0.8, rushRipple);
         }
         normal = normalize(vec3(tilt.x, 1.0, tilt.y));
         base.lift = 0.0;

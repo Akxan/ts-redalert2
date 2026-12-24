@@ -7,6 +7,7 @@ import { Elements } from "./Elements";
 import type { Exposed } from "./Exposed";
 import { ExposureKit } from "./ExposureKit";
 import { Litter } from "./Litter";
+import { LooseThings } from "./loose/LooseThings";
 import { Machine } from "./machines/Machine";
 import { FigureCover } from "./people/FigureCover";
 import { LostHats } from "./people/LostHats";
@@ -41,6 +42,7 @@ export class ExposureModule implements VfxModule {
     private covers!: FigureCover;
     private hats!: LostHats;
     private litter!: Litter;
+    private things!: LooseThings;
     private profiles = new UnitProfiles();
     private outdoors?: Outdoors;
     private getDrawn: (unit: any) => any = () => undefined;
@@ -53,12 +55,14 @@ export class ExposureModule implements VfxModule {
         this.kit = new ExposureKit(ctx, this.elements);
         this.covers = new FigureCover(ctx);
         this.hats = new LostHats(this.kit);
+        this.things = new LooseThings(ctx);
         this.litter = new Litter(this.kit);
         ctx.signals.blast.on((blast: Blast) => this.blast(blast));
     }
     connect(world: VfxWorld): void {
         const { renderableManager } = world;
         this.profiles = new UnitProfiles(world.voxels);
+        this.things.connect(world);
         this.watch(world.scan, (unit) => renderableManager.getRenderableByGameObject(unit));
         world.on(EventType.WeaponFire, ({ weapon, gameObject }) => this.fire(gameObject, weapon));
         world.on(EventType.InflictDamage, ({ target, damageHitPoints }) =>
@@ -74,6 +78,7 @@ export class ExposureModule implements VfxModule {
     }
     update(frame: VfxFrame): void {
         const { outdoors, elements, kit, covers } = this;
+        this.things.update(frame.dt);
         if (!outdoors || !MAX_UNITS[this.ctx.quality.tier]) {
             return;
         }
@@ -109,6 +114,7 @@ export class ExposureModule implements VfxModule {
     }
     dispose(): void {
         this.clear();
+        this.things?.dispose();
         this.outdoors = undefined;
         this.kit?.dispose();
         this.covers?.dispose();

@@ -39,8 +39,8 @@ export interface DecalOptions {
     /** Share of its height that is in the ground. */
     deep?: number;
 }
-/** Takes over a loose piece that leaves the ground, and its model with it. */
-type Launch = (type: BodyType, image: number, palette: number, x: number, y: number, z: number, rotation: number, piece?: LoosePiece) => void;
+/** Takes over a loose piece that leaves the ground, and its model with it. The seconds are what is left of the time that it may lie there. */
+export type Launch = (type: BodyType, image: number, palette: number, x: number, y: number, z: number, rotation: number, piece?: LoosePiece, secondsLeft?: number) => void;
 /** How a model lies or stands. */
 interface Lying {
     piece: LoosePiece;
@@ -246,6 +246,15 @@ export class DecalPool {
             }
         }
     }
+    /** Shows all loose models that lie, one after the other, and hands those that are wanted to `launch`. Costs next to nothing for the others. */
+    browse(isWanted: (type: BodyType, piece: LoosePiece, x: number, y: number, z: number, index: number) => boolean, launch: Launch): void {
+        for (let index = 0; index < this.decals.length; index++) {
+            const { alive, loose, lying, x, y, z } = this.decals[index];
+            if (alive && loose && lying && isWanted(loose, lying.piece, x, y, z, index)) {
+                this.launch(index, launch);
+            }
+        }
+    }
     /** Takes away all loose pieces of some kinds. */
     clear(isUnwanted: (type: BodyType) => boolean): void {
         this.decals.forEach(({ loose }, index) => {
@@ -306,12 +315,12 @@ export class DecalPool {
     }
     private launch(index: number, launch?: Launch): void {
         const decal = this.decals[index];
-        const { loose, image, palette, x, y, z, rotation, lying } = decal;
+        const { loose, image, palette, x, y, z, rotation, lying, expires } = decal;
         // The model goes on with whoever takes the piece over.
         decal.lying = undefined;
         this.remove(index);
         if (loose && launch) {
-            launch(loose, image, palette, x, y, z, rotation, lying?.piece);
+            launch(loose, image, palette, x, y, z, rotation, lying?.piece, expires - this.time);
         }
         else {
             lying?.piece.remove();

@@ -4,6 +4,7 @@ import { SolidMaterial, type SolidShader } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
 import { Figure } from './Figure';
 import { FigureBatch } from './FigureBatch';
+import { Streamers } from './cloth/Streamers';
 import type { LoadedModel, LoadedPack, ModelLibrary } from './ModelLibrary';
 import { MODEL_FRAGMENT_SHADER, MODEL_VERTEX_SHADER } from './modelShader';
 import { Pose } from './Pose';
@@ -38,6 +39,7 @@ export class FigureField {
     private readonly coatMaterials = new Map<THREE.Texture, SolidMaterial>();
     private readonly poses = new PoseTexture();
     private readonly centre = new THREE.Vector3();
+    private readonly streamers = new Streamers();
     private nextId = 0;
     private usesCore = false;
     constructor(private readonly library: ModelLibrary, private readonly palette: PaletteTexture, private readonly uniforms: ViewUniforms) {
@@ -104,10 +106,12 @@ export class FigureField {
             batches.forEach((batch) => batch.begin());
         }
         this.coats.forEach((coat) => coat.begin());
+        this.streamers.begin(this.uniforms.uTime.value, this.usesCore);
         for (const figure of this.figures) {
             const entry = this.entries.get(figure.model) ?? this.createEntry(figure.model);
             figure.isInView = figure.isVisible && !figure.isReplaced && this.isNear(figure, entry, area);
             if (figure.isInView) {
+                figure.model.def.airy && this.streamers.update(figure, figure.model.def.airy);
                 const state = figure.model.def.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
                 const reach = (figure.reach ?? entry.radius * figure.scale) * zoom, hasLine = reach > LINED;
                 this.getBatch(figure.model, entry, state).push(figure, slot, hasLine);

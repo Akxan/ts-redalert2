@@ -1,3 +1,4 @@
+import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
 import { WATER_PAINTER } from '@/engine/vfx/terrain/paint/waterSurface';
 import { BANK, RIPPLES } from '@/engine/vfx/terrain/water/waterShader';
 /** How far the water lies below the level of the ground around it, in world units. */
@@ -29,6 +30,7 @@ vec4 shoreAt(vec2 p) {
 ${WATER_PAINTER}
 ${BANK}
 ${RIPPLES}
+${LAND_AIR}
 void main() {
 #ifndef SHADOW
     vec2 p = vPoint.xz;
@@ -46,6 +48,14 @@ void main() {
     vec3 ripple = ripplesAt(p);
 #else
     vec3 ripple = vec3(0.0);
+#endif
+#if WATER_DETAIL > 1
+    if (uRushCount > 0) {
+        // The wash of a rotor: small waves that run outwards, and streaks of foam that it tears off them.
+        vec2 rush = rushAt(p);
+        ripple.xy -= rush * (0.11 * rushRipple + 0.05 * rushWave);
+        ripple.z = max(ripple.z, 0.85 * rushVeil * rushVeil);
+    }
 #endif
     Water water = paintWater(p, bank, ripple);
     writeSurface(water.color * vLamp, water.normal, water.gloss * 0.4, 0.0, 0);

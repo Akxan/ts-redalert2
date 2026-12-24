@@ -204,6 +204,7 @@ export class GoreModule implements VfxModule {
     dispose(): void {
         this.ctx.source.settings.gore.onChange.unsubscribe(this.handleSwitch);
         this.crews.dispose();
+        this.chutes.clear();
         this.stains.dispose();
         this.smears.dispose();
         this.corpses.dispose();

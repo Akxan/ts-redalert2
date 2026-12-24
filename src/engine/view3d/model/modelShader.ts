@@ -2,6 +2,7 @@ import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SUN_DIRECTION } from '../light/Sun';
+import { LOOSE_SHADER } from './cloth/looseShader';
 import { RAMP_START } from './MasterPalette';
 import { POSITION_STEP } from './ModelPack';
 /**
@@ -12,6 +13,8 @@ import { POSITION_STEP } from './ModelPack';
  * aWear   rust, soot, mud, snow and ice (see `packShares`, below 0 = as on everything around)
  * aLook   row of the player's colour, number for the outline, white flash, share that is built (1 = finished)
  * aMore   share that can be seen, power, number of the first part in the poses, water and dust
+ *
+ * The last byte of `aPart` says what a vertex that sways belongs to, see `findLoose`: a flag, an aerial, a cable.
  *
  * With PIECE it draws pieces that were cut out of a model. The last byte of `aPart` says what they show there:
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
@@ -34,6 +37,7 @@ in vec4 aTurn;
 in vec4 aWear;
 in vec4 aLook;
 in vec4 aMore;
+in vec4 aSway;
 uniform highp sampler2D uPoses;
 uniform float uTime;
 uniform vec4 uWind;
@@ -59,6 +63,9 @@ uint four(vec4 shares) {
     uvec4 b = uvec4(clamp(shares, 0.0, 1.0) * 255.0 + 0.5);
     return b.x | b.y << 8 | b.z << 16 | b.w << 24;
 }
+#ifndef PIECE
+${LOOSE_SHADER}
+#endif
 /** A direction as two shares: the faces of an octahedron, laid out flat. */
 vec2 folded(vec3 n) {
     n /= max(abs(n.x) + abs(n.y) + abs(n.z), 0.0001);
@@ -81,6 +88,11 @@ void main() {
         place.xz += uWind.xy * wave * sway * (6.0 + 34.0 * uWind.z);
         place.y += sin(uTime * 5.1 + place.x * 0.05 + place.z * 0.04) * sway * 3.0 * uWind.z;
     }
+#ifndef PIECE
+    if (aSway.w < 0.0 && sway > 0.0) {
+        place = moveLoose(local, vec3(a.x, b.x, c.x), sway);
+    }
+#endif
     vTexel = aTexel;
     // Patterns move with the part that they are on.
     vPlace = vec4(own.xyz * aPlace.w, local.y);
@@ -97,6 +109,9 @@ void main() {
     vNormal = vec3(0.0, 1.0, 0.0);
 #else
     vNormal = turned(aTurn, normalize(vec3(dot(a.xyz, aNormal), dot(b.xyz, aNormal), dot(c.xyz, aNormal))));
+#ifndef PIECE
+    vNormal = flagNormal == vec3(0.0) ? vNormal : flagNormal;
+#endif
     vMarks.x = four(vec4(aWear.xyz, aLook.z));
     vMarks.y = four(vec4(unpack(aWear.w, vec2(uClimate.x, uFrost.x)) * vec2(0.5, 1.0), unpack(aMore.w, vec2(uClimate.y, uFrost.y))));
     vMarks.w = four(vec4(folded(turned(aTurn, vec3(a.x, b.x, c.x))), folded(turned(aTurn, vec3(a.y, b.y, c.y)))));

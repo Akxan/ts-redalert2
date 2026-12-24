@@ -143,7 +143,7 @@ export class Flyers {
             return true;
         }
         flyer.left -= dt;
-        const wind = air.at(x, z);
+        const wind = air.at(x, z, undefined, flyer.y);
         const speed = Math.hypot(wind.x, wind.z);
         if (flyer.isLying) {
             if (speed * LOW_SHARE < kind.hold || flyer.flights >= MOST_FLIGHTS) {
@@ -154,7 +154,7 @@ export class Flyers {
             flyer.vy = PACE * this.ctx.random.range(90, 320);
         }
         const share = LOW_SHARE + (1 - LOW_SHARE) * Math.min(1, (flyer.y - floorBelow(ground, x, flyer.y, z)) / LOW_AIR);
-        const rise = air.riseAt(x, z) + Math.sin(flyer.age * 2.3) * Math.sin(flyer.age * 0.9 + 1) * speed * TURBULENCE;
+        const rise = air.riseAt(x, flyer.y, z) + Math.sin(flyer.age * 2.3) * Math.sin(flyer.age * 0.9 + 1) * speed * TURBULENCE;
         const alongX = wind.x * share - flyer.vx, alongZ = wind.z * share - flyer.vz, up = rise * share - flyer.vy;
         // The drag of a plate grows with the square of the speed and holds its weight at the speed of sinking.
         const pressure = Math.hypot(alongX, up, alongZ) / kind.sink ** 2 * GRAVITY;

@@ -1,4 +1,5 @@
 import { GRAVITY } from "@/engine/view3d/things/proportions";
+import type { Flow } from "../air/AirField";
 import type { Air, Blown, BodyType } from "../core/BodyPool";
 import type { Whirl } from "../core/VfxSignals";
 import { pickPlace, type Place } from "../weather/places";
@@ -25,16 +26,26 @@ const LIFT = [1.12, 0.6] as const;
 /** Circle on which it carries them at the foot and at the crown, in radii of the wall. */
 const CIRCLE = [0.65, 1.35] as const;
 const place: Place = { x: 0, z: 0 };
-/** Gusts and the tornado take along what lies around: helmets, limbs, pieces of wrecks. */
+const flow: Flow = { x: 0, y: 0, z: 0 };
+/**
+ * The tornado carries what flies around itself, and in the classic view gusts and the tornado take along what lies around: helmets,
+ * limbs, pieces of wrecks. In the 3D view `LooseThings` moves whatever lies.
+ */
 export class Litter {
     private readonly air: Air = { x: 0, y: 0, z: 0 };
     constructor(private readonly kit: ExposureKit) { }
     update(dt: number): void {
         const { ctx, elements: { gale, whirl } } = this.kit;
-        if (!whirl && gale <= 0 || dt <= 0) {
+        if (dt <= 0 || (!whirl && gale <= 0)) {
             return;
         }
-        ctx.bodies.blow(dt, this.airAt);
+        if (whirl) {
+            // It keeps what it has taken along on a circle. All other air moves flying pieces without a word from here, see `BodyPool`.
+            ctx.bodies.blow(dt, this.airAt);
+        }
+        if (ctx.models.isShown) {
+            return;
+        }
         const { random, view } = ctx;
         for (let i = random.round(ctx.amount(GUSTS) * gale * dt); i > 0; i--) {
             const { x, z } = pickPlace(view, random, 1);
@@ -60,11 +71,11 @@ export class Litter {
         }
     }
     private readonly airAt = (piece: Readonly<Blown>): Air => {
-        const { air, kit: { elements } } = this;
-        elements.airAt(piece.x, piece.z, place);
-        air.x = place.x;
+        const { air, kit: { elements, ctx } } = this;
+        ctx.air.at(piece.x, piece.y, piece.z, flow);
+        air.x = flow.x;
         air.y = 0;
-        air.z = place.z;
+        air.z = flow.z;
         if (elements.whirl) {
             this.carry(piece, elements.whirl, elements.time);
         }

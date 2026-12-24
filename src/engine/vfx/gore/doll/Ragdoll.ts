@@ -3,6 +3,7 @@ import { WATER_DROP } from "@/engine/view3d/ground/waterShader";
 import type { SolidPlace, SolidSize } from "../../core/BodyPool";
 import { Surface, type GroundModel } from "../../core/GroundModel";
 import { findBed, measureSlope } from "../footing";
+import { measureGrasp, type BodyAir } from "./BodyAir";
 import { getBones, type Bones, type Joint } from "./bones";
 import { measureWay, PIECE, type Solid } from "./pieces";
 import { FRAME, type Skeleton } from "./Skeleton";
@@ -54,8 +55,8 @@ const HIGH = 90;
 const FITTING = 12;
 /** Seconds after a push in which he still touches the ground from which it lifts him. */
 const TAKE_OFF = 0.12;
-/** Pull of the air on a heavy piece, per world unit and second of its speed: a storm of 25 m/s moves limbs, not much more. */
-const AIR_PULL = 2.2e-4;
+/** Push of the air compared with the weight of a piece from which on he does not come to rest in it. */
+const RESTLESS = 0.6;
 /** Share of the way ahead by which somebody slides off to one side in front of a bow, and the least speed with which he is pushed away. */
 const SLIP = 0.75;
 const NUDGE = 45;
@@ -159,7 +160,11 @@ export class Ragdoll {
     private calm = 0;
     private hit = 0;
     private readonly slope = { x: 0, y: 0 };
+    private readonly scale: number;
+    /** How well the air gets hold of every bone. */
+    private grasp?: Float64Array;
     constructor(private readonly skeleton: Skeleton, posture: Posture, private readonly world: GroundModel) {
+        this.scale = posture.scale;
         const solid = this.solid = getBones(skeleton), count = this.count = solid.bones.length;
         this.place = new Float64Array(count * 3);
         this.turn = new Float64Array(count * 4);
@@ -272,17 +277,22 @@ export class Ragdoll {
         }
         this.calm = 0;
     }
-    /** Air that streams past him pulls at every piece, at light ones more. @param x, y, z Its speed in world units per second */
-    blow(x: number, y: number, z: number, dt: number): void {
-        const { speed, ease, count } = this;
+    /** Moving air pulls at every piece of him that is in it: a gust lifts an arm, only a tornado moves the trunk. */
+    breathe(air: BodyAir, dt: number): void {
+        const { place, speed, ground, surface, thickness, isThere, count, solid: { bones } } = this;
+        this.grasp ??= measureGrasp(bones, this.scale);
+        let most = 0;
+        air.begin();
         for (let i = 0; i < count; i++) {
-            const at = i * 3, dx = x - speed[at], dy = y - speed[at + 1], dz = z - speed[at + 2];
-            const share = Math.min(0.5, AIR_PULL * Math.hypot(dx, dy, dz) * Math.cbrt(ease[i]) * dt);
-            speed[at] += dx * share;
-            speed[at + 1] += dy * share;
-            speed[at + 2] += dz * share;
+            if (isThere[i] && surface[i] < place[i * 3 + 1]) {
+                most = Math.max(most, air.pull(i, this.grasp[i], place, speed, place[i * 3 + 1] - ground[i * 6 + 1] - thickness[i], thickness[i], bones[i].mass, dt));
+            }
         }
-        this.calm = 0;
+        air.even(speed, isThere);
+        if (most > RESTLESS) {
+            this.calm = 0;
+            this.age = Math.min(this.age, TIRED_SECONDS);
+        }
     }
     /** Something large comes along and pushes him out of its way in this frame, piece by piece. */
     meet({ x, y, z, dirX, dirZ, vx, vz }: SolidPlace, { front, rear, side, top }: SolidSize): void {

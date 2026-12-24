@@ -41,6 +41,8 @@ export class LoosePiece {
     readonly tumbler: Tumbler;
     /** How much earth sticks to it, 0..1. */
     mud = 0;
+    /** Wind in which it came to rest, in world units per second. Only a stronger one moves it again. */
+    held = 0;
     private figure?: Figure;
     /** What the weather has left on it since it broke off. */
     private cover?: Cover;
@@ -115,6 +117,10 @@ export class LoosePiece {
     /** Share of it that has disappeared below fresh snow, 0..1. */
     get buried(): number {
         return Math.max(0, (this.cover?.snow ?? 0) - 1) / (MOST_SNOW - 1);
+    }
+    /** Of its model. */
+    get name(): string {
+        return this.model.name;
     }
     /** How much larger than its model it is. */
     get scale(): number {
