@@ -31,6 +31,9 @@ function big(level: number, gap: number, spread = 0.08): SingleSpec {
 function sky(level: number, gap: number): SingleSpec {
     return { bus: ChannelType.Ambient, level, spread: 0.06, gap, reach: 700, major: true };
 }
+function bank(level: number, gap: number): SingleSpec {
+    return { bus: ChannelType.Ambient, level, spread: 0.1, gap, reach: 120, major: false };
+}
 function step(level: number): SingleSpec {
     return { bus: ChannelType.Effect, level, spread: 0.07, gap: 0.04, reach: 60, major: false };
 }
@@ -127,6 +130,10 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     frostCrack: sky(-35, 8),
     tinTick: small(-39, 1.5),
     hotDrop: small(-34, 0.25),
+    lapBank: bank(-27, 0.5),
+    lapSand: bank(-28, 0.8),
+    lapWind: bank(-23, 0.6),
+    frogCall: bank(-29, 4),
 };
 export interface LoopSpec {
     bus: Bus;

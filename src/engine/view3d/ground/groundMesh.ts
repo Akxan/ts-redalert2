@@ -52,13 +52,26 @@ const SLOPE_START = 30;
 const OPEN = SLOPE_END + TILE / 2;
 /** The land lies right on top of the beach that goes on below it. */
 const LEAST_DROP = 0.6;
+/** What the water at a place knows about its bank. */
+export interface NearBank {
+    /** World units to it, positive on the water. */
+    distance: number;
+    /** How flat it is, 0..1. */
+    softness: number;
+    /** How much lower than elsewhere the water lies in front of it. */
+    below: number;
+}
 /**
- * The water in a square of the map: `position`. Open water lies `drop` below the land. Along a flat bank the bottom
+ * World units from the level of the land down to the water. Open water lies `drop` below it. Along a flat bank the bottom
  * rises to the land, so that the waves can run up there, and at a wall or cliff the water stays below.
- * @param shoreAt World units to the bank, positive on the water, and how soft it is, 0..1
  */
+export function waterDrop({ distance, softness, below }: NearBank, drop: number): number {
+    const way = Math.min(1, Math.max(0, (distance - SLOPE_START) / (SLOPE_END - SLOPE_START)));
+    return LEAST_DROP + (drop - LEAST_DROP) * (1 - softness * (1 - way * way * (3 - 2 * way))) + below;
+}
+/** The water in a square of the map: `position`. */
 export function createWaterGeometry(ground: GroundModel, left: number, top: number, size: number, isWater: (index: number) => boolean, drop: number,
-    shoreAt: (x: number, z: number) => { distance: number; softness: number }): THREE.BufferGeometry {
+    bankAt: (x: number, z: number) => NearBank): THREE.BufferGeometry {
     const positions: number[] = [], indices: number[] = [];
     const heights = [0, 0, 0, 0];
     for (let ry = top; ry < Math.min(top + size, ground.height); ry++) {
@@ -69,16 +82,13 @@ export function createWaterGeometry(ground: GroundModel, left: number, top: numb
             }
             ground.corners(index, heights);
             const [near, back, right, front] = heights;
-            const isOpen = CORNERS.every(([dx, dz]) => shoreAt((rx + dx) * TILE, (ry + dz) * TILE).distance > OPEN);
+            const isOpen = CORNERS.every(([dx, dz]) => bankAt((rx + dx) * TILE, (ry + dz) * TILE).distance > OPEN);
             const parts = isOpen ? 1 : BEACH_PARTS, first = positions.length / 3;
             for (let row = 0; row <= parts; row++) {
                 for (let column = 0; column <= parts; column++) {
                     const u = column / parts, v = row / parts, x = (rx + u) * TILE, z = (ry + v) * TILE;
                     const level = v >= u ? back + (front - near) * u + (near - back) * v : back + (right - back) * u + (front - right) * v;
-                    const { distance, softness } = shoreAt(x, z);
-                    const way = Math.min(1, Math.max(0, (distance - SLOPE_START) / (SLOPE_END - SLOPE_START)));
-                    const depth = 1 - softness * (1 - way * way * (3 - 2 * way));
-                    positions.push(x, level - LEAST_DROP - (drop - LEAST_DROP) * depth, z);
+                    positions.push(x, level - waterDrop(bankAt(x, z), drop), z);
                 }
             }
             for (let row = 0; row < parts; row++) {

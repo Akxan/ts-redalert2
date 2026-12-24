@@ -43,6 +43,10 @@ const MAX_WELLS = 8;
 /** World units per second at the edge of a fresh well, and how many times farther it is felt. */
 const WELL_SPEED = 30;
 const WELL_FAR = 5;
+/** World units per second at the usual pace of a river, and what is left there of the current that wanders about. */
+const RIVER_SPEED = 36;
+const WANDERING = 0.4;
+const river: Way = { x: 0, z: 0 };
 /**
  * Where open water carries things: a current that slowly turns with eddies in it, the wind, and
  * ships that push everything aside. Any place can be asked at any time.
@@ -75,10 +79,16 @@ export class SeaFlow {
      * @param sail Share of the wind that something catches above the water, 0 for a film on it
      */
     carry(x: number, z: number, sail: number, target: Way): void {
-        const { time, ctx: { wind } } = this;
+        const { time, ctx: { wind, water: { current } } } = this;
         const heading = this.heading + TURN * Math.sin((time / TURN_SECONDS) * TAU);
-        target.x = Math.cos(heading) * CURRENT_SPEED + wind.x * (WIND_SHARE + sail);
-        target.z = Math.sin(heading) * CURRENT_SPEED + wind.z * (WIND_SHARE + sail);
+        let speed = CURRENT_SPEED;
+        river.x = river.z = 0;
+        if (current && !current.isStill) {
+            current.at(x, z, river);
+            speed *= 1 - (1 - WANDERING) * Math.min(1, Math.hypot(river.x, river.z));
+        }
+        target.x = Math.cos(heading) * speed + river.x * RIVER_SPEED + wind.x * (WIND_SHARE + sail);
+        target.z = Math.sin(heading) * speed + river.z * RIVER_SPEED + wind.z * (WIND_SHARE + sail);
         for (const eddy of EDDIES) {
             const speed = Math.cos((x * eddy.x + z * eddy.z) * eddy.width + time * eddy.pace) * eddy.speed;
             target.x += eddy.z * speed;

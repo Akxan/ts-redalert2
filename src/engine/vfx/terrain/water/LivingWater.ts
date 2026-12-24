@@ -6,6 +6,7 @@ import { UnitProfiles } from "../../traffic/UnitProfile";
 import type { TileParts } from "../TileParts";
 import { Coast } from "./Coast";
 import { RippleSources } from "./RippleSources";
+import { RiverFlow } from "./RiverFlow";
 import { createShoreField, shoreAt } from "./ShoreField";
 import { WaterLayer } from "./WaterLayer";
 /** Detail of the painter per quality level, 0 leaves the pictures of the map as they are. */
@@ -69,7 +70,7 @@ export class LivingWater {
         if (this.layer) {
             this.ground.remove(this.layer.root);
             this.layer.dispose();
-            this.layer = this.sources = this.ctx.water.shore = undefined;
+            this.layer = this.sources = this.ctx.water.shore = this.ctx.water.current = undefined;
         }
     }
     private get detail(): number {
@@ -89,7 +90,8 @@ export class LivingWater {
             this.sources = new RippleSources(ctx, this.layer.ripples, world.scan, new UnitProfiles(world.voxels), (x, z) => shoreAt(field, x, z) > 0);
             this.ground.add(this.layer.root);
             const { uShore, uField } = this.layer.uniforms;
-            ctx.water.shore = { texture: uShore.value, area: uField.value };
+            ctx.water.shore = { texture: uShore.value, area: uField.value, distanceAt: (x, z) => shoreAt(field, x, z) };
+            ctx.water.current = new RiverFlow(field);
         }
     }
     private blow({ x, z, power }: Blast): void {

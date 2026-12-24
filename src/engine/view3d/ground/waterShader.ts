@@ -1,16 +1,23 @@
 import { WATER_PAINTER } from '@/engine/vfx/terrain/paint/waterSurface';
-import { BANK, RIPPLES } from '@/engine/vfx/terrain/water/waterShader';
+import { RIPPLES } from '@/engine/vfx/terrain/water/waterShader';
+import { BEACH, BEACH_WATER, EDGE_TIDE, LEVEL_AT, LEVEL_FROM } from './shore/beachShader';
 /** How far the water lies below the level of the ground around it, in world units. */
 export const WATER_DROP = 9;
 export const WATER_VERTEX_SHADER = `
 in vec3 position;
 uniform highp sampler2D uLight;
+uniform highp sampler2DArray uBeach;
+uniform vec4 uField;
+uniform vec4 uTide;
 out vec3 vPoint;
 out vec3 vLamp;
 void main() {
     vPoint = position;
+    // In front of a wall it rises in a long rain and falls in a drought. At a flat bank the line moves instead.
+    vec2 at = (position.xz - uField.xy) / uField.zw;
+    vPoint.y += ${EDGE_TIDE} * uTide.x * textureLod(uBeach, vec3(at, 1.0), 0.0).r * smoothstep(${LEVEL_AT}.0, ${LEVEL_FROM}.0, textureLod(uBeach, vec3(at, 0.0), 0.0).r);
     vLamp = textureLod(uLight, position.xz / 256.0 / vec2(textureSize(uLight, 0)), 0.0).rgb * 1.99;
-    gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(vPoint, 1.0);
 }`;
 export const WATER_FRAGMENT_SHADER = `
 uniform float uTime;
@@ -18,30 +25,26 @@ uniform vec4 uWind;
 uniform vec2 uPixel3;
 uniform vec2 uView;
 uniform highp sampler2D uNoise;
+/** Shade of bridges in its third channel. How the bank runs is taken from uBeach. */
 uniform highp sampler2D uShore;
 uniform vec4 uField;
+/** Snow, wetness, rain, snowfall. */
+uniform vec4 uClimate;
 in vec3 vPoint;
 in vec3 vLamp;
-/** Distance to the bank, softness of the bank, shade of bridges, water in the picture of the map. */
-vec4 shoreAt(vec2 p) {
-    return textureLod(uShore, (p - uField.xy) / uField.zw, 0.0);
-}
 ${WATER_PAINTER}
-${BANK}
 ${RIPPLES}
+${BEACH}
+${BEACH_WATER}
 void main() {
 #ifndef SHADOW
     vec2 p = vPoint.xz;
-    vec4 here = shoreAt(p);
+    waterLine = lineAt(p);
     // Goes on below the land, so that nobody looks through under its edge.
-    if (here.x < -6.0 - 34.0 * (1.0 - here.y)) {
+    if (waterLine.x < -6.0 && waterLine.x < -6.0 - 34.0 * max(1.0 - waterLine.y, textureLod(uBeach, vec3((p - uField.xy) / uField.zw, 1.0), 0.0).r)) {
         discard;
     }
-    here.x = max(here.x, 1.0);
-    Bank bank = Bank(here.x, vec2(0.0), here.y, here.z);
-    if (here.x < WATER_SURF) {
-        bank = bankAt(p, here);
-    }
+    Bank bank = Bank(max(waterLine.x, 1.0), vec2(0.0), waterLine.y, textureLod(uShore, (p - uField.xy) / uField.zw, 0.0).z);
 #if WATER_DETAIL > 2
     vec3 ripple = ripplesAt(p);
 #else

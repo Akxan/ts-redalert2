@@ -3,6 +3,7 @@ import { ObjectType } from '@/engine/type/ObjectType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import { AttackState } from '@/game/gameobject/trait/AttackTrait';
 import { HarvesterStatus } from '@/game/gameobject/trait/HarvesterTrait';
+import { LocomotorType } from '@/game/type/LocomotorType';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { WATER_DROP } from '../ground/waterShader';
 import type { Figure } from '../model/Figure';
@@ -127,6 +128,7 @@ export class VehicleSkin extends FigureSkin {
         }
         else if (unit.zone === ZoneType.Ground && !unit.onBridge) {
             this.wardrobe.press.roll(figure, angle);
+            figure.place.y += this.wardrobe.sinkAt?.(figure.place.x, figure.place.z, unit.rules.locomotor === LocomotorType.Hover) ?? 0;
         }
         this.drive(figure, angle, moment.dt);
         this.cover.update(moment.dt, {

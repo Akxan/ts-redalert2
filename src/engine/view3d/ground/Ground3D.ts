@@ -4,14 +4,15 @@ import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
 import { landAir } from '@/engine/vfx/terrain/paint/LandAir';
 import { landCovers } from '@/engine/vfx/terrain/paint/LandCovers';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
-import { shoreAt, softnessAt } from '@/engine/vfx/terrain/water/ShoreField';
 import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
+import type { ViewArea } from '../camera/ViewArea';
 import { createSolidMesh, SolidMaterial } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
 import { BuiltPicture } from './BuiltPicture';
 import { createLandGeometry, createWallGeometry, createWaterGeometry } from './groundMesh';
 import { LAND_FRAGMENT_SHADER, LAND_VERTEX_SHADER, WALL_FRAGMENT_SHADER, WALL_VERTEX_SHADER } from './landShader';
 import { PressField } from './PressField';
+import { Shore3D } from './shore/Shore3D';
 import { WATER_DROP, WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './waterShader';
 /** Tiles along one side of a piece of the mesh. */
 const CHUNK = 32;
@@ -54,7 +55,8 @@ export class Ground3D {
     private readonly built: BuiltPicture;
     /** The shader for dug land has been drawn with. */
     private isDugReady = false;
-    constructor(private readonly terrain: TerrainModule, ground: GroundModel, view: ViewUniforms) {
+    /** @param shore The banks, missing on a map without water */
+    constructor(private readonly terrain: TerrainModule, ground: GroundModel, view: ViewUniforms, private readonly shore?: Shore3D) {
         const { picture } = terrain;
         terrain.isDrawnIn3D = true;
         landAir.clear();
@@ -64,15 +66,17 @@ export class Ground3D {
         const { uTime, uPixel3, uView, uReach, uNearer, uClimate } = view;
         this.built = new BuiltPicture(ground);
         const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate };
+        const frosty = ground.isSnowy && { BED_FROST: '' };
         const createLand = (pits: number) => new SolidMaterial({
-            vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(layer && { SHORE: '' }) },
+            vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(shore && { SHORE: '' }), ...frosty },
             uniforms: {
-                ...picture.uniforms, ...(layer && { uShore: layer.uniforms.uShore, uField: layer.uniforms.uField }), ...own,
+                ...picture.uniforms, ...shore?.uniforms, ...own,
                 uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
             },
         });
         this.land = createLand(0);
         this.dugLand = createLand(1);
+        shore?.plant(this.land.surface.uniforms);
         this.wall = new SolidMaterial({
             vertex: WALL_VERTEX_SHADER, fragment: WALL_FRAGMENT_SHADER, defines: { DETAIL: 0 }, side: THREE.DoubleSide,
             uniforms: { ...picture.uniforms, ...own },
@@ -91,17 +95,18 @@ export class Ground3D {
             }
         }
         this.add(createWallGeometry(ground), this.wall);
-        if (layer) {
-            const isWater = new Uint8Array(ground.width * ground.height), { field } = layer;
-            layer.tiles.forEach((index) => (isWater[index] = 1));
-            const bankAt = (x: number, z: number) => ({ distance: shoreAt(field, x, z), softness: softnessAt(field, x, z) });
+        if (layer && shore) {
+            const isWater = new Uint8Array(ground.width * ground.height);
+            shore.tiles.forEach((index) => (isWater[index] = 1));
             this.water = new SolidMaterial({
-                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own },
-                defines: { WATER_DETAIL: 1, WATER_RAIN: '', WATER_SOFT: '', ...(ground.isSnowy && { WATER_ICE: 1 }) },
+                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own, ...shore.uniforms },
+                defines: { WATER_DETAIL: 1, WATER_RAIN: '', WATER_SOFT: '', ...(shore.isRiver && { WATER_STREAM: '' }), ...(ground.isSnowy && { WATER_ICE: 1 }), ...frosty },
             });
             for (let top = 0; top < ground.height; top += CHUNK) {
                 for (let left = 0; left < ground.width; left += CHUNK) {
-                    this.add(createWaterGeometry(ground, left, top, CHUNK, (index) => isWater[index] === 1, WATER_DROP, bankAt), this.water, false);
+                    const geometry = createWaterGeometry(ground, left, top, CHUNK, (index) => isWater[index] === 1, WATER_DROP, shore.bankAt);
+                    this.add(geometry, this.water, false);
+                    shore.addWater(geometry);
                 }
             }
         }
@@ -115,17 +120,21 @@ export class Ground3D {
         this.wall.define('DETAIL', Math.min(1, land));
         [this.land, this.dugLand, this.wall].forEach((material) => material.define('LAND_BRUSH', brush.toFixed(3)));
         this.water?.define('WATER_DETAIL', water);
+        [this.land, this.dugLand, this.water].forEach((material) => material?.define('BEACH_DETAIL', Shore3D.detailOf(tier)));
+        this.shore?.setQuality(tier);
         this.isDugReady = false;
     }
     /**
-     * @param focus What the camera looks at
+     * @param area What the camera sees
      * @param dt Seconds since the last frame
      */
-    update(focus: THREE.Vector3, dt: number): void {
+    update(area: ViewArea, dt: number): void {
+        const { focus } = area;
         this.built.update();
         this.press.follow(focus.x, focus.z);
         this.press.update(dt);
         landAir.update(dt, focus.x, focus.z);
+        this.shore?.update(area, dt);
         for (const { dug, left, top } of this.pieces) {
             // Drawn once without any crater, or the graphics card would build the shader when the first shell hits.
             dug.visible = !this.isDugReady || this.terrain.picture.hasPits(left, top, CHUNK);
@@ -135,6 +144,7 @@ export class Ground3D {
     dispose(): void {
         this.built.dispose();
         this.press.dispose();
+        this.shore?.dispose();
         this.terrain.isDrawnIn3D = false;
         landAir.isUsed = false;
         landAir.clear();

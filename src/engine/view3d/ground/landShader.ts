@@ -10,6 +10,7 @@ import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
+import { BEACH, BEACH_KINDS, BEACH_LAND } from './shore/beachShader';
 import { SNOW_COVER } from './snowShader';
 export const LAND_VERTEX_SHADER = `
 in vec3 position;
@@ -122,7 +123,12 @@ vec2 pressAt(vec2 p) {
     }
     return lie;
 }
+#ifdef SHORE
+${LAND_KINDS.replace('int kindAt(', 'int mapKindAt(')}
+int kindAt(vec2 p);
+#else
 ${LAND_KINDS}
+#endif
 ${LAND_PAINTER}
 ${LAND_AIR}
 ${PAGES}
@@ -130,13 +136,10 @@ ${PIT_PAINTER}
 ${COVER_PAINTER}
 ${SNOW_COVER}
 #ifdef SHORE
-uniform highp sampler2D uShore;
 uniform vec4 uField;
-/** World units to the bank: positive on the water, negative on land. */
-float bankAt(vec2 p) {
-    vec2 at = (p - uField.xy) / uField.zw;
-    return any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0))) ? -9999.0 : textureLod(uShore, at, 0.0).r;
-}
+${BEACH}
+${BEACH_KINDS}
+${BEACH_LAND}
 #endif
 void main() {
     ivec2 tile = ivec2(vTile + 0.5);
@@ -167,6 +170,12 @@ void main() {
     }
 #else
     landPlain = (code & ${PLAIN_BIT}) != 0;
+#ifdef SHORE
+    if ((surface == ${Surface.Sand} || surface == ${Surface.Water}) && bank > -2000.0) {
+        landPlain = false;
+        surface = beachKind(place);
+    }
+#endif
     surface = landPlain ? surface : bordered(place, surface);
     // What the pictures of the map show as water beyond the smooth line of the bank is wet sand or mud.
     surface = surface == ${Surface.Water} ? ${Surface.Sand} : surface;
@@ -243,12 +252,34 @@ void main() {
     float oil = m.g * BLOOD;
     float cover = min(1.0, m.b * COVER);
     float red = max(0.0, m.b * 255.0 - ${COVER_FULL + 1}.0) / ${RED_SCALE}.0;
-    float wet = max(uWeather.x, smoothstep(-70.0, -8.0, bank) * 0.8);
+    float wet = uWeather.x;
+#ifdef SHORE
+    // Close to the water its waves run over the land, and rain runs down to it.
+    bool isBeach = bank > -170.0 - 160.0 * uTide.z - 230.0 * min(1.0, 4.0 * uTide.y) && surface != ${Surface.Rock};
+    Beach beach;
+    Wash wash;
+    float damp = 0.0;
+    if (isBeach) {
+        beach = beachAt(p, lineAt(p));
+        wash = washAt(p, beach);
+        damp = dampAt(p, beach, wash);
+        // Tracks and foot prints do not last where the waves run over them, holes of shells do for some time. Blood, oil and soot are washed out.
+        float washed = smoothstep(wash.high * 0.8, wash.high * 0.25, -beach.way) * (1.0 - beach.edge);
+        slope = mix(slope, vSlope, 0.9 * washed * step(-9.0, relief));
+        blood *= 1.0 - 0.7 * washed;
+        oil *= 1.0 - 0.7 * washed;
+        g.a *= 1.0 - 0.85 * washed;
+    }
+#endif
     landRise = clamp(dot(vSlope, uView), -0.4, 0.8);
     landCrust = crust;
     landFrost = uFrozen;
     landRain = uWeather.w;
     survey(p);
+#ifdef SHORE
+    // The painter would darken all sand next to water, but here it is known how far it is wet.
+    landFacts.g = max(landFacts.g, 0.2);
+#endif
     // Ice of freezing rain grows patch by patch. Where something has driven it is broken.
     float iced = uCovers.y > 0.0 ? clamp((uCovers.y + (landFine.r - 0.5) * 0.5) * 2.2 - 0.12, 0.0, 1.0) : 0.0;
     float broken = iced > 0.0 && uTrailed > 0.0 ? trailAt(p).r : 0.0;
@@ -272,6 +303,10 @@ void main() {
         snow = snowAt(p, fall, surface, length(slope), -relief, water);
         // It slips off steep walls, but not off every clod on the rim.
         snow.over -= isPitted ? smoothstep(0.55, 1.1, length(slope - vSlope)) * (relief < -5.0 ? 0.9 : 0.25) : 0.0;
+#ifdef SHORE
+        // The waves melt it.
+        snow.over -= isBeach ? 2.0 * smoothstep(wash.high + 9.0, wash.high - 3.0, -beach.way + (landFine.g - 0.5) * 20.0) : 0.0;
+#endif
         landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered;
         landThaw = surface == ${Surface.Snow} ? 0.0 : 1.0 - smoothstep(0.0, 0.05, uClimate.w);
     }
@@ -351,6 +386,11 @@ void main() {
     }
     vec3 color = base.color;
     float gloss = base.gloss;
+#ifdef SHORE
+    if (isBeach && lies <= 0.0 && base.lift < 3.0 && !isDeep) {
+        washBeach(p, beach, wash, damp, color, normal, gloss);
+    }
+#endif
     // Blades that stand in it stay visible.
     bool stands = base.lift > 14.0 && lies <= 0.0;
     // Soot on the walls lets the layers shine through.
@@ -402,6 +442,11 @@ void main() {
             float murky = clamp(dug.b * 4.0 - 2.0, 0.0, 1.0) * (0.65 + 0.35 * clump), share = clamp(mixed * 3.6 + clump - 1.0, 0.0, 2.0);
             float shine = drawPool(p, relief + water, water, tilt) - mixed * 0.9 + rings(p, uWeather.w) * 2.8;
             vec3 pool = pick(isSea ? ${Tone.Sea} : ${Tone.Pond}, shine);
+#ifdef SHORE
+            // Close to the water the holes fill through the sand: they are as clear as the river, and the bottom shows through.
+            float clear = isSea ? 1.0 : smoothstep(-620.0, -300.0, bank);
+            pool = clear > 0.0 ? mix(pool, seeThrough(mix(color, bedTone(2.6 + 1.8 * clump), 0.7), pick(${Tone.Sea}, shine), 7.0 + 2.2 * water, 0.0), clear) : pool;
+#endif
             if (share > 0.0) {
                 int row = ${Tone.Water + 1} + int(share);
                 pool = mix(pool, mix(pick(row, shine), pick(min(row + 1, ${Tone.WaterRed}), shine), fract(share)), min(1.0, share * 2.0));

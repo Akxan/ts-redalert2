@@ -9,6 +9,7 @@ import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import type { BoxedVar } from '@/util/BoxedVar';
 import { Ground3D } from './ground/Ground3D';
+import { Shore3D } from './ground/shore/Shore3D';
 import { ShroudPicture, type ShroudSource } from './ground/ShroudPicture';
 import { applyDayTime } from './light/dayTime';
 import { getModelLibrary } from './model/ModelLibrary';
@@ -71,12 +72,14 @@ export class Battlefield3D {
         library.open().catch((error) => console.error('The match goes on with the classic pictures', error));
         const view = this.view = new View3D(worldScene, library);
         const { pipeline } = view;
-        this.ground = new Ground3D(terrain, ground, pipeline.uniforms);
+        const shore = terrain.water.layer && new Shore3D(ctx, terrain.water.layer, pipeline);
+        this.ground = new Ground3D(terrain, ground, pipeline.uniforms, shore);
         pipeline.land.add(this.ground.group);
         this.shroud = new ShroudPicture(ground.width, ground.height, game.map.tiles.getAll(), shroud);
         pipeline.setShroud(this.shroud.texture, ground.width, ground.height);
         pipeline.uniforms.uWind = terrain.picture.uniforms.uWind as typeof pipeline.uniforms.uWind;
-        this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, ctx.terrain, this.ground.press, view.rotors, ctx.traction);
+        this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, shore?.shallows ?? ctx.terrain, this.ground.press, view.rotors, ctx.traction);
+        this.wardrobe.sinkAt = shore && ((x, z, floats) => shore.shallows.sinkAt(x, z, floats));
         this.around = new Cover(this.wardrobe.climate, true);
         ctx.covers = this.wardrobe.covers;
         this.keeper = ctx.models.source = new SkinKeeper(this.wardrobe, renderableManager, mapRenderable);
@@ -150,7 +153,7 @@ export class Battlefield3D {
             batch.light(lamps);
         }
         lamps.end();
-        this.ground.update(view.pipeline.area.focus, moment.dt);
+        this.ground.update(view.pipeline.area, moment.dt);
         this.shroud.update(frame.realDt);
         view.update(frame.time);
     }

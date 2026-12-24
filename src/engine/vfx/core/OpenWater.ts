@@ -64,12 +64,16 @@ export interface ShoreMap {
     texture: THREE.Texture;
     /** First point of the map in the texture, and its size, in world units. */
     area: THREE.Vector4;
+    /** The same for one place. */
+    distanceAt(x: number, z: number): number;
 }
 const EMPTY: WaterSurface = { spill: () => false, ignite: () => { }, well: () => { }, float: () => false };
 /** Passes everything on to the sea module, and to nobody while there is none. */
 export class OpenWater implements WaterSurface {
     /** Missing on a map without water, and as long as nobody has painted it. */
     shore?: ShoreMap;
+    /** Where the rivers of the map run, 1 = their usual pace. Missing in the same cases. */
+    current?: { readonly isStill: boolean; readonly ways: Float32Array; at(x: number, z: number, target: { x: number; z: number }): void };
     private surface = EMPTY;
     /** @param surface Leave out to go back to water that carries nothing */
     install(surface: WaterSurface = EMPTY): void {

@@ -1,5 +1,6 @@
 import { TheaterType } from "@/engine/TheaterType";
 import { WeatherKind } from "../WeatherInfo";
+import { Lapping } from "./Lapping";
 import type { LoopName } from "./levels";
 import { OriginalLoop, type GameSound } from "./OriginalLoop";
 import { SoundLoop } from "./SoundLoop";
@@ -39,17 +40,21 @@ const DAY = 0.7;
 const FRIGHT = 7;
 const FRIGHT_BY_POWER = 6;
 const LONGEST_FRIGHT = 40;
+/** Mood of a single frog at the water when there is no choir. */
+const LONE_FROG = 0.25;
 /** Animals and water in the view, and a light wind. */
 export class Nature {
     /** Whether the game itself plays a recording of the surroundings here. Then this is silent. */
     isCovered: () => boolean = () => false;
     private fright = 0;
+    private lapping: Lapping;
     private loops: Record<Name, SoundLoop>;
     private originals: Partial<Record<Name, OriginalLoop>> = {};
     /** Single gusts of the game. `WeatherSound` has the wind between them, and everything that is stronger. */
     private lightWind?: OriginalLoop;
     private wanted = Object.fromEntries(NAMES.map((name) => [name, 0])) as Record<Name, number>;
     constructor(private tools: SoundTools) {
+        this.lapping = new Lapping(tools);
         this.loops = Object.fromEntries(NAMES.map((name) => [name, new SoundLoop(name, tools)])) as Record<Name, SoundLoop>;
     }
     /** The recordings of the game go first, the own ones stand in for files that the player does not have. */
@@ -72,6 +77,7 @@ export class Nature {
         this.fright = Math.max(0, this.fright - seconds);
         this.listenToAnimals();
         this.listenToWater();
+        this.lapping.update(seconds, this.fright > 0 || this.tools.ctx.ground.isSnowy ? 0 : LONE_FROG + this.wanted.frogs);
         const isCovered = this.isCovered();
         for (const name of NAMES) {
             const isScared = this.fright > 0 && ANIMALS.has(name);

@@ -34,6 +34,8 @@ export class Wardrobe {
     readonly climate = createClimate();
     /** Snow, ice, water and dust on the things of the match. */
     readonly covers = new Map<object, Cover>();
+    /** World units, 0 or less, that something stands lower next to a bank than the match says. Missing on maps without water. */
+    sinkAt?: (x: number, z: number, floats: boolean) => number;
     /** Until the first picture: what is there now has been there for long. */
     isBeginning = true;
     private readonly ordered = new Set<string>();
