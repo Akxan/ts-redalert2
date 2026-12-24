@@ -5,10 +5,11 @@ import { PIXEL_IN_WORLD, PIXEL_RISE } from "../core/SpriteBatch";
 import { viewFrame } from "../core/ViewFrame";
 import { CALM, type WeatherPose } from "../core/WeatherPose";
 import { HitFlash } from "./HitFlash";
-import { clearPose, lowerMarks, PIXEL_DOWN, PIXEL_RIGHT, setHeight, setLean, type Motion } from "./Motion";
+import { clearPose, hasLowMarks, lowerMarks, PIXEL_DOWN, PIXEL_RIGHT, setHeight, setLean, type Motion } from "./Motion";
 import type { MotionStage } from "./MotionStage";
 import { Scramble } from "./Scramble";
 import type { Shot } from "./Shot";
+import { Stillness } from "./Stillness";
 import { MOST_LEAN, Stoop, UPRIGHT } from "./Stoop";
 import { Swing } from "./Swing";
 /** Pixels a soldier is moved by the recoil of his weapon, by a hit and at most. */
@@ -46,6 +47,7 @@ export class SpriteMotion implements Motion {
     private readonly scramble = new Scramble();
     private readonly phase: number;
     private readonly stoop = new Stoop();
+    private readonly stillness: Stillness;
     /** Pixels it stands below the untouched ground. */
     private depth = 0;
     /** Pixels of it that are below water or mud. */
@@ -66,6 +68,10 @@ export class SpriteMotion implements Motion {
         this.jolt = new Swing(stage.rides.sprite, MOST);
         this.lamp = new HitFlash((amount) => drawn.flash(amount));
         this.phase = ((Number(unit.id) || 0) * 2.399) % (Math.PI * 2);
+        this.stillness = new Stillness(unit, drawn, HEIGHT);
+    }
+    rests(stage: MotionStage): boolean {
+        return this.stillness.holds(stage);
     }
     update(stage: MotionStage): void {
         const { unit, drawn, jolt } = this;
@@ -86,9 +92,11 @@ export class SpriteMotion implements Motion {
         if (falling) {
             right += this.swing(stage);
         }
-        else if (airborne || stage.ctx.ground.isWater(x, z, y)) {
+        const isAfloat = !falling && (airborne || stage.ctx.ground.isWater(x, z, y));
+        if (isAfloat) {
             up += this.bob(stage);
         }
+        const isCalm = !falling && !isAfloat && jolt.resting && !this.lamp.isBusy;
         const { ground, terrain, traction, weatherPoses } = stage.ctx;
         const { scramble } = this;
         const isLong = !unit.isInfantry() || unit.stance === StanceType.Prone || unit.rules?.isHuman === false;
@@ -98,6 +106,7 @@ export class SpriteMotion implements Motion {
         const aloft = airborne || unit.onBridge;
         if (viewFrame.isSolid) {
             this.pose(stage, weather, right, up, aloft || falling, isLong ? STEEPEST : MOST_LEAN);
+            this.stillness.begin(stage, isCalm && scramble.isResting && !hasLowMarks(drawn));
             return;
         }
         this.bend(weather, falling ? this.swing(stage) * LEAN_PER_PIXEL : 0, unit.isInfantry() ? scramble : UPRIGHT);
@@ -115,6 +124,7 @@ export class SpriteMotion implements Motion {
         if (falling) {
             this.moveCanopy();
         }
+        this.stillness.begin(stage, isCalm && scramble.isResting && this.hidden === 0 && !hasLowMarks(drawn));
     }
     fire(shot: Shot, heading: number): void {
         if (shot.push > 0) {
@@ -127,13 +137,20 @@ export class SpriteMotion implements Motion {
     }
     flash(heavy: boolean): void {
         this.lamp.start(heavy);
+        this.stillness.end();
     }
     stand(x: number, z: number, up: number): void {
+        // Whoever has been hit once says so in every frame.
+        if (x === this.asideX && z === this.asideZ && up === this.aloft) {
+            return;
+        }
+        this.stillness.end();
         this.asideX = x;
         this.asideZ = z;
         this.aloft = up;
     }
     reset(): void {
+        this.stillness.end();
         this.scramble.reset();
         this.drawn.stepPace = 1;
         this.jolt.reset();
@@ -160,6 +177,7 @@ export class SpriteMotion implements Motion {
         return this.shownX || this.shownY || this.shownZ ? poseObj : undefined;
     }
     private push(x: number, z: number, pixels: number, up: number): void {
+        this.stillness.end();
         this.jolt.kick((x - z) * 0.707 * pixels, (x + z) * 0.707 * 0.7 * pixels, up);
     }
     /**

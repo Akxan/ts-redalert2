@@ -3,7 +3,7 @@ import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import { getSurface, type ModelSpot, type ModelSurface, type Patch } from "@/engine/view3d/model/ModelSurface";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { ModelPlaces } from "../../core/ModelPlaces";
-import { getGlow, isFlat, MarkKind, type HitMark } from "../HitState";
+import { getCooling, getGlow, isFlat, MarkKind, type HitMark } from "../HitState";
 import { createCoat, cutMark, type PaintedPatch } from "./coats";
 import type { MarkPicture } from "./MarkPicture";
 import { Stage, type Stuff } from "./markPainters";
@@ -22,6 +22,9 @@ const COATS_PER_FRAME = 2;
 /** Heat from which on a mark glows, and from which on it is white. */
 const WARM = 0.2;
 const HOT = 0.55;
+/** Frames between two looks for coats whose figure is gone, and frames after which nobody looks after a coat any more. */
+const SWEEP_FRAMES = 30;
+const LOST_FRAMES = 8;
 /** World units in front of a mark and behind it in which its surface is looked for: another state of a building has other walls. */
 const NEAR = 14;
 /** The same for marks that were made on the picture. */
@@ -35,6 +38,10 @@ interface Coat {
     content: number;
     /** Number of the frame in which it was looked after. */
     seen: number;
+    /** The marks as they were then: how many, the youngest one, and until when none of them cools down any further. */
+    count: number;
+    youngest?: HitMark;
+    until: number;
 }
 interface Place {
     surface: ModelSurface;
@@ -50,6 +57,8 @@ export class ModelMarks {
     private patchesLeft = 0;
     private coatsLeft = 0;
     private most = 0;
+    /** There was no time in this frame for the last coat that was asked for. */
+    isLate = false;
     constructor(private readonly models: ModelPlaces, private readonly picture: MarkPicture) { }
     applyQuality({ tier }: QualityProfile): void {
         this.most = MOST_COATS[tier];
@@ -68,24 +77,42 @@ export class ModelMarks {
             this.version = models.version;
             coats.clear();
         }
+        const isFull = coats.size > this.most;
+        if (!isFull && this.frame % SWEEP_FRAMES) {
+            return;
+        }
         for (const [target, { seen, figure }] of coats) {
-            if (coats.size > this.most && seen < this.frame - 1 || models.find(target) !== figure) {
+            if (isFull && seen < this.frame - LOST_FRAMES || models.find(target) !== figure) {
                 this.forget(target);
             }
         }
     }
     /** Shows the marks on a figure as soon as there is time for it. */
     paint(target: object, figure: Figure, marks: readonly HitMark[], stuff: Stuff, now: number): void {
-        const surface = getSurface(figure.model, figure.state, this.models.isSimple), content = describe(marks, now);
+        const surface = getSurface(figure.model, figure.state, this.models.isSimple);
         let coat = this.coats.get(target);
+        this.isLate = false;
+        if (coat && coat.figure !== figure) {
+            this.forget(target);
+            coat = undefined;
+        }
         if (!coat) {
             if (!marks.length || this.coats.size >= this.most) {
                 return;
             }
-            this.coats.set(target, (coat = { figure, surface, content: 0, seen: 0 }));
+            this.coats.set(target, (coat = { figure, surface, content: 0, seen: 0, count: 0, until: 0 }));
         }
         coat.seen = this.frame;
-        if ((coat.content === content && coat.surface === surface) || !this.picture.isReady || !this.coatsLeft) {
+        if (coat.surface === surface && now < coat.until && coat.count === marks.length && coat.youngest === marks[marks.length - 1]) {
+            return;
+        }
+        const content = describe(marks, now);
+        if (coat.content === content && coat.surface === surface) {
+            remember(coat, marks, now);
+            return;
+        }
+        this.isLate = true;
+        if (!this.picture.isReady || !this.coatsLeft) {
             return;
         }
         const patches: PaintedPatch[] = [];
@@ -108,6 +135,8 @@ export class ModelMarks {
         coat.surface = surface;
         coat.model = patches.length ? createCoat(figure.model, this.picture.texture, patches) : undefined;
         figure.coats = coat.model && [coat.model];
+        remember(coat, marks, now);
+        this.isLate = false;
     }
     forget(target: object): void {
         const coat = this.coats.get(target);
@@ -152,6 +181,18 @@ function settle(surface: ModelSurface, { x, y, z, nx, ny, nz, piece }: HitMark):
 function findStage(mark: HitMark, now: number): Stage {
     const glow = getGlow(mark, now);
     return glow > HOT ? Stage.Hot : glow > WARM ? Stage.Warm : Stage.Cold;
+}
+/** Until one of these marks comes, goes or cools down, nothing changes on this coat. */
+function remember(coat: Coat, marks: readonly HitMark[], now: number): void {
+    coat.count = marks.length;
+    coat.youngest = marks[marks.length - 1];
+    coat.until = Infinity;
+    for (const mark of marks) {
+        const warm = getCooling(mark, WARM), hot = getCooling(mark, HOT), next = hot > now ? hot : warm;
+        if (next > now && next < coat.until) {
+            coat.until = next;
+        }
+    }
 }
 /** A number that changes with what is to be seen of the marks. */
 function describe(marks: readonly HitMark[], now: number): number {

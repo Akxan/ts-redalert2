@@ -23,6 +23,8 @@ const MARGIN = 160;
 /** Percent of health behind one mark of a hit that nobody has seen. Buildings with more cells than usual take more hits for it. */
 const WEAR_PER_MARK = 9;
 const USUAL_CELLS = 4;
+/** Seconds between two looks at somebody who only stands there with old marks. What comes out of them does so as often as before. */
+const REST_SECONDS = 0.065;
 const LIMITS: Record<EffectsQuality, HitLimits> = {
     [EffectsQuality.Auto]: { marksPerTarget: 0, marksInTotal: 0 },
     [EffectsQuality.Minimal]: { marksPerTarget: 0, marksInTotal: 0 },
@@ -48,6 +50,10 @@ export class HitsModule implements VfxModule {
     private timeline = new Timeline(MAX_PLANNED);
     private world?: VfxWorld;
     private blows?: MatchBlows;
+    /** View that has shown the models in the last frame. */
+    private view = -1;
+    /** The frame as somebody sees it who was not looked at for a while. */
+    private readonly look = { dt: 0, time: 0, realDt: 0 };
     /**
      * Comes after the module for wrecks, whose colours for dust it uses.
      * @param surfaces Shared with the module that shows the impacts
@@ -99,17 +105,41 @@ export class HitsModule implements VfxModule {
             // Long before the first hit, so that nobody waits for its mark.
             this.picture.prepare();
         }
-        const { scan } = this.world ?? {};
+        const { scan } = this.world ?? {}, { version } = this.ctx.models, isNewView = version !== this.view;
+        this.view = version;
         for (const list of scan ? [scan.vehicles, scan.aircraft, scan.buildings, scan.infantry] : []) {
             for (const target of list as HitTarget[]) {
                 const state = this.follow(target, target.healthTrait?.health ?? 100);
-                if (state && this.surfaces.isShown(target)) {
+                if (!state) {
+                    continue;
+                }
+                state.waited += frame.dt;
+                if (!isNewView && this.rests(target, state)) {
+                    continue;
+                }
+                if (this.surfaces.isShown(target)) {
                     this.adapt(target, state);
-                    this.choose(target).update(target, state, frame);
+                    this.show(target, state, frame);
+                }
+                else {
+                    state.look(false);
                 }
             }
         }
         this.layer.end();
+    }
+    private show(target: HitTarget, state: TargetState, { time, realDt }: VfxFrame): void {
+        const { look } = this;
+        look.dt = state.waited;
+        look.time = time;
+        look.realDt = realDt;
+        const reactions = this.choose(target);
+        reactions.update(target, state, look);
+        state.look(!!state.isOnModel && !!reactions.rests?.(target, state));
+    }
+    /** Most of those who were ever hit stand there and have their marks painted on. Nobody has to look at them in every frame, see `rests` of the reactions. */
+    private rests(target: HitTarget, state: TargetState): boolean {
+        return state.isQuiet && state.waited < REST_SECONDS && !target.isMoving && !target.isFiring && !state.isBusy && !state.hasNewMarks;
     }
     /** Something was hit. */
     strike(blow: Blow): void {

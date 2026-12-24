@@ -169,6 +169,10 @@ export class BodyHits {
             this.suffer(target, state, dt, figure ? MODEL_FLAME : 1);
         }
     }
+    /** Whether he only stands there with his old wounds. A reaction, fire and the like keep him busy anyway. */
+    rests(): boolean {
+        return !this.tools.wounds.isLate;
+    }
     /** Wounds on a model. */
     private dress(figure: Figure, { marks }: TargetState): void {
         const { wounds, hits, ctx: { source: { settings } } } = this.tools;

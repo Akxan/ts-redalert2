@@ -46,7 +46,8 @@ export function createTraffic(size = 24, spec?: (rx: number, ry: number) => Tile
     const presses: Press[] = [];
     const ground = { water: (() => 0) as Field, snow: (() => 0) as Field, blood: (() => 0) as Field };
     ctx.terrain.install({
-        dig: () => { }, scorch: () => { }, spill: () => { }, reliefAt: () => 0,
+        dig: () => { }, scorch: () => { }, spill: () => { }, burden: () => { }, wade: () => { }, wipeBlood: () => { },
+        reliefAt: () => 0, iceAt: () => 0, mudAt: () => 0, soilAt: () => 0,
         waterAt: (x, z) => ground.water(x, z), snowAt: (x, z) => ground.snow(x, z), bloodAt: (x, z) => ground.blood(x, z),
         press: (x, z, _dirX, _dirZ, _halfLength, halfWidth, strength) => void presses.push({ x, z, halfWidth, strength }),
     });

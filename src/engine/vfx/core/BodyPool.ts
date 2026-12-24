@@ -243,6 +243,9 @@ export class BodyPool {
     readonly heavies = new Set<Heavy>();
     /** Bodies that a vehicle just crushed. */
     private crushed: number[] = [];
+    /** Bodies on their way down in this frame, looked up when somebody asks for the first time. */
+    private falling: number[] = [];
+    private isFallingKnown = false;
     private types: BodyType[] = [];
     /** Their models in the 3D view, and how far the centre of each was above the ground when it touched it. */
     private pieces: (LoosePiece | undefined)[] = [];
@@ -340,6 +343,7 @@ export class BodyPool {
         this.pause[i] = 0;
         this.lift[i] = 0;
         this.bucketsValid = false;
+        this.isFallingKnown = false;
         this.pieces[i] = piece ?? this.maker?.make(type, this.variant[i], this.palette[i]);
         if (!piece) {
             this.pieces[i]?.toss(random, speed);
@@ -387,8 +391,31 @@ export class BodyPool {
             this.breakCrushed();
         }
     }
+    /** Whether something comes down next to this place that could land on a unit of this size. One that stands still meets nothing else. */
+    mayLandOn(x: number, z: number, { front, rear, side }: SolidSize): boolean {
+        if (!this.count || side < DECK) {
+            return false;
+        }
+        if (!this.isFallingKnown) {
+            this.isFallingKnown = true;
+            this.falling.length = 0;
+            for (let i = 0; i < this.count; i++) {
+                if (this.state[i] === State.Flying && this.vy[i] < 0) {
+                    this.falling.push(i);
+                }
+            }
+        }
+        const reach = Math.max(front, rear) + side + CELL;
+        for (const i of this.falling) {
+            if (Math.abs(this.x[i] - x) < reach && Math.abs(this.z[i] - z) < reach) {
+                return true;
+            }
+        }
+        return false;
+    }
     update(dt: number): void {
         this.bucketsValid = false;
+        this.isFallingKnown = false;
         if (this.maker && this.version !== this.maker.version) {
             this.changeView();
         }
@@ -1043,6 +1070,7 @@ export class BodyPool {
     private remove(i: number): void {
         const last = --this.count;
         this.bucketsValid = false;
+        this.isFallingKnown = false;
         this.pieces[i]?.remove();
         this.pieces[i] = this.pieces[last];
         this.pieces[last] = undefined;

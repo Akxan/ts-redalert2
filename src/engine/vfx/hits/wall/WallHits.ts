@@ -124,6 +124,10 @@ export class WallHits {
             this.decay.update(target, fabric, state, dt);
         }
     }
+    /** Whether nothing of it moves by itself, see `HullHits.rests`. */
+    rests(_target: HitTarget, { marks }: TargetState): boolean {
+        return !this.tools.coats.isLate && marks.every(isFlat);
+    }
     private land(blow: Blow, row: HitRow, struck: Struck, state: TargetState): void {
         const { ctx, types } = this.tools;
         const { target, force, isBlocked, source } = blow;

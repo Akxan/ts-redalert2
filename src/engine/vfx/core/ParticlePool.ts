@@ -2,7 +2,7 @@ import { GRAVITY } from "@/engine/view3d/things/proportions";
 import type { GroundModel } from "./GroundModel";
 import { NEUTRAL_TINT, type LightGrid } from "./LightGrid";
 import { CloudKind, Drop, Shine, Thrown } from "./cloudShader";
-import { BatchMode, createCloudLook, NEARER_PER_DEPTH, PIXEL_IN_WORLD, PIXEL_RISE, SpriteFlag, type SpriteBatch } from "./SpriteBatch";
+import { BatchMode, createCloudLook, createSpot, NEARER_PER_DEPTH, PIXEL_IN_WORLD, PIXEL_RISE, SpriteFlag, type SpriteBatch } from "./SpriteBatch";
 import type { SpriteRef } from "./SpriteBank";
 import { Family, type VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
@@ -113,6 +113,11 @@ export class ParticleType {
     private readonly shines: readonly number[];
     /** Share of a second that passes for it in one second. */
     readonly pace: number;
+    /** Nothing but the ground moves it once it lies there, and nobody wants to hear of it again. */
+    readonly rests: boolean;
+    /** For the step of the frame all of a kind keep the same share of their speed. */
+    private step = 0;
+    private kept = 1;
     constructor(options: ParticleOptions) {
         this.sprite = options.sprite;
         this.palettes = options.palettes;
@@ -145,6 +150,15 @@ export class ParticleType {
         this.kinds = FAMILIES.map((family) => this.guessKind(family));
         this.shines = FAMILIES.map((family) => options.shine ?? this.guessShine(family));
         this.pace = this.gravity > GRAVITY ? Math.sqrt(GRAVITY / this.gravity) : 1;
+        this.rests = this.ground >= GroundRule.Stop && !this.wind && !this.jitter && !this.trail && !this.onGround;
+    }
+    /** Share of its speed that the air leaves it in so many seconds. */
+    keep(seconds: number): number {
+        if (seconds !== this.step) {
+            this.step = seconds;
+            this.kept = Math.exp(-this.drag * seconds);
+        }
+        return this.kept;
     }
     getKind(family: Family): number {
         return this.kinds[family];
@@ -209,6 +223,11 @@ const FINER = 3;
 const FINER_SIZE = 0.5;
 const APART = 0.45;
 const PARTING = 1.1;
+/** The turn from one of them to the next. */
+const STEP_COS = Math.cos(2.4);
+const STEP_SIN = Math.sin(2.4);
+/** What lies on the ground looks every so many frames whether that is still where it was. */
+const REST_FRAMES = 4;
 /** Decoration is refused above this share of the pool, so that hits always get through. */
 const DECORATION_SHARE = 0.8;
 /** Small short-lived things: smoke, sparks, drops. Fixed number of slots, no allocation while running. */
@@ -232,7 +251,9 @@ export class ParticlePool {
     private types: ParticleType[] = [];
     /** Slot of the last one that was added. */
     private latest = 0;
+    private frame = 0;
     private readonly look = createCloudLook(CloudKind.Puff);
+    private readonly spot = createSpot();
     constructor(readonly capacity: number, private ground: GroundModel, private light: LightGrid,
         private view: ViewWindow, private wind: Wind, private random: VfxRandom, private colors?: Pick<VfxPalette, "familyOf">) {
         this.limit = capacity;
@@ -310,6 +331,7 @@ export class ParticlePool {
     }
     update(seconds: number): void {
         const { x, y, z, vx, vy, vz, age, life, types, ground, wind, random } = this;
+        const frame = this.frame = (this.frame + 1) % REST_FRAMES;
         for (let i = 0; i < this.count;) {
             const dt = seconds * types[i].pace;
             age[i] += dt;
@@ -318,8 +340,13 @@ export class ParticlePool {
                 continue;
             }
             const type = types[i];
+            // What has just been thrown may stand still for a moment as well.
+            if (type.rests && vy[i] === 0 && vx[i] === 0 && vz[i] === 0 && (i + frame) % REST_FRAMES && age[i] > dt * 1.5) {
+                i++;
+                continue;
+            }
             if (type.drag) {
-                const keep = Math.exp(-type.drag * dt);
+                const keep = type.keep(dt);
                 vx[i] *= keep;
                 vy[i] *= keep;
                 vz[i] *= keep;
@@ -365,7 +392,7 @@ export class ParticlePool {
         }
     }
     draw(solid: SpriteBatch, glow: SpriteBatch, lights: SpriteBatch): void {
-        const { x, y, z, vx, vy, vz, age, life, view, light, ground, look } = this, { isSolid } = viewFrame;
+        const { x, y, z, vx, vy, vz, age, life, view, light, ground, look, spot } = this, { isSolid } = viewFrame;
         for (let i = 0; i < this.count; i++) {
             const type = this.types[i];
             const size = this.size[i];
@@ -402,6 +429,17 @@ export class ParticlePool {
             const nearer = type.nearer + height * 0.5 + below * NEARER_PER_DEPTH;
             const family = isSolid && this.colors ? this.colors.familyOf(palette) : Family.None;
             const shine = isSolid ? type.getShine(family) : NOTHING, kind = shine !== NOTHING ? shine : type.getKind(family);
+            spot.image = image;
+            spot.palette = palette;
+            spot.x = x[i];
+            spot.y = y[i];
+            spot.z = z[i];
+            spot.size = size;
+            spot.rotation = turn;
+            spot.coverage = coverage;
+            spot.tint = tint;
+            spot.nearer = nearer;
+            spot.flags = isSolid ? type.flags : type.classicFlags;
             if (kind !== NOTHING) {
                 look.kind = kind;
                 look.image = image;
@@ -410,8 +448,8 @@ export class ParticlePool {
                 look.age = progress;
                 look.time = age[i];
                 look.seed = (life[i] * 9973) & 255;
-                look.length = isPointed ? Math.hypot(right, down) * PIXEL_IN_WORLD / Math.max(Math.hypot(wayX, wayY, wayZ), 0.001) : 1;
-                const row = this.blendPalettes(i, progress, palette);
+                look.length = isPointed ? Math.sqrt(right * right + down * down) * PIXEL_IN_WORLD / Math.max(Math.sqrt(wayX * wayX + wayY * wayY + wayZ * wayZ), 0.001) : 1;
+                spot.palette = this.blendPalettes(i, progress, palette);
                 if (kind === CloudKind.Liquid && shine === NOTHING) {
                     look.heat = family === Family.Water ? Thrown.Clear : family === Family.Blood ? Thrown.Thick : Thrown.Crumbs;
                 }
@@ -419,7 +457,7 @@ export class ParticlePool {
                     look.heat = type.gravity > 0 ? Drop.Falls : type.flags & SpriteFlag.Ground ? Drop.Rings : Drop.Bursts;
                 }
                 const batch = shine === NOTHING ? solid : glow;
-                const index = batch.add(sprite, image, row, x[i], y[i], z[i], size, turn, coverage, tint, nearer, type.flags);
+                const index = batch.addSpot(sprite, spot);
                 if (index >= 0) {
                     batch.paint(index, sprite, look);
                 }
@@ -427,31 +465,41 @@ export class ParticlePool {
             }
             const batch = type.mode === BatchMode.Glow ? glow : type.mode === BatchMode.Solid ? solid : lights;
             if (type.isCrumb && isSolid) {
-                const apart = height * PIXEL_IN_WORLD * (APART + PARTING * age[i]);
+                const apart = height * PIXEL_IN_WORLD * (APART + PARTING * age[i]), angle = this.clock[i] * 40;
+                let across = Math.cos(angle), along = Math.sin(angle);
+                spot.size = size * FINER_SIZE;
+                spot.flags = SpriteFlag.None;
                 for (let part = 0; part < FINER; part++) {
-                    const angle = this.clock[i] * 40 + part * 2.4, way = apart * (0.35 + 0.65 * ((part * 0.618 + this.clock[i] * 7) % 1));
-                    batch.add(sprite, image, palette, x[i] + Math.cos(angle) * way, y[i], z[i] + Math.sin(angle) * way, size * FINER_SIZE, turn + part, coverage, tint, nearer);
+                    const way = apart * (0.35 + 0.65 * ((part * 0.618 + this.clock[i] * 7) % 1)), before = across;
+                    spot.x = x[i] + across * way;
+                    spot.z = z[i] + along * way;
+                    spot.rotation = turn + part;
+                    batch.addSpot(sprite, spot);
+                    across = before * STEP_COS - along * STEP_SIN;
+                    along = before * STEP_SIN + along * STEP_COS;
                 }
                 continue;
             }
-            batch.add(sprite, image, palette, x[i], y[i], z[i], size, turn, coverage, tint, nearer, isSolid ? type.flags : type.classicFlags);
+            batch.addSpot(sprite, spot);
         }
     }
     /** What burns first and smokes then has a while in between. @returns the row it comes from, the look knows the one it turns into */
     private blendPalettes(i: number, progress: number, palette: number): number {
-        const { look, colors } = this, { palettes } = this.types[i];
-        const heatOf = (row: number) => colors?.familyOf(row) === Family.Fire ? 1 : 0;
+        const { look } = this, { palettes } = this.types[i];
         if (this.palette[i] >= 0 || palettes.length < 2) {
             look.row = palette;
             look.change = 0;
-            look.heat = heatOf(palette);
+            look.heat = this.heatOf(palette);
             return palette;
         }
         const last = palettes.length - 1, at = Math.min(last, Math.max(0, progress * palettes.length - 0.5)), before = Math.min(last - 1, Math.floor(at));
         look.row = palettes[before + 1];
         look.change = at - before;
-        look.heat = heatOf(palettes[before]) * (1 - look.change) + heatOf(palettes[before + 1]) * look.change;
+        look.heat = this.heatOf(palettes[before]) * (1 - look.change) + this.heatOf(palettes[before + 1]) * look.change;
         return palettes[before];
+    }
+    private heatOf(row: number): number {
+        return this.colors?.familyOf(row) === Family.Fire ? 1 : 0;
     }
     clear(): void {
         this.count = 0;

@@ -17,6 +17,9 @@ import { POSITION_STEP } from './ModelPack';
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
  * The last number of `aLook` is then how hot the piece is and the share that a fire has eaten.
  *
+ * With HEAP too it draws many different pieces at once, see `PieceHeap`: what others have as numbers of their instance then lies in `uHeap`,
+ * in five texels from the part on that the last number of `position` names.
+ *
  * Whatever goes from the corners to the pixels costs as much as reading a picture, so all that is the same for a whole part
  * travels in `vMarks`, a byte for each, lowest first:
  * x  rust, soot, mud, flash
@@ -25,16 +28,22 @@ import { POSITION_STEP } from './ModelPack';
  * w  the directions in the world of what is x and y on the part, folded to two bytes each
  */
 export const MODEL_VERTEX_SHADER = `
-in vec3 position;
 in uvec4 aPart;
 in vec3 aNormal;
 in vec2 aTexel;
+#ifdef HEAP
+in vec4 position;
+uniform highp sampler2D uHeap;
+vec4 aPlace, aTurn, aWear, aLook, aMore;
+#else
+in vec3 position;
 in vec4 aPlace;
 in vec4 aTurn;
 in vec4 aWear;
 in vec4 aLook;
 in vec4 aMore;
 uniform highp sampler2D uPoses;
+#endif
 uniform float uTime;
 uniform vec4 uWind;
 uniform vec4 uClimate;
@@ -66,12 +75,24 @@ vec2 folded(vec3 n) {
     return (e * 127.0 + 128.0) / 255.0;
 }
 void main() {
+#ifdef HEAP
+    int row = int(position.w);
+    ivec2 at = ivec2((row & 255) * 3, row >> 8);
+    aPlace = texelFetch(uHeap, at, 0);
+    aTurn = texelFetch(uHeap, at + ivec2(1, 0), 0);
+    aWear = texelFetch(uHeap, at + ivec2(2, 0), 0);
+    aLook = texelFetch(uHeap, at + ivec2(3, 0), 0);
+    aMore = texelFetch(uHeap, at + ivec2(4, 0), 0);
+    // Pieces have no parts that move. One without a size cannot be seen now.
+    vec4 a = vec4(aPlace.w > 0.0 ? 1.0 : 0.0, 0.0, 0.0, 0.0), b = vec4(0.0, 1.0, 0.0, 0.0), c = vec4(0.0, 0.0, 1.0, 0.0);
+#else
     int part = int(aMore.z + 0.5) + int(aPart.x);
     ivec2 at = ivec2((part & 255) * 3, part >> 8);
     vec4 a = texelFetch(uPoses, at, 0);
     vec4 b = texelFetch(uPoses, at + ivec2(1, 0), 0);
     vec4 c = texelFetch(uPoses, at + ivec2(2, 0), 0);
-    vec4 own = vec4(position * ${POSITION_STEP.toFixed(1)}, 1.0);
+#endif
+    vec4 own = vec4(position.xyz * ${POSITION_STEP.toFixed(1)}, 1.0);
     vec3 local = vec3(dot(a, own), dot(b, own), dot(c, own));
     vec3 place = turned(aTurn, local * aPlace.w) + aPlace.xyz;
     // Leaves and flags follow the wind: long waves that run across the map, and a flutter of their own.

@@ -11,6 +11,8 @@ const BARREL_SECONDS = 3.4;
 const BARREL_PUFFS = 11;
 const ENGINE_PUFFS = 9;
 const QUENCH_PUFFS = 12;
+/** Heat of a barrel at which it steams. */
+const GLOWING = 0.1;
 /** Heat of an engine at which rain and snow hiss on it. */
 const HOT = 0.18;
 /** Seconds between two puffs of exhaust in the cold. */
@@ -36,6 +38,10 @@ export class Warmth {
         this.wasInWater = this.isInWater(craft);
         this.sun = this.wasInWater ? 0 : kit.elements.heat;
     }
+    /** Whether steam comes off its barrel. */
+    get isGlowing(): boolean {
+        return this.barrel > GLOWING;
+    }
     fire(damage: number): void {
         this.barrel = Math.min(1, this.barrel + SHOT_HEAT * Math.min(1, damage / HEAVY_DAMAGE));
     }
@@ -44,7 +50,7 @@ export class Warmth {
         const { dt, rain, snowfall, hail, heat, cold } = elements;
         this.barrel *= Math.exp(-dt / BARREL_SECONDS);
         const moisture = Math.min(1, rain * 1.6 + snowfall + hail);
-        if (this.barrel > 0.1 && model) {
+        if (this.isGlowing && model) {
             this.steamBarrel(model, moisture, dt);
         }
         const isInWater = this.isInWater(craft);
@@ -93,7 +99,8 @@ export class Warmth {
             return;
         }
         const { ctx: { particles, random, models }, exhaust } = this.kit;
-        this.exhaust = random.range(...EXHAUST_SECONDS) / cold;
+        // What it is late already does not count for the next one.
+        this.exhaust += random.range(...EXHAUST_SECONDS) / cold;
         const { profile: { rear, side, top }, mover: { dirX, dirZ, vx, vz } } = craft;
         const push = random.range(25, 60), model = models.find(craft.unit), pipes = model?.count("exhaust") ?? 0;
         const { x, y, z } = pipes && model?.locate("exhaust", pipe, random.int(0, pipes - 1))

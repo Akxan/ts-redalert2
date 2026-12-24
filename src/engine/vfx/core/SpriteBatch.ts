@@ -55,6 +55,29 @@ export interface CloudLook {
     /** For what shines along a direction: how much of its length is seen, 1 = all of it. */
     length: number;
 }
+/**
+ * One sprite, see `SpriteBatch.add()`. Whoever draws thousands in every frame fills one of these again and again: a dozen numbers that are handed over
+ * one by one are put on the heap each time.
+ */
+export interface Spot {
+    image: number;
+    palette: number;
+    x: number;
+    y: number;
+    z: number;
+    size: number;
+    rotation: number;
+    coverage: number;
+    tint: number;
+    nearer: number;
+    flags: number;
+    squashX: number;
+    squashY: number;
+}
+/** The numbers begin with halves, so that no place for a whole number has to be changed into one for a fraction later. */
+export function createSpot(): Spot {
+    return { image: 0, palette: 0, x: 0.5, y: 0.5, z: 0.5, size: 0.5, rotation: 0.5, coverage: 0.5, tint: 0, nearer: 0.5, flags: 0, squashX: 1, squashY: 1 };
+}
 const TONE_STEPS = 32;
 function toByte(share: number): number {
     return share >= 1 ? 255 : share <= 0 ? 0 : share * 255;
@@ -340,6 +363,7 @@ void main() {
 #endif
 #endif
 }`;
+const given = createSpot();
 const viewport = new THREE.Vector4();
 const origin = new THREE.Vector3();
 interface BatchOptions {
@@ -461,30 +485,54 @@ export class SpriteBatch {
         this.set(this.count, sprite, image, palette, x, y, z, size, rotation, coverage, tint, nearer, flags, squashX, squashY);
         return this.count++;
     }
+    /** The same as `add`, but no shadows. */
+    addSpot(sprite: SpriteRef, spot: Spot): number {
+        if (this.count >= this.limit) {
+            return -1;
+        }
+        this.write(this.count, sprite, spot);
+        return this.count++;
+    }
     set(index: number, sprite: SpriteRef, image: number, palette: number, x: number, y: number, z: number, size: number,
         rotation: number, coverage: number, tint: number, nearer: number, flags: number = SpriteFlag.None,
         squashX: number = 1, squashY: number = 1): void {
-        const i = index * 4;
-        this.positions[i] = x;
-        this.positions[i + 1] = y + sprite.lift * size * PIXEL_RISE;
-        this.positions[i + 2] = z;
-        this.positions[i + 3] = nearer * VIEW_STEP;
-        this.rects[i] = sprite.x[image];
-        this.rects[i + 1] = sprite.y[image];
-        this.rects[i + 2] = sprite.w[image];
-        this.rects[i + 3] = sprite.h[image];
-        this.nexts[i + 2] = this.nexts[i + 3] = 0;
-        this.tints[i] = tint;
-        this.tints[i + 1] = tint >> 8;
-        this.tints[i + 2] = tint >> 16;
-        this.tints[i + 3] = coverage >= 1 ? 255 : coverage <= 0 ? 0 : coverage * 255;
-        this.shapes[i] = Math.round(rotation * 40.743665);
-        this.shapes[i + 1] = Math.min(255, Math.max(1, Math.round(size * SIZE_STEPS)));
-        this.shapes[i + 2] = Math.min(255, Math.max(0, squashX * 255));
-        this.shapes[i + 3] = Math.min(255, Math.max(0, squashY * 255));
-        this.looks[i] = palette;
-        this.looks[i + 1] = flags;
-        this.looks[i + 2] = this.looks[i + 3] = 0;
+        given.image = image;
+        given.palette = palette;
+        given.x = x;
+        given.y = y;
+        given.z = z;
+        given.size = size;
+        given.rotation = rotation;
+        given.coverage = coverage;
+        given.tint = tint;
+        given.nearer = nearer;
+        given.flags = flags;
+        given.squashX = squashX;
+        given.squashY = squashY;
+        this.write(index, sprite, given);
+    }
+    private write(index: number, sprite: SpriteRef, spot: Spot): void {
+        const i = index * 4, { positions, rects, nexts, tints, shapes, looks } = this, { image, size, coverage, tint } = spot;
+        positions[i] = spot.x;
+        positions[i + 1] = spot.y + sprite.lift * size * PIXEL_RISE;
+        positions[i + 2] = spot.z;
+        positions[i + 3] = spot.nearer * VIEW_STEP;
+        rects[i] = sprite.x[image];
+        rects[i + 1] = sprite.y[image];
+        rects[i + 2] = sprite.w[image];
+        rects[i + 3] = sprite.h[image];
+        nexts[i + 2] = nexts[i + 3] = 0;
+        tints[i] = tint;
+        tints[i + 1] = tint >> 8;
+        tints[i + 2] = tint >> 16;
+        tints[i + 3] = coverage >= 1 ? 255 : coverage <= 0 ? 0 : coverage * 255;
+        shapes[i] = Math.round(spot.rotation * 40.743665);
+        shapes[i + 1] = Math.min(255, Math.max(1, Math.round(size * SIZE_STEPS)));
+        shapes[i + 2] = Math.min(255, Math.max(0, spot.squashX * 255));
+        shapes[i + 3] = Math.min(255, Math.max(0, spot.squashY * 255));
+        looks[i] = spot.palette;
+        looks[i + 1] = spot.flags;
+        looks[i + 2] = looks[i + 3] = 0;
     }
     /**
      * Adds a cloud. The classic view shows its image, the 3D view paints it anew.

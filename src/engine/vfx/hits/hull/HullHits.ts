@@ -108,6 +108,10 @@ export class HullHits {
             this.marks.draw(drawn, model, state, hits.now, light, paint);
         }
     }
+    /** Whether nothing of it moves by itself: hoses and cables are drawn anew in every frame. */
+    rests(_target: HitTarget, { marks }: TargetState): boolean {
+        return !this.tools.coats.isLate && marks.every(isFlat);
+    }
     private land(blow: Blow, row: HitRow, point: SurfacePoint, state: TargetState): void {
         const { ctx: { random }, surfaces, hits } = this.tools;
         const { target, force, isBlocked } = blow;

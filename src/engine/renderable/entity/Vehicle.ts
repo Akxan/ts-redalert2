@@ -1,3 +1,4 @@
+import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import * as LiangBarsky from "liang-barsky";
 import * as GameVehicle from "@/game/gameobject/Vehicle";
 import * as Coords from "@/game/Coords";
@@ -282,6 +283,10 @@ export class Vehicle {
             this.updateBaseLight(),
             this.vxlExtraLight.copy(this.baseVxlExtraLight),
             this.shpExtraLight.copy(this.baseShpExtraLight);
+    }
+    /** Where nobody sees it, it is looked after now and then only. */
+    get rhythm(): Rhythm {
+        return Rhythm.InSight;
     }
     get3DObject() {
         return this.target;

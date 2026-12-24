@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { faceViewer, isTurned, placeUpright } from '../../gfx/facing';
+import { faceViewer, facing, isTurned, placeUpright } from '../../gfx/facing';
 import { Coords } from '../../../game/Coords';
 import { SelectionLevel } from '../../../game/gameobject/selection/SelectionLevel';
 import { PipColor } from '../../../game/type/PipColor';
@@ -38,6 +38,8 @@ const WARNING_INTERVAL = 320;
 const PROMOTION_RISE = [0, 4, 7, 9, 10, 10, 10, 10];
 const PROMOTION_STEP = 90;
 const PROMOTION_TIME = PROMOTION_RISE.length * PROMOTION_STEP;
+/** Frames after which one looks again what has become of something that shows no bar and no signs that move. */
+const LOOK_FRAMES = 4;
 const ROOF_CORNERS = [[0, 0], [0, 1], [1, 1], [1, 0]];
 const { amber, blue, ink, red, steel } = PixelRamps;
 const colors = {
@@ -162,10 +164,14 @@ export class PipOverlay implements PipMarkSource {
     private repairWrench?: any;
     private flyHelper?: any;
     private behindAnim?: any;
+    /** The match says that something hides it, `behindAnim` is running. */
+    private isBehind = false;
     private debugLabel?: DebugLabel;
     private marks?: PipMarks;
     private hasMarks = false;
     private hasFailed = false;
+    /** Frames until the next look, see `rests`. */
+    private pause = 0;
     private readonly chip = new HealthChip();
     private readonly reloadMeter = new ReloadMeter();
     private maxHealthPips = 0;
@@ -296,11 +302,12 @@ export class PipOverlay implements PipMarkSource {
         return !!viewer && !viewer.isObserver && this.gameObject.owner !== viewer && !this.alliances.areAllied(this.gameObject.owner, viewer);
     }
     update(now: number): void {
-        if (this.hasFailed) {
+        if (this.hasFailed || this.rests()) {
             return;
         }
         try {
             this.updateParts(now);
+            this.pause = this.isQuiet() ? LOOK_FRAMES : 0;
         }
         catch (error) {
             this.hasFailed = true;
@@ -309,6 +316,20 @@ export class PipOverlay implements PipMarkSource {
             this.marks?.request(this, now);
             reportFailure('Unit overlay', error);
         }
+    }
+    /** Most units are neither chosen nor below the pointer. Only that and the view are looked at in every frame, the rest a few frames later. */
+    private rests(): boolean {
+        if (--this.pause <= 0) {
+            return false;
+        }
+        const { gameObject } = this, { quaternion } = this.rootObj!;
+        return quaternion.y === facing.y && quaternion.x === facing.x && quaternion.w === facing.w && !gameObject.isDestroyed && !gameObject.isCrashing &&
+            this.selectionModel.getSelectionLevel() === this.lastSelectionLevel;
+    }
+    /** Whether nothing of it moves by itself. */
+    private isQuiet(): boolean {
+        return !this.hasMarks && this.promotionTime === undefined && !this.repairWrench && !this.flyHelper && !this.debugLabel && !this.isBehind &&
+            (this.lastSelectionLevel ?? SelectionLevel.None) < SelectionLevel.Hover;
     }
     private updateParts(now: number): void {
         const { gameObject } = this;
@@ -638,6 +659,7 @@ export class PipOverlay implements PipMarkSource {
             gameObject.tile.occluded &&
             gameObject.art.canBeHidden &&
             gameObject.zone !== ZoneType.Air;
+        this.isBehind = isShown;
         if (isShown) {
             behindAnim.update(now);
             if (!behindAnim.get3DObject()?.parent) {

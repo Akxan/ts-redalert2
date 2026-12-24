@@ -46,6 +46,9 @@ export class Runoff {
             return;
         }
         this.drip(craft, model, dt, this.flow * (1 - ice * 0.7));
+        if (this.kit.isSolid) {
+            return;
+        }
         this.stream(craft, model, Math.round(STREAMS * Math.min(1, this.flow * 1.2) * (detail === Detail.Rich ? 1 : 0.6)));
     }
     private splash(model: HullModel): void {

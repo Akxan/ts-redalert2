@@ -1,3 +1,4 @@
+import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { SnowHold } from "@/engine/gfx/material/snowCover";
 import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import { ShpFile } from "@/data/ShpFile";
@@ -133,6 +134,10 @@ export class Overlay {
         this.extraLight
             .copy(this.lighting.compute(lightingType, this.gameObject.tile, this.gameObject.isHighBridge() ? 4 : 0))
             .addScalar(-1);
+    }
+    /** Ore and walls only change with the match, and a map has many hundreds of them. */
+    get rhythm(): Rhythm {
+        return Rhythm.InTurns;
     }
     get3DObject(): THREE.Object3D | undefined {
         return this.target;

@@ -18,6 +18,10 @@ const GUST_SHARE = 0.8;
 const USUAL_GUST = 0.2;
 /** Below this the tornado is too weak to be seen. */
 const FAINT = 0.02;
+/** Share of a pixel by which nobody sees something jump. */
+const UNSEEN = 0.2;
+/** Seconds that may go by between two looks at a unit at most. With longer ones the springs in the wind would no longer hold. */
+const LONGEST_REST = 0.08;
 /** Radius of its wall as a share of its reach. */
 export const WHIRL_WALL = 0.22;
 /** World units per second in the wall, how that gets less further out, and the share of it that pulls inwards. */
@@ -41,6 +45,7 @@ export function getGale(speed: number): number {
 }
 /** The weather as units feel it right now. */
 export class Elements {
+    /** Seconds since the last look at the unit that is looked at now. */
     dt = 0;
     time = 0;
     detail = Detail.Rich;
@@ -66,6 +71,8 @@ export class Elements {
     readonly right = new THREE.Vector3(1, 0, 0);
     readonly up = new THREE.Vector3(0, 1, 0);
     readonly viewer = new THREE.Vector3(0, 0, 1);
+    /** World units that are too small to be seen. 0 in the classic view, where what a unit wears is drawn anew in every frame. */
+    private unseen = 0;
     /** Speed of the wind without gusts. */
     private steadySpeed = 0;
     constructor(private readonly ctx: VfxContext) { }
@@ -97,6 +104,7 @@ export class Elements {
         this.whirl = weather.whirl && weather.whirl.strength > FAINT ? weather.whirl : undefined;
         const frosty = ctx.ground.isSnowy || weather.kind === WeatherKind.Aurora || weather.kind === WeatherKind.FreezingRain;
         this.cold = Math.min(1, Math.max(weather.snowfall * 1.5, weather.ice * 1.5, weather.snow, frosty ? 0.8 : 0));
+        this.unseen = ctx.models.isShown ? (UNSEEN * PIXEL_IN_WORLD) / view.zoom : 0;
         this.lookThroughCamera();
     }
     /** The wind right there in world units per second, with the gusts that run over the map and what the tornado adds. */
@@ -121,6 +129,13 @@ export class Elements {
             }
         }
         return air;
+    }
+    /**
+     * Seconds until one has to look again at a unit that stands and only sways in the wind.
+     * @param sway World units per second at which its top sways
+     */
+    restFor(sway: number): number {
+        return this.whirl ? 0 : Math.min(LONGEST_REST, this.unseen / sway);
     }
     /** How close the tornado is, 0 = out of its reach and 1 = inside. */
     whirlAt(x: number, z: number): number {

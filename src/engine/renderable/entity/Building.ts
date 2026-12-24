@@ -1,3 +1,4 @@
+import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { SnowHold } from "@/engine/gfx/material/snowCover";
 import { getPace } from "@/engine/gfx/sway/flagPace";
 import { wearOf } from "@/engine/gfx/weathering/wearOf";
@@ -288,6 +289,10 @@ export class Building {
             this.vxlExtraLight.copy(this.baseVxlExtraLight),
             this.shpExtraLight.copy(this.baseShpExtraLight),
             this.plugins.forEach((e) => e.updateLighting?.());
+    }
+    /** Where nobody sees it, it is looked after now and then only. */
+    get rhythm(): Rhythm {
+        return Rhythm.InSight;
     }
     get3DObject() {
         return this.target;

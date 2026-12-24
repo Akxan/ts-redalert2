@@ -53,6 +53,7 @@ function createUnit(kind: 'vehicle' | 'infantry' | 'aircraft' | 'building', { ru
     };
     const drawn: any = {
         poseObj: createNode(), tiltObj: createNode(), flashes, flash: (amount: number) => flashes.push(amount),
+        getPosition: () => raw.position.worldPosition,
         bodyVxlBuilder: { getLocalBoundingBox: () => ({ min: { x: -55, y: -100, z: 0 }, max: { x: 55, y: 100, z: 70 } }) },
     };
     /** `raw` is for the test, `unit` is what the effects get to see. */

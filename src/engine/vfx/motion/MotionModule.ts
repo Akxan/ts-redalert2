@@ -265,7 +265,9 @@ export class MotionModule implements VfxModule {
                 actor.force = 0;
             }
         }
-        actor.motion.update(this.stage);
+        if (!actor.motion.rests?.(this.stage)) {
+            actor.motion.update(this.stage);
+        }
     }
     private createMotion(unit: any, drawn: any): Motion | undefined {
         if (unit.isBuilding()) {

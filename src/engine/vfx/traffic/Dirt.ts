@@ -70,6 +70,13 @@ export class Dirt {
         const seconds = time - coat.seenAt;
         const way = seconds > FORGOTTEN_SECONDS ? 0 : Math.hypot(x - coat.x, z - coat.z);
         const before = coat.amount;
+        if (!way && !before && !coat.dampness) {
+            // Nobody gets dirty by standing around.
+            coat.x = x;
+            coat.z = z;
+            coat.seenAt = time;
+            return;
+        }
         this.change(coat, x, y, z, way, Math.min(seconds, FORGOTTEN_SECONDS));
         coat.x = x;
         coat.z = z;

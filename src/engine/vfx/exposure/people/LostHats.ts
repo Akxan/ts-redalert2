@@ -33,8 +33,12 @@ export class LostHats {
             }
         });
     }
+    /** Whether such a wind could take one now. */
+    isInDanger(pressure: number): boolean {
+        return this.pause <= 0 && pressure >= FIRM;
+    }
     tryToTake(dt: number, unit: any, pressure: number, random: VfxRandom): boolean {
-        if (this.pause > 0 || pressure < FIRM || !random.chance((pressure - FIRM) * 2 * RATE * dt)) {
+        if (!this.isInDanger(pressure) || !random.chance((pressure - FIRM) * 2 * RATE * dt)) {
             return false;
         }
         this.pause = PAUSE_SECONDS;

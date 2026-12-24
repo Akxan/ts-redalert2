@@ -41,7 +41,9 @@ export class Hailing {
         if (this.grains.length && (craft.isJolted || craft.turning > SLIDE_TURN && random.chance(6 * dt))) {
             this.slideOff(craft, craft.isJolted ? 0.3 : 0.25);
         }
-        this.draw();
+        if (!this.kit.isSolid) {
+            this.draw();
+        }
     }
     slideOff({ mover, profile: { side } }: Craft, share: number): void {
         const { ctx: { particles, random }, pellet, icePea, isSolid } = this.kit;

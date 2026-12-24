@@ -111,8 +111,31 @@ export class TargetState {
     isOnModel?: boolean;
     /** Where it is under repair, for a moment after every bit of health that comes back. */
     repair?: { readonly place: SurfacePoint; readonly until: number };
+    /** Seconds since whoever shows it has looked at it, and whether only its old marks were to be seen then. */
+    waited = 0;
+    isQuiet = false;
+    /** The marks at that look: how many there were, and the youngest one. */
+    private lookedAt = 0;
+    private youngest?: HitMark;
     get condition(): Condition {
         return getCondition(this.health);
+    }
+    /** Whether a reaction, electricity, fire, sickness or a repair goes on. */
+    get isBusy(): boolean {
+        return !!this.reaction || !!this.repair || this.shocked > 0 || this.burning > 0 || this.sickness > 0;
+    }
+    /** Whether marks have come or gone since `look`. New ones are always the last ones. */
+    get hasNewMarks(): boolean {
+        const { marks } = this;
+        return marks.length !== this.lookedAt || marks[marks.length - 1] !== this.youngest;
+    }
+    /** Call it when all marks have been shown. */
+    look(isQuiet: boolean): void {
+        const { marks } = this;
+        this.waited = 0;
+        this.isQuiet = isQuiet;
+        this.lookedAt = marks.length;
+        this.youngest = marks[marks.length - 1];
     }
 }
 export interface HitLimits {
@@ -125,8 +148,9 @@ const COOLING_SECONDS = 1.1;
 const RECOVERY = 0.03;
 /** Repairs come in steps about a second apart. */
 const REPAIR_SECONDS = 1.7;
-/** Until the blood of others is gone. */
+/** Until the blood of others is gone, and until somebody looks for such blood again. */
 const BLOOD_SECONDS = 70;
+const WASH_SECONDS = 1;
 /** Share of a reaction after which the same one can start again. */
 const REPEAT_SHARE = 0.7;
 /**
@@ -138,6 +162,7 @@ export class HitState {
     now = 0;
     private targets = new Map<object, TargetState>();
     private count = 0;
+    private washed = 0;
     constructor(private limits: HitLimits) { }
     get markCount(): number {
         return this.count;
@@ -155,6 +180,9 @@ export class HitState {
     update(dt: number): void {
         this.now += dt;
         for (const state of this.targets.values()) {
+            if (!state.isBusy) {
+                continue;
+            }
             state.shocked = Math.max(0, state.shocked - dt);
             state.burning = Math.max(0, state.burning - dt);
             state.sickness = Math.max(0, state.sickness - dt * RECOVERY);
@@ -166,7 +194,10 @@ export class HitState {
                 state.repair = undefined;
             }
         }
-        this.wash(BLOOD_SECONDS);
+        if (this.now - this.washed >= WASH_SECONDS) {
+            this.washed = this.now;
+            this.wash(BLOOD_SECONDS);
+        }
     }
     /** Takes away the blood that is older than some seconds. */
     wash(seconds: number): void {
@@ -282,4 +313,8 @@ export function getCondition(health: number): Condition {
 /** 0 to 1, how much a mark still glows. Big ones stay hot for longer. */
 export function getGlow({ heat, size, born }: HitMark, now: number): number {
     return heat * Math.exp(-(now - born) / (COOLING_SECONDS * (0.6 + size)));
+}
+/** Reading of `HitState.now` just after a mark has begun to glow less than this. */
+export function getCooling({ heat, size, born }: HitMark, glow: number): number {
+    return heat > glow ? born + COOLING_SECONDS * (0.6 + size) * Math.log(heat / glow) + 0.01 : born;
 }

@@ -38,7 +38,9 @@ export class Shoving implements Heavy {
         const reach = Math.hypot(Math.max(size.front, size.rear), size.side);
         for (const piece of this.pieces()) {
             const { body: { x, y, z, radius } } = piece;
-            if (!piece.isFixed && piece.isSkinned && Math.abs(y - place.y) < APART && Math.hypot(x - place.x, z - place.z) < reach + radius && findPush(piece, place, size)) {
+            const dx = x - place.x, dz = z - place.z, most = reach + radius;
+            // Hundreds of pieces lie around, and few of them next to a vehicle.
+            if (dx * dx + dz * dz < most * most && !piece.isFixed && piece.isSkinned && Math.abs(y - place.y) < APART && findPush(piece, place, size)) {
                 this.shove(piece, place, mass);
             }
         }
