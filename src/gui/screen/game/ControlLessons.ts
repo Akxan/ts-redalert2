@@ -1,6 +1,6 @@
 /** Controls of this game that nobody would guess. */
 export enum Lesson {
-    /** Tab and the wheel bring the battlefield closer. */
+    /** The wheel brings the battlefield closer. */
     Zoom = 0,
     /** Alt and the mouse walk around it. */
     Turn = 1,

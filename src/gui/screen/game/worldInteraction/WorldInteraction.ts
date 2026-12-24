@@ -6,7 +6,7 @@ import { WheelSteps } from './WheelSteps';
 import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
 import { getGraphicsHealth } from '@/engine/gfx/recovery/GraphicsHealth';
 import type { ViewTurnHandler } from './ViewTurnHandler';
-/** Held while the wheel turns, so that a wheel moved by accident does not change the view. */
+/** The wheel turns the zoom with and without it. Who holds it while the wheel turns does not mean the command it is bound to. */
 const ZOOM_KEY = 'Tab';
 /** Milliseconds. A shorter press without the wheel does what the key is bound to. */
 const LONGEST_TAP = 400;
@@ -416,8 +416,10 @@ export class WorldInteraction {
     };
     private readonly handleWheel = (event: any): void => {
         const { viewport } = this.worldScene;
-        if (this.zoomKeyPress && rectContainsPoint(viewport, event.pointer)) {
-            this.zoomKeyPress.isUsed = true;
+        if (rectContainsPoint(viewport, event.pointer)) {
+            if (this.zoomKeyPress) {
+                this.zoomKeyPress.isUsed = true;
+            }
             controlLessons.learn(Lesson.Zoom);
             this.wheelSteps.turn(this.cameraZoom, event, {
                 x: event.pointer.x - viewport.x - viewport.width / 2,

@@ -59,7 +59,7 @@ const checkIcon: PixelIcon = [
 function getHints(): Record<Lesson, Hint> {
     const isApple = isAppleKeyboard();
     return {
-        [Lesson.Zoom]: { label: "TS:HintZoom", keys: ["Tab"], gesture: Gesture.Wheel },
+        [Lesson.Zoom]: { label: "TS:HintZoom", keys: [], gesture: Gesture.Wheel },
         [Lesson.Turn]: { label: "TS:HintTurn", keys: isApple ? ["fn", "⌘", "⌥"] : ["Alt"], gesture: Gesture.Move },
         [Lesson.Reset]: { label: "TS:HintReset", keys: isApple ? ["⌫"] : ["Delete", "⌫"] },
         [Lesson.Roster]: { label: "TS:HintRoster", keys: [], gesture: Gesture.Click },
@@ -157,6 +157,9 @@ export class ControlHints extends HudPart<ControlHintsProps> {
         if (gesture === Gesture.Click) {
             this.paintTile(x, middle);
             this.paintMouse(gesture, x + TILE_WIDTH + 8, middle - 9, theme.accent[4]);
+        }
+        else if (gesture !== undefined && !keys.length) {
+            this.paintMouse(gesture, x, middle - 9, theme.accent[4]);
         }
         else if (gesture !== undefined) {
             this.write("+", x + 1, middle, theme.textDim);
