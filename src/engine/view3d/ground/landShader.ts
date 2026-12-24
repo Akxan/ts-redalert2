@@ -8,6 +8,7 @@ import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage'
 import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/engine/vfx/terrain/terrainShader';
 import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
+import { CRACK_SHADER } from './crackShader';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
 import { SNOW_COVER } from './snowShader';
@@ -468,17 +469,21 @@ void main() {
 export const WALL_VERTEX_SHADER = `
 in vec3 position;
 in vec3 aOut;
+in vec2 aCell;
 out vec3 vPoint;
 flat out vec3 vOut;
+flat out vec2 vCell;
 void main() {
     vPoint = position;
     vOut = aOut;
+    vCell = aCell;
     gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 }`;
 /** Sides of plateaus: layers of rock. */
 export const WALL_FRAGMENT_SHADER = `
 in vec3 vPoint;
 flat in vec3 vOut;
+flat in vec2 vCell;
 int kindAt(vec2 p) {
     return ${Surface.Rock};
 }
@@ -487,6 +492,7 @@ vec2 beside(vec2 p, vec2 way) {
 }
 uniform vec4 uClimate;
 ${LAND_PAINTER}
+${CRACK_SHADER}
 void main() {
 #ifndef SHADOW
     landPlain = true;
@@ -505,6 +511,7 @@ void main() {
     Ground rock = paintRock(vec2(along, high * 1.7), uClimate.y);
     vec3 color = rock.color * (0.82 + own * 0.3) * (edge < 3.5 ? 0.62 : 1.0) * (inside.y > 0.8 ? 1.12 : 1.0);
     color *= 0.86 + 0.28 * fine.g;
+    color = paintCracks(color, rockAt(vCell, vOut, vPoint), along, high, edge, own, fine);
     vec3 lean = vec3((own - 0.5) * 0.5, inside.y > 0.72 ? 0.55 : 0.08, (own - 0.5) * 0.5);
     float snow = uClimate.x * step(0.7, inside.y) * step(0.35, fine.r + 0.2);
     color = mix(color, vec3(0.93, 0.95, 0.99), snow);

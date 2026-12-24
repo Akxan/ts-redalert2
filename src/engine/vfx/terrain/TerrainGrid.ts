@@ -236,6 +236,25 @@ export class TerrainGrid implements TerrainSurface {
         }
         fillUp(this, x, z);
     }
+    /** The ground of these cells has moved: what lay on it is gone, and the pages copy the map again. */
+    reshape(cells: readonly number[]): void {
+        const { width } = this.ground, pages = new Set<TerrainPage>();
+        for (const index of cells) {
+            const rx = index % width, ry = Math.floor(index / width);
+            this.level(rx, ry);
+            // A page also holds the outermost cells of its neighbours.
+            for (const [dx, dz] of [[0, 0], [-0.1, 0], [1.1, 0], [0, -0.1], [0, 1.1]]) {
+                const page = this.pageAt((rx + dx) * TILE, (ry + dz) * TILE);
+                if (page) {
+                    pages.add(page);
+                }
+            }
+        }
+        pages.forEach((page) => {
+            this.readMap(page);
+            this.touch(page);
+        });
+    }
     /** Tells what the picture of every tile shows, and where. */
     setParts(parts: TileParts): void {
         this.parts = parts;
