@@ -7,6 +7,7 @@ import { GeneralRules } from "@/game/rules/GeneralRules";
 import { MpDialogSettings } from "@/game/rules/MpDialogSettings";
 import { LandType } from "@/game/type/LandType";
 import { LandRules } from "@/game/rules/LandRules";
+import { isLooseLand, LooseLandRules } from "@/game/rules/LooseLandRules";
 import { WarheadRules } from "@/game/rules/WarheadRules";
 import { ProjectileRules } from "@/game/rules/ProjectileRules";
 import { ObjectRulesFactory } from "@/game/rules/ObjectRulesFactory";
@@ -234,7 +235,8 @@ export class Rules {
         let rules = this.landRules.get(landType);
         if (!rules) {
             const sectionName = landType === LandType.Cliff ? "Rock" : LandType[landType];
-            rules = new LandRules().readIni(this.ini.getOrCreateSection(sectionName));
+            const section = this.ini.getOrCreateSection(sectionName);
+            rules = isLooseLand(landType) ? new LooseLandRules(landType, section) : new LandRules().readIni(section);
             this.landRules.set(landType, rules);
         }
         return rules;

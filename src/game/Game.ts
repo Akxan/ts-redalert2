@@ -46,6 +46,7 @@ import { Warhead } from "./Warhead";
 import { NotifyObjectTraitAdd } from "./trait/interface/NotifyObjectTraitAdd";
 import { RadarOnOffEvent } from "./event/RadarOnOffEvent";
 import type { TreeFireTrait } from "./trait/TreeFireTrait";
+import type { BreachTrait } from "./breach/BreachTrait";
 export enum GameStatus {
     NotStarted = 0,
     Started = 1,
@@ -89,6 +90,7 @@ export class Game {
     public sellTrait: any;
     public stalemateDetectTrait: any;
     public treeFireTrait?: TreeFireTrait;
+    public breachTrait?: BreachTrait;
     get onEnd() {
         return this._onEnd.asEvent();
     }

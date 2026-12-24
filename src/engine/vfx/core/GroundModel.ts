@@ -3,6 +3,7 @@ import { rampHeights } from "@/game/theater/rampHeights";
 import { LandType } from "@/game/type/LandType";
 import { TerrainType } from "@/engine/type/TerrainType";
 import { TheaterType } from "@/engine/TheaterType";
+import { EventDispatcher } from "@/util/event";
 import { viewFrame } from "./ViewFrame";
 export enum Surface {
     Soil = 0,
@@ -103,6 +104,11 @@ export class GroundModel {
     private decks: Float32Array;
     private pavings: Uint8Array;
     private exists: Uint8Array;
+    private readonly _onReshape = new EventDispatcher<GroundModel, readonly number[]>();
+    /** Cells whose height or surface is another one now. Whoever keeps a copy of the ground has to look again. */
+    get onReshape() {
+        return this._onReshape.asEvent();
+    }
     constructor(private map: GroundMap, private theater: TheaterType) {
         const tiles = map.tiles.getAll();
         let width = 0;
@@ -122,10 +128,8 @@ export class GroundModel {
         this.pavings = new Uint8Array(count);
         this.exists = new Uint8Array(count);
         for (const tile of tiles) {
-            const index = tile.rx + tile.ry * width;
-            this.exists[index] = 1;
-            this.base[index] = tile.z * LEVEL;
-            this.ramps[index] = tile.rampType < rampHeights.length ? tile.rampType : 0;
+            this.exists[tile.rx + tile.ry * width] = 1;
+            this.readShape(tile);
             this.updateTile(tile);
         }
         map.tileOccupation.onChange.subscribe(this.handleOccupationChange);
@@ -283,6 +287,12 @@ export class GroundModel {
             this.readTiles(this.map.tileOccupation.calculateTilesForGameObject(building.tile, building));
         }
     }
+    /** Call this when the ground of some tiles has moved in the match. */
+    reshape(tiles: GroundTile[]): void {
+        tiles.forEach((tile) => this.readShape(tile));
+        this.readTiles(tiles);
+        this._onReshape.dispatch(this, tiles.map(({ rx, ry }) => rx + ry * this.width));
+    }
     dispose(): void {
         this.map.tileOccupation.onChange.unsubscribe(this.handleOccupationChange);
     }
@@ -296,6 +306,11 @@ export class GroundModel {
             this.updateTile(tile);
         }
         this.version++;
+    }
+    private readShape({ rx, ry, z, rampType }: GroundTile): void {
+        const index = rx + ry * this.width;
+        this.base[index] = z * LEVEL;
+        this.ramps[index] = rampType < rampHeights.length ? rampType : 0;
     }
     private updateTile(tile: GroundTile): void {
         const index = tile.rx + tile.ry * this.width;
@@ -340,7 +355,9 @@ export class GroundModel {
                 return Surface.Hard;
             case TerrainType.Dirt:
             case TerrainType.Railroad:
+            case TerrainType.Gravel:
                 return Surface.Soil;
+            case TerrainType.Rubble:
             case TerrainType.Rock1:
             case TerrainType.Rock2:
             case TerrainType.Cliff:

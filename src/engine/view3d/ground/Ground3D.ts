@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
+import { rockMap } from '@/engine/vfx/breach/RockMap';
 import { landAir } from '@/engine/vfx/terrain/paint/LandAir';
 import { landCovers } from '@/engine/vfx/terrain/paint/LandCovers';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
@@ -19,6 +20,7 @@ const CHUNK = 32;
 const MEADOW_HEIGHT = 0.52;
 /** A square of the land and what is dug there. */
 interface Piece {
+    land: THREE.Mesh;
     dug: THREE.Mesh;
     left: number;
     top: number;
@@ -51,10 +53,13 @@ export class Ground3D {
     private readonly water?: SolidMaterial;
     private readonly geometries = new Set<THREE.BufferGeometry>();
     private readonly pieces: Piece[] = [];
+    /** Pieces with ground that has moved. */
+    private readonly outdated = new Set<Piece>();
+    private readonly walls: THREE.Mesh;
     private readonly built: BuiltPicture;
     /** The shader for dug land has been drawn with. */
     private isDugReady = false;
-    constructor(private readonly terrain: TerrainModule, ground: GroundModel, view: ViewUniforms) {
+    constructor(private readonly terrain: TerrainModule, private readonly ground: GroundModel, view: ViewUniforms) {
         const { picture } = terrain;
         terrain.isDrawnIn3D = true;
         landAir.clear();
@@ -68,29 +73,29 @@ export class Ground3D {
             vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(layer && { SHORE: '' }) },
             uniforms: {
                 ...picture.uniforms, ...(layer && { uShore: layer.uniforms.uShore, uField: layer.uniforms.uField }), ...own,
-                uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
+                uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms, ...rockMap.uniforms,
             },
         });
         this.land = createLand(0);
         this.dugLand = createLand(1);
         this.wall = new SolidMaterial({
             vertex: WALL_VERTEX_SHADER, fragment: WALL_FRAGMENT_SHADER, defines: { DETAIL: 0 }, side: THREE.DoubleSide,
-            uniforms: { ...picture.uniforms, ...own },
+            uniforms: { ...picture.uniforms, ...own, ...rockMap.uniforms },
         });
         for (let top = 0; top < ground.height; top += CHUNK) {
             for (let left = 0; left < ground.width; left += CHUNK) {
                 const geometry = createLandGeometry(ground, left, top, CHUNK);
-                const mesh = this.add(geometry, this.land), dug = this.add(geometry, this.dugLand, false);
+                const land = this.add(geometry, this.land), dug = this.add(geometry, this.dugLand, false);
                 // The textures of the terrain may only be sent in parts once they have been drawn with.
-                mesh.onBeforeRender = () => picture.noteUpload(false);
+                land.onBeforeRender = () => picture.noteUpload(false);
                 dug.onBeforeRender = () => {
                     picture.noteUpload();
                     this.isDugReady = true;
                 };
-                this.pieces.push({ dug, left, top });
+                this.pieces.push({ land, dug, left, top });
             }
         }
-        this.add(createWallGeometry(ground), this.wall);
+        this.walls = this.add(createWallGeometry(ground), this.wall);
         if (layer) {
             const isWater = new Uint8Array(ground.width * ground.height), { field } = layer;
             layer.tiles.forEach((index) => (isWater[index] = 1));
@@ -105,6 +110,7 @@ export class Ground3D {
                 }
             }
         }
+        ground.onReshape.subscribe(this.handleReshape);
     }
     setQuality({ tier }: QualityProfile): void {
         const { land, water, brush } = DETAILS[tier];
@@ -122,6 +128,9 @@ export class Ground3D {
      * @param dt Seconds since the last frame
      */
     update(focus: THREE.Vector3, dt: number): void {
+        if (this.outdated.size) {
+            this.rebuild();
+        }
         this.built.update();
         this.press.follow(focus.x, focus.z);
         this.press.update(dt);
@@ -133,6 +142,7 @@ export class Ground3D {
     }
     /** Gives the drawing back to the effects of the terrain. */
     dispose(): void {
+        this.ground.onReshape.unsubscribe(this.handleReshape);
         this.built.dispose();
         this.press.dispose();
         this.terrain.isDrawnIn3D = false;
@@ -142,6 +152,29 @@ export class Ground3D {
         this.group.clear();
         this.geometries.forEach((geometry) => geometry.dispose());
         [this.land, this.dugLand, this.wall, this.water].forEach((material) => material?.dispose());
+    }
+    private readonly handleReshape = (cells: readonly number[]): void => {
+        for (const index of cells) {
+            const rx = index % this.ground.width, ry = Math.floor(index / this.ground.width);
+            // The shade of a corner comes from all cells that meet there, so the next piece can be another one as well.
+            this.pieces.filter(({ left, top }) => rx >= left - 1 && rx <= left + CHUNK && ry >= top - 1 && ry <= top + CHUNK)
+                .forEach((piece) => this.outdated.add(piece));
+        }
+    };
+    private rebuild(): void {
+        for (const { land, dug, left, top } of this.outdated) {
+            this.replace([land, dug], createLandGeometry(this.ground, left, top, CHUNK));
+        }
+        this.outdated.clear();
+        this.replace([this.walls], createWallGeometry(this.ground));
+    }
+    private replace(meshes: THREE.Mesh[], geometry: THREE.BufferGeometry): void {
+        const [{ geometry: old }] = meshes;
+        this.geometries.delete(old);
+        old.dispose();
+        geometry.computeBoundingSphere();
+        this.geometries.add(geometry);
+        meshes.forEach((mesh) => (mesh.geometry = geometry));
     }
     private add(geometry: THREE.BufferGeometry, material: SolidMaterial, castsShadow = true): THREE.Mesh {
         this.geometries.add(geometry);
