@@ -1,5 +1,6 @@
 import { Matrix4 } from "three";
 import type { Figure } from "@/engine/view3d/model/Figure";
+import type { Wounds } from "../../core/ModelPlaces";
 import type { VfxWorld } from "../../core/VfxContext";
 import type { SourceImage } from "../cut/imageCut";
 import { VoxelCloud, type VoxelSection } from "../cut/VoxelCloud";
@@ -19,6 +20,8 @@ export interface ObjectLook {
     rotors?: readonly RotorLook[];
     /** What the 3D view shows in its place, as it was seen last. Without it the pictures of the game are cut to pieces. */
     figure?: Figure;
+    /** What hits had done to it by then. */
+    wounds?: Wounds;
 }
 export interface RotorLook {
     /** Name of the section. */

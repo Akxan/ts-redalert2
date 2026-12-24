@@ -1,3 +1,4 @@
+import type { Matter } from "./matter";
 /** How worn down a target is, in the steps that show. */
 export enum Condition {
     Healthy = 0,
@@ -14,29 +15,46 @@ export enum Part {
 export enum MarkKind {
     /** Blood of somebody who stood close by. */
     Blood = 0,
+    /** Colours that have faded under radiation. */
+    Bleach = 1,
     /** Scratch in the paint, hole of a bullet in plaster, graze on a body. */
-    Graze = 1,
+    Graze = 2,
+    /** Grey star of lead where a bullet has burst on armour. */
+    Speck = 3,
     /** Small crater in armour, chipped plaster, wound. */
-    Pit = 2,
-    Scorch = 3,
+    Pit = 4,
+    /** Long bright furrow of a shot that has glanced off. */
+    Groove = 5,
+    Scorch = 6,
+    /** Paint that has boiled and burnt off. */
+    Blister = 7,
     /** Branches burnt in by electricity. */
-    Arc = 4,
-    Dent = 5,
-    Crack = 6,
+    Arc = 8,
+    /** Parallel scratches of something that was crushed, of teeth or of claws. */
+    Scrape = 9,
+    Dent = 10,
+    /** Plates that sound has shaken into waves. */
+    Ripple = 11,
+    Crack = 12,
+    /** Eaten away, it has run down. */
+    Acid = 13,
     /** Molten streak of a beam. */
-    Melt = 7,
+    Melt = 14,
     /** Shot through armour, breach in a wall. */
-    Hole = 8,
+    Hole = 15,
     /** A plate or a piece of the wall is gone. */
-    Gap = 9,
+    Gap = 16,
     /** Loose ends that move from here on: a torn cable or hose, a curtain in a broken window, a burst pipe or tank. */
-    Cable = 10,
-    Cloth = 11,
-    Leak = 12
+    Cable = 17,
+    Cloth = 18,
+    Leak = 19
 }
 export type LooseKind = MarkKind.Cable | MarkKind.Cloth | MarkKind.Leak;
-/** Marks that lie flat on the surface. */
-export type FlatKind = Exclude<MarkKind, LooseKind>;
+/** Traces that only models show. The pictures of the classic view are too coarse for them. */
+export type FineKind = MarkKind.Bleach | MarkKind.Speck | MarkKind.Groove | MarkKind.Blister | MarkKind.Scrape | MarkKind.Ripple | MarkKind.Acid;
+/** Marks that lie flat on the surface, in both views. */
+export type FlatKind = Exclude<MarkKind, LooseKind | FineKind>;
+const FINE: ReadonlySet<MarkKind> = new Set<FineKind>([MarkKind.Bleach, MarkKind.Speck, MarkKind.Groove, MarkKind.Blister, MarkKind.Scrape, MarkKind.Ripple, MarkKind.Acid]);
 /**
  * A place on the surface of a target in world units, in the space of the 3D models. Units: x to the front, y up,
  * z to the right, origin on the ground in the middle or on the ring of the turret. Structures: x and z along the
@@ -53,6 +71,10 @@ export interface SurfacePoint {
     readonly nx: number;
     readonly ny: number;
     readonly nz: number;
+    /** What the target is made of there, its paint as an index of the master palette, and the direction in which the shot came in, on the model as it was built. */
+    readonly matter?: Matter;
+    readonly color?: number;
+    readonly way?: readonly [x: number, y: number, z: number];
 }
 export interface HitMark<Kind extends MarkKind = MarkKind> extends SurfacePoint {
     readonly kind: Kind;
@@ -91,6 +113,30 @@ export interface RunningReaction {
     readonly born: number;
     readonly seed: number;
 }
+/** What hits have done to the parts of a vehicle that can move. */
+export interface LooseState {
+    /** Sides that have lost their track: -1 = left, 1 = right. */
+    readonly bare: Set<-1 | 1>;
+    /** Numbers of the wheels without air. */
+    readonly flat: Set<number>;
+    /** Hatches that were thrown open, by the number of their part. */
+    readonly hatches: Map<number, OpenHatch>;
+    /** Radians by which the hull leans over to where air or track is missing, to the front and to the right. */
+    listFront: number;
+    listRight: number;
+    /** Things that have fallen off its deck. */
+    dropped: number;
+    /** The lid of a hatch was blown away. */
+    isOpen?: boolean;
+}
+export interface OpenHatch {
+    /** Reading of `HitState.now`. */
+    readonly born: number;
+    /** 0 to 1, how far. */
+    readonly force: number;
+    /** What it does after that. */
+    readonly end: "open" | "falls" | "closes";
+}
 /** All that hits have done to one unit or building. */
 export class TargetState {
     readonly marks: HitMark[] = [];
@@ -101,6 +147,8 @@ export class TargetState {
     listRight = 0;
     /** Plates, helmet and other parts that were struck off so far. */
     lostParts = 0;
+    /** What has come loose on the model of a unit, see `LooseParts`. */
+    loose?: LooseState;
     /** Seconds that electricity still runs through it, and that it still burns. */
     shocked = 0;
     burning = 0;
@@ -273,8 +321,12 @@ export class HitState {
         }
     }
 }
+/** Whether both views can show it as something flat. */
 export function isFlat(mark: HitMark): mark is HitMark<FlatKind> {
-    return mark.kind < MarkKind.Cable;
+    return mark.kind < MarkKind.Cable && !FINE.has(mark.kind);
+}
+export function isLoose(mark: HitMark): mark is HitMark<LooseKind> {
+    return mark.kind >= MarkKind.Cable;
 }
 export function getCondition(health: number): Condition {
     return health > 75 ? Condition.Healthy : health > 50 ? Condition.Worn : health > 25 ? Condition.Damaged : Condition.Dying;

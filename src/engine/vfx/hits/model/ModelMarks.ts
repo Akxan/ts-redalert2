@@ -1,11 +1,12 @@
 import type { Figure } from "@/engine/view3d/model/Figure";
 import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
-import { getSurface, type ModelSpot, type ModelSurface, type Patch } from "@/engine/view3d/model/ModelSurface";
+import { getSurface, type ModelSpot, type ModelSurface } from "@/engine/view3d/model/ModelSurface";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { ModelPlaces } from "../../core/ModelPlaces";
-import { getGlow, isFlat, MarkKind, type HitMark } from "../HitState";
-import { createCoat, cutMark, type PaintedPatch } from "./coats";
-import type { MarkPicture } from "./MarkPicture";
+import { getGlow, isLoose, MarkKind, type HitMark } from "../HitState";
+import type { Matter } from "../matter";
+import { createCoat, cutRelief, type CutMark, type PaintedPatch } from "./coats";
+import type { MarkLook, MarkPicture } from "./MarkPicture";
 import { Stage, type Stuff } from "./markPainters";
 /** How many things can have marks at once. */
 const MOST_COATS: Record<EffectsQuality, number> = {
@@ -36,10 +37,10 @@ interface Coat {
     /** Number of the frame in which it was looked after. */
     seen: number;
 }
-interface Place {
-    surface: ModelSurface;
-    /** Undefined where the surface is gone. */
-    patch?: Patch;
+interface Place extends CutMark {
+    readonly surface: ModelSurface;
+    /** Of the paint around it. */
+    readonly color: number;
 }
 /** Paints the marks of hits onto the models of vehicles and buildings. They turn with the part that they are on, and are lit like it. */
 export class ModelMarks {
@@ -69,7 +70,8 @@ export class ModelMarks {
             coats.clear();
         }
         for (const [target, { seen, figure }] of coats) {
-            if (coats.size > this.most && seen < this.frame - 1 || models.find(target) !== figure) {
+            // A piece of a wreck stands for itself, see `WreckScars`.
+            if (coats.size > this.most && seen < this.frame - 1 || (target === figure ? !models.scarred.has(figure) : models.find(target) !== figure)) {
                 this.forget(target);
             }
         }
@@ -90,16 +92,21 @@ export class ModelMarks {
         }
         const patches: PaintedPatch[] = [];
         for (const mark of marks) {
-            const look = this.picture.find(mark.kind, stuff);
+            const look = this.picture.find(mark.kind, getStuff(mark, stuff));
             if (!look) {
                 continue;
             }
-            const place = this.findPlace(surface, mark, stuff);
+            const place = this.findPlace(surface, mark, look);
             if (!place) {
                 return;
             }
+            const variant = mark.seed % look.areas.length, stage = look.glows ? findStage(mark, now) : Stage.Cold;
             if (place.patch) {
-                patches.push({ patch: place.patch, area: look.areas[mark.seed % look.areas.length][look.glows ? findStage(mark, now) : Stage.Cold] });
+                // What lies along the way of a shot keeps its beginning and its end.
+                patches.push({ patch: place.patch, area: look.areas[variant][stage], isMirrored: !look.isAlong && mark.seed % 7 > 3 });
+            }
+            if (place.scraps) {
+                patches.push({ patch: place.scraps.outside, area: this.picture.findPaint(place.color) }, { patch: place.scraps.inside, area: this.picture.findBare(mark.seed, stage) });
             }
         }
         this.coatsLeft--;
@@ -128,7 +135,7 @@ export class ModelMarks {
         }
     }
     /** What a mark covers, undefined if there is no time left to find out in this frame. */
-    private findPlace(surface: ModelSurface, mark: HitMark, stuff: Stuff): Place | undefined {
+    private findPlace(surface: ModelSurface, mark: HitMark, look: MarkLook): Place | undefined {
         const known = this.places.get(mark);
         if (known?.surface === surface) {
             return known;
@@ -137,11 +144,21 @@ export class ModelMarks {
             return undefined;
         }
         this.patchesLeft--;
-        const spot = settle(surface, mark), look = this.picture.find(mark.kind, stuff)!;
-        const place = { surface, patch: spot && cutMark(surface, spot, look, mark.size, mark.turn) };
+        const spot = settle(surface, mark);
+        const place = { surface, color: spot?.paint?.color ?? 0, ...spot && cutRelief(surface, spot, look, mark.size, mark.turn, mark.seed, mark.way) };
         this.places.set(mark, place);
         return place;
     }
+}
+/** What pictures a material needs. Sheets of a building open into its rooms, those of a vehicle do not. */
+const STUFFS: Record<Matter, Stuff> = {
+    armour: "hull", sheet: "thin", track: "hull", rubber: "rubber", glass: "glass", cloth: "cloth", wood: "wood", bark: "wood", brick: "brick", concrete: "concrete", plaster: "plaster", tile: "tile",
+    earth: "earth", leaf: "wood",
+};
+/** @param whole What the target is made of for the most part */
+export function getStuff({ matter, kind }: HitMark, whole: Stuff): Stuff {
+    const isWide = kind === MarkKind.Hole || kind === MarkKind.Gap || kind === MarkKind.Crack;
+    return !matter ? whole : matter === "sheet" && whole !== "hull" && isWide ? "steel" : STUFFS[matter];
 }
 /** The place on a surface where a mark lies, seen from outside. */
 function settle(surface: ModelSurface, { x, y, z, nx, ny, nz, piece }: HitMark): ModelSpot | undefined {
@@ -157,7 +174,7 @@ function findStage(mark: HitMark, now: number): Stage {
 function describe(marks: readonly HitMark[], now: number): number {
     let content = 1;
     for (const mark of marks) {
-        if (isFlat(mark) || mark.kind === MarkKind.Leak) {
+        if (!isLoose(mark) || mark.kind === MarkKind.Leak) {
             content = (Math.imul(content, 31) + mark.seed * 3 + (mark.heat > 0 ? findStage(mark, now) : 0)) | 0;
         }
     }

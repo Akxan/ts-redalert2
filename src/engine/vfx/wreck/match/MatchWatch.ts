@@ -91,12 +91,12 @@ export class MatchWatch {
                 module.dropDeck(see(ctx, target, describeBridge(target as MatchBridge)));
         }
     }
-    private fell({ tree, isHot, push, figure }: FelledTree): void {
+    private fell({ tree, isHot, push, figure, wounds }: FelledTree): void {
         const { x, z } = tree.position.worldPosition;
         if (!isHot && this.isRevealed(x, z)) {
             const death = describeTree(tree, push), { look } = death;
             // Its model has left the view by now.
-            this.module.fellTree(look && figure ? { ...death, look: { ...look, figure } } : death);
+            this.module.fellTree(look && figure ? { ...death, look: { ...look, figure, wounds } } : death);
         }
     }
     private crash(object: MatchObject): void {

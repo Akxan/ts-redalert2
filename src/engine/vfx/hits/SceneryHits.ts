@@ -10,7 +10,7 @@ import type { Blow } from "./MatchBlows";
 /** World units above the ground at which a wall and the deck of a bridge are hit. */
 const WALL_HEIGHT = [35, 80] as const;
 const DECK_HEIGHT = 12;
-/** Hits on walls, fences and bridges. They are part of the picture of the map: pieces fly off, the match changes their picture itself. */
+/** Hits on walls, fences and bridges of the classic view. They are part of the picture of the map: pieces fly off, the match changes their picture itself. */
 export class SceneryHits {
     constructor(private tools: HitTools) { }
     strike({ target, source, force, dx, dz, isBlocked }: Blow): void {

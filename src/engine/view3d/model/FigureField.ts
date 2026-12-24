@@ -36,6 +36,7 @@ export class FigureField {
     /** What lies on figures like paint, and its materials by picture. */
     private readonly coats = new Map<LoadedModel, FigureBatch>();
     private readonly coatMaterials = new Map<THREE.Texture, SolidMaterial>();
+    private readonly scarMaterials = new Map<THREE.Texture, SolidMaterial>();
     private readonly poses = new PoseTexture();
     private readonly centre = new THREE.Vector3();
     private nextId = 0;
@@ -144,6 +145,8 @@ export class FigureField {
             picture.dispose();
         });
         this.coatMaterials.clear();
+        this.scarMaterials.forEach((material) => material.dispose());
+        this.scarMaterials.clear();
         this.figures.clear();
         this.poses.dispose();
     }
@@ -190,10 +193,11 @@ export class FigureField {
     private getCoat(model: LoadedModel): FigureBatch {
         let coat = this.coats.get(model);
         if (!coat) {
-            const { source, def } = model;
-            let material = this.coatMaterials.get(source.picture);
+            // What lies on a piece of a wreck is eaten by the same fire.
+            const { source, def } = model, materials = source.base ? this.scarMaterials : this.coatMaterials;
+            let material = materials.get(source.picture);
             if (!material) {
-                this.coatMaterials.set(source.picture, (material = this.createMaterial(source.picture)));
+                materials.set(source.picture, (material = this.createMaterial(source.picture, source.base && { defines: { PIECE: '' } })));
             }
             coat = new FigureBatch(source, def.range, material, false);
             // What lies below it is drawn first.

@@ -4,7 +4,7 @@ import { fillBoxes } from "../art/boxes";
 import type { Footprint } from "../art/footprint";
 import { cutSolid, shatterMassive, shatterSolid } from "../solid/carve";
 import { fromDirection, turnVector } from "../solid/rotation";
-import type { Part } from "../solid/Solid";
+import { scar, type Part } from "../solid/Solid";
 import { VOXEL } from "../units";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
 import type { Cause } from "./blow";
@@ -42,8 +42,10 @@ const KICKS: Record<Cause | "crush", Kick> = {
 /** Pieces of a wall across one tile, and voxels that each of them has at least. */
 const PIECES: Record<SmallFabric, number> = { concrete: 6, steel: 5, wood: 7, sand: 9 };
 const PIECE_VOXELS = 90;
-/** Share of the height at which a pole breaks. */
+/** Share of the height at which a pole breaks that is pushed over, and world units above the ground where shots meet it. */
 const STUMP = 0.16;
+const SHOT_AT = [62, 112] as const;
+const HIGHEST = 0.6;
 /** So many times higher than wide is a pole. */
 const SLENDER = 1.6;
 /** Walls, fences and lamps: they break where they stand, without a fire or a collapse. */
@@ -98,13 +100,15 @@ export class SmallBreak {
         }
         const { speed, up, turn, heat = 0 } = KICKS[cause];
         const wanted = Math.max(2, Math.min(PIECES[fabric], Math.round(whole.solid.size / PIECE_VOXELS)));
-        const stumpAt = STUMP * height - whole.center.z;
+        const isPushed = cause === "crush" || cause === "bomb" || cause === "nuke" || cause === "sonic";
+        const stumpAt = (isPushed ? STUMP * height : Math.min(HIGHEST * height, random.range(...SHOT_AT) / VOXEL)) - whole.center.z;
         const glow = heat * 230;
-        const { half } = whole.solid;
+        // The marks of the shots before stay on its pieces.
+        const solid = figure && look.wounds?.marks.length ? scar(whole.solid, look.wounds.marks) : whole.solid, { half } = solid;
         const isPole = figure ? half[2] > SLENDER * Math.max(half[0], half[1]) : shell?.isTower;
-        const parts = isPole ? cutSolid(whole.solid, { x: 0, y: 0, z: 1, distance: stumpAt, ragged: 1.5, glow }, random).filter((part): part is Part => !!part)
-            : wall ? shatterMassive(whole.solid, fillBoxes(wall.boxes, wall.middle, whole), wall.inside, wanted, random, glow)
-            : shatterSolid(whole.solid, wanted, random, glow);
+        const parts = isPole ? cutSolid(solid, { x: 0, y: 0, z: 1, distance: stumpAt, ragged: 1.5, glow }, random).filter((part): part is Part => !!part)
+            : wall ? shatterMassive(solid, fillBoxes(wall.boxes, wall.middle, whole), wall.inside, wanted, random, glow)
+            : shatterSolid(solid, wanted, random, glow);
         const rotation = fromDirection(0);
         // The model stands where the 3D view has it, a picture in the middle of its footprint.
         const foot = figure?.place ?? { x: death.x + death.width / 2, y: death.y, z: death.z + death.depth / 2 };

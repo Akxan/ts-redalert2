@@ -36,7 +36,8 @@ export class TreeShaker {
             const place = { ...getPlace(tree), look: getLook(tree) };
             const distance = Math.hypot(place.x - x, place.z - z);
             const strength = Math.min(1.5, power) * (1 - distance / ((reach + 1.5) * TILE));
-            schedule.after(distance / WAVE_SPEED, () => this.module.shakeTree(place, strength));
+            // The model of a tree swings and loses its own leaves.
+            schedule.after(distance / WAVE_SPEED, () => ctx.models.shake?.(tree, (place.x - x) / distance, (place.z - z) / distance, strength) || this.module.shakeTree(place, strength));
         }
     }
     private findTrees(rx: number, ry: number, reach: number): MatchObject[] {

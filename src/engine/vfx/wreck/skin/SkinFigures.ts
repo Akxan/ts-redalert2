@@ -60,6 +60,7 @@ export class SkinFigures {
             // The figures went with the view.
             this.version = this.models.version;
             this.dresses.clear();
+            this.models.scarred.clear();
         }
     }
     show(solid: SkinnedSolid, place: SkinPlace): void {
@@ -133,6 +134,7 @@ export class SkinFigures {
                     if (figure) {
                         figure.state = String(i);
                         batch.users++;
+                        solid.skin.scars?.length && this.models.scarred.set(figure, solid.skin.scars);
                         this.dresses.set(solid, { figure, batch, changes: solid.changes, round: this.round });
                     }
                 });
@@ -141,6 +143,7 @@ export class SkinFigures {
     }
     private undress(solid: Solid, { figure, batch }: Dress): void {
         this.dresses.delete(solid);
+        this.models.scarred.delete(figure);
         if (this.version === this.models.version) {
             this.models.remove(figure, this.version);
             if (!--batch.users) {

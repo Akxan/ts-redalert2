@@ -9,12 +9,18 @@ import type { HitSurfaces } from "./HitSurfaces";
 import type { HitTools, Reactions } from "./HitTools";
 import { HitParticles } from "./HitParticles";
 import type { HitTarget } from "./matchTypes";
+import { addMatterColors } from "./matter";
+import { MatterHits } from "./MatterHits";
+import { MatterPieces } from "./MatterPieces";
+import { Hangings } from "./Hangings";
 import { HullHits } from "./hull/HullHits";
 import { MarkLayer } from "./MarkLayer";
 import { MatchBlows, type Arrival, type Blow } from "./MatchBlows";
 import { MarkPicture } from "./model/MarkPicture";
 import { ModelMarks } from "./model/ModelMarks";
 import { WoundCoats } from "./model/WoundCoats";
+import { WreckScars } from "./model/WreckScars";
+import { StandingHits } from "./scenery/StandingHits";
 import { SceneryHits } from "./SceneryHits";
 import { WallHits } from "./wall/WallHits";
 const MAX_PLANNED = 300;
@@ -41,10 +47,13 @@ export class HitsModule implements VfxModule {
     private picture!: MarkPicture;
     private coats!: ModelMarks;
     private wounds!: WoundCoats;
+    private hangings!: Hangings;
+    private scars!: WreckScars;
     private hulls!: HullHits;
     private walls!: WallHits;
     private bodies!: BodyHits;
     private scenery!: SceneryHits;
+    private standing!: StandingHits;
     private timeline = new Timeline(MAX_PLANNED);
     private world?: VfxWorld;
     private blows?: MatchBlows;
@@ -60,20 +69,35 @@ export class HitsModule implements VfxModule {
         this.picture = new MarkPicture();
         this.coats = new ModelMarks(ctx.models, this.picture);
         this.wounds = new WoundCoats(ctx.models, this.picture);
+        this.scars = new WreckScars(ctx.models, this.coats);
+        const types = new HitParticles(ctx), pieces = new MatterPieces(ctx, types.debris);
+        this.hangings = new Hangings(ctx, this.picture, pieces);
         const tools: HitTools = {
-            ctx, types: new HitParticles(ctx), hits: this.state, surfaces: this.surfaces, motion: this.motion, timeline: this.timeline, layer: this.layer,
-            coats: this.coats, wounds: this.wounds,
+            ctx, types, hits: this.state, surfaces: this.surfaces, motion: this.motion, timeline: this.timeline, layer: this.layer,
+            coats: this.coats, wounds: this.wounds, pieces, hangings: this.hangings,
         };
-        this.hulls = new HullHits(tools);
-        this.walls = new WallHits(tools);
+        addMatterColors(ctx.palette);
+        const matter = new MatterHits(tools);
+        this.hulls = new HullHits(tools, matter);
+        this.walls = new WallHits(tools, matter);
         this.bodies = new BodyHits(tools);
         this.scenery = new SceneryHits(tools);
+        this.standing = new StandingHits(tools, matter);
         this.onQualityChange(ctx.quality);
         ctx.source.settings.gore.onChange.subscribe(this.handleSwitch);
     }
     connect(world: VfxWorld): void {
         this.world = world;
         this.surfaces.connect(world, this.ctx.models);
+        const { models } = this.ctx;
+        models.findWounds = (thing) => {
+            const state = this.state.find(thing), struckAt = this.standing.findHeight(thing);
+            return state || struckAt !== undefined ? { marks: state?.marks ?? [], lost: state ? this.hulls.findLost(thing as HitTarget, state) : [], struckAt } : undefined;
+        };
+        models.shake = (thing, dirX, dirZ, strength) => {
+            this.standing.shake(thing, dirX, dirZ, strength);
+            return !!this.surfaces.getFigure(thing);
+        };
         this.blows = new MatchBlows(world, this.ctx.ground, this.surfaces, this);
         const forget = ({ target }: { target: object }) => {
             this.state.forget(target);
@@ -86,6 +110,8 @@ export class HitsModule implements VfxModule {
         this.state.setLimits(LIMITS[profile.tier]);
         this.layer.applyQuality(profile);
         this.coats.applyQuality(profile);
+        this.hangings.applyQuality(profile);
+        this.standing.applyQuality(profile);
     }
     update(frame: VfxFrame): void {
         this.blows?.update();
@@ -95,6 +121,7 @@ export class HitsModule implements VfxModule {
         this.layer.begin();
         this.coats.begin();
         this.wounds.begin();
+        this.hangings.begin(frame.dt);
         if (this.ctx.models.isShown && this.ctx.quality.tier > EffectsQuality.Minimal) {
             // Long before the first hit, so that nobody waits for its mark.
             this.picture.prepare();
@@ -109,6 +136,9 @@ export class HitsModule implements VfxModule {
                 }
             }
         }
+        this.standing.update(frame.dt);
+        this.scars.update(this.state.now);
+        this.hangings.end((target, mark) => !!this.state.find(target)?.marks.length && !this.state.find(target)!.marks.includes(mark));
         this.layer.end();
     }
     /** Something was hit. */
@@ -117,8 +147,10 @@ export class HitsModule implements VfxModule {
         if (this.ctx.quality.tier <= EffectsQuality.Minimal || !this.isSeen(target)) {
             return;
         }
-        if (target.isOverlay()) {
-            this.scenery.strike(blow);
+        if (isScenery(target)) {
+            if (!this.standing.strike(blow) && target.isOverlay()) {
+                this.scenery.strike(blow);
+            }
             return;
         }
         if (target.isInfantry()) {
@@ -143,11 +175,16 @@ export class HitsModule implements VfxModule {
         }
     }
     dispose(): void {
-        this.ctx?.source.settings.gore.onChange.unsubscribe(this.handleSwitch);
+        if (this.ctx) {
+            this.ctx.source.settings.gore.onChange.unsubscribe(this.handleSwitch);
+            this.ctx.models.findWounds = this.ctx.models.shake = undefined;
+        }
         this.timeline.clear();
         this.state.clear();
         this.layer?.dispose();
         this.wounds?.dispose();
+        this.hangings?.dispose();
+        this.standing?.dispose();
         this.coats?.dispose();
         this.picture?.dispose();
     }
@@ -190,7 +227,7 @@ export class HitsModule implements VfxModule {
     }
     /** Hits must not give away what is cloaked, submerged, in the shroud or poses as a tree. */
     private isSeen(target: HitTarget): boolean {
-        if (target.isOverlay()) {
+        if (isScenery(target)) {
             const { x, y, z } = target.position.worldPosition;
             return this.ctx.view.contains(x, y, z, MARGIN) && this.world!.isRevealed(x, z);
         }
@@ -198,4 +235,8 @@ export class HitsModule implements VfxModule {
         const list = target.isBuilding() ? buildings : target.isVehicle() ? vehicles : target.isAircraft() ? aircraft : infantry;
         return list.includes(target) && (target.isBuilding() || this.surfaces.isShown(target));
     }
+}
+/** Walls, bridges and other things of the map that belong to nobody, and what grows and stands there. */
+function isScenery(target: HitTarget): boolean {
+    return target.isOverlay() || !!target.isTerrain?.();
 }

@@ -3,7 +3,7 @@ import type { Figure } from "@/engine/view3d/model/Figure";
 import type { VfxRandom } from "../../../core/VfxRandom";
 import { breakHull, tearHull, type BrokenHull, type HullArt } from "../../skin/hullSkin";
 import type { SkinFigures } from "../../skin/SkinFigures";
-import type { SkinnedSolid } from "../../skin/SkinModel";
+import type { Skin, SkinnedSolid } from "../../skin/SkinModel";
 import type { Part } from "../../solid/Solid";
 import { VOXEL } from "../../units";
 /** Paint stays visible below the soot. */
@@ -14,6 +14,8 @@ export interface HullSkin {
     readonly figure: Figure;
     /** Colour of its owner, 0xRRGGBB. */
     readonly color?: number;
+    /** Traces of the hits on it. */
+    readonly scars?: Skin["scars"];
     /** Where it broke in two, and what came out of that. */
     broken?: BrokenHull & { x: number };
 }
@@ -31,7 +33,13 @@ export function getRotation({ elements: e }: THREE.Matrix4): Float32Array {
 /** A ship of the 3D view or half of it: its own model, into which explosions tear holes. */
 export class HulkSkin {
     private readonly place = { x: 0, y: 0, z: 0, rotation: new Float32Array(9) as ArrayLike<number>, rust: 0, mud: 0, soot: 0, heat: 0, eaten: 0, hasPower: false };
-    constructor(private readonly skin: HullSkin, private part: Part) { }
+    constructor(private readonly skin: HullSkin, private part: Part) {
+        if (skin.scars?.length && part.solid.skin) {
+            const solid = part.solid.clone();
+            solid.skin!.scars = skin.scars;
+            this.part = { ...part, solid };
+        }
+    }
     /** Returns what was torn off. Lengths are world units in the space of the ship. */
     tear(x: number, y: number, z: number, radius: number, random: VfxRandom): Part[] {
         const torn = tearHull(this.part, { x: x / VOXEL, y: -z / VOXEL, z: y / VOXEL }, radius / VOXEL, random);

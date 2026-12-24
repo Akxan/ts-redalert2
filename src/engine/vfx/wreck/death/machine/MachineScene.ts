@@ -5,7 +5,7 @@ import type { PieceModel } from "../../../core/pieces/LoosePiece";
 import type { BlastKind } from "../../../core/VfxSignals";
 import type { MachineArt, OwnWheel } from "../../art/machineArt";
 import type { Member, Piece } from "../../solid/Piece";
-import type { Part, Place, Solid } from "../../solid/Solid";
+import { scar, type Part, type Place, type Solid } from "../../solid/Solid";
 import { cutSolid, kindle, openHole, separate, shatterSolid, type Cut } from "../../solid/carve";
 import { fromDirection, fromTurn, multiply, rotateBy, tilt, turnVector, yaw, type Rotation } from "../../solid/rotation";
 import { createPartTest, findTrack } from "../../skin/machineSkin";
@@ -85,8 +85,12 @@ export class MachineScene {
     }
     /** Builds the vehicle out of its solids exactly where the match showed it. Undefined if there is no room for it. */
     static create(tools: WreckTools, art: MachineArt, row: number, end: MachineEnd): MachineScene | undefined {
-        const hull = buildHull(tools, art, row, end);
-        return hull && new MachineScene(tools, art, row, end, hull);
+        const hull = buildHull(tools, art, row, end), scene = hull && new MachineScene(tools, art, row, end, hull), { lost = [] } = end.look?.wounds ?? {};
+        if (lost.length) {
+            // What was shot off before does not come back.
+            scene?.strip(lost);
+        }
+        return scene;
     }
     /** 1 = a tank. */
     get size(): number {
@@ -213,6 +217,9 @@ export class MachineScene {
         const solid = wreck.solid as SkinnedSolid, isLost = createPartTest(solid, lost);
         const rest = lost.size ? separate(solid, (voxel) => !isLost(voxel))[0] : { solid: solid.clone(), center: { x: 0, y: 0, z: 0 } };
         if (rest) {
+            if (rest.solid.skin) {
+                rest.solid.skin.scars = body.solid.skin?.scars;
+            }
             this.isWhole = false;
             const { center } = wreck;
             Object.assign(body, {
@@ -575,9 +582,10 @@ export function buildHull(tools: WreckTools, art: MachineArt, row: number, end: 
     const { solids, ctx: { random } } = tools;
     const { hull: { solid, center }, turret, gun, rotors, legs } = art;
     const figure = end.look?.figure;
-    const members: Member[] = [{ solid: solid.clone(), x: 0, y: 0, z: 0 }];
+    const scars = end.look?.wounds?.marks, keep = (part: Solid) => scars?.length ? scar(part, scars) : part;
+    const members: Member[] = [{ solid: scar(solid, scars), x: 0, y: 0, z: 0 }];
     if (turret) {
-        const own: Member = { solid: turret.solid, x: 0, y: 0, z: 0 }, barrel: Member | undefined = gun && { solid: gun.part.solid, x: 0, y: 0, z: 0 };
+        const own: Member = { solid: keep(turret.solid), x: 0, y: 0, z: 0 }, barrel: Member | undefined = gun && { solid: keep(gun.part.solid), x: 0, y: 0, z: 0 };
         placeTurret(art, getPivot(art, end), getTurretTurn(end), 0, center, own, barrel);
         members.push(own, ...(barrel ? [barrel] : []));
     }

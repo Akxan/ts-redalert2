@@ -22,6 +22,17 @@ export interface ModelSpot extends Readonly<Vector> {
     readonly nx: number;
     readonly ny: number;
     readonly nz: number;
+    /** What is painted there. Only what a ray has met knows it. */
+    readonly paint?: SpotPaint;
+}
+/** What the picture of a model shows at one place. */
+export interface SpotPaint {
+    /** Number of the part that was met, also if another one carries it. */
+    readonly part: number;
+    /** Index in the master palette. */
+    readonly color: number;
+    /** `MaterialKind` and `Surface` as in the pack, see `KIND_MASK`. */
+    readonly kind: number;
 }
 /** Where a flat picture lies on a model. */
 export interface PictureFrame {
@@ -33,6 +44,10 @@ export interface PictureFrame {
     readonly halfHeight: number;
     /** How far in front of the spot and behind it something may be to get a part of it. */
     readonly depth: number;
+    /** Cosine of the angle by which it may be turned away from the spot, `FACING` if left out. */
+    readonly facing?: number;
+    /** Tells by its colour and its area in square world units whether a triangle gets a part of it, all of them do if left out. */
+    readonly accepts?: (color: number, area: number) => boolean;
 }
 /** What a flat picture covers of a model, in triangles. */
 export interface Patch {
@@ -54,6 +69,8 @@ export interface Casting {
     readonly reach?: number;
     /** Tells which parts stop it, all of them if left out. */
     readonly isSolid?: (part: number) => boolean;
+    /** Tells by the `kind` of `SpotPaint` which surfaces let it through, such as leaves. None of them if left out. */
+    readonly passes?: (kind: number) => boolean;
 }
 /** Neighbouring triangles of one part. */
 interface Block {
@@ -90,6 +107,11 @@ export class ModelSurface {
     isFirm(part: number): boolean {
         return this.carriers[part] === part;
     }
+    /** The way from the origin of the model to the pivot of a part, everything at rest. */
+    pivotOf(part: number): Vector {
+        const { origins } = this;
+        return { x: origins[part * 3], y: origins[part * 3 + 1], z: origins[part * 3 + 2] };
+    }
     /** Two corners of the box around its bulk, everything at rest. */
     get bulk(): readonly [Readonly<Vector>, Readonly<Vector>] {
         return this.box ??= this.measure();
@@ -108,10 +130,10 @@ export class ModelSurface {
      * @param from Where it begins, in the space of the model
      * @param way Its direction, a unit vector
      */
-    cast(from: Readonly<Vector>, way: Readonly<Vector>, { matrices = this.rest, reach = Infinity, isSolid }: Casting = {}): ModelSpot | undefined {
+    cast(from: Readonly<Vector>, way: Readonly<Vector>, { matrices = this.rest, reach = Infinity, isSolid, passes }: Casting = {}): ModelSpot | undefined {
         const { blocks, origins, carriers } = this;
         const ray = { x: 0, y: 0, z: 0, dx: 0, dy: 0, dz: 0 };
-        let best = { distance: reach / POSITION_STEP, nx: 0, ny: 0, nz: 0 }, found: ModelSpot | undefined;
+        let best: Meeting = { distance: reach / POSITION_STEP, nx: 0, ny: 0, nz: 0, triangle: -1, u: 0, v: 0 }, found: ModelSpot | undefined, partMet = 0;
         for (let part = 0; part < blocks.length; part++) {
             if (!blocks[part].length || (isSolid && !isSolid(part)) || !toPart(matrices, part, from, way, ray)) {
                 continue;
@@ -119,18 +141,31 @@ export class ModelSurface {
             const before = best;
             for (const block of blocks[part]) {
                 if (reaches(block, ray, best.distance)) {
-                    best = this.meet(block, ray, best);
+                    best = this.meet(block, ray, best, passes);
                 }
             }
             if (best !== before) {
                 const { distance, nx, ny, nz } = best;
+                partMet = part;
                 found = {
                     piece: carriers[part], x: (ray.x + ray.dx * distance) * POSITION_STEP + origins[part * 3],
                     y: (ray.y + ray.dy * distance) * POSITION_STEP + origins[part * 3 + 1], z: (ray.z + ray.dz * distance) * POSITION_STEP + origins[part * 3 + 2], nx, ny, nz,
                 };
             }
         }
-        return found;
+        return found && { ...found, paint: this.readPaint(best, partMet) };
+    }
+    /** What the picture shows where a ray has met a triangle. */
+    private readPaint({ triangle, u, v }: Meeting, part: number): SpotPaint {
+        const { index: { array: corners }, attributes: { aPart: { array: parts } } } = this.model.source, a = corners[triangle];
+        return { part, color: this.readColor(a, corners[triangle + 1], corners[triangle + 2], u, v), kind: parts[a * 4 + 1] };
+    }
+    /** @param a Numbers of the three corners, @param u, v shares of the second and the third one */
+    private readColor(a: number, b: number, c: number, u: number, v: number): number {
+        const { attributes: { aTexel: { array: texels } }, picture } = this.model.source, { data, width, height } = picture.image as { data: ArrayLike<number>; width: number; height: number };
+        const x = texels[a * 2] + (texels[b * 2] - texels[a * 2]) * u + (texels[c * 2] - texels[a * 2]) * v;
+        const y = texels[a * 2 + 1] + (texels[b * 2 + 1] - texels[a * 2 + 1]) * u + (texels[c * 2 + 1] - texels[a * 2 + 1]) * v;
+        return data[(Math.min(height - 1, Math.max(0, Math.floor(y))) * width + Math.min(width - 1, Math.max(0, Math.floor(x)))) * 2] ?? 0;
     }
     /**
      * Where a place that was found at rest is now, in the space of the model.
@@ -173,7 +208,7 @@ export class ModelSurface {
      * Cuts out what lies below a picture. Undefined if there is nothing.
      * @param isSolid Tells which parts can get something of it, all of them if left out
      */
-    cut(spot: ModelSpot, { right, up, halfWidth, halfHeight, depth }: PictureFrame, isSolid?: (part: number) => boolean): Patch | undefined {
+    cut(spot: ModelSpot, { right, up, halfWidth, halfHeight, depth, facing = FACING, accepts }: PictureFrame, isSolid?: (part: number) => boolean): Patch | undefined {
         const places: number[] = [], normals: number[] = [], shares: number[] = [], pieces: number[] = [], indices: number[] = [];
         const { origins, model: { source: { attributes: { position: { array: p }, aNormal: { array: sides } } } } } = this;
         const triangle = new Array<number>(FIELDS * 3).fill(0), known = new Map<number, number>();
@@ -185,8 +220,8 @@ export class ModelSurface {
             shares.push(corners[at + 6] / 2 + 0.5, 0.5 - corners[at + 7] / 2);
             return pieces.push(part) - 1;
         };
-        this.visit(spot, Math.hypot(halfWidth, halfHeight), (a, b, c, nx, ny, nz, _area, part) => {
-            if (nx * spot.nx + ny * spot.ny + nz * spot.nz < FACING || (isSolid && !isSolid(part))) {
+        this.visit(spot, Math.hypot(halfWidth, halfHeight), (a, b, c, nx, ny, nz, area, part) => {
+            if (nx * spot.nx + ny * spot.ny + nz * spot.nz < facing || (isSolid && !isSolid(part)) || (accepts && !accepts(this.readColor(a / 4, b / 4, c / 4, 1 / 3, 1 / 3), area))) {
                 return;
             }
             for (let k = 0; k < 3; k++) {
@@ -269,8 +304,8 @@ export class ModelSurface {
         return blocks;
     }
     /** The nearest triangle of a block that a ray meets from outside, or what was found before. */
-    private meet({ triangles }: Block, { x, y, z, dx, dy, dz }: Ray, before: Meeting): Meeting {
-        const { attributes, index } = this.model.source, p = attributes.position.array, corners = index.array;
+    private meet({ triangles }: Block, { x, y, z, dx, dy, dz }: Ray, before: Meeting, passes?: Casting['passes']): Meeting {
+        const { attributes, index } = this.model.source, p = attributes.position.array, corners = index.array, parts = attributes.aPart.array;
         let best = before;
         for (const i of triangles) {
             const a = corners[i] * 4, b = corners[i + 1] * 4, c = corners[i + 2] * 4;
@@ -286,11 +321,11 @@ export class ModelSurface {
             }
             const qx = sy * uz - sz * uy, qy = sz * ux - sx * uz, qz = sx * uy - sy * ux, v = dx * qx + dy * qy + dz * qz;
             const distance = (vx * qx + vy * qy + vz * qz) / size;
-            if (v < 0 || u + v > size || distance < 0 || distance >= best.distance) {
+            if (v < 0 || u + v > size || distance < 0 || distance >= best.distance || passes?.(parts[a + 1])) {
                 continue;
             }
             const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, length = Math.hypot(nx, ny, nz);
-            best = { distance, nx: nx / length, ny: ny / length, nz: nz / length };
+            best = { distance, nx: nx / length, ny: ny / length, nz: nz / length, triangle: i, u: u / size, v: v / size };
         }
         return best;
     }
@@ -335,6 +370,10 @@ interface Meeting {
     readonly nx: number;
     readonly ny: number;
     readonly nz: number;
+    /** Where the numbers of its corners begin, and the shares of the second and the third corner at that place. */
+    readonly triangle: number;
+    readonly u: number;
+    readonly v: number;
 }
 const surfaces = new WeakMap<LoadedModel, Map<string, ModelSurface>>();
 /** @param state As in `Figure.state` */

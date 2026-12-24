@@ -49,6 +49,9 @@ export interface Strike {
     material: Material;
     /** It glances off, the weapon can do nothing to its target. */
     isBlocked: boolean;
+    /** What exactly it is made of at this place if a model can tell, see `hits/matter.ts`, and whether the shot slid along it. */
+    matter?: string;
+    isFlat?: boolean;
 }
 /** The war beyond the edge of the map: one sees its light and hears it, but never gets there. */
 export interface FarAction {

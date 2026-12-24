@@ -4,6 +4,15 @@ import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { BladesDef } from "@/engine/view3d/model/ModelPack";
 import type { Body } from "@/engine/view3d/things/Body";
 import type { Cover } from "@/engine/view3d/things/Cover";
+import type { HitMark } from "../hits/HitState";
+/** What hits have done to a thing. Its wreck still shows it. */
+export interface Wounds {
+    readonly marks: readonly HitMark[];
+    /** Numbers of the parts of its model that it has lost: tracks. */
+    readonly lost: readonly number[];
+    /** World units above its foot at which something slender was hit last: there it breaks. */
+    readonly struckAt?: number;
+}
 /** The model that stands for a thing of the match in the 3D view. */
 export interface PlacedModel {
     /** Its origin in the world, and how much larger it is shown than the match counts it. */
@@ -54,6 +63,12 @@ export class ModelPlaces {
     private current?: ModelSource;
     /** Counts how often the view has changed. Models that were made before are gone. */
     version = 0;
+    /** What hits have done to something that is shown right now. Undefined as long as nobody keeps account of it. */
+    findWounds?: (thing: object) => Wounds | undefined;
+    /** Lets something that stands on one foot swing away from a blow. False if it is not shown as a model. @param strength 1 = the shell of a tank */
+    shake?: (thing: object, dirX: number, dirZ: number, strength: number) => boolean;
+    /** Pieces of broken things, and the traces of hits that were on the whole. Whoever paints those looks here. */
+    readonly scarred = new Map<Figure, readonly HitMark[]>();
     get source(): ModelSource | undefined {
         return this.current;
     }

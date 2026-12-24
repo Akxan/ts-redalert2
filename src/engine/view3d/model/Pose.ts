@@ -18,6 +18,8 @@ export interface PoseClock {
 export class Pose {
     /** Rows of a 3 x 4 matrix per part. */
     readonly matrices: Float32Array;
+    /** Changes the movements just before every `compute()`: what is broken does not follow them. */
+    strain?: (pose: Pose) => void;
     /** Set after `compute()`, cleared when the matrices are uploaded. */
     needsUpload = true;
     private readonly count: number;
@@ -162,6 +164,7 @@ export class Pose {
         }
     }
     compute(): void {
+        this.strain?.(this);
         const { parts } = this.def, { matrices: m, turns, shifts, shown } = this;
         for (let i = 0; i < this.count; i++) {
             const { parent, pivot } = parts[i], q = i * 4, at = i * 12;

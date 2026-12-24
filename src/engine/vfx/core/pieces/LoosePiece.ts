@@ -4,6 +4,7 @@ import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { Cover, Exposure } from "@/engine/view3d/things/Cover";
 import type { ModelPlaces } from "../ModelPlaces";
 import type { Fallen } from "../WeatherCover";
+import type { HitMark } from "../../hits/HitState";
 import type { VfxRandom } from "../VfxRandom";
 import { measureShape } from "./PieceShape";
 import { Tumbler } from "./Tumbler";
@@ -27,6 +28,8 @@ export interface PieceLook {
     cover?: Readonly<Fallen>;
     /** Leaves, blades, twigs: with a dark line around them one would see nothing but the line. */
     isFine?: boolean;
+    /** Traces of the hits on what it was a part of, in the space of the same model. */
+    scars?: readonly HitMark[];
 }
 export const UP: Readonly<THREE.Vector3> = new THREE.Vector3(0, 1, 0);
 const RUST = 0.34;
@@ -51,13 +54,15 @@ export class LoosePiece {
     private readonly state: string;
     private readonly worn?: Readonly<Fallen>;
     private readonly isFine: boolean;
+    private readonly scars?: readonly HitMark[];
     /** Of its middle, when it was shown last. */
     readonly place = new THREE.Vector3();
     private constructor(private readonly models: ModelPlaces, private readonly model: LoadedModel,
-        { state = "", size = 1, rust = RUST, soot = 0, isExact = false, cover, isFine = false }: PieceLook, private readonly color: number | undefined, random: VfxRandom) {
+        { state = "", size = 1, rust = RUST, soot = 0, isExact = false, cover, isFine = false, scars }: PieceLook, private readonly color: number | undefined, random: VfxRandom) {
         this.tumbler = new Tumbler(measureShape(model, state), size);
         this.state = state;
         this.isFine = isFine;
+        this.scars = scars;
         this.rust = isExact ? rust : rust * random.next();
         this.soot = isExact ? soot : Math.min(1, soot * random.range(0.75, 1.2) + random.next() * 0.12);
         this.worn = cover && { snow: cover.snow, ice: cover.ice, wet: cover.wet, dust: cover.dust };
@@ -153,6 +158,7 @@ export class LoosePiece {
             this.cover = models.expose(MOST_SNOW);
             before && this.cover?.take(before);
             this.figure && this.cover?.apply(this.figure);
+            this.figure && this.scars?.length && models.scarred.set(this.figure, this.scars);
         }
         const { figure } = this;
         if (figure) {
@@ -181,6 +187,7 @@ export class LoosePiece {
     }
     remove(): void {
         if (this.figure) {
+            this.models.scarred.delete(this.figure);
             this.models.remove(this.figure, this.version);
             this.figure = undefined;
             this.version = -1;

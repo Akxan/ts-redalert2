@@ -22,6 +22,10 @@ export interface TreeDeath {
 }
 /** What is left of a tree in the 3D view. */
 const STUMPS: readonly PieceModel[] = ["STUMP_1", "STUMP_2"].map((model) => ({ model, size: TREE_SCALE, rust: 0 }));
+/** Height at which it was hit, in the units of its model. */
+function findBreak({ figure, wounds }: ObjectLook): number | undefined {
+    return figure && wounds?.struckAt !== undefined ? wounds.struckAt / figure.scale : undefined;
+}
 /** Trees fall over, lose their leaves and leave a stump. Poles and signs do the same without leaves. */
 export class TreeBreak {
     constructor(private tools: WreckTools) { }
@@ -35,12 +39,13 @@ export class TreeBreak {
         const pictures = look && art.getTree(look);
         const row = look && art.getRow(look);
         const splinter = kind === "sign" ? debris.metal[1] : debris.splinter;
+        const { figure, wounds } = look ?? {}, cut = figure && cutTree(figure.model, findBreak(look!)), broken = Math.max(30, (cut?.breaksAt ?? 0) * (figure?.scale ?? 1));
         for (let n = ctx.amount(6); n > 0; n--) {
-            bodies.spawn(splinter, x, y + 30, z, dirX * 105 + random.spread(150), random.range(105, 325), dirZ * 105 + random.spread(150));
+            bodies.spawn(splinter, x, y + broken, z, dirX * 105 + random.spread(150), random.range(105, 325), dirZ * 105 + random.spread(150));
         }
-        if (kind === "tree") {
-            const figure = look?.figure, cut = figure && cutTree(figure.model);
-            const own = figure && cut?.breaksAt ? [{ model: cut.model, state: "stump", size: figure.scale, rust: 0, soot: figure.soot, isExact: true, cover: figure }] : undefined;
+        // Poles that were hit leave a stump as well.
+        if (kind === "tree" || cut?.breaksAt) {
+            const own = figure && cut?.breaksAt ? [{ model: cut.model, state: "stump", size: figure.scale, rust: 0, soot: figure.soot, isExact: true, cover: figure, scars: wounds?.marks }] : undefined;
             decals.add({
                 sprite: nature.stump, image: random.int(0, nature.stump.variants - 1), palette: palette.row("master"), x, y, z, seconds: STUMP_SECONDS,
                 models: own ?? STUMPS, turn: own && figure?.angle,
@@ -57,7 +62,7 @@ export class TreeBreak {
             this.dropLeaves(x, y, z, pictures.height, foliage, 14);
         }
         trees.fell({
-            art: pictures, row, figure: look?.figure, x, y, z, dirX, dirZ, push: PACE * random.range(0.5, 1.1),
+            art: pictures, row, figure, struckAt: findBreak(look!), scars: wounds?.marks, x, y, z, dirX, dirZ, push: PACE * random.range(0.5, 1.1),
             onLanded: (px, py, pz) => {
                 debris.hitHard(px, py, pz, 520, kind === "sign" ? "metal" : "wood");
                 this.raiseDust(px, py, pz, pictures.width);

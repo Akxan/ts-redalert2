@@ -25,6 +25,8 @@ export class HitParticles {
     readonly crackle: ParticleType;
     /** Small flame out of a hole. */
     readonly lick: ParticleType;
+    /** One stroke of a discharge that jumps over, see `strikeArc`. */
+    readonly arc: ParticleType;
     /** Plaster dust in front of a wall, for bullets and for everything bigger, and dust that runs down on it. */
     readonly wallDust: readonly ParticleType[];
     readonly trickle: ParticleType;
@@ -66,6 +68,7 @@ export class HitParticles {
         this.lick = new ParticleType({
             sprite: sprites.lick, palettes: [row("fire")], life: [0.22, 0.42], lit: false, animation: Animation.Loop, fps: 14, nearer: 6,
         });
+        this.arc = new ParticleType({ sprite: sprites.streak, palettes: [row("electric")], life: [0.06, 0.16], lit: false, streak: true, nearer: 10 });
         const dust = { palettes: [row("dust")], wind: 0.6, jitter: 30, nearer: 5, priority: 0 as const };
         this.wallDust = sprites.dust.map((sprite, i) => new ParticleType({ ...dust, sprite, life: i ? [0.6, 1.3] : [0.35, 0.8], drag: 2.8, gravity: 45 }));
         this.trickle = new ParticleType({ ...dust, sprite: sprites.dust[0], life: [0.7, 1.5], drag: 1.2, gravity: 260 });

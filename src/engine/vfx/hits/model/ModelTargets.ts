@@ -3,8 +3,12 @@ import type { Figure } from "@/engine/view3d/model/Figure";
 import { getSurface, type ModelSpot, type ModelSurface } from "@/engine/view3d/model/ModelSurface";
 import type { ModelPlaces } from "../../core/ModelPlaces";
 import type { VfxRandom } from "../../core/VfxRandom";
+import type { ArmorType } from "@/game/type/ArmorType";
+import type { SmallFabric } from "../../wreck/death/fabric";
 import { Part, type SurfacePoint } from "../HitState";
 import type { Struck } from "../HitSurfaces";
+import { findMatter, isLeaf } from "../matter";
+import { findTrunks } from "./trunks";
 interface Point {
     readonly x: number;
     readonly y: number;
@@ -13,11 +17,21 @@ interface Point {
 /** Where shots land around the middle of a target, as shares of its half length, height and half width, and how high that middle is. */
 const UNIT_SPREAD = { front: 0.62, up: 0.26, right: 0.6, middle: 0.5 };
 const BUILDING_SPREAD = { front: 0.8, up: 0.34, right: 0.8, middle: 0.42 };
+/** Trees and poles are hit where the guns of tanks aim, so many world units above the ground, and at their trunk: leaves stop nothing. */
+const TRUNK_SPREAD = { front: 0.015, up: 0.07, right: 0.015 };
+const GUN_HEIGHT = 88;
+const TRUNK_SHARE = 0.42;
 /** A shot that would miss the model is aimed closer to its middle, by these shares of the way. */
 const CORRECTIONS = [0, 0.4, 0.75, 1];
 /** Around a hit within this many world units the surface decides where sparks fly and how a mark lies. */
 const UNIT_REACH = 13;
 const BUILDING_REACH = 24;
+/** What the rules say about the material of a target. */
+export interface Build {
+    readonly armor?: ArmorType;
+    /** Of a structure. */
+    readonly fabric?: SmallFabric;
+}
 /** Which part of a target a shot is aimed at. */
 export interface ModelAim {
     /** Place in the world where the shot is seen to hit, left out for the middle of the target. */
@@ -52,16 +66,16 @@ export class ModelTargets {
      * What a shot hits first.
      * @param way Its direction in the world, a unit vector
      */
-    strike(figure: Figure, way: Point, { place, spread, shift }: ModelAim, random: VfxRandom): Struck | undefined {
-        const surface = this.getSurface(figure), [min, max] = surface.bulk, isBuilding = figure.model.def.kind === "building" || figure.model.def.kind === "wall";
-        const { front, up, right, middle } = isBuilding ? BUILDING_SPREAD : UNIT_SPREAD;
+    strike(figure: Figure, way: Point, { place, spread, shift }: ModelAim, random: VfxRandom, build: Build = {}): Struck | undefined {
+        const surface = this.getSurface(figure), [min, max] = surface.bulk, { kind } = figure.model.def, isBuilding = kind === "building" || kind === "wall" || kind === "bridge";
+        const trunks = findTrunks(figure.model, surface), trunk = trunks.length ? random.pick(trunks) : undefined, { front, up, right, middle } = isBuilding ? BUILDING_SPREAD : UNIT_SPREAD;
         const halfX = (max.x - min.x) / 2, height = max.y - min.y, halfZ = (max.z - min.z) / 2;
-        const goal = { x: min.x + halfX, y: min.y + height * middle, z: min.z + halfZ };
+        const goal = trunk ? { ...trunk, y: Math.min(GUN_HEIGHT / figure.scale, height * TRUNK_SHARE) } : { x: min.x + halfX, y: min.y + height * middle, z: min.z + halfZ };
         const aim = place ? this.toModel(figure, place) : { ...goal };
         const { x: wayX, y: wayY, z: wayZ } = this.way.copy(way).applyQuaternion(this.back.copy(figure.turn).invert());
-        aim.x += random.spread(front) * spread * halfX;
-        aim.y += random.spread(up) * spread * height;
-        aim.z += random.spread(right) * spread * halfZ;
+        aim.x += random.spread(trunk ? TRUNK_SPREAD.front : front) * spread * halfX;
+        aim.y += random.spread(trunk ? TRUNK_SPREAD.up : up) * spread * height;
+        aim.z += random.spread(trunk ? TRUNK_SPREAD.right : right) * spread * halfZ;
         // Across the shot, back towards the middle: a row must not leave the target.
         const across = shift / figure.scale * ((aim.x - goal.x) * wayZ - (aim.z - goal.z) * wayX > 0 ? -1 : 1);
         aim.x += wayZ * across;
@@ -71,9 +85,9 @@ export class ModelTargets {
         for (const share of CORRECTIONS) {
             const spot = surface.cast({
                 x: aim.x + (goal.x - aim.x) * share - wayX * far, y: aim.y + (goal.y - aim.y) * share - wayY * far, z: aim.z + (goal.z - aim.z) * share - wayZ * far,
-            }, direction, { matrices });
+            }, direction, { matrices, passes: kind === "tree" ? isLeaf : undefined });
             if (spot) {
-                return this.show(figure, toPoint(figure, surface.smooth(spot, direction, isBuilding ? BUILDING_REACH : UNIT_REACH, matrices)));
+                return this.show(figure, toPoint(figure, surface.smooth(spot, direction, isBuilding ? BUILDING_REACH : UNIT_REACH, matrices), build, direction));
             }
         }
         return undefined;
@@ -91,7 +105,7 @@ export class ModelTargets {
             const to = way[i] ?? end, { x, y, z } = this.way.set(to.x - from.x, to.y - from.y, to.z - from.z), length = Math.hypot(x, y, z);
             const spot = length > 0 ? surface.cast(this.toModel(figure, from), this.way.divideScalar(length).applyQuaternion(back), { matrices, reach: length / figure.scale }) : undefined;
             if (spot) {
-                return this.show(figure, toPoint(figure, spot));
+                return this.show(figure, toPoint(figure, spot, {}));
             }
             from = to;
         }
@@ -127,10 +141,18 @@ export class ModelTargets {
 function getMatrices(figure: Figure): Float32Array | undefined {
     return figure.hasOwnPose ? figure.pose.matrices : undefined;
 }
-function toPoint({ model: { def: { parts } } }: Figure, spot: ModelSpot): SurfacePoint {
-    let part = spot.piece;
+/** @param way Direction of the shot in the space of the model as it stands now */
+function toPoint(figure: Figure, { piece, x, y, z, nx, ny, nz, paint }: ModelSpot, { armor, fabric }: Build, way?: Point): SurfacePoint {
+    const { model: { def } } = figure, { parts } = def, m = getMatrices(figure), at = piece * 12;
+    let part = piece;
     while (part >= 0 && !parts[part].name.startsWith("turret")) {
         part = parts[part].parent;
     }
-    return { ...spot, part: part < 0 ? Part.Body : Part.Turret };
+    return {
+        part: part < 0 ? Part.Body : Part.Turret, piece, x, y, z, nx, ny, nz, matter: paint && findMatter(def, paint, armor, fabric, ny), color: paint?.color,
+        // The part has turned since it was built.
+        way: !way ? undefined : !m ? [way.x, way.y, way.z] : [
+            m[at] * way.x + m[at + 4] * way.y + m[at + 8] * way.z, m[at + 1] * way.x + m[at + 5] * way.y + m[at + 9] * way.z, m[at + 2] * way.x + m[at + 6] * way.y + m[at + 10] * way.z,
+        ],
+    };
 }

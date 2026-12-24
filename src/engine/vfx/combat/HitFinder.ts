@@ -76,6 +76,9 @@ export class HitFinder {
                 break;
             }
             hit.tree ||= object.isTerrain() && /^tree/i.test(object.name ?? "");
+            if (object === target && !flight.fromAbove && object.isTerrain()) {
+                this.moveToTrunk(hit, flight, object);
+            }
         }
         if (hit.material === HitMaterial.Ground) {
             hit.y = this.findGroundY(at);
@@ -120,6 +123,14 @@ export class HitFinder {
         const { y } = target;
         Object.assign(target, this.surfaces?.enter(house, [{ x: x + dx * DIRECT_WAY, y, z: z + dz * DIRECT_WAY }], { x, y, z }));
     }
+    /** In the 3D view the trunk of a tree and the post of a sign stop what was meant for them. */
+    private moveToTrunk(hit: Hit, flight: Flight, object: MatchObject): void {
+        const { surfaces } = this, struck = surfaces?.getFigure(object) && surfaces.find(object as HitTarget, flight);
+        if (struck) {
+            const { x, y, z } = struck;
+            Object.assign(hit, { x, y, z, material: HitMaterial.Wood });
+        }
+    }
     private moveToSurface(hit: Hit, flight: Flight, object: MatchObject): void {
         const { standing } = this;
         const { dx, dz, fromAbove } = flight;
@@ -128,7 +139,7 @@ export class HitFinder {
             return;
         }
         hit.material = getWallMaterial(object);
-        const entry = object.isBuilding() ? this.findEntry(flight, object, roof) : undefined;
+        const entry = object.isBuilding() || this.surfaces?.getFigure(object) ? this.findEntry(flight, object, roof) : undefined;
         if (entry) {
             Object.assign(hit, entry);
         }

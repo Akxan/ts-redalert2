@@ -112,7 +112,7 @@ export class BuildingSkin extends FigureSkin {
         this.cover.update(moment.dt, { isSheltered: this.built < 1, warmth: isRuin ? 0 : figure.state === 'damaged' ? 0.3 : figure.hasPower && !unit.owner.isNeutral ? 0.1 : 0 });
         this.cover.apply(figure);
         this.move(figure, moment, isRuin);
-        this.light(figure, moment, isRuin);
+        this.light(figure);
     }
     /** Follows the pictures of the construction, but without their steps. */
     private build(figure: Figure, dt: number): void {
@@ -182,8 +182,8 @@ export class BuildingSkin extends FigureSkin {
             }
         }
     }
-    /** Lamps when it is dark, and the fires of a damaged building at any time. */
-    private light(figure: Figure, { time }: Moment, isRuin: boolean): void {
+    /** Lamps when it is dark. The fires of a damaged building bring their own light, see `HouseFires`. */
+    private light(figure: Figure): void {
         const { wardrobe: { lamps, night }, built } = this;
         if (!figure.isInView || built < 1) {
             return;
@@ -196,15 +196,6 @@ export class BuildingSkin extends FigureSkin {
                     if (figure.locate(name, place, i)) {
                         lamps.add(place.x, place.y + 6, place.z, reach, color, strength * night);
                     }
-                }
-            }
-        }
-        if (figure.state === 'damaged' && !isRuin) {
-            const count = Math.min(3, points?.fire?.at.length ?? 0);
-            for (let i = 0; i < count; i++) {
-                if (figure.locate('fire', place, i)) {
-                    const flicker = 0.75 + 0.25 * Math.sin(time * 11 + i * 2.1) * Math.sin(time * 7.3 + i);
-                    lamps.add(place.x, place.y + 20, place.z, 330, 0xff8a34, 0.8 * flicker);
                 }
             }
         }

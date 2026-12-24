@@ -1,14 +1,16 @@
 import type { VfxFrame } from "../../core/VfxContext";
 import { viewFrame } from "../../core/ViewFrame";
-import { Condition, isFlat, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
+import { Condition, isLoose, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
 import { HitSource } from "../HitSource";
 import type { Struck } from "../HitSurfaces";
 import { Force, getForceLevel, HIT_TABLE, type HitRow } from "../hitTable";
 import type { HitTools } from "../HitTools";
+import type { MatterHits } from "../MatterHits";
 import type { HitTarget } from "../matchTypes";
 import type { Blow } from "../MatchBlows";
 import { flyOn, glance, LOUD, rebound, throwSparks } from "../sparks";
 import { HullDecay } from "./HullDecay";
+import { LooseParts } from "./LooseParts";
 import { HullMarks } from "./HullMarks";
 /** World units above the ground at which a unit without a model is hit. */
 const PICTURE_HEIGHT = 40;
@@ -23,6 +25,8 @@ const BEND = 0.022;
 const MOST_BEND = 0.085;
 const SHIP_BEND = 1.7;
 const MOST_LOST_PARTS = 5;
+/** World units beside the middle at which a hit turns a turret as far as it can. */
+const LONG_LEVER = 60;
 /** Share of plates in what is torn off, the rest are pipes and wheels. */
 const PLATES = 0.6;
 /** Size of a flake of paint in the 3D view, where nothing has to be as large as a pixel of the map. */
@@ -34,17 +38,23 @@ const MOST_LOOSE = 3;
 export class HullHits {
     private marks: HullMarks;
     private decay: HullDecay;
-    constructor(private tools: HitTools) {
+    private readonly loose: LooseParts;
+    /** @param matter What hits do to models, whose materials are known */
+    constructor(private tools: HitTools, private readonly matter: MatterHits) {
         this.marks = new HullMarks(tools.layer);
         this.decay = new HullDecay(tools);
+        this.loose = new LooseParts(tools, matter.pieces);
     }
     strike(blow: Blow, state: TargetState): void {
         const { surfaces, timeline } = this.tools;
         const { target, delay, isBlocked } = blow;
         const row = HIT_TABLE[blow.source];
+        this.matter.irradiate(blow, state);
         const count = isBlocked ? Math.min(MOST_GLANCES, row.count) : row.count;
+        let lever = 0;
         for (let i = 0; i < count; i++) {
             const struck = target.rules?.organic ? undefined : surfaces.find(target, blow, i, row.step);
+            lever ||= struck ? findLever(blow, struck) : 0;
             if (!struck) {
                 timeline.after(delay, () => this.hitPicture(blow, row));
                 break;
@@ -52,7 +62,7 @@ export class HullHits {
             timeline.after(delay + i * BURST_PAUSE, () => this.land(blow, row, struck.point, state));
         }
         if (!isBlocked) {
-            this.bend(blow, row, state);
+            this.bend(blow, row, state, lever);
             state.shocked = Math.max(state.shocked, row.shocked ?? 0);
         }
     }
@@ -62,7 +72,7 @@ export class HullHits {
         for (let i = 0; i < count; i++) {
             const angle = random.next() * Math.PI * 2;
             const struck = surfaces.find(target, { dx: Math.cos(angle), dz: Math.sin(angle), fromAbove: false }, i);
-            if (struck) {
+            if (struck && !this.matter.wear(target, struck)) {
                 const kind = random.pick([MarkKind.Graze, MarkKind.Pit, MarkKind.Pit, MarkKind.Dent, MarkKind.Scorch, MarkKind.Hole]);
                 hits.mark(target, { ...struck.point, kind, size: random.range(0.7, 1), turn: random.spread(0.5), heat: 0, seed: random.int(1, 1e6) });
             }
@@ -70,7 +80,10 @@ export class HullHits {
     }
     /** Welding where the marks were. */
     mend(target: HitTarget, marks: readonly HitMark[]): void {
-        const { ctx, surfaces, types } = this.tools;
+        const { ctx, surfaces, types, hits } = this.tools, state = hits.find(target);
+        if (state) {
+            this.loose.mend(state, state.health);
+        }
         for (const mark of marks.slice(0, 2)) {
             const struck = surfaces.show(target, mark);
             if (struck) {
@@ -82,9 +95,14 @@ export class HullHits {
             }
         }
     }
+    /** Numbers of the parts of its model that hits have broken off. */
+    findLost(target: HitTarget, state: TargetState): number[] {
+        return this.loose.findLost(target, state);
+    }
     /** Draws the marks and lets a damaged hull smoke, spark and burn where it was hit. Call it once per frame. */
     update(target: HitTarget, state: TargetState, { dt }: VfxFrame): void {
-        const { surfaces, hits, ctx, coats } = this.tools;
+        const { surfaces, hits, ctx, coats, hangings } = this.tools;
+        this.loose.update(target, state, dt);
         this.decay.update(target, state, target.warpedOutTrait?.isActive() ? 0 : dt);
         if (target.warpedOutTrait?.isActive()) {
             return;
@@ -96,7 +114,7 @@ export class HullHits {
             coats.paint(target, figure, state.marks, "hull", hits.now);
             for (const mark of state.marks) {
                 if (mark.kind === MarkKind.Cable) {
-                    this.marks.drawHose(mark, surfaces.show(target, mark)!, hits.now, light);
+                    hangings.hang(target, mark, surfaces.show(target, mark)!, dt, true);
                 }
             }
             return;
@@ -115,6 +133,11 @@ export class HullHits {
         if (!struck) {
             return;
         }
+        if (this.matter.land(blow, row, struck, state)) {
+            this.loose.strike(blow, row, struck, state);
+            this.tools.hangings.push(target, blow.dx, blow.dz, row.push * force);
+            return;
+        }
         this.announce(struck, blow, row);
         if (isBlocked) {
             glance(this.tools, struck, blow, row);
@@ -131,7 +154,7 @@ export class HullHits {
         mark(row.marks[level], 1, row.heat * (0.6 + 0.4 * force));
         this.spray(struck, blow, row, state);
         const isOpen = row.marks[level] >= MarkKind.Hole;
-        if (isOpen && state.marks.filter((one) => !isFlat(one)).length < MOST_LOOSE && random.chance(LOOSE_END + 0.15 * state.condition)) {
+        if (isOpen && state.marks.filter(isLoose).length < MOST_LOOSE && random.chance(LOOSE_END + 0.15 * state.condition)) {
             mark(random.chance(0.55) ? MarkKind.Cable : MarkKind.Leak, 1, 0);
         }
         const tear = row.tear * (level === Force.Heavy ? 1.6 : level === Force.Solid ? 1 : 0.3) * (1 + 0.35 * state.condition);
@@ -212,13 +235,13 @@ export class HullHits {
             outZ * speed + random.spread(50), -1, getPaintRow(this.tools, target));
         hits.mark(target, { ...point, kind: MarkKind.Gap, size: Math.min(1.3, size), turn: 0, heat: 0, seed: random.int(1, 1e6) });
     }
-    /** A heavy hit throws the turret around and lets the hull lie lower on that side for good. */
-    private bend({ target, source, force, dx, dz, fromAbove }: Blow, row: HitRow, state: TargetState): void {
+    /** A heavy hit throws the turret around, by the side on which it was hit, and lets the hull lie lower on that side for good. */
+    private bend({ target, source, force, dx, dz, fromAbove }: Blow, row: HitRow, state: TargetState, lever: number): void {
         const { ctx: { random }, motion } = this.tools;
         const push = row.push * force;
         if (push > 0.15) {
             // A mine or a charge throws the hull up, a bomb presses it down.
-            motion.shake(target, random.sign() * push * 0.5, source === HitSource.Blast ? push : fromAbove ? -push : push * 0.4);
+            motion.shake(target, (lever + random.spread(0.25)) * push * 0.6, source === HitSource.Blast ? push : fromAbove ? -push : push * 0.4);
         }
         if (push > 0.45) {
             const heading = ((target.direction ?? 0) * Math.PI) / 180;
@@ -230,6 +253,11 @@ export class HullHits {
             state.listRight = limit(state.listRight + right, MOST_BEND);
         }
     }
+}
+/** How far beside the middle of the vehicle a shot has hit it, -1 to 1: positive if it turns to the left because of that. */
+function findLever({ target, dx, dz }: Blow, { x, z }: Struck): number {
+    const { x: middleX, z: middleZ } = target.position.worldPosition;
+    return limit(((z - middleZ) * dx - (x - middleX) * dz) / LONG_LEVER, 1);
 }
 function getPaintRow({ ctx: { palette } }: HitTools, { owner, art }: HitTarget): number {
     const color = art?.remapable === false ? undefined : owner?.color?.asHex();

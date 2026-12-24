@@ -3,9 +3,11 @@ import type { BodyType } from "../../core/BodyPool";
 import type { ObjectLook, OwnerColor } from "../art/ArtSource";
 import type { BuildingArt } from "../art/buildingArt";
 import { locatePixel, type Footprint } from "../art/footprint";
+import type { ShellArt } from "../art/shellArt";
 import type { VehicleLook } from "../art/WreckArt";
 import type { Fabric } from "../sprites/rubbleSprites";
 import type { Glow } from "../solid/paints";
+import { scar } from "../solid/Solid";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
 import type { Blow } from "./blow";
 import { COLLAPSES, type Collapse } from "./building/acts";
@@ -106,7 +108,7 @@ export class BuildingCollapse {
         if (!look || !blow || !solids.canShowBuildings || !isSeen || (look.figure && look.figure.built < FINISHED)) {
             return false;
         }
-        const shell = art.getShell(look, death, fabric);
+        const shell = keepScars(art.getShell(look, death, fabric), look);
         const way = shell && this.fates.choose(type, getCollapses(blow.cause, purpose, shell.isTower));
         const row = way && art.takeRow(solids.palette, look, shell.paints, color, GLOWS[way]);
         if (!way || row === undefined) {
@@ -248,6 +250,10 @@ export class BuildingCollapse {
         const { random } = this.tools.ctx;
         return { x: death.x + death.width * random.range(0.12, 0.88), z: death.z + death.depth * random.range(0.12, 0.88) };
     }
+}
+/** The marks of the shots are still on the walls when they come down. */
+function keepScars(shell: ShellArt | undefined, { figure, wounds }: ObjectLook): ShellArt | undefined {
+    return shell && figure && wounds?.marks.length ? { ...shell, whole: { ...shell.whole, solid: scar(shell.whole.solid, wounds.marks) } } : shell;
 }
 function getTiles({ width, depth }: Footprint): number {
     return (width * depth) / (TILE * TILE);
