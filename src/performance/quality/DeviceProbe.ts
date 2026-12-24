@@ -139,6 +139,10 @@ function attempt<T>(read: () => T, fallback: T): T {
         return fallback;
     }
 }
+/** Every picture is worked out by the processor: the browser has switched the graphics card off or does not trust its driver. */
+export function isDrawnByProcessor({ webgl2, performanceCaveat, gpu }: DeviceFacts): boolean {
+    return webgl2 && (performanceCaveat || isSoftwareRenderer(gpu));
+}
 const positive = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
 export function probeDevice(environment: ProbeEnvironment = browserEnvironment()): DeviceFacts {
     const open = (failIfMajorPerformanceCaveat: boolean) => attempt(() => environment.createCanvas()
@@ -163,4 +167,9 @@ export function probeDevice(environment: ProbeEnvironment = browserEnvironment()
         memoryGb: positive(attempt(() => environment.navigator?.deviceMemory, undefined)),
         coarsePointer: attempt(() => Boolean(environment.matchMedia?.('(pointer: coarse)').matches), false),
     };
+}
+let facts: DeviceFacts | undefined;
+/** Of this machine. It is asked only once. */
+export function getDeviceFacts(): DeviceFacts {
+    return (facts ??= probeDevice());
 }

@@ -4,8 +4,10 @@ import { Toasts } from "@/gui/component/Toasts";
 import { jsx } from "@/gui/jsx/jsx";
 interface ToastMessage {
     text: string;
-    timestamp: number;
+    /** When it goes away. */
+    end: number;
 }
+const USUAL_TIME = 5000;
 interface Viewport {
     value: any;
     onChange: {
@@ -44,9 +46,9 @@ export class ToastApi {
             }
         };
     }
-    push(text: string) {
-        const timestamp = Date.now();
-        this.messages.push({ text, timestamp });
+    /** @param millis How long it stays. A long text needs more time than the usual one */
+    push(text: string, millis = USUAL_TIME) {
+        this.messages.push({ text, end: Date.now() + millis });
         if (this.updateTimeoutId) {
             clearTimeout(this.updateTimeoutId);
             this.updateTimeoutId = void 0;
@@ -54,7 +56,8 @@ export class ToastApi {
         this.update();
     }
     update() {
-        this.messages = this.messages.filter((msg) => msg.timestamp > Date.now() - 5000);
+        const now = Date.now();
+        this.messages = this.messages.filter((msg) => msg.end > now);
         this.messages = this.messages.slice(-5);
         if (this.messages.length) {
             const texts = this.messages.map((msg) => msg.text);
@@ -76,7 +79,7 @@ export class ToastApi {
                 this.viewport.onChange.subscribe(this.handleViewportChange);
                 this.disposables.add(ui, () => this.uiScene.remove(ui), () => this.viewport.onChange.unsubscribe(this.handleViewportChange), () => (this.innerComponent = void 0), () => (this.uiToasts = void 0));
             }
-            this.updateTimeoutId = setTimeout(() => this.update(), 5000);
+            this.updateTimeoutId = setTimeout(() => this.update(), Math.min(...this.messages.map((msg) => msg.end)) - now);
         }
         else {
             this.destroy();

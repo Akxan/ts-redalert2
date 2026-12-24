@@ -1,6 +1,7 @@
 import { DataStream } from '@/data/DataStream';
 import { IniFile } from '@/data/IniFile';
 import { VirtualFile } from '@/data/vfs/VirtualFile';
+import { getKeyCode } from '@/util/keyboard';
 import { KeyCommandType } from './KeyCommandType';
 const numpadArrowMap = new Map([
     [98, 40],
@@ -117,7 +118,7 @@ export class KeyBinds {
             (Number(keyEvent.altKey) << 10) +
             (Number(keyEvent.ctrlKey) << 9) +
             (Number(keyEvent.shiftKey) << 8) +
-            keyEvent.keyCode;
+            getKeyCode(keyEvent);
         const arrowKey = numpadArrowMap.get(keyEvent.keyCode);
         if (arrowKey) {
             code += 2048 - keyEvent.keyCode + arrowKey;

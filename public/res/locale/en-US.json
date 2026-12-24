@@ -702,5 +702,9 @@
     "ts:toolrunning": "Running the checks…",
     "ts:toolpassed": "All checks passed, nothing got slower",
     "ts:toolfailed": "Some checks got slower",
-    "ts:toolrawdata": "Raw Data"
+    "ts:toolrawdata": "Raw Data",
+    "ts:import_not_kept": "This browser does not let the page keep files (private window, or site data is blocked). You can play now, but after closing the page the files have to be imported again.",
+    "ts:qualitylowered": "The picture could not keep up, so the effects quality was lowered to “%s”. To choose it yourself: Options → Graphics → Effects.",
+    "ts:gfxeffectsautonow": "Auto (now: %s)",
+    "ts:nographicscard": "The browser is not using the graphics card, so everything is drawn by the processor and will be slow. Turn on hardware acceleration (graphics acceleration) in the browser settings, update the graphics driver, then restart the browser."
 }

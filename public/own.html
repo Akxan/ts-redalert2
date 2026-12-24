@@ -4,6 +4,11 @@
 <p>正在切换到你自己的游戏文件…</p>
 <script>
 // Forgets the self-made artwork. Files imported before are found again, otherwise the game asks for them.
-localStorage.removeItem('_r_gameRes');
+try {
+    localStorage.removeItem('_r_gameRes');
+}
+catch (error) {
+    // The browser keeps nothing for this page, so there is nothing to forget.
+}
 location.replace('/');
 </script></body></html>

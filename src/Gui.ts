@@ -49,6 +49,7 @@ import { Pointer } from './gui/Pointer.js';
 import { CanvasMetrics } from './gui/CanvasMetrics.js';
 import { getGraphicsHealth } from './engine/gfx/recovery/GraphicsHealth';
 import { GraphicsNotice } from './gui/recovery/GraphicsNotice';
+import { QualityNotice } from './gui/recovery/QualityNotice';
 import { createMobileTouchControls } from './gui/MobileTouchControls.js';
 import { ErrorHandler } from './ErrorHandler.js';
 import { ResourceLoader } from './engine/ResourceLoader.js';
@@ -64,8 +65,12 @@ import { ClientApi } from './ClientApi.js';
 import type { ViewportRect } from './gui/Viewport.js';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime.js';
 import { prepareModels } from './engine/view3d/prepareModels.js';
+import { guardMatch } from './platform/guardMatch.js';
+import { getDeviceFacts, isDrawnByProcessor } from './performance/quality/DeviceProbe.js';
 import { getVisualQuality } from './performance/quality/QualityManager.js';
 import { ViewMode } from './performance/quality/VisualQuality.js';
+/** Milliseconds for a note that asks the player to change something outside of the game. */
+const LONG_NOTE_TIME = 20000;
 export interface MenuRoute {
     screenType: MainMenuScreenType;
     params?: any;
@@ -80,6 +85,7 @@ export class Gui {
     private uiScene?: UiScene;
     private jsxRenderer?: JsxRenderer;
     private graphicsNotice?: GraphicsNotice;
+    private qualityNotice?: QualityNotice;
     private uiAnimationLoop?: UiAnimationLoop;
     private rootController?: RootController;
     private messageBoxApi?: MessageBoxApi;
@@ -102,6 +108,7 @@ export class Gui {
     private images: Map<string, ShpFile> = new Map();
     private palettes: Map<string, Palette> = new Map();
     private stopPackDownload?: () => void;
+    private endGuard?: () => void;
     private animationId?: number;
     private lastTime: number = 0;
     constructor(appVersion: string, strings: Strings, config: Config, viewport: BoxedVar<ViewportRect>, rootEl: HTMLElement, cdnResourceLoader?: any, gameResConfig?: GameResConfig, runtimeVars?: any, generalOptions?: GeneralOptions, fullScreen?: FullScreen) {
@@ -132,6 +139,10 @@ export class Gui {
         this.startAnimationLoop();
         await this.routeToInitialScreen(startRoute);
         createMobileTouchControls(this.rootEl);
+        // Without a word everything would just be slow. Automatic tests always draw like that.
+        if (isDrawnByProcessor(getDeviceFacts()) && !navigator.webdriver) {
+            this.toastApi.push(this.strings.get('TS:NoGraphicsCard'), LONG_NOTE_TIME);
+        }
     }
     private initRenderer(): void {
         console.log('[Gui] Initializing renderer');
@@ -196,6 +207,7 @@ export class Gui {
         this.jsxRenderer = new JsxRenderer(Engine.images, Engine.palettes, this.uiScene.getCamera(), this.pointer?.pointerEvents);
         this.messageBoxApi = new MessageBoxApi(this.viewport, this.uiScene, this.jsxRenderer, this.strings);
         this.toastApi = new ToastApi(this.viewport, this.uiScene, this.jsxRenderer);
+        this.qualityNotice = new QualityNotice(getVisualQuality(), this.strings, (text, millis) => this.toastApi.push(text, millis));
     }
     private initPointer(): void {
         if (!this.renderer || !this.uiScene || !this.generalOptions)
@@ -211,7 +223,13 @@ export class Gui {
     private initRootController(): void {
         console.log('[Gui] Initializing root controller');
         const serverRegions = { loaded: true } as any;
-        this.rootController = new RootController(serverRegions);
+        const rootController = this.rootController = new RootController(serverRegions);
+        // Without a picture the browser needs its own keys, for example to load the page anew.
+        const isShown = (...types: ScreenType[]) => types.includes(rootController.getCurrentScreenType()!) && !getGraphicsHealth().isBroken;
+        this.endGuard = guardMatch({
+            isShown: () => isShown(ScreenType.Game, ScreenType.Replay),
+            isAtStake: () => isShown(ScreenType.Game),
+        });
     }
     /** Looks for a server at once, so that the menu knows about it when it opens. */
     private initOnlineLobby(): void {
@@ -488,6 +506,7 @@ export class Gui {
         await this.rootController?.leaveCurrentScreen();
         this.onlineLobby?.disconnect();
         this.stopPackDownload?.();
+        this.endGuard?.();
         this.viewport.onChange.unsubscribe(this.handleViewportChange);
         try {
             ShpBuilder.clearCaches();
@@ -541,6 +560,7 @@ export class Gui {
         }
         this.outputScale?.dispose();
         this.graphicsNotice?.dispose();
+        this.qualityNotice?.dispose();
         if (this.renderer) {
             this.rootEl.removeChild(this.renderer.getCanvas());
             this.renderer.dispose();

@@ -38,5 +38,9 @@ export default defineConfig({
     worker: {
         format: 'es'
     },
+    build: {
+        // Vite would only ask for Chrome 111 and Firefox 114. Windows 7 stays at Chrome 109, a Mac from 2012 at Safari 15.6.
+        target: ['chrome94', 'edge94', 'firefox100', 'safari15.4']
+    },
     assetsInclude: ['**/*.wasm']
 });

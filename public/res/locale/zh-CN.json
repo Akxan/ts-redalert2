@@ -1231,5 +1231,9 @@
     "ts:resultvictory": "胜利！",
     "ts:resultdefeat": "战败",
     "ts:resultwatchedline": "观战",
-    "ts:resultwatched": "战斗结束"
+    "ts:resultwatched": "战斗结束",
+    "ts:import_not_kept": "浏览器不让这个页面保存文件（无痕窗口，或者禁止了网站数据）。这次可以玩，但关闭页面后要重新导入。",
+    "ts:qualitylowered": "画面跟不上，特效质量已自动降到“%s”。想自己选：选项 → 图形设置 → 特效质量。",
+    "ts:gfxeffectsautonow": "自动（现在：%s）",
+    "ts:nographicscard": "浏览器没有使用显卡，画面全靠处理器计算，会很慢。请在浏览器设置里打开“硬件加速”（图形加速），更新显卡驱动，然后重新打开浏览器。"
 }

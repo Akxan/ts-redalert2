@@ -27,12 +27,11 @@ function App() {
                 }));
             }
         };
-        const app = new Application(handleSplashScreenUpdate);
-        appRef.current = app;
         const startApp = async () => {
             if (document.getElementById('ra2web-root')) {
                 console.log('App.tsx: #ra2web-root found, calling app.main()');
                 try {
+                    const app = appRef.current ??= new Application(handleSplashScreenUpdate);
                     await app.main();
                     console.log('App.tsx: app.main() completed.');
                 }

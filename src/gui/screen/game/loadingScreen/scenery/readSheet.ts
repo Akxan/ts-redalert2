@@ -1,3 +1,4 @@
+import { inflate } from '@/platform/inflate';
 /** All planes of a picture as indices into its colours. */
 export interface SheetPixels {
     width: number;
@@ -35,8 +36,7 @@ export async function readSheet(file: ArrayBuffer): Promise<SheetPixels> {
     if (!width) {
         throw new Error('The loading picture is not a PNG');
     }
-    const stream = new Blob(parts as BlobPart[]).stream().pipeThrough(new DecompressionStream('deflate'));
-    return { width, height, indices: unfilter(new Uint8Array(await new Response(stream).arrayBuffer()), width, height), colors };
+    return { width, height, indices: unfilter(await inflate(parts), width, height), colors };
 }
 /** Undoes the filters of the lines. */
 function unfilter(raw: Uint8Array, width: number, height: number): Uint8Array {

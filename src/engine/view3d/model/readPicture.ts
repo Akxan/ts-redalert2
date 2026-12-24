@@ -1,3 +1,4 @@
+import { inflate } from '@/platform/inflate';
 /** The two channels of a pack picture that the renderer needs, in full and in half size. */
 export interface PackPicture {
     width: number;
@@ -34,8 +35,7 @@ export async function readPackPicture(file: ArrayBuffer): Promise<PackPicture> {
         }
         at += length + 12;
     }
-    const stream = new Blob(parts as BlobPart[]).stream().pipeThrough(new DecompressionStream('deflate'));
-    const full = unfilter(new Uint8Array(await new Response(stream).arrayBuffer()), width, height);
+    const full = unfilter(await inflate(parts), width, height);
     return { width, height, full, half: halve(full, width, height) };
 }
 /** Undoes the filters of the lines and keeps red and green. */

@@ -26,6 +26,27 @@
     </noscript>
     <div id="root"></div>
     <div id="ra2web-root"></div>
+    <!-- For a browser that cannot read the program, or when a part of it did not arrive. The program itself takes it away. -->
+    <div id="no-start" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; overflow: auto; background: #0b0e14; color: #cfd8e3; font: 16px/1.6 sans-serif; text-align: center">
+      <div style="max-width: 600px; margin: 0 auto; padding: 15vh 24px 24px">
+        <h1 style="margin: 0 0 24px; font-size: 24px">游戏打不开 / Cannot start / No se puede abrir</h1>
+        <p>可能是网络断了，请重新加载页面。如果还是这样，说明浏览器太旧：请更新到 Chrome 或 Edge 94、Firefox 100、Safari 15.4 以上的版本。</p>
+        <p lang="en">The connection may have been interrupted: reload the page. If that does not help, the browser is too old: the game needs Chrome or Edge 94, Firefox 100, Safari 15.4 or a later version.</p>
+        <p lang="es">Puede que se haya cortado la conexión: vuelve a cargar la página. Si no funciona, el navegador es demasiado antiguo: hace falta Chrome o Edge 94, Firefox 100, Safari 15.4 o una versión posterior.</p>
+      </div>
+    </div>
+    <script>
+      // In the oldest words there are, because it has to work where the game does not.
+      function tellNoStart(event) {
+        var page = document.getElementById('no-start'), target = event && event.target;
+        // Pictures and styles that are missing end up here too, but the game can do without them.
+        if (page && (!target || target === window || target.tagName === 'SCRIPT')) {
+          page.style.display = 'block';
+        }
+      }
+      window.addEventListener('error', tellNoStart, true);
+    </script>
+    <script nomodule>tellNoStart();</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

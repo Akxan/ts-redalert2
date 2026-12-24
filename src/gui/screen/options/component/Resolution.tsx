@@ -1,6 +1,7 @@
 import { Select } from "@/gui/component/Select";
 import { Option } from "@/gui/component/Option";
 import React, { useEffect, useMemo, useState } from "react";
+import { findWholeScale, measureInGamePixels } from "@/platform/wholePixels";
 import { BoxedVar } from "@/util/BoxedVar";
 interface Resolution {
     width: number;
@@ -39,10 +40,11 @@ const mobileResolutions: Resolution[] = [
     { width: 800, height: 600 },
 ];
 const isCoarsePointer = () => !!window.matchMedia?.("(pointer: coarse)")?.matches;
-const getCurrentScreenSize = (): Resolution => ({
-    width: Math.max(320, Math.floor(window.visualViewport?.width ?? window.innerWidth)),
-    height: Math.max(240, Math.floor(window.visualViewport?.height ?? window.innerHeight)),
-});
+const getCurrentScreenSize = (): Resolution => {
+    const page = { width: window.visualViewport?.width ?? window.innerWidth, height: window.visualViewport?.height ?? window.innerHeight };
+    const { width, height } = measureInGamePixels(page, isCoarsePointer() ? 1 : findWholeScale(window.devicePixelRatio, page));
+    return { width: Math.max(320, width), height: Math.max(240, height) };
+};
 const formatResolution = (resolution: Resolution): string => `${resolution.width} x ${resolution.height}`;
 const isSameResolution = (left?: Resolution, right?: Resolution) => !!left &&
     !!right &&

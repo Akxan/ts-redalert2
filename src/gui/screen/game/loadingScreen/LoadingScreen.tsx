@@ -129,10 +129,10 @@ export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingSc
         const { playerInfos, countryName, countryUiNames, side, strings } = this.props, { unit, low } = this.state;
         const briefingKey = countryBriefings.get(countryName), specialUnitKey = countrySpecialUnits.get(countryName);
         const { scene: { colors } } = getPicture(pictureOf(countryName));
-        const flag = flagOf(countryName), alone = playerInfos.length === 1;
+        const flag = flagOf(countryName), alone = playerInfos.length === 1, crowded = playerInfos.length > ONE_COLUMN;
         return (<div ref={this.root} className="loading-screen" data-ui-side={side} style={this.getStyle()}>
         <div ref={this.pictureHost} className="loading-picture"/>
-        <div className="loading-panel">
+        <div className={classnames("loading-panel", { crowded })}>
           <div className="loading-country">
             {flag && <Crest design={flag} size={CREST[low ? 0 : 1]} unit={unit} metal={side === 'soviet' ? STEEL : GOLD} ink={colors.ink}/>}
             <div>
@@ -143,9 +143,9 @@ export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingSc
                 </div>)}
             </div>
           </div>
-          <div ref={this.matchHost} className={classnames("loading-match", { room: !alone })}>
+          <div ref={this.matchHost} className={classnames("loading-match", { room: !alone, crowded })}>
             {this.renderHead()}
-            <div className={classnames("loading-players", { many: playerInfos.length > ONE_COLUMN })} style={{ "--rows": Math.ceil(playerInfos.length / 2) } as React.CSSProperties}>
+            <div className={classnames("loading-players", { many: crowded })} style={{ "--rows": Math.ceil(playerInfos.length / 2) } as React.CSSProperties}>
               {alone ? this.renderSingle(playerInfos[0]) : this.renderRoom(playerInfos)}
             </div>
           </div>

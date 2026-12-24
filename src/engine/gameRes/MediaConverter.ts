@@ -1,4 +1,8 @@
 import type { FFmpeg } from '@ffmpeg/ffmpeg';
+import { supportsModuleWorkers } from '@/platform/moduleWorkers';
+
+/** Milliseconds for its 32 MB. A server that cannot be reached may keep silent for ever, and the game can do without. */
+const LONGEST_LOAD = 300_000;
 
 /**
  * Turns music and videos of the original game into files that browsers play. The program behind it has 32 MB and comes
@@ -52,10 +56,13 @@ export class MediaConverter {
 }
 
 async function loadFFmpeg(): Promise<FFmpeg> {
+    if (!await supportsModuleWorkers()) {
+        throw new Error('This browser cannot run it');
+    }
     const { FFmpeg } = await import('@ffmpeg/ffmpeg');
     const ffmpeg = new FFmpeg();
     try {
-        await ffmpeg.load();
+        await ffmpeg.load({}, { signal: AbortSignal.timeout(LONGEST_LOAD) });
     }
     catch (error) {
         ffmpeg.terminate();
