@@ -81,6 +81,8 @@ export class VfxSignals {
     readonly mend = new Signal<{ x: number; y: number; z: number; material: Material }>();
     /** Current runs through everything around a place: lights flicker. `radius` in world units. */
     readonly surge = new Signal<{ x: number; z: number; radius: number; seconds: number }>();
+    /** A charged coil at rest spits a small spark into the damp air. `size` 1 = a Tesla coil. */
+    readonly sputter = new Signal<{ x: number; y: number; z: number; size: number }>();
     readonly farAction = new Signal<FarAction>();
     /** A heavy gun fired and shakes what hangs loose around it. `strength` 1 = like the explosion of a tank. */
     readonly shock = new Signal<{ x: number; y: number; z: number; strength: number }>();
@@ -103,6 +105,7 @@ export class VfxSignals {
         this.creak.clear();
         this.mend.clear();
         this.surge.clear();
+        this.sputter.clear();
         this.farAction.clear();
         this.shock.clear();
         this.step.clear();

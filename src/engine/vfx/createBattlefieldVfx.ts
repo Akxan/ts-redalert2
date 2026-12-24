@@ -1,6 +1,7 @@
 import { CombatModule } from "./combat/CombatModule";
 import type { VfxModule, VfxSettings } from "./core/VfxContext";
 import { VfxSystem, type MatchView } from "./core/VfxSystem";
+import { ConductionModule } from "./energy/conduction/ConductionModule";
 import { EnergyModule } from "./energy/EnergyModule";
 import { ExposureModule } from "./exposure/ExposureModule";
 import { FireModule } from "./fire/FireModule";
@@ -36,6 +37,7 @@ function createModules(): VfxModule[] {
         new EnergyModule(),
         motion,
         new HitsModule(surfaces, motion),
+        new ConductionModule(),
         new ExposureModule(),
         new LifeModule(),
         new OutdoorsModule(),

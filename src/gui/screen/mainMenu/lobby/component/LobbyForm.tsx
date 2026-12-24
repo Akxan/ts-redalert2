@@ -31,6 +31,7 @@ interface LobbyFormProps {
     multiEngineerCount?: number;
     noDogEngiKills: boolean;
     burningTrees: boolean;
+    conduction: boolean;
     gameSpeed: number;
     credits: number;
     unitCount: number;
@@ -59,6 +60,7 @@ interface LobbyFormProps {
     onToggleMultiEngineer?: (checked: boolean) => void;
     onToggleNoDogEngiKills?: (checked: boolean) => void;
     onToggleBurningTrees?: (checked: boolean) => void;
+    onToggleConduction?: (checked: boolean) => void;
     onChangeGameSpeed: (value: number) => void;
     onChangeCredits: (value: number) => void;
     onChangeUnitCount: (value: number) => void;
@@ -202,6 +204,12 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
               <label>
                 <input type="checkbox" name="burningTrees" checked={props.burningTrees} onChange={(e) => this.props.onToggleBurningTrees?.(e.target.checked)} disabled={!isHost}/>{" "}
                 <span>{strings.get("TS:BurningTrees")}</span>
+              </label>
+            </div>
+            <div data-r-tooltip={strings.get("TS:ConductionHint")}>
+              <label>
+                <input type="checkbox" name="conduction" checked={props.conduction} onChange={(e) => this.props.onToggleConduction?.(e.target.checked)} disabled={!isHost}/>{" "}
+                <span>{strings.get("TS:Conduction")}</span>
               </label>
             </div>
           </div>

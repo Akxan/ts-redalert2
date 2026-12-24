@@ -55,6 +55,7 @@ interface GameOptions {
     multiEngineer: boolean;
     noDogEngiKills: boolean;
     burningTrees?: boolean;
+    conduction?: boolean;
 }
 interface Strings {
     get(key: string, ...args: any[]): string;
@@ -104,6 +105,7 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
         ["GUI:MultiEngineer", gameOpts.multiEngineer],
         ["GUI:NoDogEngiKills", gameOpts.noDogEngiKills],
         ["TS:BurningTrees", !!gameOpts.burningTrees],
+        ["TS:Conduction", !!gameOpts.conduction],
     ];
     const localPlayerPing = conInfos?.find((info) => info.name === localPlayer?.name)?.ping;
     return (<div className={singlePlayer ? "diplo-form diplo-form-sp" : "diplo-form"}>

@@ -25,7 +25,7 @@ const HASH_CHECKPOINTS_TAG = 'HASHES';
 const CUSTOM_BOTS_TAG = 'BOTS';
 /** Rules the original game does not have, so the options line has no field for them either. */
 const EXTRA_RULES_TAG = 'RULES';
-const EXTRA_RULES = ['burningTrees'] as const;
+const EXTRA_RULES = ['burningTrees', 'conduction'] as const;
 
 export interface ActionRecord {
     tick: number;
