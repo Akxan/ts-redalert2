@@ -87,6 +87,7 @@ export class ScoreScreen extends MainMenuScreen {
                 label: this.strings.get("GUI:Continue"),
                 tooltip: this.strings.get("STT:MPScoreButtonContinue"),
                 isBottom: true,
+                isPrimary: true,
                 onClick: () => {
                     this.controller?.goToScreen(returnTo.screenType, returnTo.params);
                 },

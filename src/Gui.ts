@@ -49,6 +49,7 @@ import { Pointer } from './gui/Pointer.js';
 import { CanvasMetrics } from './gui/CanvasMetrics.js';
 import { getGraphicsHealth } from './engine/gfx/recovery/GraphicsHealth';
 import { GraphicsNotice } from './gui/recovery/GraphicsNotice';
+import { listenToParts } from './gui/shell/partSounds.js';
 import { createMobileTouchControls } from './gui/MobileTouchControls.js';
 import { ErrorHandler } from './ErrorHandler.js';
 import { ResourceLoader } from './engine/ResourceLoader.js';
@@ -102,6 +103,7 @@ export class Gui {
     private images: Map<string, ShpFile> = new Map();
     private palettes: Map<string, Palette> = new Map();
     private stopPackDownload?: () => void;
+    private stopPartSounds?: () => void;
     private animationId?: number;
     private lastTime: number = 0;
     constructor(appVersion: string, strings: Strings, config: Config, viewport: BoxedVar<ViewportRect>, rootEl: HTMLElement, cdnResourceLoader?: any, gameResConfig?: GameResConfig, runtimeVars?: any, generalOptions?: GeneralOptions, fullScreen?: FullScreen) {
@@ -373,12 +375,13 @@ export class Gui {
         (mainMenuRootScreen as any).replayManager = replayManager;
         this.rootController.addScreen(ScreenType.MainMenuRoot, mainMenuRootScreen);
         const route = startRoute ?? (this.onlineLobby?.isExpected ? new MainMenuRoute(MainMenuScreenType.Online, {}) : undefined);
-        this.rootController.goToScreen(ScreenType.MainMenuRoot, route && { route });
+        const opening = this.rootController.goToScreenBlocking(ScreenType.MainMenuRoot, route && { route });
         const arrival = this.addMatchScreens(replayManager);
         void arrival
             .catch((error) => console.error('[Gui] The code of a match is missing', error))
             .then(() => this.startPackDownload());
         this.rootController.expectScreens(arrival, () => this.waitForMatchCode(arrival));
+        await opening;
     }
     /** The big files of a match arrive while the player is in the menus. */
     private startPackDownload(): void {
@@ -504,6 +507,7 @@ export class Gui {
             this.music.stopPlaying();
             this.music.dispose();
         }
+        this.stopPartSounds?.();
         if (this.sound) {
             this.sound.dispose();
         }
@@ -564,6 +568,7 @@ export class Gui {
             else {
                 mixer = this.createDefaultMixer();
             }
+            mixer.setMuted(ChannelType.Master, this.localPrefs.getBool(StorageKey.Muted));
             this.mixer = mixer;
             this.audioSystem = new AudioSystem(mixer as any);
             const debugRoot = ((window as any).__ra2debug ??= {});
@@ -615,7 +620,9 @@ export class Gui {
                     this.sound.originals = new OriginalSounds(Engine.getSounds(), soundSpecs);
                 }
                 this.sound.initialize();
-                void this.untilAudible().then(() => this.loadUiSounds()).catch((error) => console.warn('[Gui] The sounds of the menus are not available', error));
+                this.stopPartSounds = listenToParts(document, this.sound);
+                // Small, and wanted for the very click that wakes the sound.
+                void this.loadUiSounds().catch((error) => console.warn('[Gui] The sounds of the menus are not available', error));
                 console.log('[Gui] Sound system initialized');
             }
             await this.initMusicSystem();

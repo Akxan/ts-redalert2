@@ -69,10 +69,10 @@ describe('score screen', () => {
         const { menu, controller, drawn, params } = setUp();
         await controller.goToScreenBlocking(MainMenuScreenType.Score, params);
         for (let i = 0; i < 3; i++) {
-            controller.rerenderCurrentScreen(true);
+            controller.rerenderCurrentScreen();
         }
         await settle(() => drawn.length === 4 && !menu.collapsed);
-        controller.rerenderCurrentScreen(true);
+        controller.rerenderCurrentScreen();
         await settle(() => drawn.length === 5 && !menu.collapsed);
         expect(menu.labels).toEqual(['GUI:Continue']);
         expect(menu.collapsed).toBe(false);

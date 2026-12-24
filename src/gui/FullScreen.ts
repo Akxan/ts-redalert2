@@ -8,6 +8,12 @@ export interface HotKey {
     metaKey: boolean;
     keyCode: number;
 }
+/** The browser keeps the lock as long as the screen is full. */
+interface KeyboardNavigator extends Navigator {
+    keyboard?: {
+        lock?(keys: readonly string[]): Promise<void>;
+    };
+}
 export class FullScreen {
     public static readonly hotKey: HotKey = {
         altKey: true,
@@ -72,13 +78,24 @@ export class FullScreen {
             await this.document.exitFullscreen();
         }
         else {
-            await this.document.documentElement.requestFullscreen();
-            try {
-                await (screen?.orientation as any)?.lock?.("landscape");
-            }
-            catch (error) {
-                console.warn("Orientation lock failed", error);
-            }
+            await this.enter();
+        }
+    }
+    /** Only works while the browser still remembers a click or a key of the player. */
+    public async enter(): Promise<void> {
+        await this.document.documentElement.requestFullscreen();
+        try {
+            // Esc goes one step back in the game and would also leave the full screen. Not every browser can keep it, then it does both.
+            await (navigator as KeyboardNavigator).keyboard?.lock?.(["Escape"]);
+        }
+        catch (error) {
+            console.warn("Keyboard lock failed", error);
+        }
+        try {
+            await (screen?.orientation as any)?.lock?.("landscape");
+        }
+        catch (error) {
+            console.warn("Orientation lock failed", error);
         }
     }
     public dispose(): void {

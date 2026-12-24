@@ -24,5 +24,6 @@ export enum MainMenuScreenType {
     OptionsStorage = 19,
     TestEntry = 20,
     LanSetup = 21,
-    Online = 22
+    Online = 22,
+    Start = 23
 }

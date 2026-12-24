@@ -1448,6 +1448,9 @@ export class GameScreen extends RootScreen {
         if (message?.match(/memory|allocation/i)) {
             errorMessage = this.strings.get('TS:GameInitOom');
         }
+        else if (error?.name === 'DownloadError') {
+            errorMessage = this.strings.get('TXT_DOWNLOAD_FAILED');
+        }
         this.handleError(error, errorMessage);
     }
     private handleGameLoadError(error: any, params: any, gameOpts: any): void {

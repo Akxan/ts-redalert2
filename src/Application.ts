@@ -44,6 +44,8 @@ const optionalDevModuleImporters = import.meta.glob<any>([
     './tools/TestToolSupport.ts',
 ]);
 
+/** As long as in shell.css. */
+const SPLASH_FADE_MS = 240;
 export type SplashScreenUpdateCallback = (props: ComponentProps<typeof SplashScreenComponent> | null) => void;
 class MockLocalPrefs extends LocalPrefs {
     constructor(storage: Storage) {
@@ -546,9 +548,25 @@ export class Application {
             await this.handleGameResLoadError(e as Error, this.strings, true);
             return;
         }
+        // Without it the window would be empty until the first page stands.
+        this.rootEl.dataset.splash = 'over';
+        this.splashScreenUpdateCallback?.({
+            width: this.viewport.value.width,
+            height: this.viewport.value.height,
+            parentElement: this.rootEl,
+            loadingText: this.strings.get("gui:loadingex")
+        });
         this.initRouting();
-        if (this.splashScreenUpdateCallback) {
-            this.splashScreenUpdateCallback(null);
+    }
+    /** The first page stands behind it: it fades. */
+    private endSplash(): void {
+        const { dataset } = this.rootEl!;
+        if (dataset.splash === 'over') {
+            dataset.splash = 'end';
+            setTimeout(() => {
+                delete dataset.splash;
+                this.splashScreenUpdateCallback?.(null);
+            }, SPLASH_FADE_MS);
         }
     }
     private loadGameResConfig(prefs: LocalPrefs): GameResConfig | undefined {
@@ -616,6 +634,7 @@ export class Application {
                 this.sentry?.captureException(error);
                 this.showStartError(error);
             }
+            this.endSplash();
             currentHandler = this;
         };
         /** Opens a test page. It is the current one from the start: whoever leaves while it loads closes it. */
@@ -624,6 +643,7 @@ export class Application {
                 throw new Error("Original game files must be provided.");
             }
             console.log(`[Application] Initializing ${name}`);
+            this.endSplash();
             const ownVisit = visit, tester = (await this.importOptionalDevModule(`./tools/${name}`))[name];
             if (ownVisit === visit) {
                 currentHandler = tester;

@@ -1,8 +1,10 @@
 import { RootScreen } from '../RootScreen';
-import { MainMenu } from './component/MainMenu';
+import { MenuShell } from '../../shell/MenuShell';
 import { MainMenuController } from './MainMenuController';
 import { MainMenuScreenType } from '../ScreenType';
 import { ScoreScreen } from './score/ScoreScreen';
+import { HomeNotes } from './main/HomeNotes';
+import { StartScreen } from './main/StartScreen';
 import { Strings } from '../../../data/Strings';
 import { ShpFile } from '../../../data/ShpFile';
 import { JsxRenderer } from '../../jsx/JsxRenderer';
@@ -34,15 +36,15 @@ export interface UiScene {
     add(object: any): void;
     remove(object: any): void;
 }
+/** The start page is only for the first time: neither after a match nor for somebody who came by a link to another page. */
+let hasStarted = false;
 export class MainMenuRootScreen extends RootScreen {
     private subScreens: Map<MainMenuScreenType, any>;
     private rules?: Rules;
     private uiScene: UiScene;
     private strings: Strings;
-    private images: LazyResourceCollection<ShpFile>;
     private jsxRenderer: JsxRenderer;
     private messageBoxApi: MessageBoxApi;
-    private videoSrc?: string | File;
     private sound?: any;
     private music?: any;
     private appVersion: string;
@@ -54,21 +56,21 @@ export class MainMenuRootScreen extends RootScreen {
     private rootController?: any;
     private config: Config;
     private onlineLobby?: OnlineLobby;
-    private mainMenu?: MainMenu;
+    private mainMenu?: MenuShell;
+    /** The menu that was left for a match, until the loading page lies over it. */
+    private leftMenu?: MenuShell;
     private mainMenuCtrl?: MainMenuController;
     private lanSetupScreen?: any;
     private onlineScreen?: any;
-    constructor(subScreens: Map<MainMenuScreenType, any>, uiScene: UiScene, strings: Strings, images: LazyResourceCollection<ShpFile>, jsxRenderer: JsxRenderer, messageBoxApi: MessageBoxApi, appVersion: string, config: Config, videoSrc?: string | File, sound?: any, music?: any, generalOptions?: any, localPrefs?: any, fullScreen?: any, mixer?: any, keyBinds?: any, rootController?: any, onlineLobby?: OnlineLobby) {
+    constructor(subScreens: Map<MainMenuScreenType, any>, uiScene: UiScene, strings: Strings, _images: LazyResourceCollection<ShpFile>, jsxRenderer: JsxRenderer, messageBoxApi: MessageBoxApi, appVersion: string, config: Config, _videoSrc?: string | File, sound?: any, music?: any, generalOptions?: any, localPrefs?: any, fullScreen?: any, mixer?: any, keyBinds?: any, rootController?: any, onlineLobby?: OnlineLobby) {
         super();
         this.subScreens = subScreens;
         this.uiScene = uiScene;
         this.strings = strings;
-        this.images = images;
         this.jsxRenderer = jsxRenderer;
         this.messageBoxApi = messageBoxApi;
         this.appVersion = appVersion;
         this.config = config;
-        this.videoSrc = videoSrc;
         this.sound = sound;
         this.music = music;
         this.generalOptions = generalOptions;
@@ -80,16 +82,13 @@ export class MainMenuRootScreen extends RootScreen {
         this.onlineLobby = onlineLobby;
     }
     createView(): void {
-        console.log('[MainMenuRootScreen] Creating view');
-        console.log('[MainMenuRootScreen] Using menuViewport:', this.uiScene.menuViewport);
-        console.log('[MainMenuRootScreen] Full viewport:', this.uiScene.viewport);
-        this.mainMenu = new MainMenu(this.uiScene.menuViewport, this.images, this.jsxRenderer, this.videoSrc, {
+        this.mainMenu = new MenuShell({
             strings: this.strings,
-            prefs: this.localPrefs,
-            graphics: this.generalOptions?.graphics,
-            audio: this.sound?.audioSystem,
+            fullScreen: this.fullScreen,
             sound: this.sound,
-        });
+            mixer: this.mixer,
+            prefs: this.localPrefs,
+        }, this.jsxRenderer);
     }
     createViewAndController(): MainMenuController {
         console.log('[MainMenuRootScreen] Creating view and controller');
@@ -108,22 +107,23 @@ export class MainMenuRootScreen extends RootScreen {
         });
         return this.mainMenuCtrl;
     }
+    /** Every page lays itself out anew in the window it finds. */
     onViewportChange(): void {
-        console.log('[MainMenuRootScreen] Viewport changed');
-        console.log('[MainMenuRootScreen] New menuViewport:', this.uiScene.menuViewport);
-        if (this.mainMenu) {
-            this.mainMenu.setViewport(this.uiScene.menuViewport);
-        }
-        if (this.mainMenuCtrl) {
-            this.mainMenuCtrl.rerenderCurrentScreen(true);
-        }
+        this.mainMenu?.setViewport(this.uiScene.menuViewport);
     }
     async onEnter(params?: any): Promise<void> {
         console.log('[MainMenuRootScreen] Entering main menu root screen');
         const controller = this.createViewAndController();
+        // So that the main menu knows all its entries when it opens.
+        void this.onlineLobby?.checkServer();
+        // First of all, so that there is something to see while the pages are made.
+        this.dropLeftMenu();
+        this.uiScene.add(this.mainMenu);
+        this.mainMenu!.open();
         if (!this.subScreens.has(MainMenuScreenType.Score)) {
             this.subScreens.set(MainMenuScreenType.Score, ScoreScreen as any);
         }
+        this.subScreens.set(MainMenuScreenType.Start, StartScreen);
         for (const [screenType, screenClass] of this.subScreens) {
             const screen: any = await this.createScreen(screenType, screenClass, controller);
             if (screen) {
@@ -133,15 +133,14 @@ export class MainMenuRootScreen extends RootScreen {
                 controller.addScreen(screenType, screen);
             }
         }
-        if (this.mainMenu) {
-            this.uiScene.add(this.mainMenu);
-        }
+        const first = hasStarted ? MainMenuScreenType.Home : MainMenuScreenType.Start;
+        hasStarted = true;
         setTimeout(() => {
             if (params?.route) {
                 controller.goToScreen(params.route.screenType, params.route.params);
             }
             else {
-                controller.goToScreen(MainMenuScreenType.Home);
+                controller.goToScreen(first);
             }
         }, 0);
     }
@@ -221,7 +220,18 @@ export class MainMenuRootScreen extends RootScreen {
             screen = this.onlineScreen = new screenClass(this.onlineLobby, this.strings, this.jsxRenderer, gameModes, this.messageBoxApi, createPregame);
         }
         else if (screenType === MainMenuScreenType.Home) {
-            screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, false, false, this.fullScreen, this.onlineLobby);
+            const notes = new HomeNotes({
+                strings: this.strings,
+                prefs: this.localPrefs,
+                maps: () => Engine.getMapList()?.getAll() ?? [],
+                replays: (this as any).replayManager,
+                effects: this.generalOptions?.graphics.effects,
+                mixer: this.mixer,
+            });
+            screen = new screenClass(this.strings, this.appVersion, notes, this.onlineLobby);
+        }
+        else if (screenType === MainMenuScreenType.Start) {
+            screen = new screenClass(this.strings, this.localPrefs, this.fullScreen, this.sound, this.sound?.audioSystem);
         }
         else {
             screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, false, false);
@@ -234,8 +244,8 @@ export class MainMenuRootScreen extends RootScreen {
     }
     async onLeave(): Promise<void> {
         console.log('[MainMenuRootScreen] Leaving main menu root screen');
+        await this.mainMenu?.depart();
         if (this.mainMenuCtrl) {
-            this.mainMenuCtrl.toggleMainVideo(false);
             await this.mainMenuCtrl.leaveCurrentScreen();
             this.mainMenuCtrl.destroy();
             this.mainMenuCtrl = undefined;
@@ -245,10 +255,15 @@ export class MainMenuRootScreen extends RootScreen {
             delete debugRoot.mainMenu;
             delete debugRoot.mainMenuController;
         }
-        if (this.mainMenu) {
-            this.uiScene.remove(this.mainMenu);
-            this.mainMenu.destroy();
-            this.mainMenu = undefined;
+        const menu = this.leftMenu = this.mainMenu;
+        this.mainMenu = undefined;
+        void menu?.untilCovered().then(() => menu === this.leftMenu && this.dropLeftMenu());
+    }
+    private dropLeftMenu(): void {
+        if (this.leftMenu) {
+            this.uiScene.remove(this.leftMenu);
+            this.leftMenu.destroy();
+            this.leftMenu = undefined;
         }
     }
     update(deltaTime: number): void {
@@ -262,6 +277,7 @@ export class MainMenuRootScreen extends RootScreen {
     destroy(): void {
         console.log('[MainMenuRootScreen] Destroying');
         this.lanSetupScreen?.dispose();
+        this.dropLeftMenu();
         if (this.mainMenuCtrl) {
             this.mainMenuCtrl.destroy();
         }

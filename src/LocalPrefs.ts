@@ -25,7 +25,11 @@ export enum StorageKey {
     LanRecentPlays = "_r_lanRecentPlays",
     UploadedBots = "_r_uploadedBots",
     /** The browser has shown the game before, so this machine can do it. */
-    HadPicture = "_r_hadPicture"
+    HadPicture = "_r_hadPicture",
+    /** The first click also fills the screen. */
+    StartFullScreen = "_r_startFullScreen",
+    /** The button for all sounds in the menus. */
+    Muted = "_r_muted"
 }
 export class LocalPrefs {
     protected storage: Storage;
