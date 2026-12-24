@@ -1,4 +1,5 @@
 import { PACE } from "@/engine/view3d/things/proportions";
+import { dust as air } from "../air/dust/Dust";
 import { Surface } from "../core/GroundModel";
 import type { VfxContext } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
@@ -266,6 +267,10 @@ export class BlastFx {
         const surface = ground.surfaceAt(x, z, y);
         const dust = this.matter.getDustRow(x, z, surface);
         const dry = this.matter.getDustShare(x, z, surface);
+        if (air.isShown && dry > 0.3) {
+            // There the front itself takes the dust of the ground along, see `DustLifter`.
+            return;
+        }
         if (share > 0.4) {
             // On wet ground it drives spray instead of dust.
             particles.spawn(types.ring, x, y + 2, z, 0, 0, 0, power > 1.8 ? 2 : 1,

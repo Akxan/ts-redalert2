@@ -54,6 +54,8 @@ export interface TerrainSurface {
     bloodAt(x: number, z: number): number;
     /** Bare earth that shells and tracks have dug up, 0 to 1. Nothing grows there. */
     soilAt(x: number, z: number): number;
+    /** Soot and ash of what has burnt there, 0 to 1. */
+    sootAt(x: number, z: number): number;
 }
 const UNTOUCHED: TerrainSurface = {
     dig: () => { },
@@ -70,6 +72,7 @@ const UNTOUCHED: TerrainSurface = {
     snowAt: () => 0,
     bloodAt: () => 0,
     soilAt: () => 0,
+    sootAt: () => 0,
 };
 /** Passes everything on to the terrain module, and to nobody while there is none. */
 export class Terrain implements TerrainSurface {
@@ -119,5 +122,8 @@ export class Terrain implements TerrainSurface {
     }
     soilAt(x: number, z: number): number {
         return this.surface.soilAt(x, z);
+    }
+    sootAt(x: number, z: number): number {
+        return this.surface.sootAt(x, z);
     }
 }

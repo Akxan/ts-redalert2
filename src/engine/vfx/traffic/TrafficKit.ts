@@ -96,10 +96,10 @@ export class TrafficKit {
         const airborne = { palettes: row("sand"), drag: 3.2, wind: 0.7, jitter: 50, priority: 0 as const };
         const dust = { ...airborne, life: [0.45, 0.85] as const, gravity: -14, coverage: [1, 1, 0.8, 0.45] };
         this.dust = {
-            [Puff.Small]: new ParticleType({ ...dust, sprite: sprites.whiff, life: [0.3, 0.5] }),
-            [Puff.Usual]: new ParticleType({ ...dust, sprite: sprites.dust }),
+            [Puff.Small]: new ParticleType({ ...dust, sprite: sprites.whiff, life: [0.3, 0.5], dust: { radius: 13, thickness: 0.5 } }),
+            [Puff.Usual]: new ParticleType({ ...dust, sprite: sprites.dust, dust: { radius: 24, thickness: 0.7 } }),
             [Puff.Big]: new ParticleType({
-                ...dust, sprite: sprites.dustCloud, life: [0.6, 1.1], gravity: -18, coverage: [1, 1, 0.85, 0.35],
+                ...dust, sprite: sprites.dustCloud, life: [0.6, 1.1], gravity: -18, coverage: [1, 1, 0.85, 0.35], dust: { radius: 36, thickness: 0.95 },
             }),
         };
         const thrown = { gravity: 1300, ground: GroundRule.Die, priority: 0 as const, nearer: 2 };

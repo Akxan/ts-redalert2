@@ -1,4 +1,5 @@
 import { HealthLevel } from "@/game/gameobject/unit/HealthLevel";
+import type { AirField } from "../../air/AirField";
 import { PIXEL_RISE } from "../../core/SpriteBatch";
 import type { Bases, Post } from "../base/Bases";
 import type { SmokeColumns } from "./SmokeColumns";
@@ -14,12 +15,15 @@ interface Smoke {
     /** Part of all columns that may be there before. */
     share: number;
 }
+/** World units of the fire below its roof, and how hot it is compared with a house in full flames. */
+const HEAT = 110;
+const POWER = 0.6;
 const LIGHT: Smoke = { size: 0.6, soot: 0.3, share: 0.4 };
 const HEAVY: Smoke = { size: 1.1, soot: 0.95, share: 0.8 };
 /** Smoke above buildings that still stand: thin and pale when they are damaged, thick and black when they are close to their end. */
 export class BurningHouses {
     private clock = 0;
-    constructor(private columns: SmokeColumns, private bases: Bases) { }
+    constructor(private columns: SmokeColumns, private bases: Bases, private air: AirField) { }
     update(dt: number): void {
         this.clock += dt;
         if (this.clock < LOOK_SECONDS) {
@@ -31,7 +35,9 @@ export class BurningHouses {
             const { size, soot, share } = post.building.healthTrait?.level === HealthLevel.Red ? HEAVY : LIGHT;
             const { tilesX, tilesY } = post.facade.site;
             const scale = Math.min(1.5, Math.max(0.7, Math.sqrt(tilesX * tilesY) / USUAL_SIDE));
-            this.columns.keep({ ...findRoof(post), size: size * scale, soot, seconds: SECONDS }, share);
+            const roof = findRoof(post);
+            this.columns.keep({ ...roof, size: size * scale, soot, seconds: SECONDS }, share);
+            this.air.heat(post, roof.x, roof.y, roof.z, HEAT * size * scale, POWER * size * size, SECONDS);
         }
     }
 }

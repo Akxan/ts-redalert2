@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CLASSIC_PITCH, PIXEL_IN_WORLD, PIXEL_RISE, type ViewRig } from "@/engine/view3d/camera/ViewRig";
+import type { LightState } from "@/engine/view3d/light/LightState";
 import { SUN_DIRECTION } from "@/engine/view3d/light/Sun";
 const PIXELS_PER_UNIT = 30 / 256;
 const UNITS_PER_TILE = 256;
@@ -22,6 +23,8 @@ export class ViewFrame {
     private version = -1;
     /** The solid things of the 3D view, as `ViewPipeline.surfaceUniforms`: `uDepth` and, in `uEye.w`, what a depth of 1 is. */
     surfaces?: Readonly<Record<string, THREE.IUniform>>;
+    /** The light on them, as `ViewPipeline.lightState`, for what is seen in front of them and has to look as if it were there. */
+    light?: Readonly<LightState>;
     /** For shaders, all share these. */
     readonly uniforms = {
         /** Pixels per tile: to the right along x and z, down along x and z. */

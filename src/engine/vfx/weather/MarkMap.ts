@@ -71,6 +71,16 @@ export class MarkMap {
             }
         });
     }
+    /** The same for air that runs over a place in one direction: below a rotor, behind a jet. @param wayX Where it blows, a direction of length 1 */
+    comb(x: number, z: number, radius: number, strength: number, wayX: number, wayZ: number): void {
+        const { data } = this;
+        this.forCells(x, z, radius, (at, near) => {
+            if (this.raise(at + Mark.Swept, Math.min(1, near * 1.6) * strength)) {
+                data[at + Mark.TurnX] = 128 + wayX * 127;
+                data[at + Mark.TurnZ] = 128 + wayZ * 127;
+            }
+        });
+    }
     /** True as long as there are marks of any kind. */
     get isUsed(): boolean {
         return this.used;

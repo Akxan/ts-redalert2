@@ -110,6 +110,13 @@ export class VfxSignals {
         this.jolt.clear();
     }
 }
+/** A tornado: everything within `radius` world units is drawn to it. `strength` 0 to 1. */
+export interface Whirl {
+    readonly x: number;
+    readonly z: number;
+    readonly radius: number;
+    readonly strength: number;
+}
 /** What the weather does to the ground right now. The weather module writes it, everyone may read it. */
 export interface WeatherState {
     kind: WeatherKind;
@@ -123,4 +130,19 @@ export interface WeatherState {
     wetness: number;
     /** 0 to 1, fallen snow. */
     snow: number;
+    /** 0 to 1, hail that falls right now. */
+    hail: number;
+    /** 0 to 1, ice on everything after freezing rain. */
+    ice: number;
+    /** 0 to 1, heat that lets the air above the ground waver. */
+    heat: number;
+    /** 0 to 1, how dry the ground has become. */
+    parched: number;
+    /** 0 to 1, how much of what lies loose the wind takes along. */
+    gale: number;
+    whirl?: Whirl;
+    /** 0 to 1, how far a gust has built up at a place. */
+    gustAt?: (x: number, z: number) => number;
+    /** Air that has run over dry ground leaves a swept place there, see `MarkMap.comb`. */
+    comb?: (x: number, z: number, radius: number, strength: number, wayX: number, wayZ: number) => void;
 }

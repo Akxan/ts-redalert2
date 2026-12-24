@@ -32,6 +32,9 @@ const RADII = [3.4, 5, 13] as const;
 const TURNS = 1.15;
 const COVER = 0.62;
 const LEAN_SECONDS = 0.5;
+/** World units up to which it is felt, and units per second in its wall: 12 m/s as in life. */
+const REACH = 230;
+const WHIRL = 620;
 interface Devil {
     x: number;
     y: number;
@@ -127,6 +130,7 @@ export class DustDevils {
         devil.x = x;
         devil.y = y;
         devil.z = z;
+        this.ctx.air.whirl(devil, x, y, z, REACH, WHIRL);
         devil.dust += DUST_PER_SECOND * seconds * (devil.age < devil.life - RISE_SECONDS ? 1 : 0);
         for (; devil.dust >= 1; devil.dust--) {
             const angle = random.next() * Math.PI * 2;

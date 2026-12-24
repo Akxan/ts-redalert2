@@ -1,3 +1,4 @@
+import { Grain } from "../../air/dust/DustClouds";
 import { BodyType, type BodyImpact, type BodyOptions } from "../../core/BodyPool";
 import { Surface } from "../../core/GroundModel";
 import { CloudKind, Shine } from "../../core/cloudShader";
@@ -106,7 +107,7 @@ export class DebrisTypes {
         });
         this.rollingDust = new ParticleType({
             sprite: kit.sprites.puff, palettes: [row("steam")], life: [0.7, 1.6], drag: 2.1, gravity: -9, wind: 0.75, jitter: 50,
-            coverage: [1, 0.95, 0.65, 0.25],
+            coverage: [1, 0.95, 0.65, 0.25], dust: { radius: 46, thickness: 1.7, grain: Grain.Rubble },
         });
         const fire = (this.fire = { type: this.fireTrail, perSecond: 26, seconds: 1.1 });
         const plate = { sprite: parts.plate, palette: palette.teamRow(BARE_METAL), material: "metal" as const };

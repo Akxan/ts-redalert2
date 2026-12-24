@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { GRAVITY as PULL, PACE } from "@/engine/view3d/things/proportions";
+import { airField, type Flow } from "../air/AirField";
 import type { DecalPool } from "./DecalPool";
 import { Surface, type GroundModel } from "./GroundModel";
 import { NEUTRAL_TINT, type LightGrid } from "./LightGrid";
 import type { ParticlePool, ParticleType } from "./ParticlePool";
+import { getFallSpeed } from "./pieces/fallSpeed";
 import { Footing } from "./pieces/Footing";
 import { UP, type LoosePiece, type PieceLook, type PieceModel } from "./pieces/LoosePiece";
 import type { PieceMaker } from "./pieces/PieceMaker";
@@ -204,6 +206,17 @@ const AIR_PUSH = 780;
 const HOP = [15, 90] as const;
 /** How often per second a gust gets hold of a thing that lies or slides. */
 const GRASPS = 5;
+/** Air slower than this moves nothing, in world units per second. */
+const FAINT = 60;
+/** Along the ground the air meets a thing from its low side: share of its push compared with one that tumbles through the air. */
+const LYING = 0.6;
+/** It takes more to get a thing going than to keep it sliding. */
+const STUCK = 1.2;
+/** From this share of its weight on the wind gets under a thing and turns it over. */
+const LIFTING = 0.8;
+/** Share of the wind that drives along what swims. */
+const DRIFT = 0.035;
+const flow: Flow = { x: 0, y: 0, z: 0 };
 /** Seconds after which the weather is added to the models, and the speed towards the ground at which they lose all that lay on them. */
 const WEATHER_SECONDS = 0.25;
 const SHAKEN = 280;
@@ -247,6 +260,10 @@ export class BodyPool {
     /** Their models in the 3D view, and how far the centre of each was above the ground when it touched it. */
     private pieces: (LoosePiece | undefined)[] = [];
     private lift: Float32Array;
+    /** World units per second at which each falls evenly, see `getFallSpeed`. */
+    private fall: Float32Array;
+    /** Somebody else has moved it with the air already in this frame. */
+    private carried: Uint8Array;
     /** Of the models. */
     private version = 0;
     private weathered = 0;
@@ -266,6 +283,8 @@ export class BodyPool {
         this.version = maker?.version ?? 0;
         this.footing = new Footing(ground, terrain);
         this.lift = new Float32Array(capacity);
+        this.fall = new Float32Array(capacity);
+        this.carried = new Uint8Array(capacity);
         this.x = new Float32Array(capacity);
         this.y = new Float32Array(capacity);
         this.z = new Float32Array(capacity);
@@ -341,6 +360,8 @@ export class BodyPool {
         this.lift[i] = 0;
         this.bucketsValid = false;
         this.pieces[i] = piece ?? this.maker?.make(type, this.variant[i], this.palette[i]);
+        this.fall[i] = getFallSpeed(type, this.pieces[i]);
+        this.carried[i] = 0;
         if (!piece) {
             this.pieces[i]?.toss(random, speed);
         }
@@ -393,6 +414,7 @@ export class BodyPool {
             this.changeView();
         }
         this.weather(dt);
+        this.drift(dt);
         for (let i = 0; i < this.count;) {
             const type = this.types[i];
             this.age[i] += dt;
@@ -422,6 +444,11 @@ export class BodyPool {
                     this.pieces[i]?.tumbler.fall(dt);
                     break;
             }
+            if (this.age[i] > MAX_AGE && this.age[i] < Infinity && type.staysAsDecal && (this.state[i] === State.Sliding || this.state[i] === State.Resting)) {
+                // A storm that lasts keeps things moving: they stay where they are then instead of vanishing.
+                this.settle(i);
+                continue;
+            }
             if (!alive || this.age[i] > MAX_AGE) {
                 this.remove(i);
                 continue;
@@ -440,7 +467,67 @@ export class BodyPool {
             this.collide();
         }
     }
-    /** The wind drags at everything: light things roll along, heavy ones stay where they are, and air that rises lifts some off the ground. */
+    /**
+     * All air that moves pushes at every piece, with the square of its speed compared to the one at which the piece falls: a sheet of metal flies off,
+     * a helmet rolls away in a storm, a limb slides below a rotor, a wheel stays where it is.
+     */
+    private drift(dt: number): void {
+        const { random, vx, vy, vz, carried } = this;
+        if (airField.isStill || dt <= 0) {
+            return;
+        }
+        for (let i = 0; i < this.count; i++) {
+            const state = this.state[i];
+            if (state === State.Sinking || carried[i]) {
+                carried[i] = 0;
+                continue;
+            }
+            const { x, y, z } = airField.at(this.x[i], this.y[i], this.z[i], flow), force = Math.sqrt(x * x + y * y + z * z);
+            if (force < FAINT) {
+                continue;
+            }
+            const type = this.types[i], fall = this.fall[i];
+            if (state === State.Swimming) {
+                const share = 1 - Math.exp(-dt);
+                vx[i] += (x * DRIFT - vx[i]) * share;
+                vz[i] += (z * DRIFT - vz[i]) * share;
+                continue;
+            }
+            if (state !== State.Flying) {
+                const push = LYING * (force / fall) ** 2;
+                if (state === State.Resting && push < STUCK * type.friction && y < fall) {
+                    continue;
+                }
+                if (y > fall || (push > LIFTING && random.chance(GRASPS * Math.min(3, push / LIFTING) * dt))) {
+                    vy[i] = random.range(...HOP);
+                    this.wake(i, force * 0.3);
+                }
+                else if (state === State.Resting) {
+                    this.change(i, State.Sliding);
+                }
+            }
+            const wayX = x - vx[i], wayY = y - vy[i], wayZ = z - vz[i], way = Math.sqrt(wayX * wayX + wayY * wayY + wayZ * wayZ);
+            // Still air does not slow pieces down here, so slow air must not do it either, however fast they are.
+            const own = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i] + vz[i] * vz[i]), part = own > force ? force / own : 1;
+            const share = (1 - Math.exp((-PULL * way * (this.state[i] === State.Flying ? 1 : LYING) * dt) / (fall * fall))) * part;
+            vx[i] += wayX * share;
+            vz[i] += wayZ * share;
+            if (this.state[i] === State.Flying) {
+                vy[i] += wayY * share;
+                if (type.drag) {
+                    // It slows down in still air as well, see `fly`: that is what it takes over from air that moves.
+                    const taken = 1 - Math.exp(-type.drag * dt);
+                    vx[i] += x * taken;
+                    vy[i] += y * taken;
+                    vz[i] += z * taken;
+                }
+            }
+        }
+    }
+    /**
+     * For air of a special kind, such as the tornado that keeps pieces on a circle: whatever is lifted more than `airField` would do it moves the way it says.
+     * Everything else is moved by the pool itself.
+     */
     blow(dt: number, airAt: (piece: Readonly<Blown>) => Readonly<Air>): void {
         const { random, blown } = this;
         for (let i = 0; i < this.count; i++) {
@@ -454,6 +541,10 @@ export class BodyPool {
             blown.speed = Math.hypot(this.vx[i], this.vz[i]);
             const hold = (blown.hold = AIR_HOLD / (0.25 + this.types[i].weight));
             const air = airAt(blown);
+            if (air.y <= Math.max(0, airField.at(this.x[i], this.y[i], this.z[i], flow).y) + 1) {
+                continue;
+            }
+            this.carried[i] = 1;
             if (state !== State.Flying) {
                 const push = Math.hypot(air.x, air.z);
                 const isLifted = air.y * hold > PULL;
@@ -1001,6 +1092,7 @@ export class BodyPool {
         for (let i = 0; i < this.count; i++) {
             this.pieces[i]?.remove();
             const piece = (this.pieces[i] = this.maker!.make(this.types[i], this.variant[i], this.palette[i]));
+            this.fall[i] = getFallSpeed(this.types[i], piece);
             this.lift[i] = piece ? piece.lay(this.random, this.turn[i], UP) : 0;
         }
     }
@@ -1048,6 +1140,8 @@ export class BodyPool {
         this.pieces[last] = undefined;
         if (i !== last) {
             this.lift[i] = this.lift[last];
+            this.fall[i] = this.fall[last];
+            this.carried[i] = this.carried[last];
             this.x[i] = this.x[last];
             this.y[i] = this.y[last];
             this.z[i] = this.z[last];
