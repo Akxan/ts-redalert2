@@ -58,7 +58,16 @@ export interface Tile extends TileData {
     id: string;
     occluded: boolean;
 }
+/** What has become of the ground in a match with breakable terrain. */
+export interface BrokenGround {
+    /** Whether nobody gets from a tile to one beside it, although their levels are alike. Only where ground has moved. */
+    isWallBetween(tile: Tile, neighbour: Tile): boolean;
+    /** A tile at the upper edge of a cliff that can give way. */
+    isEdge(tile: Tile): boolean;
+}
 export class TileCollection {
+    /** Only there in a match with breakable terrain. */
+    public brokenGround?: BrokenGround;
     private tileSets: TileSets;
     private generalRules: GeneralRules;
     private rSize: Size;
@@ -161,6 +170,9 @@ export class TileCollection {
     getTileRadarColor(tile: Tile): any {
         const tileImage = this.tileSets.getTileImage(tile.tileNum, tile.subTile, () => 0);
         return tileImage.radarLeft.clone().multiplyScalar(0.5);
+    }
+    getTileSets(): TileSets {
+        return this.tileSets;
     }
     getAll(): Tile[] {
         return [...this.tiles];

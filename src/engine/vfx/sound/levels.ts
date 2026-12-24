@@ -1,5 +1,6 @@
 import { ChannelType } from "@/engine/sound/ChannelType";
 import { LOOPS, SINGLES, type Take } from "./library";
+import { ROCK_SPECS } from "./rock/rockLevels";
 import type { Bus } from "./SoundDesk";
 export type LoopName = keyof typeof LOOPS;
 export type SingleName = keyof typeof SINGLES;
@@ -127,6 +128,7 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     frostCrack: sky(-35, 8),
     tinTick: small(-39, 1.5),
     hotDrop: small(-34, 0.25),
+    ...ROCK_SPECS,
 };
 export interface LoopSpec {
     bus: Bus;

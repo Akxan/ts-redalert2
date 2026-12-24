@@ -40,7 +40,7 @@ export class FigureField {
     private readonly centre = new THREE.Vector3();
     private nextId = 0;
     private usesCore = false;
-    constructor(private readonly library: ModelLibrary, private readonly palette: PaletteTexture, private readonly uniforms: ViewUniforms) {
+    constructor(private readonly library: ModelLibrary, private readonly palette: PaletteTexture, readonly uniforms: ViewUniforms) {
         this.group.matrixAutoUpdate = false;
     }
     get size(): number {

@@ -4,6 +4,7 @@ import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { BladesDef } from "@/engine/view3d/model/ModelPack";
 import type { Body } from "@/engine/view3d/things/Body";
 import type { Cover } from "@/engine/view3d/things/Cover";
+import type { SolidStage } from "@/engine/view3d/things/StoneField";
 /** The model that stands for a thing of the match in the 3D view. */
 export interface PlacedModel {
     /** Its origin in the world, and how much larger it is shown than the match counts it. */
@@ -31,6 +32,8 @@ export interface Whirl {
 export interface ModelSource {
     /** Only the big shapes of the models are drawn. */
     readonly isSimple: boolean;
+    /** Where an effect puts solid things that are no models. */
+    readonly stage: SolidStage;
     find(thing: object): Figure | undefined;
     make(name: string, color?: number): Figure | undefined;
     takeBody(thing: object): Body | undefined;
@@ -69,6 +72,10 @@ export class ModelPlaces {
     /** Whether only the big shapes of the models are drawn, as on weak devices. */
     get isSimple(): boolean {
         return !!this.current?.isSimple;
+    }
+    /** For solid things of an effect that are no models. Undefined in the classic view. */
+    get stage(): SolidStage | undefined {
+        return this.current?.stage;
     }
     /** Undefined for everything that is shown as a picture, and that is all in the classic view. */
     find(thing: object): Figure | undefined {

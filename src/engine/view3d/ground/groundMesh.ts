@@ -94,9 +94,9 @@ export function createWaterGeometry(ground: GroundModel, left: number, top: numb
     geometry.setIndex(indices);
     return geometry;
 }
-/** Upright sides where the ground breaks off: `position`, `aOut`. */
+/** Upright sides where the ground breaks off: `position`, `aOut`, and in `aCell` the cell above. */
 export function createWallGeometry(ground: GroundModel): THREE.BufferGeometry {
-    const positions: number[] = [], outs: number[] = [], indices: number[] = [];
+    const positions: number[] = [], outs: number[] = [], cells: number[] = [], indices: number[] = [];
     const heights = [0, 0, 0, 0], others = [0, 0, 0, 0];
     for (let index = 0; index < ground.width * ground.height; index++) {
         if (!ground.contains(index)) {
@@ -120,6 +120,7 @@ export function createWallGeometry(ground: GroundModel): THREE.BufferGeometry {
                 const [cx, cz] = CORNERS[corner];
                 positions.push((rx + cx) * TILE, heights[corner], (ry + cz) * TILE, (rx + cx) * TILE, low, (ry + cz) * TILE);
                 outs.push(dx, 0, dz, dx, 0, dz);
+                cells.push(rx, ry, rx, ry);
             }
             indices.push(first, first + 1, first + 3, first, first + 3, first + 2);
         }
@@ -127,6 +128,7 @@ export function createWallGeometry(ground: GroundModel): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('aOut', new THREE.Float32BufferAttribute(outs, 3));
+    geometry.setAttribute('aCell', new THREE.Float32BufferAttribute(cells, 2));
     geometry.setIndex(indices);
     return geometry;
 }

@@ -13,6 +13,7 @@ import { Listener } from "./Listener";
 import { Masking } from "./Masking";
 import { Nature } from "./Nature";
 import { RareWeather } from "./RareWeather";
+import { RockSound } from "./rock/RockSound";
 import { RollingSound } from "./RollingSound";
 import { downloadFrom, SoundBank } from "./SoundBank";
 import { SoundDesk, type AudioOutput } from "./SoundDesk";
@@ -70,6 +71,7 @@ export class VfxSoundModule implements VfxModule {
     private rolling!: RollingSound;
     private impacts!: Impacts;
     private blows!: Blows;
+    private rock!: RockSound;
     private trees!: Trees;
     private fires!: Fires;
     private nature!: Nature;
@@ -94,6 +96,7 @@ export class VfxSoundModule implements VfxModule {
         this.rolling = new RollingSound(tools);
         this.impacts = new Impacts(tools);
         this.blows = new Blows(tools);
+        this.rock = new RockSound(tools);
         this.fires = new Fires(tools);
         this.nature = new Nature(tools);
         this.onQualityChange(ctx.quality);
@@ -168,6 +171,7 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.reload, ({ x, y, z, heavy }) => this.impacts.reload(x, y, z, heavy));
         this.hear(signals.strike, (strike) => this.blows.strike(strike));
         this.hear(signals.creak, (creak) => this.blows.creak(creak));
+        this.hear(signals.rock, (note) => this.rock.note(note));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
         this.hear(signals.fire, ({ x, y, z, seconds, size }) => this.fires.burn(x, y, z, seconds, size));

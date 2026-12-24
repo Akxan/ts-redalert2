@@ -6,6 +6,7 @@ import type { Figure } from '../model/Figure';
 import type { LoadedModel } from '../model/ModelLibrary';
 import { AircraftSkin } from './AircraftSkin';
 import type { Body } from './Body';
+import { BoulderSkin } from './BoulderSkin';
 import { BuildingSkin } from './BuildingSkin';
 import { Cover } from './Cover';
 import { hash } from './hash';
@@ -15,6 +16,7 @@ import { Remains } from './Remains';
 import { OverlaySkin, TreeSkin, type PictureLayer } from './ScenerySkin';
 import { ShotSkin } from './ShotSkin';
 import type { Moment, Skin, Wardrobe } from './Skin';
+import type { SolidStage } from './StoneField';
 import { VehicleSkin } from './VehicleSkin';
 /** The layers of the map whose pictures give way to models. */
 export interface MapLayers {
@@ -68,6 +70,9 @@ export class SkinKeeper implements ModelSource {
     }
     get isSimple(): boolean {
         return this.wardrobe.figures.simple;
+    }
+    get stage(): SolidStage {
+        return this.wardrobe.figures;
     }
     find(thing: object): Figure | undefined {
         return this.skinsByThing.get(thing)?.model;
@@ -172,7 +177,7 @@ export class SkinKeeper implements ModelSource {
             return new TreeSkin(wardrobe, thing, drawn, layers.terrainLayer);
         }
         if (thing.isOverlay() && !thing.rules.isRubble && !thing.isBridgePlaceholder()) {
-            return new OverlaySkin(wardrobe, thing, drawn, layers.overlayLayer);
+            return new (thing.rules.isARock ? BoulderSkin : OverlaySkin)(wardrobe, thing, drawn, layers.overlayLayer);
         }
         if (thing.isProjectile()) {
             return new ShotSkin(wardrobe, thing, drawn);

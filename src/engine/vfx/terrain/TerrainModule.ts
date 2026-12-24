@@ -79,6 +79,7 @@ export class TerrainModule implements VfxModule {
         ctx.root.add(this.ground, this.canvas.cover);
         this.water = new LivingWater(ctx, this.ground);
         ctx.source.map.tileOccupation.onChange.subscribe(this.handleOccupation);
+        ctx.ground.onReshape.subscribe(this.handleReshape);
     }
     connect(world: VfxWorld): void {
         const { tileSets, isoPalette } = world.theater;
@@ -146,6 +147,7 @@ export class TerrainModule implements VfxModule {
     dispose(): void {
         const { ctx } = this;
         ctx.source.map.tileOccupation.onChange.unsubscribe(this.handleOccupation);
+        ctx.ground.onReshape.unsubscribe(this.handleReshape);
         ctx.terrain.install();
         ctx.ground.relief = ctx.ground.pool = undefined;
         snowCover.value = 0;
@@ -187,6 +189,7 @@ export class TerrainModule implements VfxModule {
             this.grid.wake();
         }
     }
+    private readonly handleReshape = (cells: readonly number[]): void => this.grid.reshape(cells);
     private handleOccupation = ({ type, tiles, object }: OccupationChange): void => {
         if (type === "added" && object.isBuilding()) {
             for (const { rx, ry } of tiles) {

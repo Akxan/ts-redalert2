@@ -9,6 +9,8 @@ const COLORS = 256;
 const STEPS_PER_SECOND = 24;
 const MAX_SHAKE = 11;
 const HUGE_BLAST = 8;
+/** Trembling ground is felt less far away than the pressure of an explosion, and never shakes more than this. */
+const TREMOR_REACH = 0.9, MOST_TREMOR = 0.42;
 interface Wave {
     x: number;
     y: number;
@@ -26,6 +28,9 @@ export class ScreenModule implements VfxModule {
     private waves: Wave[] = [];
     private trauma = 0;
     private shakeSeconds = 0;
+    /** What the ground does on its own, and for how long. */
+    private tremor = 0;
+    private tremorSeconds = 0;
     private flash = 0;
     private clock = 0;
     private gameColors: number[] = [];
@@ -36,6 +41,10 @@ export class ScreenModule implements VfxModule {
     init(ctx: VfxContext): void {
         this.ctx = ctx;
         ctx.signals.blast.on((blast) => this.react(blast));
+        ctx.signals.tremor.on(({ x, y, z, strength, seconds }) => {
+            this.tremorSeconds = Math.max(this.tremorSeconds, seconds);
+            this.tremor = Math.max(this.tremor, MOST_TREMOR * Math.min(1, strength) * Math.max(0, 1 - this.distanceTo(x, y, z) / TREMOR_REACH));
+        });
         ctx.source.settings.pixelFilter.onChange.subscribe(this.applyFilter);
         this.applyFilter();
     }
@@ -61,9 +70,7 @@ export class ScreenModule implements VfxModule {
     /** Shakes the picture and sends a shock wave, depending on size and distance from the view. */
     react({ x, y, z, power }: Blast): void {
         const { view } = this.ctx;
-        const dx = (view.toScreenX(x, z) - view.centerX) / Math.max(1, view.halfWidth);
-        const dy = (view.toScreenY(x, y, z) - view.centerY) / Math.max(1, view.halfHeight);
-        const distance = Math.hypot(dx, dy);
+        const distance = this.distanceTo(x, y, z);
         const nearness = Math.max(0, 1 - Math.max(0, distance - 0.6) / (0.8 + power * 0.15));
         if (!nearness) {
             return;
@@ -82,10 +89,17 @@ export class ScreenModule implements VfxModule {
             this.flash = Math.max(this.flash, 0.9 * nearness);
         }
     }
+    /** From the middle of the view, 1 = at its edge. */
+    private distanceTo(x: number, y: number, z: number): number {
+        const { view } = this.ctx;
+        return Math.hypot((view.toScreenX(x, z) - view.centerX) / Math.max(1, view.halfWidth), (view.toScreenY(x, y, z) - view.centerY) / Math.max(1, view.halfHeight));
+    }
     update({ dt }: VfxFrame): void {
         this.clock += dt;
         this.shakeSeconds = Math.max(0, this.shakeSeconds - dt);
         this.trauma = this.shakeSeconds ? this.trauma * Math.exp(-2.2 * dt) : 0;
+        this.tremorSeconds = Math.max(0, this.tremorSeconds - dt);
+        this.tremor = this.tremorSeconds ? this.tremor : this.tremor * Math.exp(-3.5 * dt);
         this.flash = this.flash < 0.05 ? 0 : this.flash * Math.exp(-2.6 * dt);
         for (const wave of this.waves) {
             wave.age += dt;
@@ -107,7 +121,7 @@ export class ScreenModule implements VfxModule {
         const { state } = this.pass;
         const { random, view, quality, source } = this.ctx;
         const enabled = quality.postProcess;
-        const shake = enabled && source.settings.screenShake.value ? MAX_SHAKE * this.trauma * this.trauma : 0;
+        const shake = enabled && source.settings.screenShake.value ? MAX_SHAKE * Math.max(this.trauma, this.tremor > 0.05 ? this.tremor : 0) ** 2 : 0;
         state.shakeX = Math.round(random.spread(shake));
         state.shakeY = Math.round(random.spread(shake * 0.8));
         state.flash = enabled ? Math.round(this.flash * 5) / 5 : 0;

@@ -59,6 +59,13 @@ export interface FarAction {
     /** 0 to 1. */
     strength: number;
 }
+/** Rock gives way. */
+export interface RockNote extends Place {
+    /** A hit chips something off, a fissure runs, a boulder splits, a wall falls, a block lands, small stones run after it, loose stones are crushed. */
+    kind: "hit" | "crack" | "split" | "fall" | "thud" | "trickle" | "crush";
+    /** 1 = a tank shell in a cliff, a section of three cells that falls, a block of a metre. */
+    size: number;
+}
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
     /** Not every vehicle that dies tells how, some just explode. */
@@ -90,6 +97,9 @@ export class VfxSignals {
     readonly roll = new Signal<Rolling>();
     /** Something happens to a unit on the screen that drives over rough ground. */
     readonly jolt = new Signal<Jolt>();
+    readonly rock = new Signal<RockNote>();
+    /** The ground trembles without any explosion. `strength` 1 = as next to a tank that blows up. */
+    readonly tremor = new Signal<{ x: number; y: number; z: number; strength: number; seconds: number }>();
     clear(): void {
         this.blast.clear();
         this.ruin.clear();
@@ -108,6 +118,8 @@ export class VfxSignals {
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();
+        this.rock.clear();
+        this.tremor.clear();
     }
 }
 /** What the weather does to the ground right now. The weather module writes it, everyone may read it. */
