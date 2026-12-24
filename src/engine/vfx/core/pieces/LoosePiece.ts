@@ -152,20 +152,32 @@ export class LoosePiece {
             const before = this.cover ?? this.worn;
             this.cover = models.expose(MOST_SNOW);
             before && this.cover?.take(before);
-            this.figure && this.cover?.apply(this.figure);
+            this.figure && this.dress(this.figure);
         }
         const { figure } = this;
         if (figure) {
             const { shape: { centre }, scale, turn } = tumbler;
-            figure.state = this.state;
-            figure.scale = scale;
-            figure.reach = this.isFine ? 0 : tumbler.radius;
             figure.turn.copy(turn);
             figure.place.set(x, y, z).sub(middle.copy(centre).multiplyScalar(scale).applyQuaternion(turn));
-            figure.rust = this.rust;
-            figure.soot = this.soot;
             figure.mud = this.mud;
         }
+    }
+    /** Moves what is shown already straight up, or down if it is less than 0. Costs next to nothing. */
+    raise(way: number): void {
+        this.place.y += way;
+        if (this.figure) {
+            this.figure.place.y += way;
+        }
+    }
+    /** What stays the same as long as there is a figure. */
+    private dress(figure: Figure): void {
+        const { tumbler } = this;
+        this.cover?.apply(figure);
+        figure.state = this.state;
+        figure.scale = tumbler.scale;
+        figure.reach = this.isFine ? 0 : tumbler.radius;
+        figure.rust = this.rust;
+        figure.soot = this.soot;
     }
     /** Bends down the grass on which it lies. Small things disappear between the blades. */
     press(x: number, z: number): void {

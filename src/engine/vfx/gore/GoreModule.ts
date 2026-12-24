@@ -31,7 +31,8 @@ import { Smears } from "./Smears";
 import { Stains } from "./Stains";
 import { Wounded } from "./Wounded";
 const MAX_WAITING = 64;
-const MAX_PER_FRAME = 8;
+/** Deaths that are prepared in a second. That is quicker than they fall where many die in one moment, so nobody waits for it. */
+const PREPARED = 240;
 /** Seconds between two sprays from the same soldier. */
 const HIT_PAUSE = 0.18;
 /** World units between the middle of a vehicle and its passengers. */
@@ -164,11 +165,17 @@ export class GoreModule implements VfxModule {
         this.hits.refill(dt);
         this.passengers.refill(dt);
         this.blasts.update(dt);
-        this.taken.splice(0).forEach((casualty) => this.dieInOwnWay(casualty));
-        for (let i = Math.min(this.waiting.length, MAX_PER_FRAME); i > 0; i--) {
-            this.die(this.waiting.shift()!);
+        const { taken, waiting } = this;
+        for (let room = Math.ceil(dt * PREPARED); room > 0 && taken.length + waiting.length; room--) {
+            if (taken.length && (room % 2 || !waiting.length)) {
+                this.dieInOwnWay(taken.shift()!);
+            }
+            else {
+                this.die(waiting.shift()!);
+            }
         }
-        this.waiting.forEach(({ doll }) => doll?.hold());
+        taken.forEach(({ doll }) => doll?.hold());
+        waiting.forEach(({ doll }) => doll?.hold());
         this.dying.update(dt);
         this.aftermath.update(dt);
         this.chutes.update(dt);

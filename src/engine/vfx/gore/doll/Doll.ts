@@ -32,6 +32,8 @@ export interface Surroundings {
     readonly ground: GroundModel;
     /** @param place Where it is about to fall */
     admit(place: Readonly<Point>): boolean;
+    /** Steps per second in which bodies fall right now, unknown = as fine as possible. */
+    readonly rate?: number;
 }
 interface Point {
     x: number;
@@ -112,6 +114,10 @@ const MOST_TIRED = 8;
 const MOST_TIMES = 5;
 /** World units per second with which a dead limb twitches. */
 const TWITCH = 85;
+/** Seconds between two looks at somebody who lies there, and nothing about him moves: snow falls slower than that. */
+const NAP = 0.24;
+/** World units by which nobody sees that he still goes up or down. */
+const UNSEEN = 0.02;
 /**
  * The figure of somebody who is dead or dies. There is one for each of them, from the last moment of his life to the one
  * in which the ground has taken him in. Others say what happens to him, the doll shows it.
@@ -124,6 +130,10 @@ export class Doll implements Solid {
     isHeld = true;
     /** He is not on his feet any more. */
     isDown = false;
+    /** Seconds since somebody held it last. */
+    idle = 0;
+    /** Seconds since he was looked at last, while he lies still. */
+    private slept = 0;
     /** Seconds since he is dead or dies. */
     private age = 0;
     private figure: Figure;
@@ -356,7 +366,27 @@ export class Doll implements Solid {
     }
     /** He lay on somebody who is not there any more, or not where he was. */
     get isUnsupported(): boolean {
-        return !this.ragdoll && this.props.some(({ solid, x, y, z }) => !solid.isSolid || Math.hypot(solid.x - x, solid.y - y, solid.z - z) > GIVING_WAY);
+        const { props } = this;
+        return props.length > 0 && !this.ragdoll && props.some(({ solid, x, y, z }) => !solid.isSolid || Math.hypot(solid.x - x, solid.y - y, solid.z - z) > GIVING_WAY);
+    }
+    /** He lies there, and nothing about him moves or burns. Weather and dirt go on, but slowly. */
+    get isAsleep(): boolean {
+        const { figure: { place }, depth } = this;
+        return this.isStill && !this.ragdoll && !this.isDrowning && (!this.isCharring || this.burntOut === 1) && Math.abs(this.depthGoal - depth) < UNSEEN &&
+            place.x === this.x && place.z === this.z && Math.abs(place.y - this.y + depth + this.sunk * this.grave) < UNSEEN;
+    }
+    /**
+     * Has to be asked in every frame before `update`.
+     * @returns Seconds for which he has to be moved on now, 0 = he sleeps, and it is made up for later
+     */
+    wake(dt: number): number {
+        if (!this.isAsleep) {
+            this.slept = 0;
+            return dt;
+        }
+        const passed = this.slept + dt;
+        this.slept = passed < NAP ? passed : 0;
+        return this.slept ? 0 : passed;
     }
     /** Others may lie on him. */
     get isSolid(): boolean {
@@ -372,7 +402,7 @@ export class Doll implements Solid {
     }
     /** Nobody goes through him, and he through nobody. */
     crowd(others: readonly Solid[]): void {
-        this.ragdoll?.crowd(this.pieces, others);
+        this.ragdoll?.crowd(others.length ? this.pieces : this.hull, others);
     }
     /** Falls once more, for nobody is below him now. */
     settle(): void {
@@ -638,6 +668,10 @@ export class Doll implements Solid {
     get isFlat(): boolean {
         return this.isPressed;
     }
+    /** The fire has got him, now or before. */
+    get isBurnt(): boolean {
+        return this.isCharring;
+    }
     /** @param share 0 = as it was .. 1 = nothing is above the ground */
     sink(share: number): void {
         if (!this.sunk && share > 0) {
@@ -765,7 +799,7 @@ export class Doll implements Solid {
     }
     /** His weight moves him. @returns False when he lies still */
     private fallOn(ragdoll: Ragdoll, dt: number): boolean {
-        const goesOn = ragdoll.update(dt), { middle, floor, isDown, isAfloat, isBroken } = ragdoll;
+        const goesOn = ragdoll.update(dt, this.world.rate), { middle, floor, isDown, isAfloat, isBroken } = ragdoll;
         if (isBroken) {
             this.isDown = true;
             return false;

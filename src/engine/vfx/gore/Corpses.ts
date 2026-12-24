@@ -231,6 +231,9 @@ export class Corpses {
                 corpse.isCovered = undefined;
             }
             corpse.age += corpse.isCovered ? 0 : dt;
+            if (this.sleeps(corpse, dt)) {
+                continue;
+            }
             if (corpse.left <= 0 || !this.move(corpse, dt) || (corpse.pose === Pose.Floating && !corpse.doll && this.launchBody(corpse))) {
                 this.remove(i);
                 continue;
@@ -296,6 +299,17 @@ export class Corpses {
         corpse.pose = pose;
         corpse.since = 0;
         this.dirty = true;
+    }
+    /** Lies where he is going to lie, and his figure shows all there is to know about him. Until he looks round the next time nothing happens. */
+    private sleeps(corpse: Corpse, dt: number): boolean {
+        const { doll } = corpse;
+        if (!doll || corpse.pose !== Pose.Lying || corpse.isLimp || corpse.left <= 0 || corpse.careIn <= dt || corpse.y !== corpse.bed || corpse.isCovered || corpse.isMelting ||
+            corpse.flat !== doll.isFlat || (corpse.burnt && !doll.isBurnt) || !doll.isAsleep) {
+            return false;
+        }
+        corpse.careIn -= dt;
+        doll.hold();
+        return true;
     }
     /** Returns false when it is gone. */
     private move(corpse: Corpse, dt: number): boolean {

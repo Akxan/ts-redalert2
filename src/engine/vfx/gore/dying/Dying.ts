@@ -33,7 +33,7 @@ const SOFT = 60;
 const SAME_BLAST = 0.5;
 /** Without blood a body lies there for a moment only. */
 const LYING_SECONDS = 1.6;
-/** So many begin to die in the same frame, the others a moment later. */
+/** So many begin to fall in the same moment, the others later. */
 const AT_ONCE = 4;
 const MOMENT = 0.03;
 const FADE_SECONDS = 0.5;
@@ -43,7 +43,7 @@ export class Dying {
     private victims: Victim[] = [];
     private layer: VictimLayer;
     private limit = LEAST;
-    /** Deaths since the last frame. */
+    /** Those who have begun to die and whose moment has not come yet: the next one waits for them. */
     private begun = 0;
     private memory: Memory = new Map();
     constructor(private ctx: VfxContext, private fx: DeathFx, private figures: FigureArt) {
@@ -90,7 +90,7 @@ export class Dying {
     update(dt: number): void {
         const { actors, fx, victims, ctx: { ground } } = this;
         const count = actors.length;
-        this.begun = 0;
+        this.begun = Math.max(0, this.begun - (AT_ONCE * dt) / MOMENT);
         for (let i = 0; i < count; i++) {
             const actor = actors[i];
             const { victim } = actor;

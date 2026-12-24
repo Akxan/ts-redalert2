@@ -244,8 +244,8 @@ export class SolidPieces implements PieceGroup {
         });
         this.mounds = this.mounds.filter(({ age, keep }) => age < keep + LEVEL_SECONDS);
         for (let i = this.pieces.length - 1; i >= 0; i--) {
-            const piece = this.pieces[i];
-            if (!this.advance(piece, dt)) {
+            const piece = this.pieces[i], passed = piece.wake(dt);
+            if (passed && !this.advance(piece, passed)) {
                 this.pieces.splice(i, 1);
                 this.discard(piece);
             }
@@ -325,7 +325,7 @@ export class SolidPieces implements PieceGroup {
         const { figures } = this;
         figures.begin();
         for (const piece of this.pieces) {
-            if (!piece.isSkinned) {
+            if (piece.isResting || !piece.isSkinned) {
                 continue;
             }
             const { body: { x, y, z, rotation }, wear, row, sunk, shiftX, shiftY, shade, height, rust, mud } = piece;
@@ -345,7 +345,7 @@ export class SolidPieces implements PieceGroup {
                     figures.whirl(solid as SkinnedSolid, place, blur);
                 }
                 else {
-                    figures.show(solid as SkinnedSolid, place);
+                    figures.show(solid as SkinnedSolid, place, piece);
                 }
             }
         }
@@ -409,6 +409,7 @@ export class SolidPieces implements PieceGroup {
     }
     private discard(piece: Piece): void {
         piece.isGone = true;
+        piece.isResting = false;
         const index = this.landed.indexOf(piece);
         if (index >= 0) {
             this.landed.splice(index, 1);
