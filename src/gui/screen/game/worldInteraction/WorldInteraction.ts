@@ -1,3 +1,5 @@
+import type { Invitation } from '@/engine/renderable/entity/pip/Invitation';
+import { findInvitation } from './findInvitation';
 import { rectContainsPoint } from '@/util/geometry';
 import { PointerType } from '@/engine/type/PointerType';
 import { ActionFilter } from './DefaultActionHandler';
@@ -45,6 +47,7 @@ export class WorldInteraction {
     /** The view has already gone where this press is. */
     private hasLooked = false;
     private lastSelectionHash?: number;
+    private invitingOverlay?: { setInvitation(invitation?: Invitation): void };
     private lastDefaultActionUpdate?: number;
     private lastFrameTime?: number;
     private lastMouseDownEvent?: any;
@@ -81,6 +84,7 @@ export class WorldInteraction {
         this.document.addEventListener('keydown', this.handleKeyDown);
         this.document.addEventListener('keyup', this.handleKeyUp);
         this.document.defaultView?.addEventListener('blur', this.releaseKeys);
+        this.document.defaultView?.addEventListener('mouseup', this.handleWindowMouseUp);
         if (this.document.defaultView) {
             this.viewTurnHandler.init(this.document.defaultView);
         }
@@ -102,6 +106,7 @@ export class WorldInteraction {
         this.document.removeEventListener('keydown', this.handleKeyDown);
         this.document.removeEventListener('keyup', this.handleKeyUp);
         this.document.defaultView?.removeEventListener('blur', this.releaseKeys);
+        this.document.defaultView?.removeEventListener('mouseup', this.handleWindowMouseUp);
         this.viewTurnHandler.dispose();
         this.zoomKeyPress = undefined;
         this.mapHoverHandler.onHoverChange.unsubscribe(this.handleMapHoverChange);
@@ -155,6 +160,7 @@ export class WorldInteraction {
             this.cancelKeyUp();
             this.keyboardHandler.releaseAll();
             this.pointer.setPointerType(PointerType.Default);
+            this.invite();
             this.chatTypingHandler?.endTyping?.();
         }
         this.battleControlApi?._setWorldInteraction(enabled ? this : undefined);
@@ -198,7 +204,7 @@ export class WorldInteraction {
         return true;
     }
     private get isDraggingView(): boolean {
-        return this.hasDragged && (this.maybePan || this.isMinimapPressed);
+        return this.viewTurnHandler.isTurning || (this.hasDragged && (this.maybePan || this.isMinimapPressed));
     }
     private hasOwnUnits(selection: any[]): boolean {
         return selection.some((unit) => unit.isUnit?.() && unit.owner === this.unitSelectionHandler.player);
@@ -216,6 +222,9 @@ export class WorldInteraction {
             return;
         }
         this.currentMode = mode;
+        if (mode) {
+            this.invite();
+        }
         this.clearModeOnSelectionChange = false;
         this.armOrder(undefined);
         this.unitSelectionHandler.cancelBoxSelect();
@@ -269,13 +278,25 @@ export class WorldInteraction {
         if (hover) {
             this.defaultActionHandler.update(hover, selection, this.isRightClickMove(), this.armedOrder?.keys ?? keyboardEvent, this.isMinimapHover);
             if (!scrolling) {
-                this.pointer.setPointerType(this.defaultActionHandler.getPointerType(this.isMinimapHover));
+                const pointerType = this.defaultActionHandler.getPointerType(this.isMinimapHover);
+                this.pointer.setPointerType(pointerType);
+                this.invite(this.isMinimapHover ? undefined : hover.entity, pointerType);
             }
         }
         else if (!scrolling) {
             this.pointer.setPointerType(this.isMinimapHover ? PointerType.Mini : PointerType.Default);
+            this.invite();
         }
         this.lastDefaultActionUpdate = this.lastFrameTime;
+    }
+    /** Marks what the selected units can go into, as long as the pointer rests on it. */
+    private invite(entity?: any, pointerType = PointerType.Default): void {
+        const overlay = entity?.pipOverlay;
+        if (overlay !== this.invitingOverlay) {
+            this.invitingOverlay?.setInvitation(undefined);
+            this.invitingOverlay = overlay;
+        }
+        overlay?.setInvitation(findInvitation(pointerType, this.defaultActionHandler.getOrderType(), entity.gameObject));
     }
     private readonly handleSelectionChange = (): void => {
         if (this.clearModeOnSelectionChange) {
@@ -296,7 +317,7 @@ export class WorldInteraction {
             event.preventDefault();
             this.zoomKeyPress ??= { time: event.timeStamp, isUsed: false };
         }
-        else if (this.keyboardHandler.isPaused || !this.viewTurnHandler.resetWith(event)) {
+        else {
             this.keyboardHandler.handleKeyDown(event);
         }
         this.arrowScrollHandler.handleKeyDown(event);
@@ -390,12 +411,16 @@ export class WorldInteraction {
         this.mousePressed = event.button;
         this.lastMouseDownEvent = event;
         this.hasDragged = false;
-        if ((event.button === 2 && this.isRightClickPanAllowed()) || event.button === 1) {
+        const mayTurn = event.button === 2 && !event.isTouch && this.viewTurnHandler.canTurn;
+        if (mayTurn) {
+            this.viewTurnHandler.begin(event.timeStamp);
+        }
+        else if ((event.button === 2 && this.isRightClickPanAllowed()) || event.button === 1) {
             this.maybePan = true;
             this.cameraPanHandler.start(event.pointer);
         }
         if (event.button === 2) {
-            if (!this.isRightClickPanAllowed() && !this.isRightClickMove() && !this.armedOrder) {
+            if (!mayTurn && !this.isRightClickPanAllowed() && !this.isRightClickMove() && !this.armedOrder) {
                 this.unitSelectionHandler.deselectAll();
             }
             this.chatTypingHandler?.endTyping?.();
@@ -426,9 +451,16 @@ export class WorldInteraction {
         }
         const isSlip = this.isClickRange(event.pointer, LARGEST_SLIP);
         const isShortPress = event.button === 2 && isSlip && event.timeStamp - this.lastMouseDownEvent.timeStamp < LONGEST_CLICK;
-        if (wasPanning && this.hasDragged && !isShortPress) {
+        const wasTurning = event.button === 2 && this.viewTurnHandler.finish();
+        if (wasTurning || (wasPanning && this.hasDragged && !isShortPress)) {
             this.mapHoverHandler.update(event.pointer, true);
             this.currentMode?.hover?.(this.getCurrentHover(), this.isMinimapHover);
+            return;
+        }
+        if (event.button === 1) {
+            if (!event.isTouch && this.isClickRange(event.pointer)) {
+                this.viewTurnHandler.reset();
+            }
             return;
         }
         if (this.currentMode) {
@@ -438,7 +470,7 @@ export class WorldInteraction {
                     this.endMode();
                 }
             }
-            else if (event.button === 2 && (isShortPress || this.isClickRange(event.pointer))) {
+            else if (event.button === 2 && (isShortPress || this.isClick(event))) {
                 this.setMode(undefined);
             }
             return;
@@ -449,7 +481,7 @@ export class WorldInteraction {
                 this.mapHoverHandler.update(this.clickOrigin, true);
                 this.executeArmedOrder(this.mapHoverHandler.getCurrentHover(), false, event.shiftKey);
             }
-            else if (event.button === 2 && (isShortPress || this.isClickRange(event.pointer))) {
+            else if (event.button === 2 && (isShortPress || this.isClick(event))) {
                 this.armOrder(undefined);
             }
             return;
@@ -470,7 +502,7 @@ export class WorldInteraction {
         }
         const rightClickMove = this.isRightClickMove();
         const executeDefaultClick = event.button === (rightClickMove ? 2 : 0);
-        const isClick = event.button === 0 ? isSlip : isShortPress || this.isClickRange(event.pointer);
+        const isClick = event.button === 0 ? isSlip : isShortPress || this.isClick(event);
         let isDoubleSameClick = false;
         const isTouchLongPress = isClick && event.isTouch && event.timeStamp - this.lastMouseDownEvent.timeStamp >= 500;
         if (isClick) {
@@ -508,6 +540,14 @@ export class WorldInteraction {
             if (this.lastDefaultModeClickDetails) {
                 this.lastDefaultModeClickDetails.selectionHash = this.unitSelectionHandler.getHash();
             }
+        }
+    };
+    /** A long turn can end outside of the battlefield, where the canvas does not hear of it. */
+    private readonly handleWindowMouseUp = ({ button }: MouseEvent): void => {
+        if (button === 2 && this.viewTurnHandler.isTurning) {
+            this.viewTurnHandler.release();
+            this.pointerEvents.intersectionsEnabled = true;
+            this.mousePressed = undefined;
         }
     };
     private readonly handleWheel = (event: any): void => {
@@ -585,6 +625,9 @@ export class WorldInteraction {
                 this.minimapHandler.follow(event.pointer);
                 controlLessons.learn(Lesson.Minimap);
             }
+            return;
+        }
+        if (this.viewTurnHandler.isHeld) {
             return;
         }
         const scrolling = this.mapScrollHandler.isScrolling();
@@ -679,6 +722,7 @@ export class WorldInteraction {
             return;
         }
         this.pointerEvents.intersectionsEnabled = true;
+        this.viewTurnHandler.release();
         this.mousePressed = undefined;
         this.isMinimapPressed = false;
         if (this.maybePan) {
@@ -703,6 +747,10 @@ export class WorldInteraction {
             metaKey: this.lastKeyboardEvent.metaKey,
         });
         this.handleKeyUp(synthetic);
+    }
+    /** A press of the right button that has not turned the view is a click, even if the hand slipped. */
+    private isClick({ button, isTouch, pointer }: any): boolean {
+        return this.isClickRange(pointer) || (button === 2 && !isTouch && this.viewTurnHandler.canTurn);
     }
     private isClickRange(pointer: {
         x: number;

@@ -1,6 +1,7 @@
 import { FullScreen } from "@/gui/FullScreen";
 import React, { useState } from "react";
 import { getHumanReadableKey } from "@/gui/screen/options/component/getHumanReadableKey";
+import { getKeyCode } from "@/util/keyboard";
 interface KeyEvent {
     shiftKey: boolean;
     ctrlKey: boolean;
@@ -52,7 +53,7 @@ export const PressKeyInput: React.FC<PressKeyInputProps> = ({ tooltip, onChange 
                     ctrlKey: e.ctrlKey,
                     altKey: e.altKey,
                     metaKey: e.metaKey,
-                    keyCode: isModifierKey(e as any) ? undefined : e.keyCode,
+                    keyCode: isModifierKey(e as any) ? undefined : getKeyCode(e),
                 });
             }
         }} onKeyUp={(e) => {

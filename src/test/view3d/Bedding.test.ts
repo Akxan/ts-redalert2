@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
+import type { TerrainSurface } from '@/engine/vfx/core/Terrain';
 import { Figure } from '@/engine/view3d/model/Figure';
 import { Bedding, wadeAt } from '@/engine/view3d/things/Bedding';
 import { OverlaySkin, TreeSkin } from '@/engine/view3d/things/ScenerySkin';
-import type { Wardrobe } from '@/engine/view3d/things/Skin';
+import { createWardrobe } from './skinFixture';
 
 const TILE = 256;
 const REACH = 90;
@@ -67,9 +68,9 @@ describe('somebody in a crater', () => {
 });
 
 describe('scenery in a crater', () => {
-    function show(ground: typeof FLAT, { isOre = false, isBridge = false } = {}) {
-        const figure = new Figure({ name: 'THING', def: {} } as any, 1, 0);
-        const wardrobe = { terrain: ground, has: () => true, make: () => figure } as unknown as Wardrobe;
+    function show(ground: Pick<TerrainSurface, 'reliefAt' | 'waterAt'>, { isOre = false, isBridge = false } = {}) {
+        const figure = new Figure({ name: 'THING', def: { bounds: [-60, 0, -60, 60, 80, 60] } } as any, 1, 0);
+        const wardrobe = createWardrobe({ has: () => true, get: () => figure.model }, { show: () => figure }, ground);
         const picture = { visible: true };
         const drawn = { getPosition: () => new THREE.Vector3(4 * TILE, 50, 6 * TILE), get3DObject: () => picture };
         const thing = {

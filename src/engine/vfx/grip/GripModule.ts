@@ -98,6 +98,9 @@ export class GripModule implements VfxModule {
         }
         mesh.end();
     }
+    rehearse(): void {
+        this.prepare();
+    }
     dispose(): void {
         this.clear();
     }

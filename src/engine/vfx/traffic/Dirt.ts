@@ -106,12 +106,13 @@ export class Dirt {
     }
     /** Dust and water from below, for the models of the 3D view: those lie on the whole of a unit, as what comes from above. */
     private splash(cover: WeatherCover, way: number): void {
-        const { mud, dust, puddle, water } = this.footing;
+        const { mud, dust, puddle, water, snow } = this.footing;
         if (water) {
             // The sea does more than that by itself.
             return;
         }
-        const wet = MOST_SPLASHES * (puddle ? 1 : mud) - cover.wet, dusty = MOST_DUST - cover.dust;
+        // What flies up from snow is powder, and that is not brown.
+        const wet = MOST_SPLASHES * (puddle ? 1 : mud) - cover.wet, dusty = snow ? 0 : MOST_DUST - cover.dust;
         cover.splash(wet > 0 ? wet * (1 - Math.exp(-way / SPLASHING_WAY)) : 0,
             dusty > 0 ? dusty * (1 - Math.exp((-way * dust * (1 - cover.wet)) / DUSTING_WAY)) : 0);
     }

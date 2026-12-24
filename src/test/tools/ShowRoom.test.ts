@@ -26,6 +26,9 @@ function load(id: string) {
     return { def, clip: (name: string) => def.clips?.[name] ?? (rig ? rig.clips[name] : undefined) };
 }
 
+/** A fresh copy of the sources has no models until `build.mjs` has written them. */
+const describePacks = describe.skipIf(!FINISHED.length);
+
 /** Only shows the same thing again, or is a part of the scenery that is of no interest by itself. */
 const NOT_ON_SHOW = [
     // Turned the other way, or one of many alike.
@@ -60,7 +63,7 @@ describe('names of the models', () => {
     });
 });
 
-describe('exhibits', () => {
+describePacks('exhibits', () => {
     test('everything the packs hold is on show', () => {
         const shown = new Set(exhibits.flatMap(({ pieces }) => pieces.map(({ id }) => id)));
         expect(ALL.filter((id) => !shown.has(id) && !NOT_ON_SHOW.some((pattern) => pattern.test(id)))).toEqual([]);
@@ -102,7 +105,7 @@ describe('exhibits', () => {
 });
 
 
-describe('what one can do with a model', () => {
+describePacks('what one can do with a model', () => {
     const clipsOf = (id: string) => listClips([load(id)]).flatMap(({ clips }) => clips);
 
     test('a tank drives, aims and fires, in every condition', () => {

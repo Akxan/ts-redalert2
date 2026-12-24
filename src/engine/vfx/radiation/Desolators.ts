@@ -14,6 +14,8 @@ const REACH = 2300;
 const SHOCK_REACH = 3000;
 /** The level of the land rises by this much when he does. */
 const RISE = 0.18;
+/** Seconds in which the light wells up after a shock: that is still the same poisoning. */
+const WELLS_UP = 1.2;
 /** World units around him that the shock burns. */
 const BURNT = 95;
 interface Carrier {
@@ -22,6 +24,8 @@ interface Carrier {
     /** 1 when it comes, and then it ebbs away. */
     swell: number;
     level: number;
+    /** Seconds until the land can be poisoned anew. */
+    rest: number;
 }
 const charges = new WeakMap<object, number>();
 /** How bright the tanks on the back of a unit of the match glow, 0 to 1. Nothing for everybody who has none. */
@@ -41,7 +45,7 @@ export class Desolators {
             this.look = 0;
             for (const unit of infantry) {
                 if (!carriers.has(unit) && carriesRadiation(unit)) {
-                    carriers.set(unit, { clock: random.range(0, 1), swell: 0, level: 1 });
+                    carriers.set(unit, { clock: random.range(0, 1), swell: 0, level: 1, rest: 0 });
                 }
             }
         }
@@ -54,14 +58,16 @@ export class Desolators {
             const isDeployed = unit.stance === StanceType.Deployed;
             carrier.clock -= dt;
             carrier.swell = Math.max(0, carrier.swell - dt / EBB);
+            carrier.rest -= dt;
             if (carrier.clock <= 0) {
                 carrier.clock = random.range(...(isDeployed ? FAST_PULSES : PULSES) as [number, number]);
                 carrier.swell = 1;
             }
             const { x, y, z } = unit.position.worldPosition, level = isDeployed ? landPoison.glowAt(x, z) : 1;
             if (isDeployed && this.isRevealed(x, z)) {
-                if (level > carrier.level + RISE) {
+                if (level > carrier.level + RISE && carrier.rest <= 0) {
                     carrier.swell = 1;
+                    carrier.rest = WELLS_UP;
                     this.shock(x, y, z);
                 }
                 else if (carrier.swell === 1) {
@@ -69,7 +75,7 @@ export class Desolators {
                 }
             }
             // What he had before he drove it in does not count.
-            carrier.level = isDeployed ? carrier.swell === 1 ? level : Math.min(carrier.level, level) : 0;
+            carrier.level = isDeployed ? carrier.swell === 1 || carrier.rest > 0 ? level : Math.min(carrier.level, level) : 0;
             charges.set(unit, (isDeployed ? 0.5 : 0.22) + (isDeployed ? 0.5 : 0.4) * carrier.swell ** 2);
         }
     }

@@ -85,7 +85,7 @@ number (radius 0.5: 7, 1.2: 10, 2.4: 14, 3.3: 17, 9: 27).
 | large structure | 3500 | 8000 - 14000 | 45000 |
 | person / animal | 700 | 1200 - 1600 | 3500 |
 
-`fine` exists only for the state `normal`; `damaged` and `wreck` stop at `detail`. Shadows use `core`: the outline must be complete there.
+`fine` exists for the state `normal` and for people who are dug in (`deployed`, budgets times 1.6); `damaged` and `wreck` stop at `detail`. Shadows use `core`: the outline must be complete there.
 
 Texels per unit (`STYLE` in lib/bake.mjs, `m.texels(factor, fn)` for single surfaces): vehicles, aircraft, people, turrets 5 in the state
 `normal` and 3 in the others; ships 3; structures 2.5 and 2, up to 3 m above the ground and at doors 4, roofs seen from far and hidden

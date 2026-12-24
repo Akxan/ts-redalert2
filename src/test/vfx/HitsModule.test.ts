@@ -191,6 +191,21 @@ describe('hits on buildings', () => {
         expect(thrown[0]).toBeGreaterThan(0);
         expect(thrown[1]).toBeGreaterThan(thrown[0] * 2);
     });
+
+    test('nobody has seen are more on a large building, soot lies under its holes', () => {
+        const art = { imageName: 'house', isVoxel: false, height: 3, foundation: { width: 4, height: 4 } };
+        const [house, yard] = [createHouse(7, 7), createHouse(12, 12, { art })];
+        const { run, getMarks } = createHitScene([house, yard], { tier: EffectsQuality.Ultra });
+        for (const building of [house, yard]) {
+            building.healthTrait!.health = 60;
+        }
+        run(0.1);
+        expect(getMarks(house).length).toBeWithin(1, 5);
+        expect(getMarks(yard).length).toBeWithin(9, 18);
+        const kinds = getMarks(yard).map(({ kind }) => kind);
+        expect(kinds).toContain(MarkKind.Hole);
+        expect(kinds.filter((kind, i) => kind === MarkKind.Hole && kinds[i - 1] !== MarkKind.Scorch)).toEqual([]);
+    });
 });
 
 describe('hits on soldiers', () => {

@@ -7,7 +7,7 @@ import { hash, noise3 } from './noise.mjs';
 import { indexOf } from './palette.mjs';
 import { findSides, isDrawn, levelsOf, nearestOf, normalOf, partsOf, soup, windUp } from './sides.mjs';
 
-// density = texels per unit; real = the same for models to the scale of life, in the state `normal` and in all others;
+// density = texels per unit; real = the same for models to the scale of life, whole and damaged;
 // reach = how far things shade each other (units), depth = tones a covered corner loses, zone = size of the areas that
 // weather sooner or later than others, fold = both sides wear alike.
 const STYLE = {
@@ -24,11 +24,13 @@ const STYLE = {
     projectile: { density: 3, real: [5, 3], reach: 3, depth: 2, zone: 5 },
     bridge: { density: 2, real: [2, 1.5], reach: 12, depth: 2.6, zone: 20 },
 };
+// Nobody looks at ruins and wrecks from so near that the finest things show. People have none: those who dig in are as good as before.
+const isWhole = (model, kind) => model.state === 'normal' || kind === 'person';
 // Texels per unit of a model, and how much of what its source asks for single surfaces is left in this state.
 function densityOf(model, kind, texels) {
     const { density, real } = STYLE[kind];
     if (!model.real) return { density: texels ?? density, share: 1 };
-    const share = model.state === 'normal' ? 1 : real[1] / real[0];
+    const share = isWhole(model, kind) ? 1 : real[1] / real[0];
     return { density: (texels ?? real[0]) * share, share };
 }
 export const KIND_NAMES = Object.keys(STYLE);
@@ -315,9 +317,8 @@ function turn(f) {
 }
 
 // Paints all faces of a finished Model. Returns the pictures and what the exporter put right.
-// Only the whole state is ever looked at from so near that the finest things show.
 export function bake(model, kind, { texels } = {}) {
-    if (model.state !== 'normal') {
+    if (!isWhole(model, kind)) {
         model.faces = model.faces.filter((f) => isDrawn(f, 1) || isDrawn(f, 0));
         for (const f of model.faces) if (isDrawn(f, 1)) f.until = 2;
     }

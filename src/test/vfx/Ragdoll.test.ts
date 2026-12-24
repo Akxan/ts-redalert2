@@ -7,7 +7,7 @@ import { Ragdoll } from '@/engine/vfx/gore/doll/Ragdoll';
 import { FRAME, getSkeleton } from '@/engine/vfx/gore/doll/Skeleton';
 import { setAxisAngle } from '@/engine/vfx/gore/doll/turns';
 import { findPersonScale, GRAVITY } from '@/engine/view3d/things/proportions';
-import { getModel } from './dollFixture';
+import { getModel, hasPeople } from './dollFixture';
 import { createMap } from './fixture';
 
 const MIDDLE = 1152;
@@ -53,7 +53,7 @@ const WORLDS = ['flat', 'slope', 'crater', 'crater wall', 'pool', 'step', 'wall'
 
 /** Somebody who stands there, and from now on nothing holds him. */
 function drop(world: string, model = 'GI', { angle = 0, lift = 0, missing = [] as string[] } = {}) {
-    const skeleton = getSkeleton(getModel(model)), ground = createWorld(world), scale = findPersonScale(model);
+    const skeleton = getSkeleton(getModel(model)), ground = createWorld(world), scale = findPersonScale(getModel(model));
     const at = { x: MIDDLE, y: ground.floorY(MIDDLE, MIDDLE, 0) + lift, z: MIDDLE };
     const bearing = skeleton.createBearing(), frames = skeleton.createFrames(), root = [0, 0, 0, 1], isMissing = new Uint8Array(skeleton.count);
     skeleton.read(skeleton.clip('Ready')!, 0, bearing);
@@ -94,7 +94,7 @@ const push = ({ doll, at }: Dropped, random: VfxRandom, strength: number) => {
     doll.steer(x * strength * 60, z * strength * 60);
 };
 
-describe('a body that nothing holds', () => {
+describe.skipIf(!hasPeople)('a body that nothing holds', () => {
     test('falls, stays in one piece, does not go into the ground and comes to rest everywhere', () => {
         for (const world of WORLDS) {
             for (const model of ['GI', 'DOG']) {
@@ -206,7 +206,7 @@ describe('a body that nothing holds', () => {
         expect(place).toBeGreaterThan(x + 150);
         const { middle } = doll, isBeside = Math.abs(middle.z - z) > 30, isAhead = middle.x > place + 40;
         expect(isBeside || isAhead).toBe(true);
-        const ways = [300, 2600].map((speed) => {
+        const ways = [0, 300, 2600].map((speed) => {
             const body = lie(), from = body.middle.x;
             for (let i = 0; i < 90; i++) {
                 body.blow(speed, 0, 0, 1 / 60);
@@ -214,8 +214,10 @@ describe('a body that nothing holds', () => {
             }
             return body.middle.x - from;
         });
-        expect(Math.abs(ways[0])).toBeLessThan(4);
-        expect(ways[1]).toBeGreaterThan(20);
+        // Whoever is woken settles a little, also without any wind.
+        expect(Math.abs(ways[0])).toBeLessThan(6);
+        expect(Math.abs(ways[1] - ways[0])).toBeLessThan(1);
+        expect(ways[2]).toBeGreaterThan(20);
     });
 
     test('what he has let go of is not moved along with him', () => {

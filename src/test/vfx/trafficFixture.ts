@@ -9,7 +9,7 @@ import type { TrafficKit } from '@/engine/vfx/traffic/TrafficKit';
 import { TrafficModule } from '@/engine/vfx/traffic/TrafficModule';
 import type { TrafficUnit } from '@/engine/vfx/traffic/TrafficUnit';
 import { Drive, type UnitProfile } from '@/engine/vfx/traffic/UnitProfile';
-import { createLighting, createMap, createScene, type TileSpec } from './fixture';
+import { createLighting, createMap, createScene, createSurface, type TileSpec } from './fixture';
 
 /** Direction in which x grows. */
 export const EAST = 270;
@@ -19,6 +19,12 @@ export interface Press {
     z: number;
     halfWidth: number;
     strength: number;
+}
+/** Weight on an edge, or water that is pushed aside. */
+export interface Push {
+    x: number;
+    z: number;
+    force: number;
 }
 export function createProfile(drive: Drive, changes: Partial<UnitProfile> = {}): UnitProfile {
     return { drive, front: 100, rear: 100, side: 60, top: 80, middle: 40, heft: 1, ...changes };
@@ -45,13 +51,17 @@ export function createTraffic(size = 24, spec?: (rx: number, ry: number) => Tile
     const { ctx } = system;
     Object.assign(ctx.random, { state: 1234 });
     const presses: Press[] = [];
+    const burdens: Push[] = [];
+    const waves: Push[] = [];
     const none: Field = () => 0;
     const ground = { water: none, ice: none, snow: none, mud: none, blood: none, relief: none };
-    ctx.terrain.install({
-        dig: () => { }, scorch: () => { }, spill: () => { }, wipeBlood: () => { }, reliefAt: (x, z) => ground.relief(x, z),
+    ctx.terrain.install(createSurface({
+        reliefAt: (x, z) => ground.relief(x, z),
         waterAt: (x, z) => ground.water(x, z), iceAt: (x, z) => ground.ice(x, z), mudAt: (x, z) => ground.mud(x, z), snowAt: (x, z) => ground.snow(x, z), bloodAt: (x, z) => ground.blood(x, z),
         press: (x, z, _dirX, _dirZ, _halfLength, halfWidth, strength) => void presses.push({ x, z, halfWidth, strength }),
-    });
+        burden: (x, z, _radius, force) => void burdens.push({ x, z, force }),
+        wade: (x, z, _radius, force) => void waves.push({ x, z, force }),
+    }));
     const traffic = new TrafficModule();
     system.add(traffic);
     const spawned: ParticleType[] = [];
@@ -63,7 +73,7 @@ export function createTraffic(size = 24, spec?: (rx: number, ry: number) => Tile
     let time = 0;
     system.update(time);
     return {
-        ...world, system, ctx, traffic, events, objects, settings, speed, ground, presses, spawned,
+        ...world, system, ctx, traffic, events, objects, settings, speed, ground, presses, burdens, waves, spawned,
         kit: (traffic as unknown as { kit: TrafficKit }).kit,
         /** The picture of an object is its `drawn`. @param shroud What the player sees of the map */
         connect: (shroud = ShroudType.Explored) => system.connect({

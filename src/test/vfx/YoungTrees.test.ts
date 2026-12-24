@@ -13,12 +13,12 @@ const PLACE = { x: 8.5 * 256, z: 8.5 * 256 };
 
 function createForest() {
     const world = createMap(16), ground = new GroundModel(world.map, TheaterType.Temperate);
-    const shown = new Set<any>(), state = { turf: 1, version: 1 };
+    const shown = new Set<any>(), state = { turf: 1, water: 0, version: 1 };
     let blast = (_: unknown) => { }, destroy = (_: unknown) => { };
     const zeros = new GroundZeros();
     const ctx = {
         ground, zeros, random: new VfxRandom(5), source: { map: world.map }, weather: { snow: 0 }, view: { contains: () => true },
-        terrain: { turfAt: () => state.turf }, signals: { blast: { on: (listener: typeof blast) => (blast = listener) } },
+        terrain: { turfAt: () => state.turf, waterAt: () => state.water }, signals: { blast: { on: (listener: typeof blast) => (blast = listener) } },
         models: {
             get version() { return state.version; },
             make: (name: string) => {
@@ -74,6 +74,17 @@ describe('young trees', () => {
         run(SAPLING_REST * 2);
         expect(shown.size).toBe(0);
         state.turf = 1;
+        run(20);
+        expect(shown.size).toBe(1);
+    });
+
+    test('do not come up in the pond of a crater', () => {
+        const { shown, state, run, fell } = createForest();
+        state.water = 12;
+        fell();
+        run(SAPLING_REST * 2);
+        expect(shown.size).toBe(0);
+        state.water = 1;
         run(20);
         expect(shown.size).toBe(1);
     });

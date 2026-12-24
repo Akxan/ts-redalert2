@@ -90,10 +90,10 @@ export function measureShape(model: LoadedModel, scale = 1): Shape {
 /** Corners of the triangle at hand and its direction. */
 const corners = new Float32Array(9);
 const facing = new Float32Array(3);
-function forEachTriangle({ source: { attributes, index, picture } }: LoadedModel, scale: number, rest: Float32Array, [first, count]: Range,
+function forEachTriangle({ source: { attributes, index, findColor } }: LoadedModel, scale: number, rest: Float32Array, [first, count]: Range,
     visit: (part: number, a: number, b: number, c: number, area: number, paint: number, v0: number, v1: number, v2: number) => void, isWanted?: readonly boolean[]): void {
     const position = attributes.position.array, parts = attributes.aPart.array, texel = attributes.aTexel.array, indices = index.array;
-    const { data, width } = picture.image as { data: Uint8Array; width: number }, step = POSITION_STEP * scale;
+    const step = POSITION_STEP * scale;
     for (let i = first; i < first + count; i += 3) {
         const part = parts[indices[i] * 4];
         if (isWanted && !isWanted[part]) {
@@ -116,7 +116,7 @@ function forEachTriangle({ source: { attributes, index, picture } }: LoadedModel
         facing[2] = nz / twice;
         const v0 = indices[i] * 2, v1 = indices[i + 1] * 2, v2 = indices[i + 2] * 2;
         const u = (texel[v0] + texel[v1] + texel[v2]) / 3 | 0, v = (texel[v0 + 1] + texel[v1 + 1] + texel[v2 + 1]) / 3 | 0;
-        visit(part, 0, 3, 6, twice / 2, data[(v * width + u) * 2], v0, v1, v2);
+        visit(part, 0, 3, 6, twice / 2, findColor?.(u, v) ?? 0, v0, v1, v2);
     }
 }
 /** How many triangles `sampleSurface` has to look at. */
@@ -129,7 +129,7 @@ export function countTriangles(model: LoadedModel): number {
  * @returns How many points there were
  */
 export function sampleSurface(model: LoadedModel, { scale, rest }: Shape, isWanted: readonly boolean[], first: number, count: number, visit: Visit): number {
-    const { source: { attributes, picture } } = model, texel = attributes.aTexel.array, { data, width } = picture.image as { data: Uint8Array; width: number };
+    const { source: { attributes, findColor } } = model, texel = attributes.aTexel.array;
     const start = findRange(model.def, '', 'core')[0] + first * 3;
     let points = 0;
     forEachTriangle(model, scale, rest, [start, count * 3], (part, _a, _b, _c, _area, _paint, v0, v1, v2) => {
@@ -145,7 +145,7 @@ export function sampleSurface(model: LoadedModel, { scale, rest }: Shape, isWant
                     break;
                 }
                 const u = texel[v0] + (texel[v1] - texel[v0]) * s + (texel[v2] - texel[v0]) * t, v = texel[v0 + 1] + (texel[v1 + 1] - texel[v0 + 1]) * s + (texel[v2 + 1] - texel[v0 + 1]) * t;
-                visit(part, x + ax * s + bx * t, y + ay * s + by * t, z + az * s + bz * t, nx, ny, nz, data[((v | 0) * width + (u | 0)) * 2]);
+                visit(part, x + ax * s + bx * t, y + ay * s + by * t, z + az * s + bz * t, nx, ny, nz, findColor?.(u, v) ?? 0);
                 points++;
             }
         }

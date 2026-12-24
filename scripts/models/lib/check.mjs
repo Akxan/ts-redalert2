@@ -25,11 +25,23 @@ function decode(p, index) {
         surface: (v) => data.getUint8(v + 7) >> 3,
     };
 }
-// Every triangle of a range with its corners in world units, everything at rest.
+// Where every part stands: { at, turn }. At rest, but a state of a rig in the first pose of the clip that has its name (deployed → Deployed).
+const turnedBy = ([x, y, z, w], [a, b, c]) => { const u = 2 * (y * c - z * b), v = 2 * (z * a - x * c), t = 2 * (x * b - y * a); return [a + w * u + y * t - z * v, b + w * v + z * u - x * t, c + w * t + x * v - y * u]; };
+const after = ([a, b, c, d], [x, y, z, w]) => [d * x + a * w + b * z - c * y, d * y - a * z + b * w + c * x, d * z + a * y - b * x + c * w, d * w - a * x - b * y - c * z];
+const placed = ({ at, turn }, v) => (turn ? turnedBy(turn, v) : v).map((c, a) => c + at[a]);
+function standOf({ parts, rig }, rigs, state) {
+    const frame = state === 'normal' ? null : rigs?.[rig]?.clips[state[0].toUpperCase() + state.slice(1)]?.frames[0], out = [];
+    parts.forEach(({ parent, pivot }, i) => {
+        const own = frame?.slice(3 + i * 4, 7 + i * 4), base = out[parent];
+        out.push(base ? { at: placed(base, pivot), turn: own && after(base.turn, own) } : { at: pivot.map((v, a) => v + (frame?.[a] ?? 0)), turn: own });
+    });
+    return out;
+}
+// Every triangle of a range with its corners in world units.
 function trianglesOf(read, [first, count], origins, lines) {
     return Array.from({ length: count / 3 }, (_, t) => {
         const corners = [0, 1, 2].map((k) => read.corner(first + t * 3 + k)), part = read.part(corners[0]);
-        return { part, line: lines?.[first / 3 + t], kind: read.kind(corners[0]), surface: read.surface(corners[0]), normals: corners.map(read.normal), texels: corners.map(read.texel), points: corners.map((v) => read.position(v).map((c, a) => c + origins[part][a])) };
+        return { part, line: lines?.[first / 3 + t], kind: read.kind(corners[0]), surface: read.surface(corners[0]), normals: corners.map((v) => (origins[part].turn ? turnedBy(origins[part].turn, read.normal(v)) : read.normal(v))), texels: corners.map(read.texel), points: corners.map((v) => placed(origins[part], read.position(v))) };
     });
 }
 const facing = ([a, b, c]) => {
@@ -102,7 +114,7 @@ function budgetFaults(name, def, state, { core, detail, fine }) {
         if (state === 'normal' && count(core) > small) faults.push(`${count(core)} triangles without the small things, allowed are ${small}: put more into m.detail()`);
         return faults;
     }
-    const [small, least, most, near] = budgetOf(name, def);
+    const [small, least, most, near] = budgetOf(name, def, state);
     if (count(core) > small) faults.push(`core: ${count(core)} triangles, allowed are ${small}: put more into m.detail()`);
     if (count(detail) > most || (state === 'normal' && count(detail) < least)) faults.push(`detail: ${count(detail)} triangles, expected are ${least} to ${most}${count(detail) > most ? ': put more into m.fine()' : ''}`);
     if (count(fine) > near) faults.push(`fine: ${count(fine)} triangles, allowed are ${near}`);
@@ -113,20 +125,30 @@ function budgetFaults(name, def, state, { core, detail, fine }) {
 function meshOf(read, [first, count], origins, lines) {
     const pos = new Float64Array(count * 3), part = new Uint8Array(count / 3);
     for (let t = 0; t < count / 3; t++) for (let k = 0; k < 3; k++) {
-        const v = read.corner(first + t * 3 + k), [x, y, z] = read.position(v), p = read.part(v), o = origins[p];
+        const v = read.corner(first + t * 3 + k), p = read.part(v), [x, y, z] = placed(origins[p], read.position(v));
         part[t] = p;
-        pos[t * 9 + k * 3] = (x + o[0]) / UNIT;
-        pos[t * 9 + k * 3 + 1] = (z + o[2]) / UNIT;
-        pos[t * 9 + k * 3 + 2] = (y + o[1]) / UNIT;
+        pos[t * 9 + k * 3] = x / UNIT;
+        pos[t * 9 + k * 3 + 1] = z / UNIT;
+        pos[t * 9 + k * 3 + 2] = y / UNIT;
     }
     return { pos, part, line: (t) => lines?.[first / 3 + t] };
 }
+// The geometry with the faces nobody sees is known at rest only.
+function posed(whole, origins, rest) {
+    if (!whole || !origins[0].turn) return whole;
+    const pos = Float64Array.from(whole.pos);
+    for (let i = 0; i < pos.length; i += 3) {
+        const part = whole.part[Math.floor(i / 9)], [x, y, z] = placed(origins[part], [pos[i], pos[i + 2], pos[i + 1]].map((v, a) => v * UNIT - rest[part].at[a]));
+        pos.set([x / UNIT, z / UNIT, y / UNIT], i);
+    }
+    return { ...whole, pos };
+}
 function shapeOf(name, def, state, levels, read, origins, lines, whole) {
-    const units = ([x, y, z]) => [x / UNIT, z / UNIT, y / UNIT], at = (part, place) => units(place.map((v, a) => v + origins[part][a])), meshes = Object.fromEntries(Object.entries(levels).map(([level, range]) => [level, meshOf(read, range, origins, lines)]));
+    const units = ([x, y, z]) => [x / UNIT, z / UNIT, y / UNIT], at = (part, place) => units(placed(origins[part], place)), meshes = Object.fromEntries(Object.entries(levels).map(([level, range]) => [level, meshOf(read, range, origins, lines)]));
     if (meshes.core && levels.core.join() === levels.detail.join()) meshes.core = meshes.detail;
     return {
         name, kind: def.kind, state, foundation: def.foundation, levels: meshes, whole: whole && { ...whole, line: (t) => whole.lines[t] }, anims: Object.values(def.anims ?? {}),
-        parts: def.parts.map((p, i) => ({ name: p.name, parent: p.parent, at: units(origins[i]), open: p.open && (p.open.way ? { way: units(p.open.way) } : { axis: axisToWorld(p.open.axis), angle: p.open.angle }) })),
+        parts: def.parts.map((p, i) => ({ name: p.name, parent: p.parent, at: units(origins[i].at), open: p.open && (p.open.way ? { way: units(p.open.way) } : { axis: axisToWorld(p.open.axis), angle: p.open.angle }) })),
         points: Object.fromEntries(Object.entries(def.points ?? {}).map(([id, { part, parts, at: list }]) => [id, list.map((p, i) => ({ part: parts?.[i] ?? part, at: at(parts?.[i] ?? part, p) }))])),
     };
 }
@@ -141,8 +163,7 @@ const grow = (box, points) => { for (const q of points) for (let a = 0; a < 3; a
 const lineOf = (t) => (t.line ? ` (${t.line})` : '');
 
 function checkState(p, index, name, def, state, read, { lines, wholes } = {}) {
-    const origins = [], parts = def.parts, levels = levelsIn(def, state), faults = budgetFaults(name, def, state, levels), hints = [], title = state === 'normal' ? name : `${name} ${state}`;
-    parts.forEach((part) => origins.push(part.pivot.map((v, a) => v + (part.parent < 0 ? 0 : origins[part.parent][a]))));
+    const origins = standOf(def, index.rigs, state), parts = def.parts, levels = levelsIn(def, state), faults = budgetFaults(name, def, state, levels), hints = [], title = state === 'normal' ? name : `${name} ${state}`;
     const all = trianglesOf(read, levels.fine ?? levels.detail, origins, lines), late = new Set(Object.values(def.anims ?? {}).filter((a) => a.kind === 'frames' || a.kind === 'tread').flatMap((a) => a.parts.slice(1)));
     const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity], used = new Uint8Array(index.atlas[0] * index.atlas[1]), steps = new Float64Array(16);
     let texels = 0;
@@ -182,7 +203,7 @@ function checkState(p, index, name, def, state, read, { lines, wholes } = {}) {
     if (out) faults.push(`stands out of its ground of ${def.foundation.join(' x ')} cells at ${place(out.points.find(([x, , z]) => x < -rim || z < -rim || x > w + rim || z > h + rim))}${lineOf(out)}`);
     let size;
     if (def.real) {
-        const found = inspect(shapeOf(name, def, state, levels, read, origins, lines, wholes?.[name]?.[state]));
+        const found = inspect(shapeOf(name, def, state, levels, read, origins, lines, posed(wholes?.[name]?.[state], origins, standOf(def, null, 'normal'))));
         size = found.size;
         faults.push(...found.faults);
         hints.push(...found.hints);

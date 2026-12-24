@@ -15,6 +15,8 @@ const LEAVES = 6.5;
 const HALF_HEIGHT = 360;
 const TURN = 0.2;
 const MOST_STRIKES = 40;
+/** Seconds in which it comes into sight when the land below it does. */
+const APPEARS = 1;
 /** Seconds between two flashes that stay in the clouds. */
 const FLICKER = [0.18, 0.75] as const;
 interface Flicker {
@@ -41,6 +43,8 @@ export class Tempest {
     private age = 0;
     private turn: number;
     private isLeaving = false;
+    /** 0..1, how much of it one may see. Below 0 = nobody has looked yet. */
+    private shown = -1;
     /** 0..1, how much of the clouds is there, and how bright the bolts are right now. */
     strength = 0;
     light = 0;
@@ -63,18 +67,26 @@ export class Tempest {
         return this.isGone && !this.strikes.length;
     }
     /** A bolt will come down. @param wait Seconds until then */
-    announce(goal: Goal, wait: number): void {
+    announce(goal: Goal, wait: number, isSeen: boolean): void {
         if (this.strikes.length >= MOST_STRIKES) {
             this.strikes.shift();
         }
-        this.strikes.push(new SkyStrike(this.ctx, this.sourceOf(goal), goal, wait));
+        const strike = new SkyStrike(this.ctx, this.sourceOf(goal), goal, wait);
+        strike.isSeen = isSeen;
+        this.strikes.push(strike);
     }
-    strike(goal: Goal, dust: StormDust | undefined): void {
+    strike(goal: Goal, dust: StormDust | undefined, isSeen: boolean): void {
         let strike = this.strikes.find((other) => !other.isStruck && Math.hypot(other.goal.x - goal.x, other.goal.z - goal.z) < 260);
         if (!strike) {
             this.strikes.push(strike = new SkyStrike(this.ctx, this.sourceOf(goal), goal, 0));
         }
+        strike.isSeen = isSeen;
         strike.strike(goal, dust);
+    }
+    /** @param isRevealed One knows some of the land below it */
+    look(isRevealed: boolean, dt: number): void {
+        const goal = isRevealed ? 1 : 0;
+        this.shown = this.shown < 0 ? goal : this.shown + Math.min(dt / APPEARS, Math.max(-dt / APPEARS, goal - this.shown));
     }
     covers(x: number, z: number): boolean {
         return Math.hypot(x - this.x, z - this.z) < this.radius + 700;
@@ -107,14 +119,14 @@ export class Tempest {
         }
     }
     draw({ deck, rain, strokes, marks, dust }: TempestStage, dt: number, day: number): void {
-        const { ctx: { wind, view, quality }, x, y, z, height, radius, strength, age, light } = this;
+        const { ctx: { wind, view, quality }, x, y, z, height, radius, age, light } = this, strength = this.strength * Math.max(0, this.shown);
         const isSeen = view.contains(x, y, z, 420), falls = this.isLeaving ? Math.max(0, strength * 1.6 - 0.6) : Math.max(0, strength * 1.5 - 0.5);
         energyHum.add("stormCell", x, y, z, 0.35 * strength + 0.8 * falls);
         if (strength > 0) {
             deck?.show(x, y + height, z, this.deckRadius, HALF_HEIGHT, strength * strength * (3 - 2 * strength), this.turn, age, day);
             for (const strike of this.strikes) {
-                const { charge, source } = strike;
-                if (charge > 0.05) {
+                const { charge, source, isSeen } = strike;
+                if (isSeen && charge > 0.05) {
                     deck?.glow(source.x, source.y, source.z, charge);
                 }
             }
@@ -129,14 +141,14 @@ export class Tempest {
         }
         for (const strike of this.strikes) {
             const { x: gx, floor, z: gz } = strike.goal;
-            if (view.contains(gx, floor, gz, 260)) {
+            if (strike.isSeen && view.contains(gx, floor, gz, 260)) {
                 strike.draw(strokes, marks);
                 strike.smoke(dust, dt);
             }
         }
     }
     shine(lamps: LampSink): void {
-        this.strikes.forEach((strike) => strike.shine(lamps));
+        this.strikes.forEach((strike) => strike.isSeen && strike.shine(lamps));
     }
     /** A place in the clouds from which a bolt can come: not straight above, that is never so. */
     private sourceOf({ x, z }: Goal): { x: number; y: number; z: number } {

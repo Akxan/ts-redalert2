@@ -2,6 +2,7 @@ import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile, type QualityTier } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
+import { viewFrame } from "../core/ViewFrame";
 import { Drive, UnitProfiles } from "../traffic/UnitProfile";
 import { Elements } from "./Elements";
 import type { Exposed } from "./Exposed";
@@ -100,6 +101,12 @@ export class ExposureModule implements VfxModule {
         this.litter.update(frame.dt);
         covers.end();
         kit.end();
+    }
+    rehearse(): void {
+        // Models show the weather on themselves.
+        if (!viewFrame.isSolid) {
+            this.covers.rehearse();
+        }
     }
     onQualityChange(profile: QualityProfile): void {
         this.elements?.applyQuality();

@@ -1,29 +1,20 @@
-import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'bun:test';
 import { LAMP_INDEX } from '@/engine/view3d/model/MasterPalette';
 import { ModelLibrary } from '@/engine/view3d/model/ModelLibrary';
-import { parseModelPack } from '@/engine/view3d/model/ModelPack';
-import { readPackPicture } from '@/engine/view3d/model/readPicture';
 import { Site } from '@/engine/view3d/things/site/Site';
 import { continuePlan, createPlan, findHeight, findSide } from '@/engine/view3d/things/site/SitePlan';
+import { addPainted, FINISHED } from '../view3d/finishedPacks';
 import { createFigure, PieceList } from './siteFixture';
 
-const FOLDER = 'public/res/models';
-const LIST = `${FOLDER}/packs.json`;
-const buffer = (file: string): ArrayBuffer => {
-    const { buffer, byteOffset, byteLength } = readFileSync(file);
-    return (buffer as ArrayBuffer).slice(byteOffset, byteOffset + byteLength);
-};
-const packs: string[] = existsSync(LIST) ? JSON.parse(readFileSync(LIST, 'utf8')).packs.map(({ name }: { name: string }) => name).filter((name: string) => ['json', 'bin', 'png'].every((end) => existsSync(`${FOLDER}/${name}.${end}`))) : [];
+/** The sources of the models, most of them with one pack for each. */
+const FAMILIES = [...new Set(FINISHED.map(({ family }) => family))];
 
 // A new model has to be put up in a sensible order without anybody helping it. What does not is found here.
-describe.skipIf(!packs.length)('every building of the packs', () => {
-    for (const pack of packs) {
-        const index = JSON.parse(readFileSync(`${FOLDER}/${pack}.json`, 'utf8'));
-        const names = Object.keys(index.models).filter((name) => index.models[name].kind === 'building');
-        test.skipIf(!names.length)(pack, async () => {
-            const library = new ModelLibrary();
-            library.add(pack, parseModelPack(pack, index, buffer(`${FOLDER}/${pack}.bin`)), await readPackPicture(buffer(`${FOLDER}/${pack}.png`)));
+describe.skipIf(!FAMILIES.length)('every building of the packs', () => {
+    for (const source of FAMILIES) {
+        test(source, () => {
+            const library = new ModelLibrary(), indexes = FINISHED.filter(({ family }) => family === source).map(({ name }) => addPainted(library, name));
+            const names = indexes.flatMap(({ models }) => Object.keys(models).filter((name) => models[name].kind === 'building'));
             for (const name of names) {
                 const model = library.get(name)!, { parts: defs } = model.def, figure = createFigure(model), pieces = new PieceList();
                 const plan = createPlan(model, findSide(name, 'soviet'), /YARD/.test(name)), faults: string[] = [];

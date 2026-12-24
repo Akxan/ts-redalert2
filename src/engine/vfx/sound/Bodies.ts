@@ -57,7 +57,7 @@ export class Bodies {
             case "helmetDrop":
             case "hatDrop":
             case "rifle":
-                this.drop(noise);
+                this.drop(noise, sound);
                 break;
             case "gear":
                 voices.play("gearRattle", noise, 0.5 + 0.6 * force);
@@ -94,8 +94,8 @@ export class Bodies {
         }
     }
     /** A helmet, a cap or a weapon hits the ground. */
-    private drop(noise: BodyNoise): void {
-        const { voices } = this.tools, { sound, force } = noise, bed = this.getBed(noise), swallowed = SWALLOWED[bed];
+    private drop(noise: BodyNoise, sound: "helmetDrop" | "hatDrop" | "rifle"): void {
+        const { voices } = this.tools, { force } = noise, bed = this.getBed(noise), swallowed = SWALLOWED[bed];
         if (swallowed) {
             voices.play(swallowed, noise, (sound === "hatDrop" ? 0.3 : 0.55) + 0.4 * force);
         }

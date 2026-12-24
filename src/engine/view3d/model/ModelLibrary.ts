@@ -30,6 +30,8 @@ export interface PictureSizes {
     /** Number of the last size, counted from 0. */
     uCoarsest: THREE.IUniform<number>;
 }
+/** What a material needs of a pack, or of marks that lie on its models. */
+export type Painted = { readonly picture: THREE.Texture } & Pick<LoadedPack, 'sizes'>;
 export interface LoadedModel {
     name: string;
     def: ModelDef;

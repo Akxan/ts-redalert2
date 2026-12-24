@@ -60,6 +60,8 @@ export class Travellers {
             known.way = way;
             known.rupture = rupture;
             known.age = 0;
+            // It may be gone before the next frame, then its cubes come together where it has arrived.
+            known.body?.follow(figure);
             return known;
         }
         if (known) {
@@ -115,6 +117,10 @@ export class Travellers {
                 this.arrive(traveller);
                 break;
             case Way.Erased:
+                if (!figure && (thing as { isDestroyed?: boolean }).isDestroyed) {
+                    // Something else has ended it, away from the screen. Its cubes must not hang there until the end of the match.
+                    traveller.erased = 1;
+                }
                 this.erase(traveller, dt);
                 break;
             default:

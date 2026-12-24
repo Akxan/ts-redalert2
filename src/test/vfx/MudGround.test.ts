@@ -14,10 +14,14 @@ const FORD = 2.5 * TILE;
 const DEEPEST_RUT = -24;
 const HIGHEST_LIP = 7;
 
-function createGround(spec?: (rx: number, ry: number) => TileSpec, theater = TheaterType.Temperate) {
+/** @param hasTurf All grass is torn out otherwise: its living roots would hold the earth */
+function createGround(spec?: (rx: number, ry: number) => TileSpec, theater = TheaterType.Temperate, hasTurf = false) {
     const ground = new GroundModel(createMap(12, spec).map, theater);
     const grid = new TerrainGrid(ground, new VfxRandom(7), 32);
     const { climate } = grid;
+    if (!hasTurf) {
+        grid.killTurf(6 * TILE, 6 * TILE, 12 * TILE, 1);
+    }
     /** @param isSeen Pages off the screen take longer steps */
     const run = (seconds: number, step = 0.16, isSeen = true) => {
         grid.wake();
@@ -50,9 +54,10 @@ function getSteepest(profile: number[]): number {
 }
 
 describe('where the ground gets soft', () => {
-    test('hollows first, then everything, but never roads, rock, sand and water', () => {
+    test('hollows first, then everything where no roots hold it, but never roads, rock, sand and water', () => {
         const kinds = [TerrainType.Clear, TerrainType.Pavement, TerrainType.Cliff, TerrainType.Shore, TerrainType.Water];
-        const { grid, climate } = createGround((rx) => ({ terrainType: kinds[Math.min(4, rx >> 1)] }));
+        const spec = (rx: number) => ({ terrainType: kinds[Math.min(4, rx >> 1)] });
+        const { grid, climate } = createGround(spec);
         const share = (first: number) => {
             let soft = 0;
             for (let z = 8; z < 3000; z += 24) {
@@ -72,6 +77,19 @@ describe('where the ground gets soft', () => {
         expect(meadow[2]).toBeGreaterThan(meadow[1] * 1.5);
         expect(meadow[3]).toBeGreaterThan(0.95);
         expect(shares.every((row) => row.slice(1).every((soft) => soft === 0))).toBe(true);
+    });
+
+    test('a meadow much less than the bare earth in it, and its ruts are not as deep', () => {
+        const [meadow, bare] = [true, false].map((hasTurf) => {
+            const { grid, climate, drive } = createGround(undefined, TheaterType.Temperate, hasTurf);
+            climate.mud = 1;
+            const soft = grid.mudAt(CENTER, CENTER);
+            drive(2);
+            return { soft, rut: -grid.reliefAt(CENTER, CENTER) };
+        });
+        expect(bare.soft).toBeGreaterThan(0.6);
+        expect(meadow.soft).toBeLessThan(bare.soft / 2);
+        expect(meadow.rut).toBeLessThan(bare.rut * 0.8);
     });
 
     test('slopes later than flat ground', () => {
@@ -189,17 +207,20 @@ describe('ruts', () => {
 
     test('become hard below a crust when they dry, and the next rain makes them soft again', () => {
         const wet = createGround();
-        const dry = createGround();
-        wet.climate.mud = 1;
+        const next = createGround();
+        const dry = createGround(undefined, TheaterType.Temperate, true);
+        wet.climate.mud = next.climate.mud = 1;
         dry.climate.wetness = 1;
-        for (const { drive, run } of [wet, dry]) {
+        for (const { drive, run } of [wet, next, dry]) {
             drive(12);
             run(5);
         }
         // Dries within some minutes, as the climate does it.
         for (let mud = 0.95; mud >= 0; mud -= 0.05) {
-            wet.climate.mud = mud;
-            wet.run(15);
+            for (const { climate, run } of [wet, next]) {
+                climate.mud = mud;
+                run(15);
+            }
         }
         wet.climate.mud = dry.climate.wetness = 0;
         const hard = wet.grid.reliefAt(CENTER, CENTER);
@@ -208,13 +229,16 @@ describe('ruts', () => {
             run(600);
         }
         expect(wet.read((page) => page.crust)).toBeGreaterThan(0.3);
-        expect(wet.grid.reliefAt(CENTER, CENTER)).toBeLessThan(hard * 0.6);
-        expect(dry.grid.reliefAt(CENTER, CENTER)).toBe(0);
-        Object.assign(wet.climate, { rain: 0.8, wetness: 1, mud: 0.25 });
-        wet.run(60);
-        expect(wet.read((page) => page.crust)).toBeLessThan(0.05);
-        expect(wet.grid.mudAt(CENTER, CENTER)).toBeGreaterThan(0.3);
-        expect(wet.grid.mudAt(CENTER, CENTER + 300)).toBeLessThan(0.1);
+        // The meadow takes back these too, but they are there long after those of dry ground.
+        expect(wet.grid.reliefAt(CENTER, CENTER)).toBeLessThan(hard * 0.4);
+        expect(dry.grid.reliefAt(CENTER, CENTER)).toBeGreaterThan(-1);
+        // It rains again before the grass has closed over them.
+        expect(next.read((page) => page.crust)).toBeGreaterThan(0.3);
+        Object.assign(next.climate, { rain: 0.8, wetness: 1, mud: 0.25 });
+        next.run(60);
+        expect(next.read((page) => page.crust)).toBeLessThan(0.05);
+        expect(next.grid.mudAt(CENTER, CENTER)).toBeGreaterThan(0.3);
+        expect(next.grid.mudAt(CENTER, CENTER + 300)).toBeLessThan(0.1);
     });
 
     test('are gone some day, and their page with them', () => {

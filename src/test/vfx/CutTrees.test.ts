@@ -59,7 +59,10 @@ describe('a tree that is cut', () => {
         expect(heights(stump)[1]).toBeLessThan(46 + 24);
         expect(heights(trunk)[0]).toBeGreaterThan(46 - 24);
         expect(heights(trunk)[1]).toBeCloseTo(400, 0);
-        expect(readCorners(model, 'top').length).toBe(trunk.length + leaves.length);
+        // The crown of one that lies on the ground is closed below as well.
+        const crownless = readCorners(model, 'top').length - readCorners(model, 'crown').length;
+        expect(readCorners(model, 'crown').length).toBeGreaterThan(leaves.length);
+        expect(crownless).toBe(trunk.length);
         expect(readCorners(model, 'wood').length).toBe(stump.length + trunk.length);
     });
 

@@ -57,6 +57,13 @@ export interface ExplosionView {
     /** Finds the place where a detonation is seen, undefined for the place where the match has it. */
     locate?: (event: MatchDetonation) => Readonly<Point> | undefined;
 }
+/** What draws units and shots. */
+export interface GroundView {
+    /** Finds where a place on the ground is seen that is in a crater. */
+    locateGround?: (place: Readonly<Point>) => Readonly<Point> | undefined;
+    /** True for animations whose picture is not shown, because the effects stand for it. */
+    isPainted?: (name: string) => boolean;
+}
 /** A shot without any distance to fly has no height in the match, it is shown on the ground. */
 export function getShownPlace({ x, y, z }: Readonly<Point>, ground: Pick<GroundModel, "mapY">): Point {
     return { x, y: Number.isFinite(y) ? y : ground.mapY(x, z), z };

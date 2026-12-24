@@ -60,6 +60,8 @@ export class Shells {
     /** Tells who loses its iron, at the beginning of that. */
     onShed?: (guard: Guard) => void;
     private time = 0;
+    /** Ticks of the match in a second of the player's time. */
+    private rate = 2 * TICKS_PER_SECOND;
     constructor(private readonly ctx: IronContext, private readonly world: VfxWorld) { }
     /**
      * @param delay Seconds until its iron begins to close
@@ -77,6 +79,11 @@ export class Shells {
     }
     update({ dt }: VfxFrame): void {
         this.time += dt;
+        const { value: speed } = this.ctx.source.speed;
+        // A paused match stands almost still, but nothing has got more time by that.
+        if (dt > 0 && speed > 0.1) {
+            this.rate = speed * TICKS_PER_SECOND;
+        }
         const { vehicles, buildings, aircraft, infantry } = this.world.scan;
         this.findOlder(vehicles);
         this.findOlder(buildings);
@@ -138,7 +145,8 @@ export class Shells {
         }
         const { shell } = guard;
         if (!figure || !shell || guard.age <= 0) {
-            return true;
+            // Iron that nobody sees comes off at once, else it would do so whenever the 3D view is switched on again.
+            return guard.gone === undefined;
         }
         if ((figure as Traveller).phase) {
             // On its way through time it has no iron, which closes once more as soon as it is there.
@@ -150,7 +158,7 @@ export class Shells {
         figure.iron = shell;
         guard.isInView = this.isSeen(figure);
         shell.close(Math.min(1, guard.age / CLOSING));
-        const seconds = left / TICKS_PER_SECOND, number = thing.id ?? 0;
+        const seconds = left / this.rate, number = thing.id ?? 0;
         const breath = 0.5 + 0.5 * Math.sin((this.time / BREATH + hash(number, 3)) * Math.PI * 2);
         let light = 0.42 + 0.38 * breath;
         shell.pale = 0;

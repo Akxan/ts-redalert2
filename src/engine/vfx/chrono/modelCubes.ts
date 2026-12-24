@@ -120,9 +120,9 @@ function sample(model: LoadedModel, state: string, cube: number): Samples {
     if (known) {
         return known;
     }
-    const { source: { attributes, index, picture } } = model, [first, length] = model.range(state, "core");
+    const { source: { attributes, index, findColor } } = model, [first, length] = model.range(state, "core");
     const indices = index.array, position = attributes.position.array, parts = attributes.aPart.array, texel = attributes.aTexel.array;
-    const { data, width } = picture.mipmaps[0] as unknown as { data: Uint8Array; width: number }, triangles = length / 3;
+    const triangles = length / 3;
     const areas = new Float32Array(triangles), corner = (vertex: number, axis: number) => position[vertex * 4 + axis] * POSITION_STEP;
     let total = 0;
     for (let i = 0; i < triangles; i++) {
@@ -146,7 +146,7 @@ function sample(model: LoadedModel, state: string, cube: number): Samples {
                 v = 1 - v;
             }
             const between = (from: ArrayLike<number>, size: number, axis: number) => from[a * size + axis] + (from[b * size + axis] - from[a * size + axis]) * u + (from[c * size + axis] - from[a * size + axis]) * v;
-            const ink = data[(Math.floor(between(texel, 2, 1)) * width + Math.floor(between(texel, 2, 0))) * 2];
+            const ink = findColor?.(between(texel, 2, 0), between(texel, 2, 1)) ?? 0;
             // Holes in the picture belong to no cube.
             if (ink) {
                 const to = samples.count++;

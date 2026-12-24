@@ -1,28 +1,28 @@
-import type * as THREE from "three";
 import { MASTER_COLORS } from "@/engine/view3d/model/MasterPalette";
-import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
+import type { LoadedModel, LoadedPack } from "@/engine/view3d/model/ModelLibrary";
 /** Colours of the master palette from which skin is painted, and those of the owner. */
 export const SKIN = [160, 184] as const;
 const TEAM = [16, 32] as const;
-/** The picture of a pack, as numbers of the master palette. */
+/** Texels of the picture that are one in the small copy of it. */
+const CELL = 4;
+const AROUND = [-CELL, 0, CELL];
+/** The picture of a pack, as numbers of the master palette. Only the graphics card has all of it, so they are read from the small copy. */
 export interface ModelPicture {
     at(x: number, y: number): number;
     /** Middle of a spot of one of these colours, so that nothing of its neighbours shows from afar. */
     find(colors: readonly number[]): readonly [number, number] | undefined;
 }
-export function readPicture({ image }: THREE.DataTexture): ModelPicture | undefined {
-    const { data, width, height } = (image ?? {}) as { data?: ArrayLike<number>; width: number; height: number };
-    if (!data) {
-        return undefined;
-    }
-    const at = (x: number, y: number) => data[(Math.min(height - 1, Math.floor(y)) * width + Math.min(width - 1, Math.floor(x))) * 2];
+export function readPicture({ base, twin, ...source }: LoadedPack): ModelPicture {
+    // Whoever has lost his helmet shows the picture of the model that he was.
+    const { findColor, pack: { index: { atlas: [width, height] } } } = base ?? twin ?? source;
+    const at = (x: number, y: number) => findColor?.(Math.min(width - 1, Math.floor(x)), Math.min(height - 1, Math.floor(y))) ?? 0;
     return {
         at,
         find: (colors) => {
-            for (let y = 1; y < height - 1; y += 2) {
-                for (let x = 1; x < width - 1; x += 2) {
-                    if (colors.includes(at(x, y)) && [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => colors.includes(at(x + dx, y + dy))))) {
-                        return [x + 0.5, y + 0.5];
+            for (let y = CELL * 1.5; y < height - CELL; y += CELL) {
+                for (let x = CELL * 1.5; x < width - CELL; x += CELL) {
+                    if (colors.includes(at(x, y)) && AROUND.every((dy) => AROUND.every((dx) => colors.includes(at(x + dx, y + dy))))) {
+                        return [x, y];
                     }
                 }
             }
@@ -43,9 +43,9 @@ export function findCloth({ def: { parts }, source, range }: LoadedModel): numbe
     if (known !== undefined) {
         return known;
     }
-    const { aPart, aTexel } = source.attributes, index = source.index.array, read = readPicture(source.picture), [first, count] = range("", "detail"), sum = [0, 0, 0];
+    const { aPart, aTexel } = source.attributes, index = source.index.array, read = readPicture(source), [first, count] = range("", "detail"), sum = [0, 0, 0];
     let seen = 0;
-    for (let i = first; read && i < first + count; i += EVERY) {
+    for (let i = first; i < first + count; i += EVERY) {
         const vertex = index[i], number = read.at(aTexel.array[vertex * 2], aTexel.array[vertex * 2 + 1]);
         if (DRESSED.test(parts[aPart.array[vertex * 4]].name) && !isIn(number, SKIN) && !isIn(number, TEAM)) {
             const color = MASTER_COLORS[number];

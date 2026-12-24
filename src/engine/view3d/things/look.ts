@@ -96,7 +96,8 @@ export class Scorch {
         this.heat = Math.min(1, this.heat + dt / SINGEING);
         this.left *= Math.max(0, 1 - healed / CLEANING) * Math.exp(-dt / FADING);
         const share = Math.round(this.heat * this.left * STEPS) / STEPS;
-        figure.soot = Math.max(figure.soot, burn.soot * share);
+        // It comes on top of what the damage has left, or nobody would see it on a house that was hit hard.
+        figure.soot = 1 - (1 - Math.min(1, figure.soot)) * (1 - burn.soot * share);
         figure.seared = burn.side * share;
         figure.searedFrom = this.from - angle;
     }

@@ -60,6 +60,16 @@ export function smooth(points, k = 3) {
 }
 
 // ---------------------------------------------------------------- surfaces
+// Loose stones about `size` across: to which one a place belongs. tone = 0..1 of its own, dark = the gap to its neighbour, lit = -1..1 across it, from the shaded to the lit side.
+function chunk(X, Y, Z, size) {
+    const p = [X / size, Y / size, Z / size], c = p.map(Math.floor);
+    let near = 9, next = 9, at = null;
+    for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) {
+        const g = [c[0] + i, c[1] + j, c[2] + k], q = (n) => hash(g[0] * 7 + n, g[1] * 5 + g[2] * 131, 11 + n), d = [0, 1, 2].map((n) => p[n] - g[n] - 0.15 - q(n) * 0.7), l = Math.hypot(...d);
+        if (l < near) { next = near; near = l; at = { d, tone: q(3) }; } else if (l < next) next = l;
+    }
+    return { tone: at.tone, dark: next - near < 0.1, lit: clamp((at.d[2] * 0.9 - at.d[0] * 0.5 - at.d[1] * 0.6) * 1.8, -1, 1) };
+}
 const stripes = (a, b, pitch, share = 0.5, props = {}) => M.make((o, s, t) => M.set(o, mod(s + t, pitch) < pitch * share ? a : b), props);
 Object.assign(S, {
     // Plain painted armour: seams and bolts are real here, nothing is painted on.
@@ -77,10 +87,12 @@ Object.assign(S, {
     grate: M.make((o, s, t) => M.set(o, mod(s, 0.5) < 0.2 || mod(t, 0.5) < 0.2 ? 'gun:3' : 'ink:2'), { edge: 0, kind: 'metal', surface: 'none' }),
     shield: M.make((o, s, t) => { const gap = mod(s + (mod(t, 1.2) < 0.6 ? 0.3 : 0), 0.6) < 0.26 && mod(t, 0.6) < 0.4; M.set(o, gap ? 'ink:3' : 'steel:4.2'); }, { edge: 0.6, kind: 'metal', surface: 'none' }),
     jacket: M.make((o, s, t) => M.set(o, mod(t, 0.42) < 0.2 ? 'gun:2.6' : 'gun:4.6'), { edge: 0.4, kind: 'metal', surface: 'none' }),
-    pick: M.paint('gold:4.2', { edge: 0.6, kind: 'metal', surface: 'cast' }), pickTip: M.paint('steel:6.4', { edge: 0.6, surface: 'none' }),
-    spiral: M.paint('steel:3', { edge: 0.6, surface: 'cast' }), vane: M.paint('steel:4.4', { edge: 0.8, surface: 'cast' }),
+    // A pick: brass coloured shank, polished tip of hard metal. The drum: the rock has drawn bright lines around it, dust of ore sits in the corners of the vanes.
+    pick: M.make((o, s, t, w, h) => M.set(o, t > h * 0.52 ? 'steel:6.4' : 'gold:4.2'), { edge: 0.4, kind: 'metal', surface: 'none' }), holder: M.paint('steel:4.6', { edge: 0.7, surface: 'cast' }), pickTip: M.paint('steel:6.4', { edge: 0.6, surface: 'none' }),
+    spiral: M.make((o, s, t) => { const line = Math.floor(t * 5), scratch = noise3(s * 0.22, line * 1.7, 3) + hash(line, 4, 1) * 0.2; M.set(o, scratch > 0.78 ? 'steel:5' : scratch > 0.62 ? 'steel:4' : noise3(s * 0.7, t * 0.7, 9) > 0.66 ? 'gold:3' : 'steel:3'); }, { edge: 0.6, kind: 'metal', surface: 'none' }),
+    vane: M.paint('steel:4.8', { edge: 1, surface: 'cast' }),
     conveyor: M.make((o, s) => M.set(o, mod(s, 0.8) < 0.2 ? 'ink:4' : 'ink:6'), { edge: 0, kind: 'none', surface: 'rubber' }),
-    ore: M.make((o, s, t, w, h, X, Y, Z) => { const n = noise3(X * 1.7, Y * 1.7, Z * 1.7); M.set(o, n > 0.66 ? 'gold:6' : n > 0.4 ? 'gold:4.6' : 'gold:3.2'); }, { edge: 0.6, kind: 'none', surface: 'stone' }),
+    ore: M.make((o, s, t, w, h, X, Y, Z) => { const { tone, dark, lit } = chunk(X, Y, Z, 1.15); M.set(o, dark ? 'gold:2' : tone > 0.93 ? 'gold:6.2' : `gold:${(3.3 + tone * 1.5 + lit * 1.3).toFixed(1)}`); }, { edge: 0.5, kind: 'none', surface: 'none' }),
     skirt: M.paint('ink:6', { grain: 0.2, edge: 0.4, kind: 'none', surface: 'rubber' }),
     cage: M.make((o, s, t, w, h) => { const x = s - w / 2, y = t - h / 2, r = Math.hypot(x, y); if (mod(r, 0.8) < 0.2 || Math.abs(x) < 0.12 || Math.abs(y) < 0.12) M.set(o, 'steel:4.4'); else o.index = 0; }, { cut: true, edge: 0, surface: 'none' }),
     blade: M.paint('gun:4', { edge: 0.7, surface: 'none' }),
@@ -106,6 +118,8 @@ const SHAPES = {
     bars: (x) => mod(x + 1, 0.8) < 0.45,
     ring: (x, y) => Math.abs(Math.hypot(x, y) - 0.72) < 0.24,
     cross: (x, y) => Math.max(Math.abs(x), Math.abs(y)) < 0.95 && Math.min(Math.abs(x), Math.abs(y)) < 0.26,
+    plane: (x, y) => (Math.abs(x) < 0.15 && Math.abs(y) < 0.95) || (Math.abs(x) < 0.95 && Math.abs(y - 0.16 + Math.abs(x) * 0.3) < 0.2) || (Math.abs(x) < 0.4 && Math.abs(y + 0.74) < 0.13),
+    eye: (x, y) => { const lid = 0.68 * (1 - x * x); return Math.abs(y) < lid && (Math.abs(y) > lid - 0.24 || Math.hypot(x, y) < 0.32); },
 };
 
 // ---------------------------------------------------------------- outlines and shells
@@ -124,11 +138,12 @@ export const G = {
     /**
      * Both belts with sprocket, idler, road wheels on swing arms and return rollers.
      *   x0..x1, h        space the belts fill: length and height; y, w = middle and width of the right hand belt
-     *   wheels, r        road wheels per side, or a list of their x from the front, and their radius with the tyre
+     *   wheels, r        road wheels per side, or a list of their x from the front, and their radius with the tyre; below 1.8 they are the steel rollers of a crawler
      *   sprocket         end with the drive wheel, 'rear' or 'front'; teeth; idle = radius of the idler; lift = [sprocket, idler]: how far they hang below h
      *   returns, carry   rollers for the upper run and their radius; 0 = it lies on the road wheels
      *   disc, dish       colour of the wheels ('cream:4'); 'ribs', 'holes', 'dish' or 'flat'
      *   covered          a fender lies above: the upper run is not drawn from above
+     *   skirted          [x0, x1] = where skirts hang before it too: the upper run and its rollers are drawn plainly there
      *   horns            guide horns per link: 1, 2, or 0 where wheels and skirts hide them
      *   lost, shed, fallen   for wrecks: belts that are gone (['L']), wheels without rubber (['L', 'R2']), wheels that are gone (['L2']) or lie on the ground
      *                    ({ L2: [x, y] }); all parts stay, so a belt that came off can be drawn with G.chain into the part trackL0
@@ -267,7 +282,7 @@ export const G = {
         return m.detail(() => {
             sheet(t);
             m.oneSided(() => {
-                if (lip) for (let i = 0; i + 1 < over.length; i++) { const [[a, p], [b, q]] = [over[i], over[i + 1]]; m.poly([[a, y1 + 0.04, p + 0.09], [b, y1 + 0.04, q + 0.09], [b, y1 + 0.04, q - lip], [a, y1 + 0.04, p - lip]], [0, 1, 0], mat); m.poly([[a, y1 - 0.1, p + 0.09], [b, y1 - 0.1, q + 0.09], [b, y1 + 0.04, q + 0.09], [a, y1 + 0.04, p + 0.09]], [0, 0, 1], mat); m.poly([[a, y1 - 0.1, p - t], [b, y1 - 0.1, q - t], [b, y1 - 0.1, q - lip], [a, y1 - 0.1, p - lip]], [0, -1, 0], mat); m.poly([[a, y1 - 0.1, p - lip], [b, y1 - 0.1, q - lip], [b, y1 + 0.04, q - lip], [a, y1 + 0.04, p - lip]], [0, 0, -1], mat); }
+                if (lip) for (let i = 0; i + 1 < over.length; i++) { const [[a, p], [b, q]] = [over[i], over[i + 1]]; m.poly([[a, y1 + 0.04, p + 0.09], [b, y1 + 0.04, q + 0.09], [b, y1 + 0.04, q - lip], [a, y1 + 0.04, p - lip]], [0, 1, 0], mat); m.poly([[a, y1 - 0.1, p], [b, y1 - 0.1, q], [b, y1 + 0.04, q + 0.09], [a, y1 + 0.04, p + 0.09]], [0, -0.5, 1], mat); m.poly([[a, y1 - 0.1, p - t], [b, y1 - 0.1, q - t], [b, y1 - 0.1, q - lip], [a, y1 - 0.1, p - lip]], [0, -1, 0], mat); m.poly([[a, y1 - 0.1, p - lip], [b, y1 - 0.1, q - lip], [b, y1 + 0.04, q - lip], [a, y1 + 0.04, p - lip]], [0, 0, -1], mat); }
                 for (let i = 0; i < brackets; i++) { const x = x0 + ((x1 - x0) * (i + 0.5)) / brackets; m.extrude('x', [[y0, z - 0.07], [y0 + (y1 - y0) * 0.54, z - 0.07], [y0, z + 1.1]], x - 0.06, x + 0.06, mat); }
             });
             tiny(m, () => {
@@ -278,7 +293,7 @@ export const G = {
     },
     /**
      * Side skirt of single plates with cut corners, hinges, bolts and a stiffening rib; mats take turns. lost(i) = the plate i is gone, bent(i) = angle by
-     * which it hangs askew. 4 / 22 / 80 per plate
+     * which it hangs askew. 4 / 40 / 110 per plate
      */
     skirt(m, { x0, x1, y, z0, z1, t = 0.2, plates = 5, gap = 0.12, cut = 0.7, hinges = true, mats = [S.armour, S.team], lost = () => false, bent = () => 0 }) {
         const w = (x1 - x0) / plates;
@@ -289,10 +304,10 @@ export const G = {
             if (k) m.move((a + b) / 2, y, z1).rotX(k).rotY(k * 0.4).move(-(a + b) / 2, -y, -z1);
             m.core(() => m.poly(edge.map(([x, z]) => [x, y + t, z]), [0, 1, 0], mat));
             m.detail(() => {
-                m.extrude('y', edge, y, y + t, mat, { bevel: 0.06 });
+                m.level(() => m.extrude('y', edge, y, y + t, mat), () => m.extrude('y', edge, y, y + t, mat, { bevel: 0.06 }));
                 if (!hinges) return;
-                m.oneSided(() => { for (const q of [0.22, 0.78]) { const x = a + (b - a) * q; m.box(x - 0.4, y + t - 0.02, z1 - 0.9, x + 0.4, y + t + 0.12, z1 + 0.1, S.fitting); m.fine(() => { m.rod([x - 0.45, y + t + 0.08, z1 + 0.1], [x + 0.45, y + t + 0.08, z1 + 0.1], 0.13, S.fitting, { n: 6 }); for (const u of [-0.22, 0.22]) m.push().move(x + u, y + t + 0.12, z1 - 0.55).rotX(-RIGHT).lathe(0, 0, [[0.12, 0], [0.08, 0.1]], S.bright, { n: 6, bottom: null }).pop(); }); } });
-                tiny(m, () => m.box(a + 0.5, y + t - 0.02, (z0 + z1) / 2 - 0.12, b - 0.5, y + t + 0.09, (z0 + z1) / 2 + 0.12, mat, { bevel: 0.05 }));
+                m.oneSided(() => { for (const q of [0.22, 0.78]) { const x = a + (b - a) * q; m.level(() => m.poly([[x - 0.4, y + t + 0.12, z1 - 0.9], [x + 0.4, y + t + 0.12, z1 - 0.9], [x + 0.4, y + t + 0.12, z1 + 0.1], [x - 0.4, y + t + 0.12, z1 + 0.1]], [0, 1, 0], S.fitting), () => m.box(x - 0.4, y + t - 0.02, z1 - 0.9, x + 0.4, y + t + 0.12, z1 + 0.1, S.fitting)); m.fine(() => { m.rod([x - 0.45, y + t + 0.08, z1 + 0.1], [x + 0.45, y + t + 0.08, z1 + 0.1], 0.13, S.fitting, { n: 5, ...RING }); G.bolts(m, [-0.22, 0.22].map((u) => [x + u, y + t + 0.12, z1 - 0.55]), [0, 1, 0], 0.12); }); } });
+                if (t < 0.5) tiny(m, () => m.box(a + 0.5, y + t - 0.02, (z0 + z1) / 2 - 0.12, b - 0.5, y + t + 0.09, (z0 + z1) / 2 + 0.12, mat, { bevel: 0.05 }));
             });
             m.pop();
         }
@@ -316,10 +331,10 @@ export const G = {
     },
     /**
      * Casting: a smooth body through rings [z, half length, half width, middle x, exponent of its outline (2 = ellipse, 4 = almost a box), longer front], bottom
-     * to top. For turrets, mantlets, transmission covers. top = material of the flat roof, open = none. 2 x rings x 10 / 18 / 30
+     * to top. For turrets, mantlets, transmission covers. top = material of the flat roof, open = none, finish = 'plate' for a ground and polished one. 2 x rings x 10 / 18 / 30
      */
-    casting(m, rings, mat = S.castArmour, { top, open = false, n = 30, crease = 50, y = 0 } = {}) {
-        const draw = (k, list) => m.oneSided(() => { const rows = list.map(([z, a, b, x = 0, e = 2.2, f = 1]) => oval(x, y, a, b, e, k, z, f)); m.surface('cast', () => m.skin(rows, mat, { crease })); if (!open) m.poly(rows[rows.length - 1], [0, 0, 1], top ?? mat); });
+    casting(m, rings, mat = S.castArmour, { top, open = false, n = 30, crease = 50, y = 0, finish = 'cast' } = {}) {
+        const draw = (k, list) => m.oneSided(() => { const rows = list.map(([z, a, b, x = 0, e = 2.2, f = 1]) => oval(x, y, a, b, e, k, z, f)); m.surface(finish, () => m.skin(rows, mat, { crease })); if (!open) m.poly(rows[rows.length - 1], [0, 0, 1], top ?? mat); });
         const few = rings.filter((_, i) => i === 0 || i === rings.length - 1 || i % 2 === 0);
         return lod(m, () => draw(10, few), () => draw(Math.round(n * 0.6), few), () => draw(n, rings));
     },
@@ -328,18 +343,20 @@ export const G = {
     /**
      * Hatch: coaming with a sealing face, lid that bulges, hinges with springs, handle and lock. r = radius (2.4 = 60 cm across) or [length, width] with round
      * corners. With a `name` ('hatch0' …) the lid is a part that opens around its hinge at the rear, over a real opening in what was drawn before on this
-     * part: painted walls, `inside` = 'ladder', 'seat', 'none', `deep` units down, or 'room': the source draws the room itself, the edge of the opening is `deep` thick; the point `hatch` is set. Without a name the lid is closed for good.
+     * part: painted walls, `inside` = 'ladder', 'seat', 'none', `deep` units down, or 'room': the source draws the room itself, the edge of the opening is `deep` thick (0); the point `hatch` is set. Without a name the lid is closed for good.
      * yaw = where the hinge does not lie; angle = how far it opens; swing = it turns away sideways around its left hinge and stays flat, below a turret;
      * ajar = angle at which it stands open already (states), gone = no lid. 34 / 429 / 881
      */
-    hatch(m, x, y, z, r = 2.4, { yaw = 0, name, mat = S.armour, rim = mat, angle = 1.9, ajar = 0, swing = false, inside = 'seat', deep = 8, blocks = 0, handle = true, gone = false, point = Boolean(name), look = 'hatch' } = {}) {
+    hatch(m, x, y, z, r = 2.4, { yaw = 0, name, mat = S.armour, rim = mat, angle = 1.9, ajar = 0, swing = false, inside = 'seat', deep = inside === 'room' ? 0 : 8, blocks = 0, handle = true, gone = false, point = Boolean(name), look = 'hatch' } = {}) {
         if (blocks) return G.cupola(m, x, y, z, r, { yaw, name, mat, rim, angle, ajar, inside, deep, blocks, gone, point });
         const box = Array.isArray(r), l = box ? r[0] / 2 : r, wide = box ? r[1] / 2 : r, near = planOf(r, box ? 18 : seg(l) + 4), far = planOf(r, box ? 6 : 12), h = 0.32, hinge = swing ? [-l - 0.42, -wide * 0.42, h] : [-l - 0.42, 0, h];
         m.push().move(x, y, z).rotZ(yaw);
         m.core(() => { const p = planOf(r, 8); shell(m, p, [[0.2, 0], [0.12, h + 0.3]], mat); lid(m, p, 0.12, h + 0.3, mat); });
         if (name) {
             m.detail(() => bore(m, far(-0.12), -0.8, 0.6));
-            small(m, () => m.level(() => well(m, far, deep, inside === 'room' ? inside : 'none', l, wide), () => well(m, near, deep, inside, l, wide, h, far)));
+            // From afar a dark shaft is enough. Damaged models have no level for near: through an edge of its own thickness one looks into the room.
+            const isRoom = inside === 'room', open = isRoom && deep > 0 && m.damaged;
+            small(m, () => m.level(() => well(m, far, isRoom && !open ? 8 : deep, open ? inside : 'none', l, wide), () => well(m, near, deep, inside, l, wide, h, far)));
         }
         small(m, () => {
             m.level(() => shell(m, far, [[0.34, -0.05], [0.28, h - 0.08], [-0.12, h - 0.06]], rim), () => shell(m, near, [[0.4, -0.05], [0.24, h - 0.1], [0.16, h - 0.02], [-0.02, h - 0.02], [-0.12, h - 0.14]], rim));
@@ -361,7 +378,7 @@ export const G = {
                 // Lock in the middle, stop and catch in front
                 m.lathe(l * 0.12, 0, [[0.42, h + 0.4], [0.34, h + 0.52], [0.13, h + 0.58]], rim, { n: 7, bottom: null }); m.box(l - 0.3, -0.22, h + 0.24, l + 0.34, 0.22, h + 0.36, rim);
             });
-            for (const s of [-1, 1]) m.extrude('y', [[-l - 0.6, h - (swing ? 0 : 0.1)], [-l - 0.42, h + 0.2], [-l * 0.5, h + 0.5], [-l * 0.42, h + 0.36], [-l - 0.2, h]], s * wide * 0.42 - 0.13, s * wide * 0.42 + 0.13, rim);
+            for (const s of [-1, 1]) m.extrude('y', [[-l - 0.6, h - (swing ? 0 : 0.1)], [-l - 0.42, h + 0.2], [-l * 0.5, h + 0.5], [-l * 0.42, h + 0.36], [-l - 0.2, h - 0.05]], s * wide * 0.42 - 0.13, s * wide * 0.42 + 0.13, rim);
             if (handle) { G.handle(m, [l * 0.45, -wide * 0.32, h + 0.34], [l * 0.45, wide * 0.32, h + 0.34], [0, 0, 0.5], S.fitting, 0.1); if (!swing) m.fine(() => G.handle(m, [l * 0.3, -wide * 0.3, h - 0.1], [l * 0.3, wide * 0.3, h - 0.1], [0, 0, -0.5], S.bright, 0.08)); }
         });
         m.now = home;
@@ -371,7 +388,7 @@ export const G = {
      * Cupola of the commander: collar with `blocks` periscopes around it, turning ring with a rail, lid that opens to the front. r = radius of the lid.
      * Options as for hatch. 40 / 420 / 1000
      */
-    cupola(m, x, y, z, r = 2.4, { yaw = 0, name, mat = S.armour, rim = mat, angle = 1.75, ajar = 0, inside = 'seat', deep = 8, blocks = 5, from = -1.1, to = 1.1, h = 1.15, gone = false, point = Boolean(name) } = {}) {
+    cupola(m, x, y, z, r = 2.4, { yaw = 0, name, mat = S.armour, rim = mat, angle = 1.75, ajar = 0, inside = 'seat', deep = inside === 'room' ? 0 : 8, blocks = 5, from = -1.1, to = 1.1, h = 1.15, gone = false, point = Boolean(name) } = {}) {
         const R = r + 0.72, n = seg(R) + 3;
         m.push().move(x, y, z).rotZ(yaw);
         m.core(() => m.cyl(0, 0, -0.1, h + 0.5, R, r, mat, { n: 9 }));
@@ -407,7 +424,7 @@ export const G = {
     // Foot step: bent bar on a wall. 0 / 18 / 50
     step(m, side, x, y, z, w = 2, d = 0.9, mat = S.fitting) { return small(m, () => onto(m, side, x, y, z, () => { m.pipe([[-w / 2, 0.5, 0], [-w / 2, 0, d], [w / 2, 0, d], [w / 2, 0.5, 0]], 0.13, mat, { n: 4, open: true }); tiny(m, () => { for (const s of [-1, 1]) m.box((s * w) / 2 - 0.24, 0.2, 0, (s * w) / 2 + 0.24, 0.8, 0.08, mat); }); })); },
     // Lifting eye on a surface with the normal n: bent bar with feet. 0 / 24 / 70
-    eye(m, x, y, z, n = [0, 0, 1], r = 0.45, mat = S.fitting) { return small(m, () => upon(m, [x, y, z], n, () => { const bow = (k) => Array.from({ length: k + 1 }, (_, i) => { const a = (Math.PI * i) / k; return [r * Math.cos(a), 0, 0.12 + r * 1.15 * Math.sin(a)]; }); m.level(() => m.pipe(bow(2), r * 0.28, mat, { n: 3, open: true }), () => { m.pipe(bow(4), r * 0.28, mat, { n: 4, open: true }); for (const s of [-1, 1]) m.lathe(s * r, 0, [[r * 0.52, -0.05], [r * 0.28, 0.16]], S.weld, { n: 5, ...RING }); }); })); },
+    eye(m, x, y, z, n = [0, 0, 1], r = 0.45, mat = S.fitting) { return small(m, () => upon(m, [x, y, z], n, () => { const bow = (k) => Array.from({ length: k + 1 }, (_, i) => { const a = (Math.PI * i) / k; return [r * Math.cos(a), 0, 0.12 + r * 1.15 * Math.sin(a)]; }); m.level(() => m.pipe(bow(2), r * 0.28, mat, { n: 3, open: true }), () => { m.pipe(bow(4), r * 0.28, mat, { n: 3, open: true }); for (const s of [-1, 1]) m.lathe(s * r, 0, [[r * 0.52, -0.05], [r * 0.28, 0.16]], S.weld, { n: 5, ...RING }); }); })); },
     // Periscope that looks along yaw, 16 x 10 x 8 cm with hood and guard. 0 / 14 / 40
     periscope(m, x, y, z, yaw = 0, k = 1) { return small(m, () => { m.push().move(x, y, z).rotZ(yaw).scale(k); optic(m, 1.3, 0.8, 0.7, S.fitting); m.pop(); }); },
     // Sight with an armoured head and shutters, w x d x h. 10 / 26 / 90
@@ -422,7 +439,7 @@ export const G = {
         return m.pop();
     },
     // Vision block or gun port with a hood in a wall. 0 / 24 / 44
-    visionBlock(m, side, x, y, z, w = 1.6, h = 0.6) { return small(m, () => onto(m, side, x, y, z, () => { m.box(-w / 2 - 0.16, -h / 2 - 0.16, -0.05, w / 2 + 0.16, h / 2 + 0.16, 0.18, S.fitting, { bevel: 0.05 }); m.poly([[-w / 2, -h / 2, 0.2], [w / 2, -h / 2, 0.2], [w / 2, h / 2, 0.2], [-w / 2, h / 2, 0.2]], [0, 0, 1], S.optic); m.box(-w / 2 - 0.2, h / 2 + 0.06, 0, w / 2 + 0.2, h / 2 + 0.18, 0.5, S.fitting); })); },
+    visionBlock(m, side, x, y, z, w = 1.6, h = 0.6) { return small(m, () => onto(m, side, x, y, z, () => { m.box(-w / 2 - 0.16, -h / 2 - 0.16, -0.05, w / 2 + 0.16, h / 2 + 0.16, 0.18, S.fitting, { bevel: 0.05 }); m.poly([[-w / 2, -h / 2, 0.24], [w / 2, -h / 2, 0.24], [w / 2, h / 2, 0.24], [-w / 2, h / 2, 0.24]], [0, 0, 1], S.optic); m.box(-w / 2 - 0.2, h / 2 + 0.06, 0, w / 2 + 0.2, h / 2 + 0.18, 0.5, S.fitting); })); },
 
     // ================================================================ lamps
     /**
@@ -434,17 +451,17 @@ export const G = {
             m.oneSided(() => m.core(() => { m.lathe(0, 0, [[r * 0.5, -r], [r * 1.05, 0]], mat, { n: 7, open: true }); flatLid(m, r * 1.05, 7, 0, S.lens); }));
             small(m, () => {
                 const glassy = (n, q) => m.texels(9, () => m.poly(circle(0, 0, r * 0.94, n).map(([a, b]) => [a, b, q]), [0, 0, 1], broken ? S.gloom : S.lens));
-                m.level(() => { m.lathe(0, 0, [[r * 0.4, -r * 1.1], [r, -r * 0.4], [r * 1.1, 0.14], [r * 0.94, 0.16]], mat, { n: 9, ...RING, bottom: mat }); if (cover) hood(m, r, 9, mat); else glassy(9, 0.1); }, () => {
+                m.level(() => { m.lathe(0, 0, [[r * 0.5, -r * 1.1], [r * 1.1, 0.02], [r * 0.94, 0.12]], mat, { n: 8, ...RING, bottom: mat, bands: [mat, S.bright] }); if (cover) hood(m, r, 8, mat); else glassy(8, 0.08); }, () => {
                     const n = seg(r) + 3;
                     m.lathe(0, 0, [[r * 0.24, -r * 1.22], [r * 0.74, -r * 0.92], [r * 0.97, -r * 0.4], [r, -0.04]], mat, { n, ...RING, bottom: mat, smooth: true });
                     m.lathe(0, 0, [[r * 0.97, -0.14], [r * 1.12, 0.05], [r * 0.93, 0.1]], S.bright, { n, ...RING });
-                    if (cover) hood(m, r, n, mat); else if (broken) { m.lathe(0, 0, [[r * 0.93, 0.04], [r * 0.7, -r * 0.5], [r * 0.2, -r * 0.8]], S.bright, { n, ...RING, top: S.gloom }); } else glassy(n, 0.08);
+                    if (cover) hood(m, r, n, mat); else if (broken) { m.lathe(0, 0, [[r * 0.93, 0.04], [r * 0.7, -r * 0.5], [r * 0.2, -r * 0.8]], S.bright, { n, bottom: null, top: S.gloom }); } else glassy(n, 0.08);
                     m.rod([0, -r * 0.6, -r * 0.9], [0, -r * 1.7, -r * 1.5], 0.07, S.hose, { n: 4, ...RING });
                 });
                 m[guard ? 'fine' : 'detail'](() => m.box(-r * 0.22, -r * 1.75, -r * 0.7, r * 0.22, -r * 0.8, -r * 0.35, mat));
                 // Foot plate, and hoops that stand on it, run in front of the glass and come down again behind the bowl
                 m.box(-r * 0.85, -r * 1.9, -r * 1.5, r * 0.85, -r * 1.72, guard ? r * 0.72 : -r * 0.1, mat);
-                if (guard) m.level(() => m.pipe([[0, -r * 1.75, r * 0.6], [0, r * 0.5, r * 0.66], [0, r * 1.3, r * 0.1], [0, r * 1.1, -r * 0.9], [0, -r * 1.75, -r * 1.36]], 0.1, mat, { n: 3, open: true }), () => { for (const u of [-0.62, 0.62]) { const hoop = [[u * r, -r * 1.75, r * 0.6], [u * r, r * 0.5, r * 0.66], [u * r, r * 1.3, r * 0.1], [u * r, r * 1.1, -r * 0.9], [u * r, -r * 1.75, -r * 1.36]]; m.pipe([hoop[0], ...smooth(hoop.slice(1, 4), 2), hoop[4]], 0.09, mat, { n: 4, open: true }); } });
+                if (guard) m.level(() => m.pipe([[0, -r * 1.75, r * 0.6], [0, r * 0.5, r * 0.66], [0, r * 1.3, r * 0.1], [0, r * 1.1, -r * 0.9], [0, -r * 1.75, -r * 1.36]], 0.1, mat, { n: 3, open: true }), () => { for (const u of [-0.62, 0.62]) { const hoop = [[u * r, -r * 1.75, r * 0.6], [u * r, r * 0.5, r * 0.66], [u * r, r * 1.3, r * 0.1], [u * r, r * 1.1, -r * 0.9], [u * r, -r * 1.75, -r * 1.36]]; m.pipe([hoop[0], ...smooth(hoop.slice(1, 4), 2), hoop[4]], 0.1, mat, { n: 3, open: true }); } });
                 if (guard) tiny(m, () => { m.rod([-r * 0.62, r * 0.3, r * 0.67], [r * 0.62, r * 0.3, r * 0.67], 0.08, mat, { n: 4 }); m.rod([-r * 0.62, r * 1.22, -r * 0.3], [r * 0.62, r * 1.22, -r * 0.3], 0.08, mat, { n: 4 }); });
             });
             if (point) m.point('lamp', 0, 0, 0.3);
@@ -458,11 +475,11 @@ export const G = {
             G.bolts(m, [[-w * 0.4, h * 0.42, 0.22], [w * 0.4, -h * 0.42, 0.22]], [0, 0, 1], 0.07);
         });
     },
-    // Warning lamp on a foot that flashes; `name` = its part and animation. 50 / 80 / 160
+    // Warning lamp on a foot that flashes; `name` = its part and animation. 25 / 80 / 160
     beacon(m, x, y, z, r = 0.7, { name = 'beacon', light: colour = 'flame', seconds = 1.1, glass = 'orange:4' } = {}) {
-        const home = m.now, dome = (k, mat, n) => m.lathe(x, y, [[r * k, z + 0.42], [r * k, z + 0.42 + r * 0.9], [r * 0.7 * k, z + 0.42 + r * 1.5], [0, z + 0.42 + r * (1.4 + k * 0.4)]], mat, { n, ...RING, smooth: true });
-        m.round(r, (n) => m.lathe(x, y, [[r * 1.3, z - 0.02], [r * 1.25, z + 0.24], [r * 1.05, z + 0.42]], S.fitting, { n: n + 2 }));
-        m.round(r, (n) => dome(1, M.paint(glass, { kind: 'none', gloss: 1, surface: 'glass' }), n + 2));
+        const home = m.now, pane = M.paint(glass, { kind: 'none', gloss: 1, surface: 'glass' }), dome = (k, mat, n) => m.lathe(x, y, [[r * k, z + 0.42], [r * k, z + 0.42 + r * 0.9], [r * 0.7 * k, z + 0.42 + r * 1.5], [0, z + 0.42 + r * (1.4 + k * 0.4)]], mat, { n, ...RING, smooth: true });
+        small(m, () => m.level(() => m.lathe(x, y, [[r * 1.3, z - 0.02], [r * 1.1, z + 0.42]], S.fitting, { n: 7, bottom: null }), () => m.lathe(x, y, [[r * 1.3, z - 0.02], [r * 1.25, z + 0.24], [r * 1.05, z + 0.42]], S.fitting, { n: seg(r) + 2, bottom: null })));
+        lod(m, () => dome(1, pane, 5), () => dome(1, pane, 7), () => dome(1, pane, seg(r) + 2));
         m.part(name, { parent: m.parts[home].name });
         small(m, () => dome(1.05, M.light(colour), 9));
         m.now = home;
@@ -475,14 +492,14 @@ export const G = {
      * Exhaust pipe along points: hollow end, clamps, perforated heat shield around its longest piece; the point `exhaust` is set.
      * r = 0.6 (15 cm across). 40 / 130 / 330
      */
-    exhaust(m, points, r = 0.6, { mat = S.iron, shield = true, flap = false } = {}) {
+    exhaust(m, points, r = 0.6, { mat = S.iron, shield = true, clamps = shield, flap = false } = {}) {
         const b = points.at(-1), way = points.slice(1).map((p, i) => [points[i], p, length(sub(p, points[i]))]), [p, q, l] = way.reduce((x, y) => (y[2] > x[2] ? y : x)), t = Math.max(0.08, r * 0.16);
-        const bent = points.length > 2 ? smooth(points, 3) : points;
-        // The open end: a collar and the dark wall inside, along the last piece of the pipe
-        const mouth = (line, deep, rows, n) => m.oneSided(() => { const [a, c] = line.slice(-2); m.along(sub(c, scale(norm(sub(c, a)), r * deep)), c, (k) => m.lathe(0, 0, rows(k), S.gloom, { n, bottom: null, bands: [...rows(k).slice(2).map(() => mat), S.gloom], top: S.gloom })); });
-        lod(m, () => m.pipe(points, r, mat, { n: 5 }), () => { m.pipe(points, r, mat, { n: 7, open: true }); mouth(points, 1, (k) => [[r + 0.06, k - 0.25], [r + 0.06, k], [r - t, k], [r - t, 0]], 7); }, () => { m.pipe(bent, r, mat, { n: seg(r) + 4, open: true }); mouth(bent, 2.4, (k) => [[r, k - 0.3], [r + 0.08, k - 0.26], [r + 0.08, k], [r - t, k], [r - t, 0]], seg(r) + 4); });
+        const bent = points.length > 2 ? smooth(points, 2) : points, near = seg(r) + 3;
+        // The open end: a collar and the dark wall inside, no longer than the last piece of the pipe
+        const mouth = (line, deep, rows, n) => { const [a, c] = line.slice(-2), last = length(sub(c, a)); m.along(sub(c, scale(norm(sub(c, a)), Math.min(r * deep, last))), c, (k) => m.lathe(0, 0, rows(k), S.gloom, { n, bottom: null, bands: [...rows(k).slice(2).map(() => mat), S.gloom], top: S.gloom })); };
+        m.oneSided(() => lod(m, () => m.pipe(points, r, mat, { n: 5 }), () => { m.pipe(points, r, mat, { n: 7, open: true }); mouth(points, 1, (k) => [[r + 0.06, k - 0.25], [r + 0.06, k], [r - t, k], [r - t, 0]], 7); }, () => { m.pipe(bent, r, mat, { n: near, open: true }); mouth(bent, 2.4, (k) => [[r, k - 0.3], [r + 0.08, k - 0.26], [r + 0.08, k], [r - t, k], [r - t, 0]], near); }));
         small(m, () => {
-            if (shield && l > r * 4) m.along(lerp(p, q, 0.14), lerp(p, q, 0.86), (k) => { m.level(() => m.lathe(0, 0, [[r + 0.22, 0], [r + 0.22, k]], S.shield, { n: 8, ...RING }), () => m.lathe(0, 0, [[r + 0.16, 0], [r + 0.26, 0.06], [r + 0.26, k - 0.06], [r + 0.16, k]], S.shield, { n: seg(r) + 5, ...RING })); m.fine(() => { for (const u of [k * 0.12, k * 0.88]) { m.lathe(0, 0, [[r + 0.24, u - 0.14], [r + 0.34, u - 0.12], [r + 0.34, u + 0.12], [r + 0.24, u + 0.14]], S.bright, { n: seg(r) + 5, ...RING }); m.box(r + 0.3, -0.12, u - 0.12, r + 0.62, 0.12, u + 0.12, S.fitting); } }); });
+            if (shield && l > r * 4) m.along(lerp(p, q, 0.14), lerp(p, q, 0.86), (k) => { m.level(() => m.lathe(0, 0, [[r, 0], [r + 0.24, 0.3], [r + 0.24, k - 0.3], [r, k]], S.shield, { n: 6, ...RING }), () => m.lathe(0, 0, [[r + 0.16, 0], [r + 0.26, 0.06], [r + 0.26, k - 0.06], [r + 0.16, k]], S.shield, { n: seg(r) + 5, ...RING })); if (clamps) m.fine(() => { for (const u of [k * 0.12, k * 0.88]) { m.lathe(0, 0, [[r + 0.33, u - 0.13], [r + 0.33, u + 0.13]], S.bright, { n: seg(r) + 5, ...RING }); m.box(r + 0.3, -0.12, u - 0.12, r + 0.62, 0.12, u + 0.12, S.fitting); } }); });
             if (flap) m.push().move(...b).rotY(-0.5).lathe(0, 0, [[r + 0.1, 0.05], [r, 0.16]], S.fitting, { n: 8 }).pop();
         });
         return m.point('exhaust', ...b);
@@ -519,10 +536,9 @@ export const G = {
         small(m, () => {
             const n = seg(r) + 4;
             const ring = (k) => { m.lathe(0, 0, [[r + 0.36, -0.05], [r + 0.3, h], [r, h], [r, -deep]], mat, { n: k, ...RING, bands: [mat, mat, S.gloom] }); flatLid(m, r, k, -deep, S.gloom); };
-            m.level(() => ring(12), () => ring(n));
-            m.lathe(0, 0, [[r * 0.24, -0.8], [r * 0.2, -0.3], [0, -0.2]], mat, { n: 8, ...RING });
+            m.level(() => ring(r > 2.4 ? 12 : 10), () => { ring(n); m.lathe(0, 0, [[r * 0.24, -0.8], [r * 0.2, -0.3], [0, -0.2]], mat, { n: 8, ...RING }); });
             for (const a of [0, RIGHT]) m.push().rotZ(a + 0.4).box(-r, -0.09, h - 0.2, r, 0.09, h, mat).pop();
-            m.fine(() => { for (let k = 1; k < rings; k++) m.lathe(0, 0, [[(r * k) / rings + 0.07, h - 0.16], [(r * k) / rings + 0.07, h - 0.02], [(r * k) / rings - 0.07, h - 0.1]], mat, { n: 14, ...RING }); boltRing(m, r + 0.16, h, 10, 0.11); });
+            m.fine(() => { for (let k = 1; k < rings; k++) m.lathe(0, 0, [[(r * k) / rings + 0.08, h - 0.04], [(r * k) / rings - 0.08, h - 0.02]], mat, { n: 14, ...RING }); boltRing(m, r + 0.16, h, 10, 0.11); });
         });
         // Blades are seen from both sides
         m.detail(() => { for (let i = 0; i < blades; i++) m.push().rotZ((i * TAU) / blades).poly([[r * 0.2, -r * 0.08, -0.5], [r * 0.95, -r * 0.24, -0.35], [r * 0.95, r * 0.2, -0.8], [r * 0.2, r * 0.08, -0.7]], [0, 0.4, 1], S.iron).pop(); });
@@ -552,7 +568,7 @@ export const G = {
         return small(m, () => onto(m, side, x, y, z, () => {
             m.box(-0.55, -0.9, -0.05, 0.55, 0.9, 0.16, mat);
             G.bolts(m, [[-0.36, -0.7, 0.16], [0.36, -0.7, 0.16], [-0.36, 0.7, 0.16], [0.36, 0.7, 0.16]], [0, 0, 1], 0.12);
-            if (shackle) { for (const s of [-1, 1]) m.box(s * 0.3 - 0.1, -0.4, 0.1, s * 0.3 + 0.1, 0.4, 0.9, mat, { bevel: 0.05 }); m.rod([-0.55, 0, 0.6], [0.55, 0, 0.6], 0.14, S.bright, { n: 6 }); m.level(() => m.pipe([[-0.5, 0, 0.6], [-0.45, -1, 1], [0.45, -1, 1], [0.5, 0, 0.6]], 0.17, mat, { n: 4 }), () => m.pipe(smooth([[-0.5, 0, 0.6], [-0.56, -0.6, 0.85], [0, -1.15, 1.05], [0.56, -0.6, 0.85], [0.5, 0, 0.6]], 3), 0.17, mat, { n: 6 })); return; }
+            if (shackle) { for (const s of [-1, 1]) m.box(s * 0.3 - 0.1, -0.4, 0.1, s * 0.3 + 0.1, 0.4, 0.9, mat); m.fine(() => m.rod([-0.55, 0, 0.6], [0.55, 0, 0.6], 0.14, S.bright, { n: 6 })); m.level(() => m.pipe([[-0.5, 0, 0.6], [-0.45, -1, 1], [0.45, -1, 1], [0.5, 0, 0.6]], 0.17, mat, { n: 3, open: true }), () => m.pipe(smooth([[-0.5, 0, 0.6], [-0.56, -0.6, 0.85], [0, -1.15, 1.05], [0.56, -0.6, 0.85], [0.5, 0, 0.6]], 2), 0.17, mat, { n: 4, open: true })); return; }
             const hook = (k) => [...Array.from({ length: k + 1 }, (_, i) => { const a = -2.2 + (4 * i) / k; return [0.62 * Math.cos(a) * 1.05 + 0.75, 0.62 * Math.sin(a) + 0.02]; }), ...Array.from({ length: k + 1 }, (_, i) => { const a = 1.5 - (3.4 * i) / k; return [0.27 * Math.cos(a) + 0.78, 0.27 * Math.sin(a) + 0.02]; }), [0.1, -0.55]];
             m.push().mul(axesMat([0, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 0]));
             m.level(() => m.extrude('z', hook(2), -0.2, 0.2, mat), () => m.extrude('z', hook(4), -0.2, 0.2, mat, { crease: 40 }));
@@ -564,7 +580,7 @@ export const G = {
     towCable(m, points, { r = 0.12, eyes = true, mat = S.cable, clamps = 0 } = {}) {
         return small(m, () => {
             m.level(() => m.pipe(points, r, mat, { n: 3, open: true }), () => m.pipe(smooth(points, 2), r, mat, { n: 5, open: true }));
-            if (eyes) m.fine(() => { for (const [a, b] of [[points[1], points[0]], points.slice(-2)]) { const d = norm(sub(b, a)); m.push().mul(axesMat(d, norm(cross([0, 0, 1], d)), norm(cross(d, cross([0, 0, 1], d))), b)); m.torus(0.66, 0, 0, 0.44, 0.14, S.fitting, { n: 9, k: 4 }); m.push().rotY(RIGHT).lathe(0, 0, [[r, -0.9], [r * 1.9, -0.8], [r * 1.9, 0.1], [r, 0.24]], S.bright, { n: 6, ...RING }).pop(); m.pop(); } });
+            if (eyes) m.fine(() => { for (const [a, b] of [[points[1], points[0]], points.slice(-2)]) { const d = norm(sub(b, a)); m.push().mul(axesMat(d, norm(cross([0, 0, 1], d)), norm(cross(d, cross([0, 0, 1], d))), b)); m.torus(0.66, 0, 0, 0.44, 0.14, S.fitting, { n: 8, k: 3 }); m.push().rotY(RIGHT).lathe(0, 0, [[r, -0.9], [r * 1.9, -0.8], [r * 1.9, 0.1], [r, 0.24]], S.bright, { n: 6, ...RING }).pop(); m.pop(); } });
             m.fine(() => { for (let i = 0; i < clamps; i++) { const t = ((i + 0.5) / clamps) * (points.length - 1), k = Math.min(points.length - 2, Math.floor(t)), p = lerp(points[k], points[k + 1], t - k), d = norm(sub(points[k + 1], points[k])); m.push().mul(axesMat(d, norm(cross([0, 0, 1], d)), norm(cross(d, cross([0, 0, 1], d))), p)).box(-0.18, -r - 0.24, -r - 0.05, 0.18, r + 0.24, r + 0.07, S.fitting).pop(); } });
         });
     },
@@ -588,8 +604,8 @@ export const G = {
         m.push().move(x, y, z).rotZ(yaw);
         m.core(() => m.box(-1.4, -0.66, 0, 1.4, 0.66, 3.5, mat));
         small(m, () => {
-            m.level(() => m.box(-1.4, -0.66, 0, 1.4, 0.66, 3.3, mat, { bevel: 0.3 }), () => { m.rounded(-1.4, -0.66, 0, 1.4, 0.66, 3.3, 0.3, mat, { n: 2, edge: 0.2, steps: 1 }); for (const s of [-1, 1]) for (const k of [-1, 1]) m.beam([-0.95, s * 0.66, 1.65 - k * 1.05], [0.95, s * 0.66, 1.65 + k * 1.05], 0.09, 0.2, mat); m.push().move(0.98, 0, 3.2).rotY(0.5).cyl(0, 0, 0, 0.5, 0.3, 0.3, S.fitting, { n: 8 }).pop(); });
-            for (const q of [-0.42, 0, 0.42]) m.level(() => q || m.box(-1, -0.45, 3.25, 0.4, 0.45, 3.76, mat), () => m.pipe([[-1, q, 3.2], [-0.9, q, 3.66], [0.3, q, 3.66], [0.42, q, 3.2]], 0.09, mat, { n: 4, open: true }));
+            m.level(() => m.box(-1.4, -0.66, 0, 1.4, 0.66, 3.3, mat, { bevel: 0.3 }), () => { m.box(-1.4, -0.66, 0, 1.4, 0.66, 3.3, mat, { bevel: 0.24 }); for (const s of [-1, 1]) for (const k of [-1, 1]) m.beam([-0.95, s * 0.66, 1.65 - k * 1.05], [0.95, s * 0.66, 1.65 + k * 1.05], 0.09, 0.2, mat); m.push().move(0.98, 0, 3.2).rotY(0.5).cyl(0, 0, 0, 0.5, 0.3, 0.3, S.fitting, { n: 8 }).pop(); });
+            for (const q of [-0.42, 0, 0.42]) m.level(() => q || m.box(-1, -0.45, 3.25, 0.4, 0.45, 3.76, mat), () => m.pipe([[-1, q, 3.2], [-0.9, q, 3.66], [0.3, q, 3.66], [0.42, q, 3.2]], 0.1, mat, { n: 3, open: true }));
             if (strap) m.level(() => {}, () => { m.box(-1.46, -0.72, 1.4, 1.46, 0.72, 1.74, S.strap); m.box(0.2, 0.68, 1.32, 0.7, 0.8, 1.82, S.bright); });
         });
         return m.pop();
@@ -610,7 +626,7 @@ export const G = {
                 m.pop();
             }
             onto(m, side, long ? (x0 + x1) / 2 : out ? x1 : x0, long ? (out ? y1 : y0) : (y0 + y1) / 2, z1 - lip, () => {
-                for (let i = 0; i < lids * 2; i++) { const u = (w * (i + 0.5)) / (lids * 2) - w / 2, sag = Math.min(0.75, (h - lip) * 0.8); m.box(u - 0.17, -sag, 0, u + 0.17, 0.26, 0.17, S.fitting); m.fine(() => { m.box(u - 0.28, -sag - 0.12, 0, u + 0.28, -sag + 0.12, 0.12, S.fitting); m.rod([u - 0.2, 0.2, 0.17], [u + 0.2, 0.2, 0.17], 0.08, S.bright, { n: 5 }); }); }
+                for (let i = 0; i < lids * 2; i++) { const u = (w * (i + 0.5)) / (lids * 2) - w / 2, sag = Math.min(0.75, (h - lip) * 0.8); m.fine(() => { m.box(u - 0.17, -sag, 0, u + 0.17, 0.26, 0.17, S.fitting); m.box(u - 0.28, -sag - 0.12, 0, u + 0.28, -sag + 0.12, 0.12, S.fitting); m.rod([u - 0.2, 0.2, 0.17], [u + 0.2, 0.2, 0.17], 0.08, S.bright, { n: 4, open: true }); }); }
                 if (ribs && h > 1.6) tiny(m, () => { const n = Math.max(2, Math.round(w / 2.6)); for (let i = 0; i < n; i++) { const u = (w * (i + 0.5)) / n - w / 2 + 0.55; if (Math.abs(mod(u / (w / (lids * 2)), 1) - 0.5) > 0.12) m.box(u - 0.09, lip - h + 0.2, 0, u + 0.09, -0.25, 0.08, mat); } });
                 if (handles) G.handle(m, [-0.6, -(h - lip) * 0.6, 0.02], [0.6, -(h - lip) * 0.6, 0.02], [0, -0.1, 0.3], S.fitting, 0.08);
             });
@@ -620,7 +636,7 @@ export const G = {
     tarpaulin(m, a, b, r = 0.9, { straps = 3, mat = S.canvas } = {}) {
         return m.along(a, b, (l) => {
             const roll = (n, k) => m.lathe(0, 0, Array.from({ length: k + 1 }, (_, i) => { const t = i / k; return [r * (i === 0 || i === k ? 0.9 : 1 + 0.05 * Math.sin(t * 17 + l)), l * t]; }), mat, { n, top: S.rolled, bottom: S.rolled, smooth: true });
-            lod(m, () => roll(6, 1), () => roll(8, 2), () => roll(12, 6));
+            m.oneSided(() => lod(m, () => roll(6, 1), () => roll(8, 2), () => roll(12, 6)));
             m.detail(() => { for (let i = 0; i < straps; i++) { const q = (l * (i + 0.5)) / straps; m.level(() => m.lathe(0, 0, [[r * 1.04 + 0.05, q - 0.2], [r * 1.04 + 0.05, q + 0.2]], S.strap, { n: 8, ...RING }), () => m.lathe(0, 0, [[r * 1.04 + 0.05, q - 0.2], [r * 1.04 + 0.05, q + 0.2]], S.strap, { n: 12, ...RING })); m.fine(() => m.box(r * 0.98, -0.24, q - 0.26, r * 1.05 + 0.12, 0.24, q + 0.26, S.bright)); } });
         });
     },
@@ -671,8 +687,8 @@ export const G = {
             }, () => {
                 m.box(-3, -0.42, -0.5, 1.5, 0.42, 0.36, mat, { bevel: 0.05 }); m.extrude('y', [[-2.2, 0.36], [1.5, 0.36], [1.5, 0.5], [1.1, 0.62], [-1.9, 0.62], [-2.2, 0.5]], -0.4, 0.4, mat, { bevel: 0.05 });
                 m.push().move(1.5, 0, 0.1).rotY(RIGHT);
-                const ribs = [[0.34, 0], [0.34, 0.3]]; for (let i = 0; i < 5; i++) ribs.push([0.18, 0.4 + i * 0.48], [0.34, 0.58 + i * 0.48]);
-                m.lathe(0, 0, ribs, mat, { n: 6, ...RING }); m.lathe(0, 0, [[0.2, 2.7], [0.17, 7], [0.4, 7.8], [0.4, 8], [0.12, 8], [0.12, 7.6]], mat, { n: 7, ...RING, top: S.gloom });
+                const ribs = [[0.34, 0], [0.34, 0.3]]; for (let i = 0; i < 5; i++) ribs.push([0.18, 0.4 + i * 0.48], [0.34, 0.58 + i * 0.48]); ribs.push([0.19, 2.72]);
+                m.lathe(0, 0, ribs, mat, { n: 6, ...RING }); m.lathe(0, 0, [[0.2, 2.7], [0.17, 7], [0.4, 7.8], [0.4, 8], [0.12, 8], [0.12, 7.6]], mat, { n: 7, bottom: null, top: S.gloom });
                 m.pop();
                 m.rod([1.5, 0, -0.26], [4.4, 0, -0.26], 0.13, mat, { n: 6 }); m.box(4.2, -0.2, -0.4, 4.6, 0.2, 0.24, mat);
                 m.box(6.6, -0.05, 0.24, 6.75, 0.05, 0.86, mat); m.box(-1.6, -0.24, 0.62, -1.4, 0.24, 1.05, mat);
@@ -699,14 +715,14 @@ export const G = {
         tiny(m, () => boltRing(m, r + 0.46, 0.27, 10, 0.12));
         m.pop();
         if (coax) G.coaxGun(m, x - d * 0.2, y + w * 0.36, z + 0.1);
-        if (sight) small(m, () => m.push().move(x - d * 0.16, y - w * 0.37, z + h * 0.12).rotY(RIGHT).lathe(0, 0, [[0.5, -0.3], [0.46, 0.4], [0.34, 0.4], [0.34, 0.1]], mat, { n: 9, ...RING, top: S.optic }).pop());
+        if (sight) small(m, () => m.push().move(x - d * 0.16, y - w * 0.37, z + h * 0.12).rotY(RIGHT).lathe(0, 0, [[0.5, -0.3], [0.46, 0.4], [0.34, 0.4], [0.34, 0.1]], mat, { n: 9, bottom: null, top: S.optic }).pop());
         return canvas ? G.gaiter(m, x - d * 0.9, x - d - canvas, y, z, w * 0.98, h * 0.98) : m;
     },
     // Cover of folded cloth around the root of a gun, from x0 (front) back to x1. 0 / 60 / 200
     gaiter(m, x0, x1, y, z, w, h, { folds = 3, grow = 1.12, mat = S.canvas } = {}) {
         return small(m, () => { const draw = (n, k) => m.skin(Array.from({ length: k * folds + 1 }, (_, i) => { const t = i / (k * folds), out = 1 + (grow - 1) * t + (i % k === 0 ? 0 : 0.05); return oval(0, 0, (w / 2) * out, (h / 2) * out, 3, n, 0).map(([a, b]) => [x0 + (x1 - x0) * t, y + a, z + b]); }), mat, { crease: 70, flip: x1 < x0 }); m.level(() => draw(10, 1), () => draw(18, 2)); });
     },
-    coaxGun(m, x, y, z, l = 1.6, mat = S.iron) { return small(m, () => m.push().move(x, y, z).rotY(RIGHT) && m.level(() => m.lathe(0, 0, [[0.3, -0.2], [0.3, l * 0.5], [0.16, l * 0.5], [0.16, l]], mat, { n: 6, bottom: null, top: S.gloom }), () => m.lathe(0, 0, [[0.42, -0.3], [0.38, 0.15], [0.26, 0.2], [0.26, l * 0.55], [0.15, l * 0.6], [0.15, l], [0.09, l], [0.09, l - 0.3]], mat, { n: 9, ...RING, top: S.gloom })) && m.pop()); },
+    coaxGun(m, x, y, z, l = 1.6, mat = S.iron) { return small(m, () => m.push().move(x, y, z).rotY(RIGHT) && m.level(() => m.lathe(0, 0, [[0.3, -0.2], [0.3, l * 0.5], [0.16, l * 0.5], [0.16, l]], mat, { n: 6, bottom: null, top: S.gloom }), () => m.lathe(0, 0, [[0.42, -0.3], [0.38, 0.15], [0.26, 0.2], [0.26, l * 0.55], [0.15, l * 0.6], [0.15, l], [0.09, l], [0.09, l - 0.3]], mat, { n: 9, bottom: null, top: S.gloom })) && m.pop()); },
     /**
      * Gun along +X from the mantlet at x0 to its muzzle at x1. r = radius at the muzzle (125 mm: 0.64 with the bore 0.5), root = at the mantlet. sleeve = share of the length with a thermal
      * sleeve in pieces with straps; evacuator = its place as a share of the length, 0 = none; brake = 'double', 'flash', 'ring' or 'none'. The bore is real. With recoil = true all of it is the
@@ -718,15 +734,16 @@ export const G = {
         m.push().move(x0, y, z).rotY(RIGHT);
         const end = brake === 'double' ? 3.2 : brake === 'flash' ? 2 : 1, wide = r * 1.62;
         const muzzle = { double: [[r, l - end - 0.2], [wide, l - end], [wide, l - end + 1.1], [r * 1.1, l - end + 1.2], [r * 1.1, l - end + 1.8], [wide, l - end + 1.9], [wide, l - 0.12], [wide * 0.92, l]], flash: [[r, l - end], [wide * 0.8, l - end + 0.2], [wide, l - 0.1], [wide * 0.94, l]], ring: [[r, l - end], [r * 1.24, l - end + 0.06], [r * 1.24, l - 0.08], [r * 1.16, l]], none: [[r, l - end], [r * 1.05, l - end + 0.05], [r * 1.05, l - 0.1], [r * 0.95, l]] }[brake];
+        const plain = brake === 'double' ? [[r, l - end - 0.2], [wide, l - end], [wide, l - end + 1.1], [r * 1.1, l - end + 1.5], [wide, l - end + 1.9], [wide, l]] : muzzle;
         m.core(() => m.lathe(0, 0, [[root, 0], [r, l * 0.8], [r, l]], mat, { n: 7, top: S.gloom }));
         small(m, () => m.level(() => {
             m.lathe(0, 0, [[root, -0.4], [thick(0.4), l * 0.4], [r, l * 0.8], [r, l - end + 0.05]], mat, { n: 10, ...RING });
-            m.lathe(0, 0, [...muzzle, [hollow, l], [hollow, l - 1.4]], tip, { n: 10, ...RING, top: S.gloom });
-            if (evacuator) m.lathe(0, 0, [[thick(evacuator) * 0.98, e - 0.5], [thick(evacuator) + 0.42, e + 0.1], [thick(evacuator) + 0.42, e + long], [thick(evacuator) * 0.94, e + long + 0.6]], mat, { n: 10, ...RING });
+            m.lathe(0, 0, [...plain, [hollow, l], [hollow, l - 1.4]], tip, { n: 8, bottom: null, top: S.gloom });
+            if (evacuator) m.lathe(0, 0, [[thick(evacuator) * 0.98, e - 0.5], [thick(evacuator) + 0.42, e + 0.1], [thick(evacuator) + 0.42, e + long], [thick(evacuator) * 0.94, e + long + 0.6]], mat, { n: 9, ...RING });
         }, () => {
-            const k = n ?? Math.max(13, seg(root) + 2), at = (t) => [thick(t), l * t];
+            const k = n ?? Math.max(12, seg(root) + 1), at = (t) => [thick(t), l * t];
             m.lathe(0, 0, [[root, -0.5], at(0.4), at(0.8), [r, l - end + 0.05]], mat, { n: k, ...RING, smooth: true });
-            m.lathe(0, 0, [...muzzle, [hollow, l], [hollow, l - 3]], tip, { n: k, ...RING, top: S.gloom, bands: [...muzzle.map(() => tip), S.gloom] });
+            m.lathe(0, 0, [...muzzle, [hollow, l], [hollow, l - 3]], tip, { n: k, bottom: null, top: S.gloom, bands: [...muzzle.map(() => tip), S.gloom] });
             if (evacuator) { const q = thick(evacuator); m.lathe(0, 0, [[q, e - 0.6], [q + 0.42, e], [q + 0.46, e + long * 0.5], [q + 0.42, e + long], [q * 0.95, e + long + 0.6]], mat, { n: k, ...RING, smooth: true }); }
             if (sleeve) { const parts = Math.max(1, Math.round((l * sleeve) / 5.5)); for (let i = 0; i < parts; i++) { const a = 0.6 + (l * sleeve * i) / parts, b = 0.6 + (l * sleeve * (i + 1)) / parts - 0.25, ra = thick(a / l) + 0.14, rb = thick(b / l) + 0.14; m.lathe(0, 0, [[ra - 0.14, a], [ra, a + 0.02], [rb, b - 0.02], [rb - 0.14, b]], mat, { n: k, ...RING }); for (const t of [0.14, 0.86]) { const q = ra + (rb - ra) * t, u = a + (b - a) * t; m.lathe(0, 0, [[q + 0.07, u - 0.15], [q + 0.07, u + 0.15]], S.fitting, { n: k, ...RING }); m.box(q + 0.02, -0.16, u - 0.13, q + 0.26, 0.16, u + 0.13, S.bright); } } }
         }));
@@ -740,7 +757,7 @@ export const G = {
 
     // ================================================================ signs
     /**
-     * Text or a sign painted on a wall or a deck ('top'): shape = star, triangle, bars, ring, cross; or text (0-9, A-Z, - . /). size = height in units. Never
+     * Text or a sign painted on a wall or a deck ('top'): shape = star, triangle, bars, ring, cross, eye, plane; or text (0-9, A-Z, - . /). size = height in units. Never
      * mirrored, on neither side. edge = colour of an outline. On curved or slanted surfaces: side 'here' in a frame of `facing`; bend = radius of the
      * tube it goes around, whose axis is the line of the writing. 0 / 2 / 2, bent 4 / 8
      */
@@ -775,7 +792,7 @@ export const G = {
         });
     },
     // Hose or cable along points; fittings = brass ends. 0 / 8 / 30 per piece
-    hose(m, points, r = 0.16, mat = S.hose, { fittings = false } = {}) { return small(m, () => { m.level(() => m.pipe(points, r, mat, { n: 4, open: true }), () => { m.pipe(smooth(points, 3), r, mat, { n: 6, open: true }); if (fittings) for (const [a, b] of [[points[0], points[1]], [points.at(-1), points.at(-2)]]) m.along(a, b, () => m.lathe(0, 0, [[r * 1.7, 0], [r * 1.7, r * 2.4], [r * 1.3, r * 3]], S.brass, { n: 6, bottom: null })); }); }); },
+    hose(m, points, r = 0.16, mat = S.hose, { fittings = false } = {}) { return small(m, () => { m.level(() => m.pipe(points, r, mat, { n: 4, open: true }), () => { m.pipe(smooth(points, points.length > 3 ? 2 : 3), r, mat, { n: 5, open: true }); if (fittings) for (const [a, b] of [[points[0], points[1]], [points.at(-1), points.at(-2)]]) m.along(a, b, () => m.lathe(0, 0, [[r * 1.7, 0], [r * 1.7, r * 2.4], [r * 1.3, r * 3]], S.brass, { n: 6, bottom: null })); }); }); },
 
     // ================================================================ cabs and bodies
     // Seat of a driver or of a crew: x, y = its middle, z = height of the floor; looks along yaw. 0 / 40 / 90
@@ -789,7 +806,7 @@ export const G = {
     // Lever with a knob. 0 / 14 / 40
     lever(m, x, y, z, h = 2.2, { lean = 0.2, mat = S.fitting, knob = S.black } = {}) { const top = [x + Math.sin(lean) * h, y, z + Math.cos(lean) * h]; return small(m, () => { m.rod([x, y, z], top, 0.1, mat, { n: 4, ...RING }); m.round(0.3, (n) => m.ball(...top, 0.26, knob, { n, rows: 4 })); }); },
     // Mirror on an arm; s = side it sticks out to. 0 / 30 / 70
-    mirror(m, x, y, z, { s = 1, reach = 1.6, w = 1.5, h = 2.4, mat = S.black } = {}) { return small(m, () => { m.pipe([[x, y, z - 0.9], [x + 0.2, y + s * reach, z - 0.6], [x + 0.2, y + s * reach, z + 0.8], [x, y, z + 1]], 0.09, S.fitting, { n: 4, open: true }); m.push().move(x + 0.2, y + s * (reach + w * 0.4), z).rotZ(-s * 0.25); m.box(-0.12, -w / 2, -h / 2, 0.2, w / 2, h / 2, mat, { bevel: 0.1 }); m.poly([[-0.2, -w * 0.42, -h * 0.44], [-0.2, w * 0.42, -h * 0.44], [-0.2, w * 0.42, h * 0.44], [-0.2, -w * 0.42, h * 0.44]], [-1, 0, 0], S.optic); m.pop(); }); },
+    mirror(m, x, y, z, { s = 1, reach = 1.6, w = 1.5, h = 2.4, mat = S.black } = {}) { return small(m, () => { m.level(() => m.beam([x, y - s * 0.1, z], [x + 0.2, y + s * reach, z], 0.16, 0.2, S.fitting), () => m.pipe([[x, y, z - 0.9], [x + 0.2, y + s * reach, z - 0.6], [x + 0.2, y + s * reach, z + 0.8], [x, y, z + 1]], 0.09, S.fitting, { n: 4, open: true })); m.push().move(x + 0.2, y + s * (reach + w * 0.4), z).rotZ(-s * 0.25); m.box(-0.18, -w / 2, -h / 2, 0.2, w / 2, h / 2, mat, { bevel: 0.1, back: S.optic }); m.pop(); }); },
     // Wiper on a wind screen that looks to `side`. 0 / 0 / 20
     wiper(m, side, x, y, z, l = 2.6, a = 0.7) { return tiny(m, () => onto(m, side, x, y, z, () => { const e = [Math.sin(a) * l, Math.cos(a) * l, 0.12]; m.rod([0, 0, 0.12], e, 0.06, S.black, { n: 4 }); m.beam(add(e, [-Math.cos(a) * 0.2, -l * 0.5, 0]), add(e, [Math.cos(a) * 0.2, l * 0.28, 0]), 0.12, 0.08, S.tyreFloor); m.lathe(0, 0, [[0.16, 0], [0.12, 0.16]], S.fitting, { n: 6 }); })); },
     // Ladder on a wall that looks to `side`: w wide, from the height z up by h. 0 / 40 / 90
@@ -797,7 +814,7 @@ export const G = {
     /** Door on a wall that looks to `side` ('+y', '-y'): x0..x1, z0..z1, part `name` with its hinge in front, handle, seam, window [z0, z1] or none. 10 / 40 / 110 */
     door(m, side, x0, x1, z0, z1, y, { name = 'doorR', t = 0.3, mat = S.armour, window, angle = 1.2, handle = true, glass = S.glass } = {}) {
         const s = side[0] === '+' ? 1 : -1, home = m.now;
-        if (name) m.part(name, { parent: m.parts[home].name, pivot: [x1, y, (z0 + z1) / 2], open: { axis: [0, 0, 1], angle: angle * s } });
+        if (name) m.part(name, { parent: m.parts[home].name, pivot: [x1, y, (z0 + z1) / 2], open: { axis: [0, 0, 1], angle: -angle * s } });
         const a = y - s * t, b = y + s * 0.03, top = window ? window[0] : z1;
         m.core(() => m.box(x0, a, z0, x1, b, z1, mat));
         small(m, () => {
@@ -813,27 +830,27 @@ export const G = {
     // ================================================================ mining
     /**
      * Drum with helical vanes and picks in holders that turns around Y; `name` = its part and animation. r = radius over the picks, starts = vanes. The two halves carry the ore to the
-     * middle. 60 / 40 + 14 per pick / 120 + 40 per pick
+     * middle. 40 / 200 + 3 per pick / 700 + 12 per pick
      */
-    cuttingDrum(m, { x, z, y0, y1, r = 4.4, picks = 40, starts = 2, turns = 1.1, name = 'cutter', turnsPerSecond = 0.8, mat = S.spiral, tooth = S.pick }) {
-        const home = m.now, k = r * 0.62, vane = r * 0.8, l = y1 - y0, mid = l / 2;
+    cuttingDrum(m, { x, z, y0, y1, r = 4.4, picks = 88, starts = 4, turns = 0.9, name = 'cutter', turnsPerSecond = 0.8, mat = S.spiral, tooth = S.pick }) {
+        const home = m.now, k = r * 0.64, vane = r * 0.8, l = y1 - y0, mid = l / 2;
         m.part(name, { parent: m.parts[home].name, pivot: [x, (y0 + y1) / 2, z] });
         m.push().move(x, y0, z).rotX(-RIGHT);
         m.core(() => m.cyl(0, 0, 0, l, r * 0.86, r * 0.86, mat, { n: 9 }));
         const turn = (v, i) => (i * TAU) / starts + (Math.abs(v - mid) / mid) * turns * Math.PI, at = (q, a, v) => [q * Math.cos(a), q * Math.sin(a), v];
         small(m, () => {
-            m.round(k, (n) => m.lathe(0, 0, [[k * 0.92, 0], [k, 0.2], [k, l - 0.2], [k * 0.92, l]], mat, { n: n + 4 }));
+            m.level(() => m.cyl(0, 0, 0, l, k, k, mat, { n: 10 }), () => m.lathe(0, 0, [[k * 0.92, 0], [k, 0.2], [k, l - 0.2], [k * 0.92, l]], mat, { n: 17 }));
             // Vanes: a sheet standing on the drum that winds from both ends to the middle
             for (let i = 0; i < starts; i++) for (const half of [0, 1]) {
-                const strip = (n) => { const rows = [[k - 0.1, -0.16], [vane, -0.13], [vane, 0.13], [k - 0.1, 0.16]].map(([q, e]) => Array.from({ length: n + 1 }, (_, j) => { const v = half ? mid + ((mid - 0.2) * j) / n : 0.2 + ((mid - 0.2) * j) / n, a = turn(v, i); return at(q, a, v + e * 1.2); })); m.skin(rows, S.vane, { closed: false, crease: 50, flip: true }); m.skin(rows, S.vane, { closed: false, crease: 50 }); };
-                m.level(() => strip(6), () => strip(16));
+                const strip = (n, cut) => m.skin(cut.map(([q, e]) => Array.from({ length: n + 1 }, (_, j) => { const v = half ? mid + ((mid - 0.2) * j) / n : 0.2 + ((mid - 0.2) * j) / n; return at(q, turn(v, i), v + e * 1.2); })), S.vane, { closed: false, crease: 50 });
+                m.with('bare', false, () => m.level(() => strip(5, [[k - 0.1, 0], [vane, 0]]), () => strip(10, [[k - 0.1, -0.16], [vane, -0.13], [vane, 0.13], [k - 0.1, 0.16]])));
             }
             for (let i = 0; i < picks; i++) {
-                const v = 0.5 + ((l - 1) * (i + 0.5)) / picks, a = turn(v, i % starts), lean = v < 0.9 ? -0.5 : v > l - 0.9 ? 0.5 : 0;
-                const foot = at(vane - 0.25, a, v), knee = at(r * 0.9, a + 0.05, v + lean * 0.3), tip = at(r, a + 0.17, v + lean);
-                m.level(() => m.rod(foot, tip, 0.34, tooth, { n: 4, r1: 0.05, ...RING }), () => { m.along(foot, knee, (h) => m.box(-0.36, -0.3, -0.1, 0.36, 0.3, h, S.vane, { bevel: 0.08 })); m.along(knee, tip, (h) => { m.lathe(0, 0, [[0.3, -0.1], [0.28, h * 0.3], [0.17, h * 0.5]], tooth, { n: 7, ...RING }); m.lathe(0, 0, [[0.17, h * 0.5], [0.13, h * 0.8], [0, h]], S.pickTip, { n: 7, ...RING }); }); });
+                const row = Math.floor(i / (starts * 2)), of = Math.ceil(picks / (starts * 2)), half = Math.floor(i / starts) % 2, v = mid + (half ? 1 : -1) * (0.4 + ((mid - 0.9) * (row + (i % starts) / starts)) / (of - 1 / starts)), a = turn(v, i % starts), lean = v < 0.9 ? -0.5 : v > l - 0.9 ? 0.5 : 0;
+                const foot = at(vane - 0.3, a, v), knee = at(r * 0.88, a + 0.06, v + lean * 0.3), tip = at(r, a + 0.2, v + lean);
+                m.level(() => m.along(foot, tip, (h) => m.lathe(0, 0, [[0.42, 0], [0, h]], tooth, { n: 3, ...RING })), () => { m.along(foot, knee, (h) => m.lathe(0, 0, [[0.52, -0.1], [0.4, h]], S.holder, { n: 4, ...RING })); m.along(knee, tip, (h) => m.lathe(0, 0, [[0.36, -0.3], [0, h]], tooth, { n: 4, ...RING })); });
             }
-            for (const [v, s] of [[0, -1], [l, 1]]) { m.lathe(0, 0, s > 0 ? [[k * 0.7, v], [k * 0.66, v + 0.2], [k * 0.3, v + 0.24]] : [[k * 0.3, v - 0.24], [k * 0.66, v - 0.2], [k * 0.7, v]], S.iron, { n: 10 }); }
+            m.fine(() => { for (const [v, s] of [[0, -1], [l, 1]]) m.lathe(0, 0, s > 0 ? [[k * 0.7, v], [k * 0.66, v + 0.2], [k * 0.3, v + 0.24]] : [[k * 0.3, v - 0.24], [k * 0.66, v - 0.2], [k * 0.7, v]], S.iron, { n: 10 }); });
         });
         m.pop();
         m.now = home;
@@ -842,18 +859,18 @@ export const G = {
     },
     /**
      * Belt conveyor in a trough from a to b (its middle line), w wide: rollers, cleats that carry lumps of ore, guards. The parts `name`0… take turns as the belt runs.
-     * 20 / 16 per unit of its length / 40
+     * 20 / 14 per unit of its length / 60
      */
-    conveyor(m, a, b, w = 6, { name = 'conveyor', frames = 3, pitch = 2.4, side = 0.9, mat = S.fitting, ore = true, seconds = 0.6 } = {}) {
+    conveyor(m, a, b, w = 6, { name = 'conveyor', frames = 3, pitch = 3, side = 0.9, mat = S.fitting, ore = true, seconds = 0.6 } = {}) {
         const home = m.now, l = length(sub(b, a)), names = [];
         const frame = (fn) => { m.push().mul(axesMat(scale(sub(b, a), 1 / l), norm(cross([0, 0, 1], sub(b, a))), norm(cross(sub(b, a), cross([0, 0, 1], sub(b, a)))), a)); fn(); return m.pop(); };
         frame(() => {
-            m.box(0, -w / 2, -0.7, l, w / 2, -0.16, mat, { top: S.conveyor });
+            m.box(0, -w / 2 - 0.14, -0.7, l, w / 2 + 0.14, -0.16, mat, { top: S.conveyor });
             for (const s of [-1, 1]) m.box(0, s * (w / 2 + 0.12) - 0.1, -0.8, l, s * (w / 2 + 0.12) + 0.1, side, mat);
             small(m, () => {
-                for (const s of [-1, 1]) { m.box(-0.1, s * (w / 2 + 0.2) - 0.24, side - 0.05, l + 0.1, s * (w / 2 + 0.2) + 0.24, side + 0.1, mat, { bevel: 0.05 }); for (let u = 1; u < l; u += 2.4) m.box(u - 0.09, s * (w / 2 + 0.32) - 0.14, -0.8, u + 0.09, s * (w / 2 + 0.32) + 0.14, side, mat); }
+                for (const s of [-1, 1]) { m.box(-0.1, s * (w / 2 + 0.2) - 0.24, side - 0.05, l + 0.1, s * (w / 2 + 0.2) + 0.24, side + 0.1, mat, { bevel: 0.05 }); const posts = (step) => { for (let u = 1; u < l; u += step) m.box(u - 0.09, s * (w / 2 + 0.32) - 0.14, -0.8, u + 0.09, s * (w / 2 + 0.32) + 0.14, side, mat); }; m.level(() => posts(6), () => posts(2.4)); }
                 for (const u of [0, l]) m.round(0.5, (n) => m.push().move(u, -w / 2 + 0.05, -0.42).rotX(-RIGHT).cyl(0, 0, 0, w - 0.1, 0.5, 0.5, S.iron, { n: n + 3 }).pop());
-                m.fine(() => { for (let u = 1.6; u < l - 1; u += 2.4) for (const s of [-1, 1]) m.push().move(u, s * (w / 2 + 0.3), -0.36).rotX(-RIGHT * s).lathe(0, 0, [[0.24, 0], [0.2, 0.14], [0.08, 0.2]], S.bright, { n: 6, bottom: null }).pop(); });
+                m.fine(() => { for (let u = 1.6; u < l - 1; u += 2.4) for (const s of [-1, 1]) m.push().move(u, s * (w / 2 + 0.3), -0.36).rotX(-RIGHT * s).lathe(0, 0, [[0.26, 0], [0, 0.2]], S.bright, { n: 6, ...RING }).pop(); });
             });
         });
         for (let k = 0; k < frames; k++) {
@@ -863,7 +880,7 @@ export const G = {
             small(m, () => frame(() => {
                 for (let u = (k / frames) * pitch, i = 0; u < l - 0.4; u += pitch, i++) {
                     for (const s of [-1, 1]) m.poly([[u + s * 0.14, -w / 2 + 0.12, -0.16], [u + s * 0.14, w / 2 - 0.12, -0.16], [u, w / 2 - 0.12, 0.42], [u, -w / 2 + 0.12, 0.42]], [s, 0, 0.3], S.tyreLug);
-                    if (ore) for (const [j, q] of [-0.32, -0.08, 0.14, 0.34].entries()) G.nugget(m, u + 0.5 + hash(i, j, 3) * 1.1, q * w, 0, 0.5 + hash(i, j, 7) * 0.45, i * 7 + j, S.ore, 'plain');
+                    if (ore) for (const [j, q] of [i % 2 ? -0.3 : 0.2, i % 2 ? 0.14 : -0.12, i % 2 ? 0.34 : -0.36].entries()) { const lump = (flat) => G.nugget(m, u + 0.5 + hash(i, j, 3) * 1.4, q * w, flat === true ? -0.16 : 0, 0.55 + hash(i, j, 7) * 0.5, i * 7 + j, S.ore, flat); m.level(() => j < 1 && lump(true), () => lump(j < 2 ? 'plain' : true)); }
                 }
             }));
         }
@@ -886,15 +903,15 @@ export const G = {
     },
     /**
      * Heap of ore in a bin whose inside is x0..x1, y0..y1: becomes the part `load`, drawn full. The animation `load` moves it `deep` down and back: the game takes the step that fits what
-     * is in the bin instead of the time. 84 / 84 + 12 per lump / 400 + 36 per lump
+     * is in the bin instead of the time. 84 / 84 + 4 per lump / 400 + 28 per lump
      */
     heap(m, x0, y0, x1, y1, z, { deep = 7, high = 3, lumps = 40, mat = S.ore, seed = 1, size = 0.9 } = {}) {
         const home = m.now, w = x1 - x0, d = y1 - y0;
         const top = (u, v) => high * (1 - (2 * u - 1) ** 2) ** 0.7 * (1 - (2 * v - 1) ** 2) ** 0.7 + (noise3(u * w * 0.4, v * d * 0.4, seed) - 0.5) * 1.3 * Math.min(1, 6 * Math.min(u, 1 - u, v, 1 - v) + 0.2);
         const field = (n, k) => m.skin(Array.from({ length: k + 1 }, (_, j) => Array.from({ length: n + 1 }, (_, i) => [x0 + (w * i) / n, y0 + (d * j) / k, z + top(i / n, j / k)])), mat, { closed: false, crease: 5 });
         m.part('load', { parent: m.parts[home].name, pivot: [(x0 + x1) / 2, (y0 + y1) / 2, z] });
-        m.oneSided(() => m.level(() => field(7, 6), () => field(16, 13)));
-        small(m, () => { for (let i = 0; i < lumps; i++) { const u = 0.06 + hash(i, 1, seed) * 0.88, v = 0.06 + hash(i, 2, seed) * 0.88; G.nugget(m, x0 + w * u, y0 + d * v, z + top(u, v) + 0.1, size * (0.5 + hash(i, 3, seed) * 0.8), i + seed * 31, mat); } });
+        m.oneSided(() => lod(m, () => field(5, 4), () => field(7, 6), () => field(13, 11)));
+        small(m, () => { for (let i = 0; i < lumps; i++) { const u = 0.06 + hash(i, 1, seed) * 0.88, v = 0.06 + hash(i, 2, seed) * 0.88; const lump = (flat) => G.nugget(m, x0 + w * u, y0 + d * v, z + top(u, v) + (flat ? -0.15 : 0.1), size * (0.5 + hash(i, 3, seed) * 0.8), i + seed * 31, mat, flat); m.level(() => i % 3 && lump(true), () => lump(i % 3 ? 'plain' : false)); } });
         m.now = home;
         m.anim('load', { kind: 'slide', part: 'load', way: [0, 0, -deep], seconds: 20 });
         return m;
@@ -1016,12 +1033,12 @@ function optic(m, w, d, h, mat) {
 function hood(m, r, n, mat) { m.lathe(0, 0, [[r * 0.98, 0.1], [r * 0.96, 0.4], [0, 0.52]], mat, { n, ...RING }); for (const q of [-0.34, 0, 0.34]) m.box(-r * 0.62, q * r - 0.06, 0.4, r * 0.62, q * r + 0.06, 0.56, S.optic); }
 // Inside of a hatch: collar, painted walls that sink into the dark, ladder or seat. l, wide = half its size
 function well(m, plan, deep, inside, l, wide, top = 0.32, below = plan) {
-    if (inside === 'room') { shell(m, plan, [[-0.12, top - 0.1], [-0.12, -deep]], S.inside); return; }
+    if (inside === 'room') { if (deep) shell(m, plan, [[-0.12, top - 0.1], [-0.12, -deep]], S.inside); return; }
     shell(m, plan, [[-0.12, top - 0.1], [-0.12, -0.9]], S.inside);
     shell(m, below, [[-0.12, -0.9], [0.4, -deep]], S.gloom);
     lid(m, below, 0.4, -deep, S.gloom);
     if (inside === 'ladder') { for (const s of [-1, 1]) m.box(-l + 0.1, s * wide * 0.42 - 0.08, -deep, -l + 0.3, s * wide * 0.42 + 0.08, -0.4, S.bright); for (let z = -1.6; z > -deep + 0.4; z -= 1.8) m.box(-l + 0.1, -wide * 0.42, z - 0.08, -l + 0.34, wide * 0.42, z + 0.08, S.bright, { skip: ['+y', '-y', '-x'] }); }
-    if (inside === 'seat') { m.box(-l * 0.5, -wide * 0.52, -deep * 0.74, l * 0.6, wide * 0.52, -deep * 0.74 + 0.7, S.leather, { skip: ['-x'] }); m.box(-l * 0.8, -wide * 0.52, -deep * 0.74 + 0.4, -l * 0.5, wide * 0.52, -1.6, S.leather, { skip: ['-x'] }); m.fine(() => m.box(l * 0.62, -wide * 0.7, -2.6, l * 0.9, -wide * 0.2, -1.4, S.fitting)); }
+    if (inside === 'seat') { m.box(-l * 0.5, -wide * 0.52, -deep * 0.74, l * 0.6, wide * 0.52, -deep * 0.74 + 0.7, S.leather, { skip: ['-x'] }); m.box(-l, -wide * 0.52, -deep * 0.74 + 0.4, -l * 0.5, wide * 0.52, -1.6, S.leather, { skip: ['-x'] }); m.fine(() => m.box(l * 0.62, -wide * 0.7, -2.6, l * 0.9, -wide * 0.2, -1.4, S.fitting)); }
 }
 
 export { G as default, FACES, IN, M, OUT, S, bore, facing, letter, lighter, lod, onCasting, onto, oval, paintOf, segCoarse, shell, slope, small, tiny, upon };

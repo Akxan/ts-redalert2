@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { DITHER_GLSL, followGrid, GRID_UNIFORMS } from "./pixelGrid";
 import type { Point } from "./ScreenLine";
-import { createPrimer } from "./shaderPrimer";
 const VERTEX_SHADER = `
 precision highp float;
 uniform mat4 projectionMatrix;
@@ -60,7 +59,6 @@ export class StormShade {
     readonly mesh: THREE.Mesh;
     private material: THREE.RawShaderMaterial;
     private geometry = new THREE.BufferGeometry();
-    private primer: THREE.Mesh;
     constructor(root: THREE.Object3D) {
         this.geometry.setAttribute("position", new THREE.Float32BufferAttribute([-1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0, 1], 3));
         this.geometry.setIndex([0, 1, 2, 2, 1, 3]);
@@ -84,8 +82,7 @@ export class StormShade {
         this.mesh.visible = false;
         this.mesh.raycast = () => { };
         followGrid(this.mesh);
-        this.primer = createPrimer(this.material);
-        root.add(this.mesh, this.primer);
+        root.add(this.mesh);
     }
     /** @param strength 0 to 1 */
     show({ x, y, z }: Point, radius: number, strength: number, time: number): void {
@@ -100,8 +97,6 @@ export class StormShade {
     }
     dispose(): void {
         this.mesh.removeFromParent();
-        this.primer.removeFromParent();
-        this.primer.geometry.dispose();
         this.geometry.dispose();
         this.material.dispose();
     }

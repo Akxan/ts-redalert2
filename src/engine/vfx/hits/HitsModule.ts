@@ -74,6 +74,7 @@ export class HitsModule implements VfxModule {
     connect(world: VfxWorld): void {
         this.world = world;
         this.surfaces.connect(world, this.ctx.models);
+        this.bodies.connect(world);
         this.blows = new MatchBlows(world, this.ctx.ground, this.surfaces, this);
         const forget = ({ target }: { target: object }) => {
             this.state.forget(target);

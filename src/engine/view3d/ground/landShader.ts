@@ -212,18 +212,20 @@ void main() {
         if (known.g + known.b > 3.0) {
             // Follows the line of sight down until it meets the ground: this makes craters deep.
             vec2 sight = -uView * uReach;
-            float top = known.b;
+            // The levels it looks at are the same however deep the page is. Otherwise a new crater beside an old one would shift everything in the
+            // old one a little with every clod that slides down its wall, and the ground there would flicker.
             float span = known.b + known.g + 1.0;
-            int steps = int(min(24.0, ceil(span / 4.0)));
-            float stride = span / float(steps);
+            float stride = span > 176.0 ? span > 352.0 ? 32.0 : 16.0 : span > 88.0 ? 8.0 : 4.0;
+            float top = ceil(known.b / stride) * stride;
+            int steps = int(ceil((top + known.g + 1.0) / stride));
             float above = max(0.0, top - heightOf(ground(place + sight * top)));
             height = -known.g;
             for (int i = 1; i <= 24 && i <= steps; i++) {
                 float level = top - stride * float(i);
                 float gap = level - heightOf(ground(place + sight * level));
                 if (gap <= 0.0) {
-                    // Where a wall is in between, the last step is divided further.
-                    for (int part = 0; HAS_PITS && part < 3 && stride > 3.0 && above - gap > stride + 1.5; part++) {
+                    // Down to the finest levels, and where a wall is in between, the last step is divided further.
+                    for (int part = 0; part < 5 && (stride > 4.0 || HAS_PITS && stride > 3.0 && above - gap > stride + 1.5); part++) {
                         stride *= 0.5;
                         float middle = level + stride, between = middle - heightOf(ground(place + sight * middle));
                         if (between <= 0.0) {
@@ -352,7 +354,8 @@ void main() {
         // The waves melt it.
         snow.over -= isBeach ? 2.0 * smoothstep(wash.high + 9.0, wash.high - 3.0, -beach.way + (landFine.g - 0.5) * 20.0) : 0.0;
 #endif
-        landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered;
+        // No flakes lie yet on earth that was turned over a moment ago.
+        landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered * (1.0 - smoothstep(0.15, 0.3, works.y));
         landThaw = surface == ${Surface.Snow} ? 0.0 : 1.0 - smoothstep(0.0, 0.05, uClimate.w);
     }
     float lies = snow.over;
@@ -420,7 +423,8 @@ void main() {
                 }
             }
             else if (isSoft(below)) {
-                base = paintFloor(p, below, soil, soaked, wet, -1.0);
+                // What was dug up lies in wet lumps, only wheels press it smooth and black.
+                base = paintFloor(p, below, mix(soil, min(soil, 0.3), worked * soaked), soaked, wet, -1.0);
             }
             else if (below == ${Surface.Hard}) {
                 base = paintHard(p, wet);
@@ -507,7 +511,9 @@ void main() {
         gloss *= 1.0 - burnt;
     }
     else {
-        color = mix(color, grain > 0.96 ? vec3(0.3, 0.28, 0.27) : vec3(0.045, 0.035, 0.03), burnt);
+        // Flakes of ash. Where they are hardly larger than a pixel only their mean is shown: they would jump from pixel to pixel whenever the view moves.
+        float flakes = mix(smoothstep(0.66, 0.84, textureLod(uNoise, p / 1700.0, 0.0).a), 0.17, smoothstep(3.6, 6.5, uPixel3.x));
+        color = mix(color, vec3(0.045, 0.035, 0.03) + vec3(0.115, 0.108, 0.104) * flakes, burnt);
     }
     if (uScarCount > 0 && lies <= 0.0 && !isDeep) {
         float ash = ashAt(p) * (base.lift > 4.0 ? 0.35 : 1.0);
@@ -570,11 +576,18 @@ void main() {
         }
         else {
             float share = mixed * 3.6, shine = rings(p, uWeather.w) * 2.8 - min(water, 40.0) * 0.02;
+#ifdef SHORE
+            float river = smoothstep(-620.0, -300.0, bank), clear = 0.8 * max(river, smoothstep(-1.0, -4.0, relief));
+#endif
             // The sky lies in it, and in front of its far bank what stands there.
             vec2 bank = p + uView * (12.0 + 22.0 * clump);
             float beyond = max((uWeather.z - hollow(bank) / (surface == ${Surface.Grass} ? 0.7 : 1.0)) * ${PUDDLE_DEPTH}.0, ground(bank).g * ${(255 / WATER_SCALE).toFixed(1)});
             shine += 1.0 - 2.1 * smoothstep(1.6, 0.0, beyond) * (kind == ${Surface.Hard} ? 0.5 : 1.0);
             vec3 pool = poolColor(p, water * 0.05, clamp(max(g.b, mud), 0.0, 1.0), shine);
+#ifdef SHORE
+            // In a hole, a rut and close to the river one sees its ground too, or it lies there like a piece of road. Far away there is more earth in it.
+            pool = clear > 0.0 ? mix(pool, seeThrough(mix(color, bedTone(2.6 + 1.8 * clump), 0.4), pick(${Tone.Sea}, shine + 2.4), 4.0 + 1.3 * min(water, 24.0), max(0.8 - 0.8 * river, 0.4 * clamp(max(g.b, mud), 0.0, 1.0))) + 1.4 * max(pool - 0.46, 0.0), clear) : pool;
+#endif
             if (share > 0.1) {
                 int row = ${Tone.Water} + int(min(share, 2.9));
                 pool = mix(pool, mix(pick(row, shine + 2.9), pick(row + 1, shine + 2.9), fract(min(share, 2.9))), min(1.0, share * 1.4));

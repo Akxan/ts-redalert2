@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { TheaterType } from '@/engine/TheaterType';
-import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { TerrainType } from '@/engine/type/TerrainType';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import type { VfxSignals } from '@/engine/vfx/core/VfxSignals';

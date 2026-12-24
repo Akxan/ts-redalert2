@@ -38,12 +38,13 @@ void main() {
     int stride = shore < 700.0 ? 1 : 2;
 #ifdef MIRROR_ICE
     float open = smoothstep(130.0, 420.0, shore);
+#else
+    // The mesh of the water goes on below the bank, dry sand mirrors nothing.
+    float open = smoothstep(-4.0, 44.0, shore);
+#endif
     if (open <= 0.0) {
         discard;
     }
-#else
-    const float open = 1.0;
-#endif
     // The waves bend the picture and break it up into level strokes.
     vec4 wave = textureLod(uNoise, p / 610.0 + uTime * vec2(0.0078125, -0.0048828125), 0.0), wide = textureLod(uNoise, p / 2300.0 - uTime * vec2(0.00390625, 0.0029296875), 0.0);
     float rough = 0.35 + uSea.x * 1.6 + uSea.z * 0.7, aside = (wave.g - 0.5 + 0.6 * (wide.g - 0.5)) * 0.3 * rough, last = 0.0;

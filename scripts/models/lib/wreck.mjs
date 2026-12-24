@@ -17,7 +17,7 @@ import { hash, noise3 } from './noise.mjs';
  */
 export function burnt(openings = []) {
     const known = new Map();
-    const soot = (X, Y, Z) => openings.reduce((most, [x, y, z, r]) => { const up = Z - z, d = Math.hypot(X - x, Y - y, up > 0 ? up * 0.55 : up * 1.5) / r; return Math.max(most, 1.25 - d); }, 0);
+    const soot = (X, Y, Z) => openings.reduce((most, [x, y, z, r]) => { const up = Z - z, d = Math.hypot(X - x, Y - y, up > 0 ? up * 0.55 : up * 1.2) / r; return Math.max(most, 1.25 - d); }, 0);
     const change = (mat) => M.make((o, s, t, w, h, X, Y, Z, seed) => {
         mat.shade(o, s, t, w, h, X, Y, Z, seed);
         if (o.index === 0) return;
@@ -28,11 +28,17 @@ export function burnt(openings = []) {
     return (mat) => known.get(mat) ?? known.set(mat, change(mat)).get(mat);
 }
 
+// Ore does not burn, only soot settles on it.
+const sootyOre = M.make((o, s, t, w, h, X, Y, Z, seed) => { S.ore.shade(o, s, t, w, h, X, Y, Z, seed); const soot = noise3(X * 0.4, Y * 0.4, Z * 0.4); if (soot > 0.62) M.set(o, 'soot:3'); else o.tone -= 0.5 + soot; }, { edge: 0.5, kind: 'none', surface: 'none' });
+
+// What looks different after a fire than burnt plates: ore, dark openings that stay dark, windows without a pane.
+const lasting = () => new Map([[S.ore, sootyOre], [S.gloom, S.gloom], ...('shards' in S ? [[S.shards, S.gloom]] : [])]); // only the kit of the cabs knows panes that break
+
 /** Things that burn up: cloth, wood, straps, hoses, cables, rubber. */
 const burns = () => [S.hose, S.black, S.strap, S.canvas, S.canvasDark, S.handle, S.rolled, S.leather, S.tyreFloor, S.can];
 // lies[part] = { at: shift, turn: angles around X, Y and Z through its pivot }; parts that hang on it go with it. null = it is gone.
 function burnOut(m, lies) {
-    const sparks = m.anims.flatMap(([, a]) => (a.kind === 'frames' || a.kind === 'blink' ? [a.parts ?? a.part].flat() : [])), ways = new Map([[null, IDENTITY]]), lost = burns();
+    const sparks = m.anims.flatMap(([name, a]) => (name !== 'turretNo' && a.kind === 'frames' || a.kind === 'blink' ? [a.parts ?? a.part].flat() : [])), ways = new Map([[null, IDENTITY]]), lost = burns();
     for (const { name, parent, pivot } of m.parts) {
         const { at = [0, 0, 0], turn = [0, 0, 0] } = lies[name] ?? {};
         ways.set(name, [ways.get(parent), moveMat(...pivot), moveMat(...at), rotZ(turn[2]), rotX(turn[0]), rotY(turn[1]), moveMat(...scale(pivot, -1))].reduce(mulMat));
@@ -41,8 +47,9 @@ function burnOut(m, lies) {
     m.faces = m.faces.filter((f) => lies[partOf(f)] !== null && !sparks.includes(partOf(f)) && !(f.small && lost.includes(m.materials[f.mats[0]])));
     for (const f of m.faces) { const way = ways.get(partOf(f)); f.pts = f.pts.map((p) => pointBy(way, p)); f.nrm = f.nrm.map((n) => normalBy(way, n)); }
     m.holes = m.holes.map(([x, y, z, r, room, on = 'body', closed]) => [...pointBy(ways.get(on), [x, y, z]), r, room, on, closed]);
-    const { at = [], parts: on = [] } = m.points.hatch ?? {}, hatches = at.map((p, i) => [...pointBy(ways.get(m.parts[on[i]].name), p), 5]), grilles = (m.points.smoke?.at ?? []).map((p) => [...pointBy(ways.get('body') ?? IDENTITY, p), 8]);
-    m.materials = m.materials.map(burnt([...hatches, ...grilles, ...m.holes.map(([x, y, z, r]) => [x, y, z, r * 2.6])]));
+    const { at = [], parts: on = [] } = m.points.hatch ?? {}, hatches = at.map((p, i) => [...pointBy(ways.get(m.parts[on[i]].name), p), 7]), grilles = [['smoke', 8], ['fire', 6]].flatMap(([name, reach]) => (m.points[name]?.at ?? []).map((p) => [...pointBy(ways.get('body') ?? IDENTITY, p), reach]));
+    const kept = lasting(), fire = burnt([...hatches, ...grilles, ...m.holes.map(([x, y, z, r]) => [x, y, z, r * 2.6])]);
+    m.materials = m.materials.map((mat) => kept.get(mat) ?? fire(mat));
 }
 
 /** A vehicle in its three states. build(m) draws it, wreck = how the parts lie once it has burnt out; everything else goes into the pack. */
@@ -68,7 +75,7 @@ export function breach(m, p, n, r = 1.6, { shards = 5, mat = S.bright, thick = 1
         for (let i = 0; i < shards; i++) {
             const q = (k) => hash(i, k, seed), a = (TAU * (i + q(1) * 0.7)) / shards, wide = (0.7 + q(2) * 0.5) / shards * 3, foot = r * 0.8, tip = r * (0.86 + q(3) * 0.3), up = r * (0.24 + q(4) * 0.4) * thick;
             const at = (k, b, z) => [k * Math.cos(b), k * Math.sin(b), z];
-            m.poly([at(foot, a - wide, -0.06), at(foot, a + wide, -0.06), at(tip, a + wide * (q(5) - 0.5), up)], [Math.cos(a) * -0.7, Math.sin(a) * -0.7, 0.7], mat);
+            m.detail(() => m.poly([at(foot, a - wide, -0.06), at(foot, a + wide, -0.06), at(tip, a + wide * (q(5) - 0.5), up)], [Math.cos(a) * -0.7, Math.sin(a) * -0.7, 0.7], mat));
         }
     });
 }

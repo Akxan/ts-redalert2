@@ -170,7 +170,7 @@ export class DebrisTypes {
     hiss(x: number, y: number, z: number, strength: number): void {
         const { kit, random } = this.ctx;
         kit.burst(kit.steam, random.round(this.ctx.amount(4 * strength)), x, y + 6, z, 60, 160);
-        kit.burst(kit.droplet, this.ctx.amount(3 * strength), x, y + 4, z, 120, 300);
+        kit.burst(kit.droplet, this.ctx.amount(3 * strength), x, y + 4, z, 120, 300, 1, kit.waterRow(x, z));
     }
     /** Something heavy goes under: spray, froth and its last air. */
     plunge(x: number, y: number, z: number, size: number): void {
@@ -235,7 +235,7 @@ export class DebrisTypes {
         const force = Math.min(1, speed / 900);
         ctx.signals.clatter.emit({ x, y, z, speed, material, surface });
         if (ctx.terrain.waterAt(x, z) > WET_DEPTH) {
-            kit.burst(kit.droplet, ctx.amount(5 * force * size), x, y + 4, z, 140, 340);
+            kit.burst(kit.droplet, ctx.amount(5 * force * size), x, y + 4, z, 140, 340, 1, kit.waterRow(x, z));
         }
         else if (material === "metal" && (surface === Surface.Hard || surface === Surface.Rock)) {
             kit.burst(kit.spark, ctx.amount((2 + 6 * force) * size), x, y + 4, z, 420 * force + 160, 420 * force + 120);

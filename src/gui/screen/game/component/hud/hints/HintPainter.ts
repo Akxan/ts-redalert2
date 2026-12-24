@@ -5,10 +5,13 @@ import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 /** What the mouse does. */
 export enum Gesture {
     Wheel = 0,
-    Move = 1,
+    /** Moves while the right button is held. */
+    Turn = 1,
     Click = 2,
-    /** Moves with a button held. */
-    Drag = 3
+    /** Moves while the left button is held. */
+    Drag = 3,
+    /** The wheel is a button as well. */
+    Middle = 4
 }
 const CAP_HEIGHT = 18;
 const MOUSE_WIDTH = 13;
@@ -79,23 +82,23 @@ export class HintPainter {
     /** A mouse seen from above, with a lit button or small arrows for the way it or its wheel goes. */
     paintMouse(gesture: Gesture, left: number): number {
         const { ctx } = this, top = this.middle - 9, accent = getActiveHudTheme().accent[4];
-        const isWheel = gesture === Gesture.Wheel, isMoved = gesture === Gesture.Move || gesture === Gesture.Drag, isPressed = gesture === Gesture.Click || gesture === Gesture.Drag, x = isMoved ? left + 6 : left, middle = x + MOUSE_WIDTH / 2;
+        const isWheel = gesture === Gesture.Wheel, isTurn = gesture === Gesture.Turn, isMoved = isTurn || gesture === Gesture.Drag, isPressed = isMoved || gesture === Gesture.Click, x = isMoved ? left + 6 : left, middle = x + MOUSE_WIDTH / 2;
         MOUSE_ROWS.forEach((width, row) => {
             ctx.fillStyle = steel[4];
             ctx.fillRect(middle - width / 2, top + row, width, 1);
-            if (isPressed && row < BUTTON_ROWS) {
-                ctx.fillStyle = accent;
-                ctx.fillRect(middle - width / 2, top + row, width / 2, 1);
-            }
             ctx.fillStyle = steel[2];
             ctx.fillRect(middle + width / 2 - 2, top + row, 2, 1);
+            if (isPressed && row < BUTTON_ROWS) {
+                ctx.fillStyle = accent;
+                ctx.fillRect(isTurn ? middle : middle - width / 2, top + row, width / 2, 1);
+            }
         });
         // Two buttons above the palm, and the wheel between them.
         ctx.fillStyle = ink[1];
         ctx.fillRect(x, top + BUTTON_ROWS, MOUSE_WIDTH, 1);
         ctx.fillRect(middle - 0.5, top, 1, BUTTON_ROWS);
         ctx.fillRect(middle - 2.5, top + 1, 5, 6);
-        ctx.fillStyle = isWheel ? accent : steel[3];
+        ctx.fillStyle = isWheel || gesture === Gesture.Middle ? accent : steel[3];
         ctx.fillRect(middle - 1.5, top + 2, 3, 4);
         ctx.fillStyle = accent;
         for (const way of isWheel || isMoved ? [-1, 1] : []) {

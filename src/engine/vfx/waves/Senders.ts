@@ -20,7 +20,7 @@ const WAKES = 0.9;
 const GAP_PAUSE = 4.2;
 const GAP_RUN = 3.4;
 /** The same for a mind that listens, first when it hears nothing, then when it hears an enemy. */
-const LISTENS = { pause: 5.6, reach: 620, power: 0.42 };
+const LISTENS = { pause: 4.4, reach: 1100, power: 0.8 };
 const HEARS = { pause: 1.9, reach: 2300, power: 1 };
 const MIND_SPEED = 1050;
 /** How fast and how far the first look of a satellite goes over the land. */
@@ -123,11 +123,11 @@ export class Senders {
         }
         energyHum.add("gapDrone", x, y, z, 0.5 * level + 0.3 * force, 0.9 + 0.25 * force);
         if (beams.strokes) {
-            const count = Math.round((1 + 4 * force) * beams.detail);
-            strokeArcs(beams.strokes, x, y - 62, z, 124, 58, 58, 0, 1, count, beams.beat, seed, DUSK, level * (0.45 + 0.55 * force), 1.3, 36);
-            beams.strokes.add(x, y, z, x, y, z, 0, 120 + 60 * force, DUSK, level * (0.12 + 0.45 * force) * (0.85 + 0.15 * hash(beams.beat, seed)));
+            const count = Math.max(1, Math.round((2 + 4 * force) * beams.detail));
+            strokeArcs(beams.strokes, x, y - 62, z, 124, 58, 58, 0, 1, count, beams.beat, seed, DUSK, level * (0.65 + 0.45 * force), 1.4, 40);
+            beams.strokes.add(x, y, z, x, y, z, 0, 120 + 60 * force, DUSK, level * (0.3 + 0.5 * force) * (0.85 + 0.15 * hash(beams.beat, seed)));
         }
-        beams.lamp(x, y, z, 420, DUSK, level * (0.15 + 0.5 * force));
+        beams.lamp(x, y, z, 420, DUSK, level * (0.28 + 0.5 * force));
         Object.assign(lens, { x, y, z, radius: (112 + 60 * force) * level, bend: -0.42 * level - 0.4 * force, light: 0, fog: 0, hull: 0, arcs: 0, whirl: 0.5 * force, seed });
         beams.bend(lens);
     }
@@ -137,7 +137,8 @@ export class Senders {
         if (level <= 0) {
             return;
         }
-        const full = Math.max(0, 1 - (way.pause - clock) / 0.8), out = Math.max(0, 1 - clock / 0.5), force = Math.min(1, Math.max(full, out)) * (hears ? 1 : 0.45);
+        // The front starts at its foot: from the height of its head it would only touch the land when it is almost spent.
+        const floor = figure.place.y, full = Math.max(0, 1 - (way.pause - clock) / 0.8), out = Math.max(0, 1 - clock / 0.5), force = Math.min(1, Math.max(full, out)) * (hears ? 1 : 0.45);
         if (clock > way.pause) {
             send(sender, way.power, way.reach);
             this.ctx.signals.energy.emit({ x, y, z, noise: "sensePulse", strength: hears ? 1 : 0.3 });
@@ -145,18 +146,18 @@ export class Senders {
         for (let i = 0; i < MOST_FRONTS; i++) {
             const age = move(sender, i, dt), far = 60 + age * MIND_SPEED, reach = sender.reaches[i];
             if (age >= 0 && far < reach) {
-                beams.waves?.add(WaveKind.Psychic, x, y, z, far, 160 + far * 0.3, VIOLET, sender.powers[i] * level * (1 - far / reach) ** 0.7, seed + i);
+                beams.waves?.add(WaveKind.Psychic, x, floor, z, far, 160 + far * 0.3, VIOLET, sender.powers[i] * level * (1 - far / reach) ** 0.7, seed + i);
             }
             else if (age >= 0) {
                 sender.ages[i] = -1;
             }
         }
         if (beams.strokes) {
-            const count = Math.round((0.6 + (hears ? 3.4 : 1.2) * force) * beams.detail);
-            strokeArcs(beams.strokes, x, y - 46, z, 92, 120, 96, 0, 1, count, beams.beat, seed, VIOLET, level * (0.4 + 0.6 * force), 1.3, 34);
-            beams.strokes.add(x, y, z, x, y, z, 0, 150 + 70 * force, VIOLET, level * (0.08 + 0.5 * force));
+            const count = Math.max(1, Math.round((1.6 + (hears ? 3.4 : 1.6) * force) * beams.detail));
+            strokeArcs(beams.strokes, x, y - 46, z, 92, 120, 96, 0, 1, count, beams.beat, seed, VIOLET, level * (0.6 + 0.5 * force), 1.4, 38);
+            beams.strokes.add(x, y, z, x, y, z, 0, 150 + 70 * force, VIOLET, level * (0.26 + 0.5 * force));
         }
-        beams.lamp(x, y, z, 520, VIOLET, level * (0.12 + 0.6 * force));
+        beams.lamp(x, y, z, 520, VIOLET, level * (0.26 + 0.6 * force));
     }
     /** A satellite has looked at the whole land when its station begins to work. After that it only talks to it. */
     private look(beams: Beams, sender: Sender, figure: Figure, dt: number): void {

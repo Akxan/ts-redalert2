@@ -13,6 +13,7 @@ import { PregameController } from '@/gui/screen/mainMenu/lobby/PregameController
 import { createRoomFormProps } from '@/gui/screen/mainMenu/lobby/roomForm';
 import { QrCodeCard } from '@/gui/screen/mainMenu/lan/component/QrCodeCard';
 import { QrScannerPanel } from '@/gui/screen/mainMenu/lan/component/QrScannerPanel';
+import { copyText } from '@/platform/copyText';
 
 interface Strings {
     get(key: string, ...args: any[]): string;
@@ -351,7 +352,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
             return;
         }
         try {
-            await navigator.clipboard.writeText(meshSnapshot.activeQrPayloadText);
+            await copyText(meshSnapshot.activeQrPayloadText);
             setClipboardHint(strings.get('TS:LanCopied'));
             appendSystemMessage(strings.get('TS:LanCopied'));
         }

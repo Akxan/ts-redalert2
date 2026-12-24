@@ -1,2 +1,5 @@
-// Soldiers and civilians of both sides: looks in people/looks.mjs, movements in people/moves.mjs and people/holds.mjs.
-export { models, rigs } from '../people/looks.mjs';
+// Soldiers, civilians and what is left of them.
+import * as OLD from '../people/looks.mjs';
+import * as PEOPLE from '../people/roster.mjs';
+
+export const models = { ...OLD.models, ...PEOPLE.models }, rigs = { ...OLD.rigs, ...PEOPLE.rigs };

@@ -172,9 +172,13 @@ export class WarModule implements VfxModule {
         map.add(Trace.Heat, x, z, Math.min(0.5, 0.075 * power), 900 + 500 * force);
         map.add(Trace.Litter, x, z, Math.min(0.6, 0.12 * power), 500 + 200 * force);
         if (kind !== "electric" && kind !== "toxic") {
-            map.add(Trace.Burn, x, z, Math.min(0.7, 0.14 * power), 420 + 260 * force);
-            // Heat and splinters: under fire for long a meadow dies far beyond the craters.
-            this.ctx.terrain.killTurf(x, z, 420 + 260 * force, Math.min(0.3, 0.05 * power), Demise.Withered);
+            // What bursts high in the air, such as the shells of flak, does not reach the ground with its heat.
+            const reach = 420 + 260 * force, near = Math.min(1, Math.max(0, 1 - (y - this.ctx.ground.mapY(x, z)) / reach));
+            if (near > 0) {
+                map.add(Trace.Burn, x, z, Math.min(0.7, 0.14 * power) * near, reach);
+                // Heat and splinters: under fire for long a meadow dies far beyond the craters.
+                this.ctx.terrain.killTurf(x, z, reach, Math.min(0.3, 0.05 * power) * near, Demise.Withered);
+            }
             this.cinders.burst(x, y, z, power);
             if (power >= FAR_LIGHT) {
                 this.light.flash(x, z, Math.min(4200, 900 + 900 * force), FIRE_LIGHT, 0.4 + 0.3 * force, Math.min(0.75, 0.24 + 0.1 * power));

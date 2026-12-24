@@ -9,6 +9,7 @@ import { AppLogger } from '../../util/logger';
 import { GameResConfig } from './GameResConfig';
 import { ChecksumError } from './importError/ChecksumError';
 import { FileNotFoundError as GameResFileNotFoundError } from './importError/FileNotFoundError';
+import { FilesNotKeptError } from './importError/FilesNotKeptError';
 import { NoStorageError } from './importError/NoStorageError';
 import { Crc32 } from '../../data/Crc32';
 import { Palette } from '../../data/Palette';
@@ -45,6 +46,7 @@ interface FsAccessLibrary {
     adapters: {
         indexeddb?: any;
         cache?: any;
+        memory?: any;
     };
     getOriginPrivateDirectory: (module?: any) => Promise<FileSystemDirectoryHandle>;
 }
@@ -55,6 +57,8 @@ interface InitResult {
 type LoadProgressCallback = (loadingText?: string, backgroundImage?: string | Blob) => void;
 type FatalErrorCallback = (error: Error, strings: Strings) => Promise<void>;
 type ImportErrorCallback = (error: Error, strings: Strings) => Promise<void>;
+/** Set while the player's files lie in a store that is only used because the browser has no better one. A newer version of it may have. */
+const FILES_IN_FALLBACK_KEY = "_storage_fallback";
 export class GameRes {
     private appVersion: string;
     private modName?: string;
@@ -238,13 +242,9 @@ export class GameRes {
             if (selectedSource !== GameResSource.Cdn) {
                 try {
                     if (!rfs) {
-                        if (selectedSource === GameResSource.Local && userSelection && !(userSelection instanceof URL) && userSelection.kind === 'directory') {
-                            const handle = userSelection as FileSystemDirectoryHandle;
-                            rfs = await Engine.initRfs(handle);
-                        }
-                        else {
-                            throw new NoStorageError("No storage adapters available for import.");
-                        }
+                        // The page may not keep anything. The files stay in memory, so that at least this time there is a game.
+                        await onImportError(new FilesNotKeptError(), this.strings);
+                        rfs = await Engine.initRfs(await this.fsAccessLib.getOriginPrivateDirectory(this.fsAccessLib.adapters.memory));
                     }
                     const rootDir = rfs.getRootDirectory();
                     if (!rootDir)
@@ -255,6 +255,11 @@ export class GameRes {
                             console.info(text);
                     });
                     console.info("Game assets successfully imported.");
+                    if (!migrationDone) {
+                        this.localPrefs.setItem(FILES_IN_FALLBACK_KEY, "1");
+                    }
+                    // Otherwise the browser may throw away hundreds of megabytes as soon as it wants room.
+                    void navigator.storage?.persist?.().catch((error) => console.warn("The browser does not promise to keep the files", error));
                 }
                 catch (e: any) {
                     console.error("Failed to import game assets", e);
@@ -344,7 +349,7 @@ export class GameRes {
                 return true;
             }
         }
-        if (this.localPrefs.getItem(StorageKey.LastGpuTier) === undefined) {
+        if (this.localPrefs.getItem(StorageKey.LastGpuTier) === undefined && !this.localPrefs.getItem(FILES_IN_FALLBACK_KEY)) {
             console.info("LastGpuTier not set in LocalPrefs. Migration skipped.");
             return true;
         }
@@ -408,6 +413,7 @@ export class GameRes {
         catch (cleanupError) {
             console.warn("Error during old storage cleanup:", cleanupError);
         }
+        this.localPrefs.removeItem(FILES_IN_FALLBACK_KEY);
         console.info("Storage migration to native completed.");
         return true;
     }
@@ -468,7 +474,8 @@ export class GameRes {
         }
         const logger = AppLogger.get("vfs");
         logger.info("Initializing virtual filesystem...");
-        const vfs = await Engine.initVfs(rfs, logger);
+        // A page that may not keep anything has no files of its own, but a server can still give it everything.
+        const vfs = await Engine.initVfs(rfs || new RealFileSystem(), logger);
         await vfs.loadStandaloneFiles({
             exclude: ["keyboard.ini", "theme.ini"].map((fileName) => Engine.getFileNameVariant(fileName)),
         });
@@ -673,11 +680,11 @@ export class GameRes {
             try {
                 console.info(`Loading storage adapter "${adapterInfo.name}"...`);
                 const fsHandle = await this.fsAccessLib.getOriginPrivateDirectory(adapterInfo.module);
+                let canWrite = true;
                 try {
                     const testFile = await fsHandle.getFileHandle("_browsercheck.tmp", { create: true });
-                    if (typeof testFile.createWritable !== 'function') {
-                        throw new Error("createWritable is not supported on this file handle.");
-                    }
+                    // Safari before version 26 has such files, but only lets workers write them.
+                    canWrite = typeof testFile.createWritable === 'function';
                     const actualFile = await testFile.getFile();
                     if (actualFile.name !== testFile.name) {
                         console.warn("Browser check: FileHandle.name and File.name mismatch. Polyfill might be needed.");
@@ -705,6 +712,9 @@ export class GameRes {
                     }
                     catch {
                     }
+                }
+                if (!canWrite) {
+                    throw new Error("Pages cannot write files with it");
                 }
                 console.info(`Storage adapter "${adapterInfo.name}" loaded successfully.`);
                 return fsHandle;

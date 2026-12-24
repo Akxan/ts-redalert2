@@ -85,8 +85,8 @@ export class Steps {
                 kit.ctx.terrain.press(x, z, dirX, dirZ, ...BOOT, TREAD * footing.mud);
             }
         }
-        if (footing.surface === Surface.Grass) {
-            // Where many walk a path appears.
+        if (footing.surface === Surface.Grass || footing.surface === Surface.Soil) {
+            // Where many walk a path appears. A thin meadow counts as earth already and wears off all the same.
             kit.ctx.terrain.wearTurf(x, z, dirX, dirZ, ...TRODDEN, STEP_WEAR);
         }
         kit.smear(mover.soles, side, spacing, crawling ? kit.sprites.tyre : kit.sprites.stain, footing, x, z, dirX, dirZ);

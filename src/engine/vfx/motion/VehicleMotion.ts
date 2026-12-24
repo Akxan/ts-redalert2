@@ -161,6 +161,8 @@ export class VehicleMotion implements Motion {
         this.pose(mapX, mapZ, grounded);
         this.wade(stage, x, y, z);
         this.recoil.step(stage.dt);
+        // Barrels of the solid models are moved by their skin.
+        drawn.recoil = this.recoil.offset;
         this.aim(facing, stage);
         this.lamp.step(stage.dt);
     }

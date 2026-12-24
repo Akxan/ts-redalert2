@@ -100,13 +100,13 @@ export class StormModule implements VfxModule {
         });
         world.on(EventType.LightningStormCloud, ({ position: { x, z } }: any) => {
             if (viewFrame.isSolid) {
-                this.stormAt(x, z)?.announce(this.goalAt(x, z), this.toSeconds(this.getCloudTicks() / 2));
+                this.stormAt(x, z)?.announce(this.goalAt(x, z), this.toSeconds(this.getCloudTicks() / 2), world.isRevealed(x, z));
             }
         });
         world.on(EventType.WarheadDetonate, ({ position, isLightningStrike }: any) => {
             if (isLightningStrike && viewFrame.isSolid) {
                 const { x, z } = position, isSeen = world.isRevealed(x, z);
-                this.stormAt(x, z)?.strike(this.goalAt(x, z), isSeen ? this.dust : undefined);
+                this.stormAt(x, z)?.strike(this.goalAt(x, z), isSeen ? this.dust : undefined, isSeen);
                 this.ctx.signals.lightning.emit({ x, z, strength: 1, isMade: true });
                 if (isSeen) {
                     this.ctx.signals.surge.emit({ x, z, radius: 5 * TILE, seconds: 0.5 });
@@ -120,6 +120,7 @@ export class StormModule implements VfxModule {
             this.pace = Math.min(90, Math.max(5, ticks / dt));
         }
         if (!this.follow()) {
+            this.passUnseen(dt, ticks);
             return;
         }
         const { storms, ctx, decks, rains, strokes, marks, dust, stage } = this, { lightState } = stage!, wasAsleep = this.isAsleep;
@@ -139,6 +140,7 @@ export class StormModule implements VfxModule {
         for (let i = storms.length - 1; i >= 0; i--) {
             const storm = storms[i], index = storm.isGone ? -1 : slot++;
             storm.update(dt, ticks);
+            storm.look(this.isAnyRevealed(storm), dt);
             light = Math.max(light, storm.light * (this.world?.isRevealed(storm.x, storm.z) ? 0.3 : 0.15));
             storm.draw({ deck: this.deckOf(index), rain: this.rainOf(index), strokes, marks, dust } as TempestStage, dt, 1 - 0.55 * this.gloom);
             if (storm.isOver) {
@@ -159,6 +161,18 @@ export class StormModule implements VfxModule {
     }
     onQualityChange(): void {
         this.drop();
+    }
+    /** The classic view shows none of it, but what is over in the match must not come back with the 3D view. */
+    private passUnseen(dt: number, ticks: number): void {
+        const { storms } = this;
+        this.warning = Math.max(0, this.warning - dt);
+        this.gloom = Math.max(0, this.gloom - dt / CLEARS);
+        for (let i = storms.length - 1; i >= 0; i--) {
+            storms[i].update(dt, ticks);
+            if (storms[i].isOver) {
+                storms.splice(i, 1);
+            }
+        }
     }
     dispose(): void {
         this.drop();
@@ -199,8 +213,7 @@ export class StormModule implements VfxModule {
     }
     /** The buildings themselves: they gather a small storm and let it go. */
     private runMachines(strokes: GlowStrokes, dt: number): void {
-        const { machines, state, world, ctx, smallDecks, stage } = this, { models } = ctx as VfxContext & { models: ModelPlaces }, { surfaces } = viewFrame, steps = STEPS[ctx.quality.tier] || 9;
-        const noise = growCloudNoise(), [width, height] = SMALL_CANVAS;
+        const { machines, state, world, ctx } = this, { models } = ctx as VfxContext & { models: ModelPlaces };
         let clouds = 0;
         machines.forEach((machine, building) => {
             if (!building.isSpawned) {
@@ -215,7 +228,8 @@ export class StormModule implements VfxModule {
             state.hasPower = figure.hasPower && figure.built === 1 && !building.warpedOutTrait?.isActive();
             state.charge = weapon.getChargeProgress();
             state.isReady = weapon.status === SuperWeaponStatus.Ready;
-            const deck = clouds < MOST_CLOUDS && stage && surfaces && noise ? smallDecks[clouds++] ??= new CloudDeck(stage, surfaces, noise, { steps: Math.max(6, steps - 4), width, height, pixel: SMALL_PIXEL }) : undefined;
+            const deck = this.smallDeckOf(clouds);
+            clouds += deck ? 1 : 0;
             machine.draw(strokes, deck, figure, state, dt, 1 - 0.55 * this.gloom);
         });
     }
@@ -231,6 +245,11 @@ export class StormModule implements VfxModule {
         }
         this.warning = 0;
         storms.push(new Tempest(this.ctx, x, this.floorAt(x, z), z, Math.max(LEAST_HEIGHT, flightLevel), Math.max(3, lightningStorm.cellSpread / 2) * TILE, lightningStorm.duration));
+    }
+    /** @returns Whether one knows some of the land below its clouds */
+    private isAnyRevealed({ x, z, deckRadius }: Tempest): boolean {
+        const { world } = this, far = deckRadius * 0.6;
+        return world!.isRevealed(x, z) || world!.isRevealed(x + far, z) || world!.isRevealed(x - far, z) || world!.isRevealed(x, z + far) || world!.isRevealed(x, z - far);
     }
     private stormAt(x: number, z: number): Tempest | undefined {
         const { storms } = this;
@@ -256,14 +275,26 @@ export class StormModule implements VfxModule {
         const { rules, art } = this.world!.game, [name] = rules.audioVisual.weatherConClouds, rate = name ? art.getAnimation(name).art.getNumber("Rate", 60 * TICKS_PER_SECOND) / 60 : TICKS_PER_SECOND;
         return TICKS_PER_SECOND / Math.max(0.01, rate) * 60;
     }
-    /** Everything of ours in the 3D view comes and goes with it. @returns False in the classic view */
-    private follow(): boolean {
+    rehearse(): void {
+        while (!growCloudNoise()) {
+            // In the match it grows bit by bit.
+        }
+        if (this.follow(true)) {
+            this.smallDeckOf(0);
+        }
+    }
+    /**
+     * Everything of ours in the 3D view comes and goes with it.
+     * @param isWanted There is something to show, or will be
+     * @returns False in the classic view
+     */
+    private follow(isWanted = this.isWanted || this.storms.length > 0 || this.warning > 0 || this.gloom > 0): boolean {
         const { stage, surfaces } = viewFrame;
         if (stage !== this.stage) {
             this.drop();
             this.stage = stage;
         }
-        if (!stage || !surfaces || !this.isWanted && !this.storms.length && this.warning <= 0 && this.gloom <= 0) {
+        if (!stage || !surfaces || !isWanted) {
             return false;
         }
         if (!this.strokes) {
@@ -285,6 +316,14 @@ export class StormModule implements VfxModule {
         }
         const [width, height] = CANVAS[tier || EffectsQuality.Medium];
         return decks[index] ??= new CloudDeck(stage, surfaces, noise, { steps: STEPS[tier] || 9, width, height, pixel: PIXEL });
+    }
+    /** Clouds over a machine that makes storms. They glow less deep than the big ones. */
+    private smallDeckOf(index: number): CloudDeck | undefined {
+        const { smallDecks, stage, ctx: { quality: { tier } } } = this, { surfaces } = viewFrame, noise = growCloudNoise(), [width, height] = SMALL_CANVAS;
+        if (index >= MOST_CLOUDS || !stage || !surfaces || !noise) {
+            return undefined;
+        }
+        return smallDecks[index] ??= new CloudDeck(stage, surfaces, noise, { steps: Math.max(6, (STEPS[tier] || 9) - 4), width, height, pixel: SMALL_PIXEL });
     }
     private rainOf(index: number): Downpour | undefined {
         const { rains, stage, ctx: { quality: { tier } } } = this, { surfaces } = viewFrame;

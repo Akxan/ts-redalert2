@@ -106,7 +106,7 @@ export class SkinKeeper implements ModelSource {
         this.wardrobe.figures.remove(figure);
     }
     get(name: string): LoadedModel | undefined {
-        return this.wardrobe.library.get(name);
+        return this.wardrobe.find(name);
     }
     show(model: LoadedModel, color?: number): Figure {
         return this.wardrobe.figures.show(model, color);

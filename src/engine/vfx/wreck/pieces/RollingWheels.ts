@@ -132,7 +132,7 @@ export class RollingWheels implements PieceGroup {
         wheel.vx = (vx * Math.cos(bend) - vz * Math.sin(bend)) * keep - this.slope.x * GRAVITY * 0.5 * dt;
         wheel.vz = (vx * Math.sin(bend) + vz * Math.cos(bend)) * keep - this.slope.y * GRAVITY * 0.5 * dt;
         if (isWading) {
-            kit.burst(kit.droplet, this.ctx.amount((dt * speed) / 14), x, floor + pool, z, 90, 260);
+            kit.burst(kit.droplet, this.ctx.amount((dt * speed) / 14), x, floor + pool, z, 90, 260, 1, kit.waterRow(x, z));
         }
         else if (surface !== Surface.Hard && speed > 200 * PACE && random.chance(dt * 11 * (1 - weather.wetness)) && this.ctx.amount(1)) {
             particles.spawn(kit.wisp, x, floor + 6, z, 0, 20, 0, 1, kit.surfaceRow(surface));

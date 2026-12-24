@@ -6,8 +6,11 @@ export const A = {
     armour: M.paint('steel:5'), armourDark: M.paint('steel:3.6'), cast: M.paint('steel:5.2', { surface: 'cast' }), castDark: M.paint('steel:3.8', { surface: 'cast' }),
     // Rolled sheet, a tone lighter than the armour: boxes, lids, covers
     sheet: M.paint('steel:5.6'), team: S.team, teamDark: S.teamDark,
+    // Machines for work: hoods and cabs, decks with a raised pattern, rails to hold on to
+    light: M.paint('steel:5.9'), deck: M.paint('steel:4.2', { surface: 'tread' }), rail: M.paint('gold:4.4'),
     rubber: M.paint('ink:5.8', { kind: 'none', surface: 'rubber' }), belt: M.cloth('olive:3', { fold: 0.05, pitch: 1.2, surface: 'canvas' }), duffel: M.cloth('olive:4', { fold: 0.12, pitch: 2, surface: 'canvas' }), blanket: M.cloth('stone:3.4', { fold: 0.1, pitch: 1.4, surface: 'cloth' }),
     copper: M.paint('copper:4.6', { kind: 'metal', surface: 'none' }), ceramic: M.paint('white:5.4', { kind: 'none', gloss: 0.9, surface: 'none' }), warning: M.paint('gold:5', { surface: 'plate' }),
+    overall: M.cloth('cloth:3.2', { fold: 0.1, pitch: 1.4, surface: 'cloth' }), skin: M.paint('skin:4.2', { kind: 'none', surface: 'skin' }), jacket: M.cloth('orange:4.4', { fold: 0.1, pitch: 1.2, surface: 'cloth' }),
 };
 /** Colour of the discs of wheels. */
 export const DISC = 'steel:4.7';

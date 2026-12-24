@@ -5,7 +5,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { EffectsQuality } from "@/performance/quality/VisualQuality";
 import { BodyType } from "../../core/BodyPool";
 import type { SceneScan } from "../../core/SceneScan";
-import type { VfxFrame } from "../../core/VfxContext";
+import type { VfxFrame, VfxWorld } from "../../core/VfxContext";
 import { defineGoreSprites, Helmet, HELMET_MODELS } from "../../gore/goreSprites";
 import { isMachine, type Soldier } from "../../gore/readCasualty";
 import { Condition, MarkKind, Reaction, type TargetState } from "../HitState";
@@ -290,6 +290,9 @@ export class BodyHits {
     forget(target: object): void {
         this.people.forget(target);
         this.fx.forget(target);
+    }
+    connect({ game }: VfxWorld): void {
+        this.others.areFriendly = (one, other) => one.owner === other.owner || !!game?.areFriendly(one, other);
     }
     /** Looks at the models of those on the screen, long before the first of them is hit, and at the tanks that come close to them. */
     prepare({ infantry, vehicles }: SceneScan, dt: number): void {

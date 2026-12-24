@@ -132,8 +132,15 @@ export interface VfxModule {
     init(ctx: VfxContext): void;
     /** Subscribe to the events of a match. Not called on the test page. */
     connect?(world: VfxWorld): void;
+    /**
+     * For modules that make some of their meshes only when the match needs them: makes them all, hidden, so that the graphics card gets to
+     * know their shaders behind the loading screen. They have to stay until the match is over. Not called without a loading screen.
+     */
+    rehearse?(): void;
     /** Runs before particles and bodies move. */
     update?(frame: VfxFrame): void;
     onQualityChange?(profile: QualityProfile): void;
+    /** The graphics card has lost everything that lay on it: draw it anew. */
+    onContextRestored?(): void;
     dispose?(): void;
 }

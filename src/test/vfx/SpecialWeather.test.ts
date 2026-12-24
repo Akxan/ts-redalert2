@@ -7,7 +7,6 @@ import { describeAir, type Air } from '@/engine/vfx/weather/climate';
 import { GroundWeather } from '@/engine/vfx/weather/GroundWeather';
 import { GustFront } from '@/engine/vfx/weather/GustFront';
 import { Mark, MarkMap } from '@/engine/vfx/weather/MarkMap';
-import { toLook } from '@/engine/vfx/terrain/TileLooks';
 import { TornadoTrack } from '@/engine/vfx/weather/TornadoTrack';
 import { createNoiseTexture } from '@/engine/vfx/weather/weatherNoise';
 import { createMap } from './fixture';
@@ -202,19 +201,6 @@ describe('TornadoTrack', () => {
             track.update(0.05, undefined);
         }
         expect(track.isOver).toBe(true);
-    });
-});
-
-describe('toLook', () => {
-    const look = (hex: number, isSnowy = false) => toLook({ r: hex >> 16, g: (hex >> 8) & 255, b: hex & 255 } as Parameters<typeof toLook>[0], isSnowy);
-
-    test('tells grounds apart by their colour', () => {
-        expect(look(0x4a6428)).toBe(Surface.Grass);
-        expect(look(0xc0a070)).toBe(Surface.Sand);
-        expect(look(0x4a3420)).toBe(Surface.Soil);
-        expect(look(0x606060)).toBe(Surface.Hard);
-        expect(look(0xc8d4e4, true)).toBe(Surface.Snow);
-        expect(look(0x5c4630, true)).toBe(Surface.Soil);
     });
 });
 

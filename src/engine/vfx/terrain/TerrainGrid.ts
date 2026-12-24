@@ -91,12 +91,12 @@ export class TerrainGrid implements TerrainSurface {
     private digging: Digging;
     private parts?: TileParts;
     private freeSlots: number[] = [];
+    private isSeen: (page: TerrainPage) => boolean = () => false;
     private pagesWide: number;
     private pagesHigh: number;
     private cursor = 0;
     private groundVersion: number;
     private recent?: TerrainPage;
-    private isSeen: (page: TerrainPage) => boolean = () => false;
     constructor(private ground: GroundModel, private random: VfxRandom, readonly maxPages: number) {
         this.pagesWide = Math.ceil(ground.width / PAGE_TILES) + 1;
         this.pagesHigh = Math.ceil(ground.height / PAGE_TILES) + 1;
@@ -133,6 +133,7 @@ export class TerrainGrid implements TerrainSurface {
             const burnt = heatAt(cx - x, cz - z);
             if (burnt > 0) {
                 const heat = Math.min(1, burnt * this.random.range(0.75, 1.15));
+                page.burnt = true;
                 page.soot[i] = Math.max(page.soot[i], heat);
                 page.cover[i] = Math.min(page.cover[i], 1 - heat);
                 page.oil[i] *= 1 - heat;

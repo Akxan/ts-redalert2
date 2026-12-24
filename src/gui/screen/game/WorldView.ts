@@ -13,6 +13,7 @@ import { ImageFinder } from '@/engine/ImageFinder';
 import { MapRenderable } from '@/engine/renderable/entity/map/MapRenderable';
 import { RenderableFactory } from '@/engine/renderable/entity/RenderableFactory';
 import { RenderableManager } from '@/engine/RenderableManager';
+import { PipMarks } from '@/engine/renderable/entity/pip/PipMarks';
 import { ChronoFxHandler } from '@/engine/renderable/fx/handler/ChronoFxHandler';
 import { Lighting } from '@/engine/Lighting';
 import { LightingDirector } from '@/engine/gfx/lighting/LightingDirector';
@@ -20,6 +21,7 @@ import { WarheadDetonateFxHandler } from '@/engine/renderable/fx/handler/Warhead
 import { SuperWeaponFxHandler } from '@/engine/renderable/fx/handler/SuperWeaponFxHandler';
 import { CrateFxHandler } from '@/engine/renderable/fx/handler/CrateFxHandler';
 import { BeaconFxHandler } from '@/engine/renderable/fx/handler/BeaconFxHandler';
+import { SpriteSamples } from '@/engine/renderable/builder/SpriteSamples';
 import { VxlBuilderFactory } from '@/engine/renderable/builder/VxlBuilderFactory';
 import { Coords } from '@/game/Coords';
 import { createBattlefieldVfx } from '@/engine/vfx/createBattlefieldVfx';
@@ -134,6 +136,10 @@ export class WorldView {
         this.disposables.add(beaconFxHandler);
         this.initEffects(localPlayer, { theater, worldScene, worldSound, lighting, lightingDirector, mapRenderable, renderableManager, imageFinder, palettes, voxels, voxelAnims, explosions: warheadFx });
         this.initView3D(playerShroud);
+        // They stay as long as the world does. Otherwise the graphics card would forget and learn them again with every selection.
+        const marks = PipMarks.acquire(worldScene.scene), samples = new SpriteSamples(worldScene.camera, useInstancing);
+        worldScene.scene.add(samples.group);
+        this.disposables.add(() => marks?.release(), samples);
         const { view } = this.generalOptions.graphics;
         const handleViewChange = () => this.initView3D(this.viewer.value ? this.game.mapShroudTrait.getPlayerShroud(this.viewer.value) : undefined);
         view.onChange.subscribe(handleViewChange);
@@ -171,6 +177,10 @@ export class WorldView {
     }
     /** The display teaches what a player would not find out alone. */
     private getLessons(): LessonPage[] {
+        // They are about a wheel and keys, and lie where a touch screen has its two mouse buttons.
+        if (window.matchMedia?.('(pointer: coarse)')?.matches) {
+            return [];
+        }
         const pages: LessonPage[] = [{ title: 'TS:HintCamera', lessons: [Lesson.Zoom, ...this.battlefield3D ? [Lesson.Turn] : [], Lesson.Reset, Lesson.Minimap, ...this.isPlaying ? [Lesson.LastEvent] : []] }];
         if (this.isPlaying) {
             pages.push({ title: 'TS:HintUnits', lessons: [Lesson.SameKind, Lesson.Roster, Lesson.AttackMove, Lesson.Queue] });

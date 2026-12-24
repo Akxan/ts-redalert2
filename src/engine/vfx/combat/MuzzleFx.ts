@@ -165,9 +165,9 @@ export class MuzzleFx {
             return;
         }
         if (matter.isFlooded(x, z, shot.y)) {
-            const level = matter.getWaterY(x, z, shot.y);
-            kit.burst(kit.droplet, ctx.amount(10 * pressure), x, level + 4, z, 260, 240);
-            particles.spawn(kit.wideRipple, x, level, z);
+            const level = matter.getWaterY(x, z, shot.y), row = kit.waterRow(x, z);
+            kit.burst(kit.droplet, ctx.amount(10 * pressure), x, level + 4, z, 260, 240, 1, row);
+            particles.spawn(kit.wideRipple, x, level, z, 0, 0, 0, 1, row);
             return;
         }
         const surface = ground.surfaceAt(x, z, shot.y);

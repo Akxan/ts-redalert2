@@ -24,6 +24,8 @@ class ScarLayer extends WeatherLayer {
 /** The ground of old and new battles: burnt and churned grass, ash, cartridge cases and splinters. */
 export class GroundScars {
     private layers = new Map<number, ScarLayer | undefined>();
+    /** A scar without any size that is never shown, so that the graphics card knows them before the war begins. */
+    private sample: ScarLayer;
     private noise: THREE.DataTexture;
     private light = new THREE.Vector3(1, 1, 1);
     private uniforms: Record<string, THREE.IUniform>;
@@ -40,6 +42,9 @@ export class GroundScars {
             uShore: { value: null }, uField: { value: new THREE.Vector4() }, uTurf: { value: null },
             uTurfSize: { value: new THREE.Vector2() },
         };
+        this.sample = new ScarLayer(this.uniforms, new Array(9).fill(0), [0, 0, 0], [0, 1, 2]);
+        this.sample.mesh.visible = false;
+        ctx.root.add(this.sample.mesh);
     }
     update(isShown: boolean): void {
         const { map, ctx } = this;
@@ -65,7 +70,7 @@ export class GroundScars {
         }
     }
     dispose(): void {
-        this.layers.forEach((layer) => layer?.dispose());
+        [this.sample, ...this.layers.values()].forEach((layer) => layer?.dispose());
         this.noise.dispose();
     }
     /** Makes the tiles of an area once, when the war gets there. */

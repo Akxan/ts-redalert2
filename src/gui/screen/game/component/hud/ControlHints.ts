@@ -45,7 +45,7 @@ enum Place {
     Back = 2,
     Next = 3
 }
-const WIDTH = 330;
+const WIDTH = 286;
 const TITLE_HEIGHT = 24;
 const ROW_HEIGHT = 26;
 /** Below the last row. */

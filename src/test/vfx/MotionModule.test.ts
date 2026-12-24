@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality } from '@/performance/quality/VisualQuality';
 import { EventType } from '@/game/event/EventType';
@@ -10,6 +10,7 @@ import { TerrainType } from '@/engine/type/TerrainType';
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
 import type { Clatter } from '@/engine/vfx/core/VfxSignals';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { Traction } from '@/engine/vfx/traction/Traction';
 import {
     createCannon, createPlane, createShip, createSoldier, createTank, createWeapon, getLean, getShift, isUntouched, placeAt, startMotion,
@@ -21,6 +22,7 @@ afterEach(() => {
     expect(errors).toHaveBeenCalledTimes(0);
     errors.mockClear();
     getVisualQuality().setDeviceTier(EffectsQuality.High);
+    viewFrame.isSolid = false;
 });
 const DEGREES = 180 / Math.PI;
 const cannon = createWeapon();
@@ -262,6 +264,21 @@ describe('ground', () => {
         expect(depthIn(900)).toBeGreaterThan(45);
     });
 
+    test('a hover craft nearly touches the ground in the 3D view, and its health bar comes down with it', () => {
+        const craft = createTank({ rules: { locomotor: LocomotorType.Hover } });
+        const marks = new THREE.Object3D();
+        craft.drawn.pipOverlay = { get3DObject: () => marks };
+        craft.raw.position.worldPosition.y = 120;
+        const { run } = startMotion([craft]);
+        run(1);
+        expect(Math.abs(craft.drawn.poseObj.position.y)).toBeLessThan(5);
+        expect(marks.position.y).toBeCloseTo(0, 6);
+        viewFrame.isSolid = true;
+        run(0.1);
+        expect(craft.drawn.poseObj.position.y).toBeWithin(-115, -95);
+        expect(marks.position.y).toBeWithin(-115, -95);
+    });
+
     test('a hull lies on every ramp the way the match tilts it', () => {
         for (let rampType = 1; rampType <= 16; rampType++) {
             const tank = createTank();
@@ -326,9 +343,12 @@ describe('ground', () => {
         expect(waterline).toMatchObject({ visible: true, count: 1 });
         expect(getSurface()).toBeCloseTo(20, 1);
         expect(waterline.instanceMatrix.array[12]).toBeCloseTo(middle.x + tank.drawn.poseObj.position.x, 1);
+        expect(getShift(tank.drawn).down * PIXEL_RISE).toBeCloseTo(50, 1);
         dig(() => -50, 400);
         run(1);
         expect(getSurface()).toBeCloseTo(35, 1);
+        // In the 3D view the pool itself covers the hull, so it stands higher than the bottom.
+        expect(getShift(tank.drawn).down * PIXEL_RISE).toBeCloseTo(35, 1);
     });
 
     test('snow around a tank that stands buries it, it comes up when it drives', () => {
@@ -337,7 +357,7 @@ describe('ground', () => {
         const getDepth = () => getShift(tank.drawn).down * PIXEL_RISE;
         dig(() => -50);
         run(1);
-        dig(() => -10);
+        dig(() => -20);
         run(2);
         expect(getDepth()).toBeCloseTo(50, 1);
         expect(waterline.visible).toBe(true);
@@ -348,7 +368,7 @@ describe('ground', () => {
             const { x, z } = tank.raw.position.worldPosition;
             tank.raw.position.worldPosition = { x, y: 0, z: z - 6 };
         });
-        expect(getDepth()).toBeCloseTo(10, 1);
+        expect(getDepth()).toBeCloseTo(20, 1);
         expect(waterline.visible).toBe(false);
     });
 
@@ -438,6 +458,24 @@ describe('ground', () => {
         expect(isUntouched(soldier.drawn) && isUntouched(dog.drawn)).toBe(true);
     });
 
+    test('his legs work as hard as the ground wants it, and as usual where nobody moves him', () => {
+        const soldier = createSoldier({ direction: 270 });
+        const { ctx, run } = startMotion([soldier]);
+        run(0.1);
+        expect(soldier.drawn.stepPace).toBe(1);
+        const slipping = Object.assign(new Traction(1, 1), { slip: 0.5 });
+        ctx.traction.set(soldier.raw.id, slipping);
+        run(0.1);
+        expect(soldier.drawn.stepPace).toBe(1.5);
+        ctx.traction.clear();
+        run(0.1);
+        expect(soldier.drawn.stepPace).toBe(1);
+        ctx.traction.set(soldier.raw.id, slipping);
+        run(0.1);
+        getVisualQuality().setDeviceTier(EffectsQuality.Minimal);
+        expect(soldier.drawn.stepPace).toBe(1);
+    });
+
     test('a soldier goes down by whole pixels, and his body stays down there', () => {
         const soldier = createSoldier({}, 10, 12);
         const { run, dig } = startMotion([soldier]);
@@ -454,6 +492,36 @@ describe('ground', () => {
         soldier.raw.isSpawned = false;
         run(1);
         expect(getShift(soldier.drawn).down).toBeCloseTo(7, 1);
+    });
+
+    test('a model stands in the mud at the bottom of a crater and leans as a whole, the picture of the classic view does not', () => {
+        const climbing = Object.assign(new Traction(1, 1), { trackL: 200, trackR: 200, slide: -10.4, slip: 0.5 });
+        climbing.bed.slope = 0.5;
+        const soldier = createSoldier({ direction: 270 });
+        const { drawn, raw } = soldier;
+        const { ctx, run, dig } = startMotion([soldier]);
+        dig(() => -40, 0, 1);
+        ctx.traction.set(raw.id, climbing);
+        viewFrame.isSolid = true;
+        run(0.5);
+        expect(drawn.poseObj.position.x).toBeCloseTo(-10.4, 6);
+        expect(drawn.rise).toBeWithin(-10, -5);
+        expect(drawn.poseObj.position.y).toBeCloseTo(drawn.rise - 40, 6);
+        expect(drawn.duck).toBeWithin(0.1, 0.25);
+        const { x, z, angle } = getLean(drawn);
+        expect(angle).toBeWithin(0.15, 0.62);
+        expect(x).toBeCloseTo(Math.sin(angle), 6);
+        expect(z).toBeCloseTo(0, 6);
+        viewFrame.isSolid = false;
+        run(0.1);
+        expect(drawn.poseObj.quaternion.equals(new THREE.Quaternion())).toBe(true);
+        viewFrame.isSolid = true;
+        run(0.1);
+        expect(getLean(drawn).angle).toBeGreaterThan(0.15);
+        viewFrame.isSolid = false;
+        getVisualQuality().setDeviceTier(EffectsQuality.Minimal);
+        expect(isUntouched(drawn)).toBe(true);
+        expect(drawn).toMatchObject({ rise: 0, duck: 0 });
     });
 });
 
@@ -618,6 +686,21 @@ describe('what must not happen', () => {
             stage.run(1);
             expect(isUntouched(units[0].drawn)).toBe(false);
         }
+    });
+
+    test('the lowest level moves nothing, but in the 3D view units stand in the craters there too', () => {
+        getVisualQuality().setDeviceTier(EffectsQuality.Minimal);
+        const tank = createTank(), { run, dig } = startMotion([tank]);
+        dig(() => -60);
+        run(1);
+        expect(isUntouched(tank.drawn)).toBe(true);
+        viewFrame.isSolid = true;
+        run(1);
+        viewFrame.isSolid = false;
+        const { down, up } = getShift(tank.drawn);
+        expect((down - up) * PIXEL_RISE).toBeCloseTo(60, 1);
+        run(0.1);
+        expect(isUntouched(tank.drawn)).toBe(true);
     });
 
     test('units without a picture, bare rules and odd weapons are taken as they are', () => {

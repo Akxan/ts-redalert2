@@ -167,8 +167,8 @@ function rebuilt(f, groups) {
     plans.forEach((plan, g) => {
         const size = plan.list.reduce((sum, poly) => sum + length(area(poly)), 0), found = filled(plan), got = found?.reduce((sum, [list, triangles]) => sum + triangles.reduce((s, [i, j, k]) => s + length(cross(sub(list[j].P, list[i].P), sub(list[k].P, list[i].P))), 0), 0);
         if (found && Math.abs(got - size) < 1e-3 + size * 1e-3) for (const [list, triangles] of found) { outlines.push(list); put(list, triangles, groups[g].mat); }
-        // Otherwise every polygon by itself: a fan around its middle meets every corner on its edges.
-        else for (const poly of plan.list) { const list = full(poly), q = 1 / list.length, sum = (key) => list.reduce((s, c) => s.map((v, i) => v + c[key][i] * q), list[0][key].map(() => 0)); outlines.push(list); put([...list, { P: sum('P'), L: sum('L'), N: norm(sum('N')), T: sum('T'), w: list.reduce((s, c) => s + c.w * q, 0) }], list.map((_, i) => [list.length, i, (i + 1) % list.length]), groups[g].mat); }
+        // Otherwise every polygon by itself: a fan around its middle meets every corner on its edges. A triangle without such corners stays one, or every further cut would make three of it.
+        else for (const poly of plan.list) { const list = full(poly); if (list.length === 3) { outlines.push(list); put(list, [[0, 1, 2]], groups[g].mat); continue; } const q = 1 / list.length, sum = (key) => list.reduce((s, c) => s.map((v, i) => v + c[key][i] * q), list[0][key].map(() => 0)); outlines.push(list); put([...list, { P: sum('P'), L: sum('L'), N: norm(sum('N')), T: sum('T'), w: list.reduce((s, c) => s + c.w * q, 0) }], list.map((_, i) => [list.length, i, (i + 1) % list.length]), groups[g].mat); }
     });
     return { shape, outlines, places };
 }

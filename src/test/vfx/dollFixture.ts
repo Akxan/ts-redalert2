@@ -4,11 +4,13 @@ import { Figure } from '@/engine/view3d/model/Figure';
 import { ModelLibrary, type LoadedModel } from '@/engine/view3d/model/ModelLibrary';
 import type { Body } from '@/engine/view3d/things/Body';
 import { Cover, createClimate } from '@/engine/view3d/things/Cover';
-import { addFinished } from '../view3d/finishedPacks';
+import { addFinished, hasFinished } from '../view3d/finishedPacks';
 
 /** The models of the game as they are, without their colours. */
 const library = new ModelLibrary();
 addFinished(library, 'people', 'animals');
+/** Without their packs nobody can be tested whom a model shows. */
+export const hasPeople = hasFinished('people', 'animals');
 export const getModel = (name: string): LoadedModel => library.get(name)!;
 
 /** A 3D view that knows only what the tests put into it. */
@@ -18,6 +20,7 @@ export class FakeView implements ModelSource {
     /** Torn off limbs and whatever else flies about. */
     readonly pieces = new Set<Figure>();
     readonly climate = createClimate();
+    readonly isSimple = false;
     private readonly living = new Map<object, Figure>();
     /** Everybody whose figure was handed over. */
     taken = 0;
@@ -38,7 +41,6 @@ export class FakeView implements ModelSource {
         this.living.clear();
         this.ctx.models.source = undefined;
     }
-    find = () => undefined;
     get = (name: string): LoadedModel | undefined => library.get(name);
     show(model: LoadedModel): Figure {
         const figure = new Figure(model, 1, 0);
@@ -57,6 +59,10 @@ export class FakeView implements ModelSource {
         }
         return figure;
     }
+    find(thing: object): Figure | undefined {
+        return this.living.get(thing);
+    }
+    findSite(): undefined { }
     takeBody(thing: object): Body | undefined {
         const figure = this.living.get(thing);
         if (!figure) {

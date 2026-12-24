@@ -1,6 +1,7 @@
 import { DataStream } from '@/data/DataStream';
 import { IniFile } from '@/data/IniFile';
 import { VirtualFile } from '@/data/vfs/VirtualFile';
+import { getKeyCode } from '@/util/keyboard';
 import { KeyCommandType } from './KeyCommandType';
 const numpadArrowMap = new Map([
     [98, 40],
@@ -23,12 +24,6 @@ const extraKeys = new Map<number, KeyCommandType>([
     [107, KeyCommandType.SpeedUp],
     [109, KeyCommandType.SlowDown],
     [256 + 187, KeyCommandType.SpeedUp],
-]);
-/** Firefox has numbers of its own for ; = and -. */
-const usualKeyCodes = new Map([
-    [59, 186],
-    [61, 187],
-    [173, 189],
 ]);
 export class KeyBinds {
     static iniSection = "Hotkey";
@@ -154,7 +149,7 @@ export class KeyBinds {
             (Number(keyEvent.altKey) << 10) +
             (Number(keyEvent.ctrlKey) << 9) +
             (Number(keyEvent.shiftKey) << 8) +
-            (usualKeyCodes.get(keyEvent.keyCode) ?? keyEvent.keyCode);
+            getKeyCode(keyEvent);
         const arrowKey = numpadArrowMap.get(keyEvent.keyCode);
         if (arrowKey) {
             code += 2048 - keyEvent.keyCode + arrowKey;

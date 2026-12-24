@@ -22,9 +22,11 @@ const BEHIND = 40;
 const BESIDE = 190;
 /** World units ahead of a tank at which even those who shoot think of nothing else. */
 const LAST_MOMENT = 340;
-/** World units to the side: up to there somebody stands in its way and the match runs him over, and up to there a step is not enough to save him. */
-const TRACKS = 92;
+/** World units to the side: up to there somebody stands right before it, and up to there a step is not enough to save him. */
+const BEFORE_IT = 70;
 const HARDLY = 145;
+/** World units along the side of a tile. The match runs over whoever is on a tile that a tank enters. */
+const TILE = 256;
 /** Nobody minds a tank of his own side that goes past farther away. */
 const FAMILIAR = 105;
 /** Chance per look that somebody saves himself from the tank of an enemy, and from one of his own side. */
@@ -37,6 +39,8 @@ export class Bystanders {
     /** Whoever saves himself from a tank does not have to wait for all the others. */
     private readonly moves = new Budget(5, 4);
     private wait = 0;
+    /** Allies count as well: their tanks run over nobody. */
+    areFriendly = (one: HitTarget, other: HitTarget): boolean => one.owner === other.owner;
     constructor(private readonly tools: HitTools, private readonly people: PeopleHits) { }
     /** Somebody was hit, and it was seen. */
     watch({ target, dx, dz, force, health }: Blow, others: readonly HitTarget[]): void {
@@ -83,15 +87,23 @@ export class Bystanders {
         const { random } = this.tools.ctx, { x, y, z } = vehicle.position.worldPosition, heading = ((vehicle.direction ?? 0) * Math.PI) / 180, aheadX = -Math.sin(heading), aheadZ = -Math.cos(heading);
         for (const other of others) {
             const place = other.position.worldPosition, wayX = place.x - x, wayZ = place.z - z, ahead = wayX * aheadX + wayZ * aheadZ, beside = wayX * aheadZ - wayZ * aheadX;
-            if (ahead < -BEHIND || ahead > AHEAD || Math.abs(beside) > BESIDE || Math.abs(place.y - y) > IN_THE_WAY || !isFree(other, ahead < LAST_MOMENT) || this.people.isWary(other)) {
+            if (ahead < -BEHIND || ahead > AHEAD || Math.abs(beside) > BESIDE || Math.abs(place.y - y) > IN_THE_WAY) {
                 continue;
             }
-            const isFriend = other.owner === vehicle.owner, off = Math.abs(beside);
+            const isFriend = this.areFriendly(other, vehicle), off = Math.abs(beside);
+            const isLost = !isFriend && isCrusher(vehicle) && isCrushable(other) && isSameTile(place, x + aheadX * ahead, z + aheadZ * ahead);
+            if (!isFree(other, isLost || ahead < LAST_MOMENT) || this.people.isWary(other)) {
+                continue;
+            }
             if ((!isFriend || off < FAMILIAR) && random.chance(isFriend ? FROM_FRIEND : FROM_ENEMY) && this.moves.take()) {
                 const side = beside < 0 ? -1 : 1;
-                if (off < TRACKS && !isFriend && isCrusher(vehicle)) {
+                if (isLost && off < BEFORE_IT) {
                     // He cannot get away any more: he stays where the tracks will find him.
                     this.evade(other, aheadX, aheadZ, Escape.None);
+                }
+                else if (isLost) {
+                    // He tries to get to the other side, and does not make it.
+                    this.evade(other, -aheadZ * side, aheadX * side, Escape.Across);
                 }
                 else {
                     this.evade(other, aheadZ * side, -aheadX * side, isFriend || off > HARDLY ? Escape.Step : Escape.Leap);
@@ -105,6 +117,13 @@ export class Bystanders {
 }
 function isCrusher({ rules }: HitTarget): boolean {
     return !!(rules as { crusher?: boolean } | undefined)?.crusher;
+}
+/** Heroes and people in heavy armour are too much for any tank. */
+function isCrushable({ rules }: HitTarget): boolean {
+    return (rules as { crushable?: boolean } | undefined)?.crushable !== false;
+}
+function isSameTile(place: { x: number; z: number }, x: number, z: number): boolean {
+    return Math.floor(place.x / TILE) === Math.floor(x / TILE) && Math.floor(place.z / TILE) === Math.floor(z / TILE);
 }
 /** Nobody looks round or steps aside while he shoots, unless his life depends on it. */
 function isFree({ isSpawned, isFiring, zone }: HitTarget, isUrgent = false): boolean {

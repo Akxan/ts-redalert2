@@ -173,6 +173,13 @@ export const cat = (m, x, y, z, { turn = 0, c = 'orange:4.2' } = {}) => stand(m,
     m.push().scale(1, 0.78, 1).lathe(0, 0, [[0.9, 0], [1.5, 0.5], [1.3, 1.1], [0.6, 1.5], [0, 1.55]], fur, { n: 10, smooth: true }).pop(); m.ball(1.1, 0.5, 0.75, 0.62, fur, { n: 8, rows: 5 });
     m.fine(() => { for (const s of [-1, 1]) m.lathe(1.15 + s * 0.28, 0.35, [[0.2, 1.2], [0.02, 1.62]], fur, { n: 4 }); m.pipe([[-1.2, 0.1, 0.3], [-0.9, 1.1, 0.3], [0.3, 1.35, 0.35], [1, 1.2, 0.35]], 0.2, fur, { n: 6, r1: 0.1 }); });
 }));
+// Bird that sits there, its feet at (x, y, z), looking to +x of its frame: a pigeon, a sparrow (size 0.5), a gull (1.3, 'white:6').
+export const bird = (m, x, y, z, { turn = 0, c = 'steel:4', size = 1 } = {}) => stand(m, x, y, z, turn, () => m.detail(() => {
+    m.scale(size); const coat = cloth(c), neck = cloth('teal:3.4');
+    m.push().move(0, 0, 1.15).rotY(-0.42).scale(1.5, 0.8, 0.85); m.level(() => m.ball(0, 0, 0, 0.72, coat, { n: 5, rows: 3 }), () => m.ball(0, 0, 0, 0.72, coat, { n: 8, rows: 5 })); m.pop();
+    m.level(() => m.ball(0.95, 0, 2.05, 0.4, neck, { n: 4, rows: 3 }), () => { m.ball(0.95, 0, 2.1, 0.38, neck, { n: 7, rows: 4 }); m.rod([0.62, 0, 1.5], [0.92, 0, 2], 0.36, neck, { n: 7, r1: 0.3 }); m.rod([1.25, 0, 2.05], [1.62, 0, 1.98], 0.1, plate('gold:4'), { n: 4, r1: 0.02 }); for (const s of [-1, 1]) m.rod([0.05, s * 0.25, 0], [0.05, s * 0.25, 0.7], 0.07, plate('red:4'), { n: 3 }); });
+    m.poly([[-0.7, -0.35, 1], [-0.7, 0.35, 1], [-2, 0.42, 0.55], [-2, -0.42, 0.55]], [0, 0, 1], coat);
+}));
 // Weather vane with a cock on a ridge or a tower, h = height of its rod. It looks to -x.
 export const vane = (m, x, y, z, { h = 9, mat = plate('gold:4') } = {}) => m.detail(() => {
     m.rod([x, y, z - 0.4], [x, y, z + h], 0.16, MAT.iron, { n: 5 }); m.ball(x, y, z + h * 0.45, 0.42, mat, { n: 7, rows: 4 });

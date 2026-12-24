@@ -93,8 +93,9 @@ const BONES = "SKELETON";
 const EMBER_SOOT = 0.6;
 const BURNT_SOOT = 0.87;
 const COOLING_DOWN = 14;
-/** Bones shine while electricity runs through somebody. Those that are left of him later are pale: dust takes the light from them. More of it would hide the ribs. */
-const BONE_DUST = 0.82;
+/** Bones shine while electricity runs through somebody. Those that are left of him later are pale, in shreds of his uniform. */
+const REMAINS = "remains";
+const BONE_DUST = 0.3;
 /** Seconds in which the strongest radiation leaves only bones of somebody who lies in it, and in which it turns those to dust. */
 const ROTTING = 7;
 const CRUMBLING = 9;
@@ -341,6 +342,19 @@ export class Doll implements Solid {
         this.skeleton.findMiddle(this.frames, middle);
         target.x = this.figure.place.x + middle[0] * this.scale;
         target.z = this.figure.place.z + middle[2] * this.scale;
+    }
+    /** A blow has thrown him aside while he lived, or he was on his way: from now on he belongs where he is seen, without a movement. */
+    belongAt(x: number, z: number): void {
+        const { figure, figure: { place, scale }, frames, skeleton: { count } } = this, dx = (x - place.x) / scale, dz = (z - place.z) / scale;
+        for (let part = 0; part < count; part++) {
+            frames[part * FRAME] -= dx;
+            frames[part * FRAME + 2] -= dz;
+        }
+        this.x = place.x = x;
+        this.z = place.z = z;
+        figure.turn.identity();
+        writeFrames(frames, this.isMissing, figure.pose.matrices, 1, 1, this.slope);
+        figure.pose.needsUpload = true;
     }
     hold(): void {
         this.isHeld = true;
@@ -733,7 +747,8 @@ export class Doll implements Solid {
         }
         figure.soot = figure.model.name === CHARRED ? EMBER_SOOT + (BURNT_SOOT - EMBER_SOOT) * this.burntOut : this.soot;
         if (this.isBare) {
-            figure.dust = Math.max(figure.dust, BONE_DUST);
+            // Those that glow are stained instead.
+            figure.dust = Math.max(figure.dust, BONE_DUST * (1 - 0.8 * Math.min(1, this.taint * 3)));
         }
         figure.taint = this.taint;
         const withered = figure.model.name !== BONES ? this.rotten : this.brittle > 1 ? this.flatness * MOST_ROTTEN : this.taint > 0 ? TRACE : 0;
@@ -1070,6 +1085,9 @@ export class Doll implements Solid {
     /** Shows another model at the same place in the same pose. If there is none, he stays as he is. */
     private wear(name: string): void {
         const { figure } = this, next = this.find(name);
+        if (next && name === BONES && this.isBare) {
+            next.state = REMAINS;
+        }
         if (next && next !== figure) {
             next.place.copy(figure.place);
             next.turn.copy(figure.turn);

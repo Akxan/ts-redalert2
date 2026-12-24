@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Glide } from '@/engine/vfx/motion/Glide';
 import { HitFlash } from '@/engine/vfx/motion/HitFlash';
 import type { MotionStage } from '@/engine/vfx/motion/MotionStage';
@@ -9,6 +9,7 @@ import { Scramble } from '@/engine/vfx/motion/Scramble';
 import { getShot, NO_SHOT } from '@/engine/vfx/motion/Shot';
 import { Suspension } from '@/engine/vfx/motion/Suspension';
 import { SpringKind, Swing } from '@/engine/vfx/motion/Swing';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { Traction } from '@/engine/vfx/traction/Traction';
 import { LocomotorType } from '@/game/type/LocomotorType';
 import { SpeedType } from '@/game/type/SpeedType';
@@ -118,31 +119,47 @@ describe('Suspension', () => {
 
 describe('Scramble', () => {
     const dt = 1 / 60;
+    /** Pictures per second of somebody who walks over level ground. Six of them are two steps. */
+    const WALKING = 5.6;
     const climb = (state: Partial<Traction>, { direction = 270, slope = 0, isLong = false } = {}) => {
-        const scramble = new Scramble(0);
+        const scramble = new Scramble();
         const traction = Object.assign(new Traction(1, 1), state);
         traction.bed.slope = slope;
         const seen: number[] = [];
+        let picture = 0;
         for (let i = 0; i < 90; i++) {
-            scramble.update(traction, direction, { dt, time: i * dt }, isLong);
+            scramble.update(traction, direction, dt, (Math.floor(picture) % 6) / 6, isLong);
+            picture += WALKING * scramble.pace * dt;
             // A picture moves by whole pixels only.
             expect([scramble.right, scramble.down, scramble.up].every(Number.isInteger)).toBe(true);
             seen.push(scramble.x);
         }
-        return { scramble, traction, seen };
+        return { scramble, traction, seen, pictures: picture };
     };
 
     test('leaves everybody at his place who has no trouble with the ground', () => {
         const { scramble } = climb({ effort: 0.2 });
-        expect(scramble).toMatchObject({ right: 0, down: 0, up: 0, x: 0, z: 0 });
+        expect(scramble).toMatchObject({ right: 0, down: 0, up: 0, x: 0, z: 0, pace: 1 });
     });
 
-    test('lets somebody fall behind on the way up and lunge with every step, more often than once a second', () => {
-        const { seen } = climb({ slide: -14, effort: 0.95 });
+    test('lets somebody fall behind on the way up and lunge with every step that his legs make', () => {
+        const { seen, pictures } = climb({ slide: -14, effort: 0.95 });
         expect(Math.max(...seen)).toBeLessThan(0);
-        expect(Math.max(...seen) - Math.min(...seen)).toBeWithin(8, 15);
+        expect(Math.max(...seen) - Math.min(...seen)).toBeWithin(8, 18);
         const turns = seen.filter((way, i) => i > 1 && way < seen[i - 1] && seen[i - 1] >= seen[i - 2]);
         expect(turns.length).toBeWithin(3, 6);
+        expect(Math.abs(turns.length - pictures / 3)).toBeLessThan(1);
+    });
+
+    test('legs hurry when they slip and stand still when he slides down on his soles', () => {
+        expect(climb({ slip: 0.5 }, { slope: 0.3 }).scramble.pace).toBeWithin(1.3, 2);
+        expect(climb({ slip: -0.95, slide: 10 }, { slope: -0.5 }).pictures).toBeLessThan(1);
+    });
+
+    test('puts somebody back on his place as soon as nobody knows about the ground below him', () => {
+        const { scramble } = climb({ slide: -20, effort: 1, slip: 0.4 }, { slope: 0.5 });
+        scramble.update(undefined, 270, dt, 0, false);
+        expect(scramble).toMatchObject({ right: 0, down: 0, up: 0, x: 0, z: 0, leanX: 0, leanZ: 0, duck: 0, pace: 1 });
     });
 
     test('takes the picture along the way he slips, and back again', () => {
@@ -150,8 +167,8 @@ describe('Scramble', () => {
         expect(scramble).toMatchObject({ x: 20, right: Math.round(10 / PIXEL_RIGHT), down: Math.round(10 / PIXEL_DOWN), up: -1 });
         expect(scramble.z).toBeCloseTo(0, 9);
         traction.slide = traction.slip = 0;
-        scramble.update(traction, 270, { dt, time: 2 }, false);
-        scramble.update(traction, 270, { dt, time: 2.1 }, false);
+        scramble.update(traction, 270, dt, 0, false);
+        scramble.update(traction, 270, dt, 0, false);
         expect(scramble).toMatchObject({ right: 0, down: 0, up: 0 });
     });
 
@@ -187,6 +204,45 @@ describe('Scramble', () => {
         }
         // Somebody who looks at the viewer has no length to the side.
         expect(climb({}, { direction: 225, slope: 0.5, isLong: true }).scramble.pitch).toBeCloseTo(0, 6);
+    });
+
+    describe('of a model', () => {
+        beforeEach(() => { viewFrame.isSolid = true; });
+        afterEach(() => { viewFrame.isSolid = false; });
+
+        test('rests on one foot after the other and pushes itself on from there, on the whole as fast as in the match', () => {
+            const pace = 180;
+            const twoSteps = 90;
+            const scramble = new Scramble();
+            const traction = Object.assign(new Traction(1, 1), { slide: -14, effort: 1, pace });
+            scramble.update(traction, 270, dt, 0, false);
+            const speeds: { done: number; speed: number }[] = [];
+            let gone = 0;
+            for (let i = 0; i < 600; i++) {
+                const stride = (gone / twoSteps) % 1;
+                const before = scramble.x;
+                scramble.update(traction, 270, dt, stride, false);
+                const speed = pace + (scramble.x - before) / dt;
+                gone += speed * dt;
+                speeds.push({ done: (stride * 2) % 1, speed });
+            }
+            expect(gone / (600 * dt)).toBeWithin(pace * 0.97, pace * 1.03);
+            const slowest = speeds.reduce((a, b) => (b.speed < a.speed ? b : a));
+            const fastest = speeds.reduce((a, b) => (b.speed > a.speed ? b : a));
+            expect(slowest.speed).toBeWithin(pace * 0.1, pace * 0.4);
+            expect(slowest.done).toBeLessThan(0.3);
+            expect(fastest.speed).toBeWithin(pace * 1.6, pace * 2.1);
+        });
+
+        test('lies on the slope with its whole length if it has four legs or crawls', () => {
+            for (const slope of [0.5, -1]) {
+                for (const [direction, x, z] of HEADINGS) {
+                    const { leanX, leanZ, pitch } = climb({}, { direction, slope, isLong: true }).scramble;
+                    expect(leanX * x + leanZ * z).toBeCloseTo(-Math.atan(slope), 4);
+                    expect(pitch).toBe(0);
+                }
+            }
+        });
     });
 });
 

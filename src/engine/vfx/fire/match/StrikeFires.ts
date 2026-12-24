@@ -10,7 +10,7 @@ const TILE = 256;
 /** Soot where the heat hardly reaches, and how much is added up to the ring in which everything lies flat: on the side towards it, all over what grows, and all over what somebody has built. */
 const SIDE = [0.45, 0.5] as const;
 const GROWN = [0.3, 0.64] as const;
-const BUILT = [0.2, 0.45] as const;
+const BUILT = [0.2, 0.5] as const;
 /** On what stands in the middle of the fire. */
 const CORE = 0.85;
 /** No two things burn alike. */
@@ -66,7 +66,7 @@ export class StrikeFires {
         scorched.version++;
     }
     private blacken(zero: GroundZero, thing: object, x: number, z: number, [least, more]: readonly [number, number]): void {
-        const near = Math.min(1, (zero.reach - zero.distanceTo(x, z)) / (zero.reach - zero.flat));
+        const near = zero.heatAt(x, z);
         if (near <= 0) {
             return;
         }

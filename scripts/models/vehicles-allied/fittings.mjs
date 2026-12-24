@@ -117,5 +117,22 @@ export function foldedChair(m, p, up, across, { w = 2.6, cloth = S.canvas } = {}
     small(m, () => { for (const [a, b] of [[0.14, 0.46], [0.6, 0.96]]) for (const s of [1, -1]) m.poly([at(0, a * l, 0.17 + s * 0.05), at(w, a * l, 0.17 + s * 0.05), at(w, b * l, 0.17 + s * 0.05), at(0, b * l, 0.17 + s * 0.05)], scale(out, s), cloth); });
     return tiny(m, () => { for (const [k, d] of [[0, 0], [0.24, 0.34]]) for (const u of [k, w - k]) m.rod(at(u, 0, d), at(u, l - d, d), 0.11, S.bright, { n: 4 }); });
 }
-/** Six numbers and letters or a star, painted on any surface: p = its middle, n = its normal. 0 / 2 / 2 */
-export const sign = (m, p, n, size, look) => facing(m, add(p, scale(n, 0.05)), n, () => U.marking(m, 'here', 0, 0, 0, size, look));
+/** Somebody of the crew at his place, hands before him; x, y, z = middle of the seat's cushion. reach = how far his hands lie before him and how high;
+ * seen = he is in the open, so that a simple figure stands for him from afar. 0 / 0 / 230 */
+export function sitter(m, x, y, z, { yaw = 0, reach = [3.2, 3], hat = A.sheet, coat = A.overall, vest = S.team, seen = false } = {}) {
+    const ring = (h, dx, d, w) => Array.from({ length: 8 }, (_, i) => { const a = ((i + 0.5) * Math.PI) / 4; return [dx + d * Math.cos(a), w * Math.sin(a), h]; });
+    if (seen) m.detail(() => m.level(() => m.push().move(x, y, z).rotZ(yaw).box(-0.9, -1.6, 1.8, 1, 1.6, 4.9, vest).box(-0.7, -0.75, 5.1, 1, 0.75, 7.6, hat).pop(), () => {}));
+    return m.fine(() => {
+        m.push().move(x, y, z).rotZ(yaw);
+        m.loft([ring(0, 0, 1.1, 1.5), ring(1.8, 0, 1, 1.35)], coat).loft([ring(1.8, 0, 1.08, 1.45), ring(4.1, 0.1, 1.15, 1.8), ring(5, 0.1, 0.6, 1)], vest, { crease: 60 });
+        for (const s of [-1, 1]) {
+            m.pipe([[0.2, s * 0.75, 0.65], [3.3, s * 0.95, 0.8], [3.8, s * 0.95, -2.2]], 0.62, coat, { n: 5 }).box(3.3, s * 0.95 - 0.45, -2.9, 5, s * 0.95 + 0.45, -2.1, S.black);
+            m.pipe([[0.1, s * 1.75, 4.5], [1.1, s * 2.05, 2.7], [reach[0] - 0.3, s * 1.1, reach[1]]], 0.45, coat, { n: 5 }).ball(reach[0], s * 1.05, reach[1] + 0.05, 0.42, A.skin, { n: 5, rows: 3 });
+        }
+        m.cyl(0.1, 0, 4.8, 5.6, 0.5, 0.5, A.skin, { n: 6, open: true, bottom: null }).ball(0.3, 0, 6.4, 0.95, A.skin, { n: 8, rows: 5 });
+        m.lathe(0.15, 0, [[1.16, 6.5], [1.12, 7], [0.75, 7.6], [0, 7.85]], hat, { n: 9, bottom: null, smooth: true }).box(0.9, -0.62, 6.35, 1.3, 0.62, 6.75, S.black);
+        m.pop();
+    });
+}
+/** Numbers, letters or a star, painted on any surface: p = its middle, n = its normal. On a deck its upper end points to the front, with `back` to the rear. 0 / 2 / 2 */
+export const sign = (m, p, n, size, { back = false, ...look } = {}) => (Math.abs(n[2]) > 0.99 ? (...to) => upon(...to, [0, back ? 1 : -1, 0]) : facing)(m, add(p, scale(n, 0.05)), n, () => U.marking(m, 'here', 0, 0, 0, size, look));

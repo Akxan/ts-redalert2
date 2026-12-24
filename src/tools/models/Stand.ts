@@ -192,7 +192,7 @@ export class Stand {
     private findState({ state }: StandSettings, clip: string): string {
         const { piece, def } = this;
         if (this.isBody) {
-            return DEPLOYED_CLIP.test(clip) ? 'deployed' : '';
+            return DEPLOYED_CLIP.test(clip) ? 'deployed' : def.states?.[state] ? state : '';
         }
         if (this.isCompanion) {
             return '';
@@ -252,8 +252,9 @@ export class Stand {
         const half = Math.max(20, (def.bounds[5] - def.bounds[2]) / 2 - 22), slip = half * this.scale / course.radius;
         const isWorking = settings.works && !this.isCompanion;
         pose.animate({ time: clock + phase * 3, way, wayLeft: way * (1 - slip), wayRight: way * (1 + slip) }, (name) =>
-            !isDoor(name) && !rotors.drives(name) && (isWork(name) ? isWorking || isBody(def) : !name.startsWith('screw') || moment.thrust > 0.05));
-        rotors.turn(pose, spin, dt);
+            !isDoor(name) && (isWork(name) ? isWorking || isBody(def) : !name.startsWith('screw') || moment.thrust > 0.05));
+        rotors.run(spin, dt);
+        rotors.turn(pose);
         for (const [name, anim] of Object.entries(def.anims!)) {
             if (isDoor(name)) {
                 this.open(name, anim, ease(door));

@@ -8,12 +8,16 @@ import { BatchMode, SpriteBatch } from '@/engine/vfx/core/SpriteBatch';
 import { BodyPool } from '@/engine/vfx/core/BodyPool';
 import { DecalPool } from '@/engine/vfx/core/DecalPool';
 import type { ModelPlaces } from '@/engine/vfx/core/ModelPlaces';
+import { OpenWater, type WaterSurface } from '@/engine/vfx/core/OpenWater';
 import { ParticlePool } from '@/engine/vfx/core/ParticlePool';
 import { PieceMaker } from '@/engine/vfx/core/pieces/PieceMaker';
 import { SpriteBank } from '@/engine/vfx/core/SpriteBank';
+import { Terrain, type TerrainSurface } from '@/engine/vfx/core/Terrain';
 import { VfxPalette } from '@/engine/vfx/core/VfxPalette';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
+import type { WeatherState } from '@/engine/vfx/core/VfxSignals';
 import { ViewWindow } from '@/engine/vfx/core/ViewWindow';
+import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 
 export interface TileSpec {
     z?: number;
@@ -73,6 +77,14 @@ export function createLighting() {
         },
     };
 }
+/** Ground that nobody has touched, but for what the test says of it. */
+export const createSurface = (changes: Partial<TerrainSurface> = {}): TerrainSurface => Object.assign(new Terrain(), changes);
+/** The same for rivers, lakes and the sea. */
+export const createWater = (changes: Partial<WaterSurface> = {}): WaterSurface => Object.assign(new OpenWater(), changes);
+/** A clear sky without wind, but for what the test says of it. */
+export const createWeather = (changes: Partial<WeatherState> = {}): WeatherState => ({
+    kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0, ...changes,
+});
 export function createScene(width = 800, height = 600) {
     return { camera: new THREE.OrthographicCamera(), viewport: { x: 0, y: 0, width, height } };
 }

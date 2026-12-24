@@ -2,6 +2,7 @@ import { CompositeDisposable } from '../util/disposable/CompositeDisposable';
 import { equals } from '../util/array';
 import { clamp } from '../util/math';
 import { getMobileTouchButton } from './MobileTouchControls';
+import { Pinch } from './Pinch';
 import { getGraphicsHealth } from '@/engine/gfx/recovery/GraphicsHealth';
 import * as THREE from 'three';
 interface PointerPosition {
@@ -98,6 +99,7 @@ export class PointerEvents {
     private currentHoverPath?: THREE.Object3D[];
     private initialTouchEvent?: TouchEvent;
     private touchStartBuffer?: TouchStartBuffer;
+    private readonly pinch = new Pinch();
     constructor(renderer: Renderer, lockModePointer: LockModePointer, document: Document, canvasMetrics: CanvasMetrics) {
         this.renderer = renderer;
         this.lockModePointer = lockModePointer;
@@ -117,6 +119,7 @@ export class PointerEvents {
         canvas.addEventListener('touchmove', this.onTouchMove, false);
         canvas.addEventListener('touchstart', this.onTouchStart, false);
         canvas.addEventListener('touchend', this.onTouchEnd, false);
+        canvas.addEventListener('touchcancel', this.onTouchCancel, false);
         canvas.addEventListener('wheel', this.onMouseWheel, { passive: true });
         this.disposables.add(() => {
             canvas.removeEventListener('dblclick', this.onDblClick, false);
@@ -126,6 +129,7 @@ export class PointerEvents {
             canvas.removeEventListener('touchmove', this.onTouchMove, false);
             canvas.removeEventListener('touchstart', this.onTouchStart, false);
             canvas.removeEventListener('touchend', this.onTouchEnd, false);
+            canvas.removeEventListener('touchcancel', this.onTouchCancel, false);
             canvas.removeEventListener('wheel', this.onMouseWheel, false);
         });
     }
@@ -192,6 +196,9 @@ export class PointerEvents {
     };
     private onTouchMove = (event: TouchEvent): void => {
         event.preventDefault();
+        if (this.touchFingers === 2) {
+            this.zoomWithFingers(event);
+        }
         if (this.initialTouchEvent?.touches) {
             const initialTouch = this.initialTouchEvent.touches[0];
             const currentTouch = [...event.changedTouches].find((touch) => initialTouch.identifier === touch.identifier);
@@ -223,6 +230,7 @@ export class PointerEvents {
                     const initialTouch = this.initialTouchEvent.touches[0];
                     const fakeEvent = this.fakeMouseEventFromTouch(initialTouch, event, 2);
                     this.onMouseEvent('mousedown', fakeEvent as unknown as MouseEvent);
+                    this.pinch.begin(touches);
                 }
             }
         }
@@ -237,8 +245,23 @@ export class PointerEvents {
             this.initialTouchEvent = event;
         }
     };
+    private zoomWithFingers(event: TouchEvent): void {
+        const { touches } = event, way = this.pinch.read(touches);
+        if (!way) {
+            return;
+        }
+        const [first, second] = [touches[0], touches[1]].map((touch) => this.computeTouchPosition(touch));
+        const middle = { offsetX: (first.x + second.x) / 2, offsetY: (first.y + second.y) / 2 };
+        // A tiny piece goes ahead: it shows the zoom that these are fingers, not the notches of a wheel.
+        for (const deltaY of [Math.sign(way), way - Math.sign(way)]) {
+            this.onMouseEvent('wheel', { ...this.fakeMouseEventFromTouch(touches[0], event), ...middle, deltaY } as unknown as WheelEvent);
+        }
+    }
     private onTouchEnd = (event: TouchEvent): void => {
-        event.preventDefault();
+        // What the system has taken away can no longer be prevented.
+        if (event.cancelable) {
+            event.preventDefault();
+        }
         if (this.initialTouchEvent?.touches) {
             const initialTouch = this.initialTouchEvent.touches[0];
             const endTouch = [...event.changedTouches].find((touch) => initialTouch.identifier === touch.identifier);
@@ -255,6 +278,16 @@ export class PointerEvents {
                 this.initialTouchEvent = undefined;
                 this.onMouseEvent('mouseup', fakeEvent as unknown as MouseEvent);
             }
+        }
+    };
+    /** The system has taken the fingers for a gesture of its own: what has not begun yet shall not begin. */
+    private onTouchCancel = (event: TouchEvent): void => {
+        if (this.touchStartBuffer) {
+            clearTimeout(this.touchStartBuffer.timeoutId);
+            this.touchStartBuffer = this.initialTouchEvent = undefined;
+        }
+        else {
+            this.onTouchEnd(event);
         }
     };
     addEventListener(target: THREE.Object3D | 'canvas', eventType: string, callback: (event: PointerEventData) => void, useCapture: boolean = false): () => void {

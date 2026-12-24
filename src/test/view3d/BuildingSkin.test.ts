@@ -2,14 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
 import { AnimationType } from '@/engine/renderable/entity/building/AnimationType';
 import { DamageType } from '@/engine/renderable/entity/building/DamageType';
-import type { Lamps } from '@/engine/view3d/light/Lamps';
-import { Figure } from '@/engine/view3d/model/Figure';
-import type { FigureField } from '@/engine/view3d/model/FigureField';
 import type { LoadedModel, ModelLibrary } from '@/engine/view3d/model/ModelLibrary';
 import { BuildingSkin } from '@/engine/view3d/things/BuildingSkin';
 import { FigureTarget } from '@/engine/view3d/things/FigureTarget';
-import { Wardrobe } from '@/engine/view3d/things/Skin';
 import { createMachine } from '../vfx/pieceFixture';
+import { createWardrobe } from './skinFixture';
 
 const FULL_HEALTH = 100;
 /** A house with sandbags for the windows that nobody sees as long as it is empty. */
@@ -25,11 +22,10 @@ function build(house?: LoadedModel) {
         has: () => true, get: (name: string) => models.get(name),
         need: (names: string[]) => (ordered.push(...names), Promise.resolve()),
     } as unknown as ModelLibrary;
-    const figures = { show: (model: LoadedModel) => new Figure(model, 1, 0), remove: () => { }, team: () => 0 } as unknown as FigureField;
-    const wardrobe = new Wardrobe(figures, library, { add: () => { } } as unknown as Lamps, { reliefAt: () => 0, waterAt: () => 0 }, { press: () => { }, pressAlong: () => { }, roll: () => { } });
+    const wardrobe = createWardrobe(library);
     const soldiers = { isOccupied: () => soldiers.count > 0, count: 0 };
     const unit = {
-        art: { imageName: 'CAHSE01' }, tile: { rx: 10, ry: 20 }, healthTrait: { health: FULL_HEALTH }, warpedOutTrait: { isActive: () => false }, garrisonTrait: soldiers,
+        art: { imageName: 'CAHSE01' }, rules: { waterBound: false }, tile: { rx: 10, ry: 20 }, healthTrait: { health: FULL_HEALTH }, warpedOutTrait: { isActive: () => false }, garrisonTrait: soldiers,
         owner: { isNeutral: true, color: { asHex: () => 0xff0000 } }, getFoundation: () => ({ width: 2, height: 2 }),
     };
     const wrap = new THREE.Object3D(), picture = new THREE.Object3D(), spriteWrap = new THREE.Object3D();
@@ -73,10 +69,10 @@ describe('a building of the 3D view', () => {
         expect(showsSandbags()).toBe(false);
     });
 
-    test('carries its bar at its own roof only if it is as high as in life', () => {
+    test('carries its bar and its frame at the roof that one sees, however high it is', () => {
         const drawn = build(createHouse()), real = build(createHouse({ real: true }));
         [drawn, real].forEach(({ pass }) => pass());
-        expect(drawn.roofs).toEqual([undefined]);
+        expect(drawn.roofs.map((height) => Math.round(height!))).toEqual([200]);
         expect(real.roofs.map((height) => Math.round(height!))).toEqual([200]);
         real.skin.takeOff();
         expect(real.roofs.at(-1)).toBeUndefined();

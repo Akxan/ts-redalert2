@@ -7,7 +7,9 @@ import { compareOpaqueItems } from './drawOrder';
 import { GpuClock } from './GpuClock';
 import { PixelEnlarger } from './PixelEnlarger';
 import { hearRefusal } from './recovery/askForContext';
+import { getFlightRecorder } from './recovery/FlightRecorder';
 import { getGraphicsHealth, type GraphicsHealth } from './recovery/GraphicsHealth';
+import { Rehearsal } from './rehearsal/Rehearsal';
 import { rememberUnpackState } from './unpackState';
 /** More than the game uses. Protects old graphics cards should a mod or effect create new shaders all the time. */
 const MAX_KEPT_PROGRAMS = 96;
@@ -15,6 +17,8 @@ const MAX_KEPT_PROGRAMS = 96;
 const RENUMBERED_MATERIALS = /ShaderMaterial$/;
 /** Milliseconds between two looks at a graphics card that is away. */
 const CHECK_INTERVAL = 500;
+/** Milliseconds that nobody has to wait longer for a rehearsal, and between two looks whether somebody still watches. */
+const LONGEST_REHEARSAL = 20000, REHEARSAL_CHECK = 250;
 interface ShaderProgram {
     /** Type of the materials that use it. */
     type: string;
@@ -33,6 +37,8 @@ export interface ScenePostPass {
      * @param pixelScale Drawing buffer pixels per game pixel in this picture
      */
     render(renderer: THREE.WebGLRenderer, viewport: ViewportArea, pixelScale: number): void;
+    /** The same once, also if there is nothing to do yet. */
+    rehearse?(renderer: THREE.WebGLRenderer, viewport: ViewportArea, pixelScale: number): void;
     dispose(): void;
 }
 /** Draws a scene in several steps and leaves the finished picture on the canvas. */
@@ -45,6 +51,10 @@ export interface ScenePipeline {
     render(renderer: THREE.WebGLRenderer, viewport: ViewportArea, pixelScale: number, gpuTime?: number): void;
     /** False as long as there is nothing to see because the graphics card still waits for its pictures. */
     readonly isReady?: boolean;
+    /** What it draws besides the scene that it belongs to. */
+    readonly scenes?: readonly THREE.Object3D[];
+    /** Asks for all its shaders before the first one is needed, so that the card builds them side by side. */
+    requestShaders?(renderer: THREE.WebGLRenderer): void;
     handleContextRestored?(): void;
     dispose(): void;
 }
@@ -85,8 +95,10 @@ export class Renderer {
     /** Scenes whose shaders exist, whether or not they are visible yet. */
     private preparedScenes = new WeakSet<object>();
     private keptPrograms = new Set<ShaderProgram>();
+    private rehearsal?: { play: Rehearsal; onProgress?(share: number): void; end(): void };
     private stats?: Stats;
     private gpuClock?: GpuClock;
+    private readonly recorder = getFlightRecorder();
     private _onFrame = new EventDispatcher<string, number>();
     /**
      * @param outputScale Drawing buffer pixels per game pixel. All other sizes are in game pixels.
@@ -198,6 +210,7 @@ export class Renderer {
         const context = renderer.getContext() as WebGL2RenderingContext;
         rememberUnpackState(context);
         takeFirstCorner(context);
+        this.recorder.watch(context);
         renderer.setPixelRatio(this.outputScale);
         renderer.setSize(this.width, this.height);
         renderer.autoClear = false;
@@ -255,14 +268,76 @@ export class Renderer {
         });
         this._onFrame.dispatch('frame', deltaTime);
     }
+    /**
+     * Has the graphics card get ready for everything that a scene can show, while something else is on the canvas. Whoever calls `render()`
+     * all the time meanwhile keeps it going.
+     * @param onProgress Hears how much of it is done, 0 to 1
+     * @returns when it is done, or when it takes too long. The scene can be added then
+     */
+    rehearse(scene: any, onProgress?: (share: number) => void): Promise<void> {
+        this.stopRehearsal();
+        // A card that has given up once gets nothing to do that is not to be seen.
+        if (this.isContextLost || this.health.losses) {
+            return Promise.resolve();
+        }
+        return new Promise((resolve) => {
+            const start = performance.now(), play = new Rehearsal(this.renderer, {
+                scenes: [scene.scene, ...scene.pipeline?.scenes ?? []],
+                camera: scene.camera,
+                update: () => scene.update(performance.now(), 1),
+                requestShaders: () => scene.pipeline?.requestShaders?.(this.renderer),
+                draw: () => this.drawUnseen(scene),
+            });
+            // In a hidden page nothing is drawn, and the match must not wait for that.
+            const watch = setInterval(() => (document.hidden || performance.now() - start > LONGEST_REHEARSAL) && this.stopRehearsal(), REHEARSAL_CHECK);
+            this.rehearsal = {
+                play, onProgress, end: () => {
+                    clearInterval(watch);
+                    this.rehearsal = undefined;
+                    play.dispose();
+                    resolve();
+                },
+            };
+        });
+    }
+    /** Whoever waits for it goes on at once. */
+    stopRehearsal(): void {
+        this.rehearsal?.end();
+    }
+    /** Frames take long now, and nobody is to blame. */
+    get isRehearsing(): boolean {
+        return !!this.rehearsal;
+    }
+    private continueRehearsal({ play, onProgress, end }: NonNullable<Renderer['rehearsal']>): void {
+        try {
+            const share = play.advance();
+            onProgress?.(share);
+            if (share === 1) {
+                end();
+            }
+        }
+        catch (error) {
+            end();
+            if (!this.isCardGone()) {
+                // What is wrong with it will be told and dealt with in the match.
+                console.warn('The rehearsal ends early', error);
+                this.resetAfterFailure();
+            }
+        }
+    }
     render(): void {
         if (this.isContextLost)
             return;
         try {
             this.renderer.info.reset();
+            if (this.rehearsal) {
+                this.continueRehearsal(this.rehearsal);
+            }
             this.gpuClock?.begin();
+            this.recorder.begin(this.gpuClock?.time);
             this.renderer.clear();
             this.scenes.forEach((scene) => this.renderScene(scene));
+            this.recorder.end();
             this.gpuClock?.end();
             this.keepPrograms();
         }
@@ -282,35 +357,59 @@ export class Renderer {
         return this.renderer.getContext().isContextLost();
     }
     private renderScene(scene: RenderedScene): void {
-        const { renderer, outputScale } = this;
-        const { x, width, height } = scene.viewport;
-        const y = this.height - scene.viewport.y - height;
-        const isEnlarged = !!scene.keepsGamePixels && !scene.pipeline && outputScale > 1 && this.canEnlarge;
-        const reduction = isEnlarged ? outputScale : 1;
-        const pixelScale = outputScale / reduction;
-        // For shaders that count in game pixels.
-        scene.camera.userData.pixelScale = pixelScale;
-        renderer.clearDepth();
-        renderer.setViewport(x, y, width / reduction, height / reduction);
+        const { renderer } = this;
+        this.recorder.enter(scene.pipeline ? 'pictures' : 'flat');
         this.prepareShaders(scene);
-        // Three.js uploads a geometry once per frame number and starts a new one between a scene and its shadows.
-        // Without a number of its own, a frame that leaves out the shadows would show the geometry of the last frame.
-        renderer.info.render.frame++;
-        const area = this.passViewport;
-        area.x = x * outputScale;
-        area.y = y * outputScale;
-        area.width = width * pixelScale;
-        area.height = height * pixelScale;
+        const isEnlarged = this.isEnlarged(scene), pixelScale = isEnlarged ? 1 : this.outputScale, area = this.pointAt(scene, pixelScale);
         if (!scene.pipeline || !this.runPipeline(scene, area, pixelScale)) {
             renderer.render(scene.scene, scene.camera);
         }
         if (scene.postPass) {
+            this.recorder.enter('screen');
             this.runPostPass(scene, area, pixelScale);
         }
         if (isEnlarged) {
-            renderer.setViewport(x, y, width, height);
+            const { x, width, height } = scene.viewport;
+            renderer.setViewport(x, area.y / this.outputScale, width, height);
             this.enlarge(area);
         }
+    }
+    /** For the graphics card alone. Something else has to be drawn over it before the frame ends. */
+    private drawUnseen(scene: RenderedScene): void {
+        const { renderer } = this, pixelScale = this.isEnlarged(scene) ? 1 : this.outputScale, area = this.pointAt(scene, pixelScale);
+        // Everything it needs has been asked for.
+        this.preparedScenes.add(scene);
+        if (scene.pipeline) {
+            scene.pipeline.render(renderer, area, pixelScale);
+        }
+        else {
+            renderer.render(scene.scene, scene.camera);
+        }
+        scene.postPass?.rehearse?.(renderer, area, pixelScale);
+    }
+    private isEnlarged(scene: RenderedScene): boolean {
+        return !!scene.keepsGamePixels && !scene.pipeline && this.outputScale > 1 && this.canEnlarge;
+    }
+    /**
+     * The next picture is that of a scene.
+     * @param pixelScale Pixels that it gets per game pixel
+     * @returns Where it goes, in pixels of the canvas from its bottom left. The same object every time
+     */
+    private pointAt({ viewport, camera }: RenderedScene, pixelScale: number): ViewportArea {
+        const { renderer, outputScale, passViewport: area } = this, { x, width, height } = viewport, y = this.height - viewport.y - height;
+        const reduction = outputScale / pixelScale;
+        // For shaders that count in game pixels.
+        camera.userData.pixelScale = pixelScale;
+        renderer.clearDepth();
+        renderer.setViewport(x, y, width / reduction, height / reduction);
+        // Three.js uploads a geometry once per frame number and starts a new one between a scene and its shadows.
+        // Without a number of its own, a frame that leaves out the shadows would show the geometry of the last frame.
+        renderer.info.render.frame++;
+        area.x = x * outputScale;
+        area.y = y * outputScale;
+        area.width = width * pixelScale;
+        area.height = height * pixelScale;
+        return area;
     }
     private enlarge(area: ViewportArea): void {
         try {
@@ -408,6 +507,7 @@ export class Renderer {
     private handleContextLost = (event: Event): void => {
         event.preventDefault();
         this.isContextLost = true;
+        console.warn(`The graphics card is gone. Black box: ${this.recorder.report((event as WebGLContextEvent).statusMessage || 'lost')}`);
         this.health.lose(performance.now());
         clearInterval(this.watch);
         this.watch = setInterval(() => {

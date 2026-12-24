@@ -216,11 +216,11 @@ export class BlastFx {
     }
     private throwWater(x: number, z: number, height: number, power: number, share: number): void {
         const { ctx, types, timeline } = this;
-        const { random, particles, ground, kit, signals, palette } = ctx;
+        const { random, particles, ground, kit, signals } = ctx;
         const y = Math.max(this.matter.getWaterY(x, z, height), ground.bankY(x, z));
         const onLake = ground.isAwash(x, z, y);
         const muddy = !onLake && this.matter.isMuddy(x, z, ground.surfaceAt(x, z, y));
-        const row = muddy ? types.palettes.mud : onLake ? -1 : palette.row("murky");
+        const row = muddy ? types.palettes.mud : kit.waterRow(x, z);
         const force = Math.sqrt(power);
         const big = power > 0.5;
         particles.spawn(types.column[big ? 1 : 0], x, y, z, 0, 0, 0, 1, row);

@@ -1,5 +1,6 @@
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { CALM, type WeatherPose } from "../../core/WeatherPose";
+import { ironclad } from "../../iron/ironclad";
 import { Drive, type UnitProfile } from "../../traffic/UnitProfile";
 import { isPosing } from "../../weather/places";
 import { Detail } from "../Elements";
@@ -38,6 +39,8 @@ interface Fittings {
 export class Machine implements Exposed {
     private readonly pose: WeatherPose = { ...CALM };
     private readonly craft: Craft;
+    /** Below a closed shell of iron. */
+    private isIronclad = false;
     private readonly flight = new Flight();
     private readonly rocking = new Rocking();
     private readonly skid: Skid;
@@ -133,9 +136,18 @@ export class Machine implements Exposed {
             const { model, runoff, hailing, glaze, snow, dust, rigging, sea } = fittings;
             runoff.flood(sea?.update(craft, model) ?? 0);
             runoff.update(craft, model);
-            hailing.update(craft, model);
-            glaze.update(craft, model);
-            snow.update(craft, model);
+            const isIronclad = ironclad.has(this.unit);
+            if (!isIronclad) {
+                hailing.update(craft, model);
+                glaze.update(craft, model);
+                snow.update(craft, model);
+            }
+            else if (!this.isIronclad) {
+                // The iron slams onto it, and nothing hangs on it any more. The snow below the shell stays where it is.
+                hailing.slideOff(craft, 1);
+                glaze.shatter(model);
+            }
+            this.isIronclad = isIronclad;
             dust?.update(craft, model);
             rigging?.update(craft, model);
         }

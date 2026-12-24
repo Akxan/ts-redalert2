@@ -98,13 +98,16 @@ void main() {
         float amount = max(line, max(veil, nerve * left * 0.85)) * power;
         amount = floor(amount * 5.0 + grain * 0.8) / 5.0;
         light = mix(vColor.rgb * amount, vec3(1.0), max(0.0, amount - 0.75) * 1.6 * step(0.4, line));
-        keep = 1.0 - 0.25 * amount;
+        // It takes away much of what lies below, else its violet would be white on bright grass.
+        keep = 1.0 - 0.7 * amount;
     }
     else if (kind == ${WaveKind.Gap}) {
         float front = smoothstep(tail, 0.0, back) * smoothstep(-12.0, 30.0, back), ragged = noise(vec3(place.xz * 0.012, seed)) * 0.6 + noise(vec3(place.xz * 0.05, seed)) * 0.4;
-        float dark = floor(clamp(front * front * (0.55 + 0.7 * ragged), 0.0, 1.0) * power * 5.0 + grain * 0.85) / 5.0;
-        keep = 1.0 - 0.62 * dark;
-        light = vColor.rgb * dark * 0.16;
+        float dark = floor(clamp(front * (0.4 + 0.6 * front) * (0.6 + 0.75 * ragged), 0.0, 1.0) * power * 5.0 + grain * 0.85) / 5.0;
+        // A thin edge of light runs ahead of it, so that one sees where the hidden land begins.
+        float edge = floor(smoothstep(3.0 * grid, 0.6 * grid, abs(back - 4.0)) * (0.5 + 0.6 * ragged) * sqrt(power) * 4.0 + grain * 0.6) / 4.0;
+        keep = 1.0 - 0.72 * dark;
+        light = vColor.rgb * (dark * 0.2 + edge * 0.5);
     }
     else if (kind == ${WaveKind.Scan}) {
         float line = smoothstep(2.6 * grid, 0.5 * grid, abs(back)), points = 0.0;

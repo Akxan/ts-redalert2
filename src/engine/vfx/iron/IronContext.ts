@@ -8,7 +8,7 @@ export interface IronContext extends VfxContext {
     readonly pieces: PieceMaker;
     readonly lamps: LampBatches;
 }
-/** Ticks of the match per second of `VfxFrame.dt`. */
+/** Ticks per second of a match at speed 1, the usual speed is 2. */
 export const TICKS_PER_SECOND = 15;
 export const TILE = 256;
 export function smooth(from: number, to: number, value: number): number {

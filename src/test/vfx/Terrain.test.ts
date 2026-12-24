@@ -417,14 +417,14 @@ describe('tracks', () => {
         expect(grid.reliefAt(CENTER, CENTER + 200)).toBeGreaterThan(-0.1);
     });
 
-    test('do not flatten a crater', () => {
+    test('neither fill a crater nor dig through its bottom', () => {
         const { grid } = createGrid();
         grid.dig(CENTER, CENTER, 128, 48);
         const before = grid.reliefAt(CENTER, CENTER);
         for (let i = 0; i < 50; i++) {
             grid.press(CENTER, CENTER, 1, 0, 60, 16, 1);
         }
-        expect(grid.reliefAt(CENTER, CENTER)).toBeCloseTo(before, 1);
+        expect(before - grid.reliefAt(CENTER, CENTER)).toBeWithin(1, 12);
     });
 });
 

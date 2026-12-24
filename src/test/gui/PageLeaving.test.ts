@@ -1,13 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { askBeforeLeaving, whenPageIsLeft } from '@/gui/pageLeaving';
+import { whenPageIsLeft } from '@/gui/pageLeaving';
 import { OptionsScreen } from '@/gui/screen/options/OptionsScreen';
 
 class FakeWindow extends EventTarget {
     readonly document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
-    /** @returns Would the browser ask? */
-    close(): boolean {
-        return !this.dispatchEvent(new Event('beforeunload', { cancelable: true }));
-    }
     hide(): void {
         this.document.visibilityState = 'hidden';
         this.document.dispatchEvent(new Event('visibilitychange'));
@@ -27,15 +23,6 @@ afterEach(() => {
 });
 
 describe('leaving the page', () => {
-    test('the browser asks while something would be lost, and only then', () => {
-        let isBusy = false;
-        const stop = askBeforeLeaving(page as any, () => isBusy);
-        expect(page.close()).toBe(false);
-        isBusy = true;
-        expect(page.close()).toBe(true);
-        stop();
-        expect(page.close()).toBe(false);
-    });
     test('the last moment to save comes when the page is closed or covered', () => {
         let saved = 0;
         const stop = whenPageIsLeft(page as any, () => saved++);

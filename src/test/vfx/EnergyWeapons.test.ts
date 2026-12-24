@@ -145,7 +145,8 @@ describe('ends of a beam', () => {
 
     test('a tower feeds another one from crystal to crystal', () => {
         const target = { obj: undefined, getWorldCoords: () => new THREE.Vector3(2000, 100, 1500) };
-        const { source, target: end } = getBeamEnds(fire('PrismSupport', PRISM, WeaponType.Secondary, { target }), prism);
+        const { source, target: end, isFeeding } = getBeamEnds(fire('PrismSupport', PRISM, WeaponType.Secondary, { target }), prism);
+        expect(isFeeding).toBe(true);
         // Both crystals are at the same height over towers that stand on the same ground.
         expect(end.y).toBeCloseTo(source.y, 5);
         expect(end.x - source.x).toBeCloseTo(1000, 5);
@@ -162,6 +163,20 @@ describe('ends of a beam', () => {
         expect(tank.source).toEqual({ x: 1000, y: 100, z: 1000 });
         expect(splinter.source.y).toBeGreaterThan(100);
         expect(getBeamEnds(fire('Comet', PRISM_TANK), prism).source.y).toBeGreaterThanOrEqual(100);
+        expect([coil, tank, splinter].some(({ isFeeding }) => isFeeding)).toBe(false);
+    });
+
+    test('are on the models of the towers if there are any, also where one of them is fed', () => {
+        const obj = { isUnit: () => false, isBuilding: () => true, position: { worldPosition: new THREE.Vector3(2000, 100, 1500) } };
+        const target = { obj, getWorldCoords: () => obj.position.worldPosition };
+        const locateMuzzle = (shooter: object, muzzle: { y: number }) => {
+            muzzle.y = shooter === obj ? 333 : 222;
+            return true;
+        };
+        const world = { renderableManager: { getRenderableByGameObject: () => undefined, locateMuzzle } };
+        expect(createWeaponFx(fire('PrismSupport', PRISM, WeaponType.Secondary, { target }), rules, palette, 2, world)).toMatchObject({ sourcePos: { y: 222 }, targetPos: { y: 333 } });
+        const shot = fire('PrismShot', PRISM, WeaponType.Primary, { target });
+        expect(createWeaponFx(shot, rules, palette, 2, world)).toMatchObject({ sourcePos: { y: 222 }, targetPos: getBeamEnds(shot, prism).target });
     });
 
     test('are where the screen shows the units: one in a crater, the other on level ground', () => {

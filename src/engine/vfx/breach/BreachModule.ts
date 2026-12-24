@@ -15,11 +15,13 @@ const LOOSE: Partial<Record<TerrainType, Loose>> = { [TerrainType.Rubble]: Loose
 export class BreachModule implements VfxModule {
     readonly name = 'breach';
     private ctx!: VfxContext;
+    private world?: VfxWorld;
     init(ctx: VfxContext): void {
         this.ctx = ctx;
         rockMap.open(ctx.ground.width, ctx.ground.height);
     }
     connect(world: VfxWorld): void {
+        this.world = world;
         world.on(EventType.RockDamage, (event: RockDamageEvent) => this.handleCrack(event));
         world.on(EventType.TerrainBreach, (event: TerrainBreachEvent) => this.handleBreach(event));
     }
@@ -32,14 +34,17 @@ export class BreachModule implements VfxModule {
     private handleCrack({ tile: { rx, ry }, stage }: RockDamageEvent): void {
         const { ground, kit } = this.ctx, x = (rx + 0.5) * TILE, z = (ry + 0.5) * TILE;
         rockMap.crack(rx, ry, stage / STAGES);
-        kit.burst(kit.dust, this.ctx.amount(3), x, ground.groundY(x, z), z, 60, 40, 1, kit.surfaceRow(ground.surfaceAt(x, z)));
+        // The rock remembers it, but dust would tell of a fight that nobody sees.
+        if (this.world?.isRevealed(x, z)) {
+            kit.burst(kit.dust, this.ctx.amount(3), x, ground.groundY(x, z), z, 60, 40, 1, kit.surfaceRow(ground.surfaceAt(x, z)));
+        }
     }
     private handleBreach({ cells }: TerrainBreachEvent): void {
         const { ground, kit, palette } = this.ctx, row = palette.row('dust');
         for (const { tile: { rx, ry }, before, after } of cells) {
             const x = (rx + 0.5) * TILE, z = (ry + 0.5) * TILE, y = ground.groundY(x, z), move = Math.abs(after.z - before.z);
             rockMap.breakOpen(rx, ry, LOOSE[after.terrainType] ?? Loose.None);
-            if (move) {
+            if (move && this.world?.isRevealed(x, z)) {
                 kit.burst(kit.dust, this.ctx.amount(PUFFS), x, y + 20, z, 110, 120, 2, row);
                 kit.burst(kit.chip, this.ctx.amount(CHIPS), x, y + 30, z, 160, 320, 1, row);
             }

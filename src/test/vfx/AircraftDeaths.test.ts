@@ -62,7 +62,7 @@ function createSky(options: Options = {}) {
         shoot: (kind: CraftKind, rx = 12, ry = 12, extra: Record<string, unknown> = {}) => {
             const { craft: type, height, vx, fall } = KINDS[kind];
             const craft = createObject('Aircraft', rx, ry, { ...type, isCrashing: true, direction: 270, ...extra });
-            craft.position.worldPosition.y = height;
+            Object.assign(craft.position.worldPosition, { y: height });
             drawn.set(craft, {
                 poseObj: new Object3D(), isLeftToWreck: false, crashElsewhere() { this.isLeftToWreck = true; },
                 getPosition: () => new Vector3().copy(craft.position.worldPosition),

@@ -74,7 +74,7 @@ test('a soldier is shown beside his place by whole pixels, and there again when 
     const { motion, run } = startMotion([soldier]);
     run(0.2);
     const { x, y, z } = soldier.unit.position.worldPosition;
-    motion.stand(soldier.unit, 4, -2, 3);
+    motion.stand(soldier.unit, 18, -18, 20);
     run(0.02);
     expect(getShift(soldier.drawn).right).toBeCloseTo(4);
     motion.stand(soldier.unit, 0, 0, 0);

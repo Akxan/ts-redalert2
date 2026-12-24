@@ -8,7 +8,7 @@ const { document, window } = globalThis;
 let kinds: RosterKind[], heights: number[], clicks: string[], paints: number, bar: UnitRosterBar, board: THREE.Object3D, handlers: any;
 function createKind(name: string, count = 1): RosterKind {
     const units = Array.from({ length: count }, () => ({}));
-    return { name, units, rules: { uiName: "Name:" + name }, cameo: name + "icon", branch: RosterBranch.Vehicle, selected: 0, aboard: 0, health: 1, alarmAt: -Infinity, isHit: false };
+    return { name, units, rules: { uiName: "Name:" + name }, cameo: name + "icon", branch: RosterBranch.Vehicle, selected: 0, aboard: 0, idle: 0, health: 1, alarmAt: -Infinity, isHit: false };
 }
 let now = 0;
 const showFrame = (): void => bar.onFrame(now += 1000);

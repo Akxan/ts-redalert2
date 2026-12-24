@@ -3,7 +3,7 @@ import { VehicleDisguisePlugin } from '@/engine/renderable/entity/plugin/Vehicle
 import { ObjectType } from '@/engine/type/ObjectType';
 import * as THREE from 'three';
 
-const RULES = { name: 'TREE01', type: ObjectType.Terrain }, ART = { lightingType: 0 };
+const RULES = { name: 'TREE01', type: ObjectType.Terrain }, ART = { lightingType: 0, imageName: 'TREE01' };
 
 /** A tank of an enemy, and the layer that draws the trees of the map. `picture` is what the plugin draws itself. */
 function createPoser(knowsTree = true) {

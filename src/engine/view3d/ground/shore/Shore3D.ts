@@ -71,7 +71,8 @@ export class Shore3D {
     /** Of every ship that has gone by: seconds of the clock at which it has sent its last wave. */
     private readonly sent = new Map<number, number>();
     private clock = 0;
-    private isDisposed = false;
+    /** The effects stay when the player changes to another view. */
+    private readonly stops: (() => void)[];
     private ringPause = 0;
     /** Rain in the river, and earth that it has washed in, 0..1. */
     private filled = 0;
@@ -85,9 +86,8 @@ export class Shore3D {
         };
         const line = this.traits.field;
         this.shallows = new Shallows(ctx.terrain, line, this.bankAt);
-        ctx.signals.blast.on(this.dig);
-        ctx.signals.step.on(({ x, z, weight }) => this.stir(x, z, 18 + 6 * weight, 5 + 2 * weight));
-        ctx.signals.roll.on(this.pass);
+        const { blast, step, roll } = ctx.signals;
+        this.stops = [blast.on(this.dig), step.on(({ x, z, weight }) => this.stir(x, z, 18 + 6 * weight, 5 + 2 * weight)), roll.on(this.pass)];
         this.lines = traceBanks(line);
         const edges = createEdgeGeometry(this.lines, this.traits, ctx.ground);
         if (edges) {
@@ -139,7 +139,7 @@ export class Shore3D {
         return { distance, softness: softnessAt(field, x, z) * (1 - edge), below: (BELOW_EDGE + (BELOW_WALL - BELOW_EDGE) * ramp(town, 0.4, 0.6)) * ramp(edge, 0.3, 0.7) * near };
     };
     private readonly dig = ({ x, y, z, power }: Blast): void => {
-        const { traits: { field }, ctx: { ground } } = this, way = this.isDisposed ? 0 : shoreAt(field, x, z);
+        const { traits: { field }, ctx: { ground } } = this, way = shoreAt(field, x, z);
         if (way > 0 && way < WAVES_REACH && y - ground.mapY(x, z) < NEAR) {
             this.surges.add(x, z, 20 + 13 * Math.min(4, power));
             if (way < SHALLOW) {
@@ -149,7 +149,7 @@ export class Shore3D {
     };
     /** A vehicle in the shallows sends out rings, a ship sends its waves onto the bank. */
     private readonly pass = ({ id, x, z, on, heft, speed }: Rolling): void => {
-        const { traits: { field }, sent, clock, isDisposed } = this, way = on !== 'water' || isDisposed ? 0 : shoreAt(field, x, z);
+        const { traits: { field }, sent, clock } = this, way = on !== 'water' ? 0 : shoreAt(field, x, z);
         if (way > 0 && way < SHALLOW) {
             this.stir(x, z, 34 + 12 * heft, Math.min(14, speed * 0.05));
         }
@@ -160,7 +160,7 @@ export class Shore3D {
     };
     /** Somebody wades: rings run away from his legs. */
     private stir(x: number, z: number, radius: number, height: number): void {
-        const { traits: { field }, ctx: { signals } } = this, way = this.isDisposed || this.ringPause > 0 ? 0 : shoreAt(field, x, z);
+        const { traits: { field }, ctx: { signals } } = this, way = this.ringPause > 0 ? 0 : shoreAt(field, x, z);
         if (way > 4 && way < SHALLOW) {
             this.ringPause = RING_PAUSE;
             signals.ripple.emit({ x, z, radius, height });
@@ -191,7 +191,7 @@ export class Shore3D {
         blow.z += (Math.min(1, weather.rain * 1.8) - blow.z) * Math.min(1, dt / RUNNING);
     }
     dispose(): void {
-        this.isDisposed = true;
+        this.stops.forEach((stop) => stop());
         this.traits.dispose();
         this.growth?.dispose();
         this.life?.dispose();

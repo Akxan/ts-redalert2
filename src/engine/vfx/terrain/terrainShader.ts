@@ -257,10 +257,14 @@ void main() {
         if (known.g + known.b > 5.0) {
             // Follows the line of sight down until it meets the ground: this makes craters deep.
             float reach = clamp(${REACH} * 0.5 * abs(dFdy(vPlace.x + vPlace.y) / dFdx(vPlace.x - vPlace.y)), 0.5, 3.0);
-            float top = known.b;
+            // The levels it looks at are the same however deep the page is, or a new crater would make the old ones beside it flicker.
             float span = known.b + known.g + 1.0;
-            int steps = int(min(float(STEPS), ceil(span / 6.0)));
-            float stride = span / float(steps);
+            float stride = 6.0;
+            for (int i = 0; i < 6 && span + stride > stride * float(STEPS); i++) {
+                stride *= 2.0;
+            }
+            float top = ceil(known.b / stride) * stride;
+            int steps = int(ceil((top + known.g + 1.0) / stride));
             float above = max(0.0, top - heightOf(ground(place + reach * top)));
             height = -known.g;
             for (int i = 1; i <= STEPS && i <= steps; i++) {
@@ -268,7 +272,7 @@ void main() {
                 float gap = level - heightOf(ground(place + reach * level));
                 if (gap <= 0.0) {
                     // Walls are steep, so the last step is divided further.
-                    for (int half_ = 0; half_ < 3 && stride > 4.0; half_++) {
+                    for (int half_ = 0; half_ < 6 && stride > 4.0; half_++) {
                         stride *= 0.5;
                         float middle = level + stride;
                         float between = middle - heightOf(ground(place + reach * middle));

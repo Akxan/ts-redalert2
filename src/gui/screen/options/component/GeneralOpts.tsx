@@ -6,12 +6,14 @@ import { Option } from "@/gui/component/Option";
 import { FlyerHelperMode } from "@/engine/renderable/entity/unit/FlyerHelperMode";
 import { ModelQuality } from "@/engine/renderable/entity/unit/ModelQuality";
 import { ShadowQuality } from "@/engine/renderable/entity/unit/ShadowQuality";
+import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, PixelFilter, ViewMode, WeatherMode } from "@/performance/quality/VisualQuality";
+import { TIER_LABELS } from "@/gui/recovery/QualityNotice";
 import { Hint } from "@/gui/component/Hint";
 import { OptionsPreview } from "@/gui/screen/options/component/OptionsPreview";
 import { ResolutionSelect } from "@/gui/screen/options/component/Resolution";
 interface Strings {
-    get(key: string): string;
+    get(key: string, ...values: unknown[]): string;
 }
 interface FullScreen {
     isAvailable?(): boolean;
@@ -176,7 +178,7 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
       <div className="item" data-r-tooltip={strings.get("STT:GfxEffects")}>
         <span className="label">{strings.get("TS:GfxEffects")}</span>
         <Select initialValue={String(options.graphics.effects.value)} onSelect={(value) => (options.graphics.effects.value = Number(value) as EffectsQuality)}>
-          <Option value={String(EffectsQuality.Auto)} label={strings.get("TS:GfxEffectsAuto")}/>
+          <Option value={String(EffectsQuality.Auto)} label={options.graphics.effects.value === EffectsQuality.Auto ? strings.get("TS:GfxEffectsAutoNow", strings.get(TIER_LABELS[getVisualQuality().profile.value.tier])) : strings.get("TS:GfxEffectsAuto")}/>
           <Option value={String(EffectsQuality.Ultra)} label={strings.get("TS:GfxEffectsUltra")}/>
           <Option value={String(EffectsQuality.High)} label={strings.get("TS:GfxQualityHigh")}/>
           <Option value={String(EffectsQuality.Medium)} label={strings.get("TS:GfxQualityMed")}/>

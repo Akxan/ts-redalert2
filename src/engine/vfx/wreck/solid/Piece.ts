@@ -120,8 +120,8 @@ export class Piece {
     drawnAt = -1;
     age = 0;
     restedFor = 0;
-    /** Level of the ground when it came to rest there. */
-    base?: number;
+    /** Levels of the ground when it came to rest: below its middle, and below some of its corners. */
+    base?: number[];
     isLanded = false;
     /** Set while it goes under in the water. */
     descent?: Descent;

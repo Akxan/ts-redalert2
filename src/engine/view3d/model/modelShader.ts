@@ -2,7 +2,6 @@ import { POISON_COLOR } from '@/engine/vfx/terrain/paint/LandPoison';
 import { IRON_CORNER, IRON_RUST, IRON_SHELL, IRON_VERTEX } from '../material/ironShell.glsl';
 import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
-import { CRACKS } from '../material/cracks.glsl';
 import { STAINS } from '../material/stains.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SITE_FRAGMENT, SITE_VERTEX } from '../things/site/blocks';
@@ -61,6 +60,8 @@ uniform float uTime;
 uniform vec4 uWind;
 uniform vec4 uClimate;
 uniform vec2 uFrost;
+/** Width of the largest picture in texels of the full one. */
+uniform float uShrink;
 #ifdef PHASE
 ${PHASE_VERTEX}
 #endif
@@ -135,7 +136,7 @@ void main() {
         place.xz += uWind.xy * wave * sway * (6.0 + 34.0 * uWind.z);
         place.y += sin(uTime * 5.1 + place.x * 0.05 + place.z * 0.04) * sway * 3.0 * uWind.z;
     }
-    vTexel = aTexel;
+    vTexel = aTexel * uShrink;
 #ifdef PHASE
 ${PHASE_CORNER}
 #endif
@@ -218,9 +219,8 @@ ${IRON_RUST}
 #ifndef SHADOW
 ${WEATHERING}
 ${SURFACE_DETAIL}
-${CRACKS}
 ${STAINS}
-const int SURFACE_CAST = ${SURFACE_NUMBER.cast}, SURFACE_GRAIN = ${SURFACE_NUMBER.grain}, SURFACE_ROUGH = ${SURFACE_NUMBER.rough}, SURFACE_BRICK = ${SURFACE_NUMBER.brick}, MORTAR = ${RAMP_START.stone};
+const int SURFACE_CAST = ${SURFACE_NUMBER.cast}, SURFACE_GRAIN = ${SURFACE_NUMBER.grain}, SURFACE_ROUGH = ${SURFACE_NUMBER.rough}, SURFACE_BRICK = ${SURFACE_NUMBER.brick}, SURFACE_CLOTH = ${SURFACE_NUMBER.cloth}, MORTAR = ${RAMP_START.stone};
 #ifdef PIECE
 const int BREAK_METAL = ${RAMP_START.steel}, BREAK_STONE = ${RAMP_START.stone}, BREAK_WOOD = ${RAMP_START.timber}, FLESH = ${RAMP_START.red}, BONE = ${RAMP_START.cream};
 #endif
@@ -229,7 +229,7 @@ const vec3 SUN = vec3(${SUN_DIRECTION.toArray().map((part) => part.toFixed(4)).j
 const float TOO_FINE = 2.6, ALL_FINE = 1.8;
 /** World units per pixel from which on nobody sees a crack. */
 const float OUT_OF_REACH = 5.0;
-const int CONIFER = ${RAMP_START.conifer};
+const int FOLIAGE = ${RAMP_START.field}, CONIFER = ${RAMP_START.conifer};
 vec3 unfolded(vec2 shares) {
     vec2 e = (shares * 255.0 - 128.0) / 127.0;
     float y = 1.0 - abs(e.x) - abs(e.y);
@@ -325,6 +325,8 @@ void main() {
             // It is made of something else than its colour stands for.
             vec4 others = texelFetch(uPalette, ivec2(index, 2), 0);
             fabric = int((kind == 2 ? others.b : kind == 1 || kind > 4 ? others.g : others.a) * 255.0 + 0.5);
+            // The same paint is on cloth and on boards, and boards have no folds.
+            fabric = kind == 3 && fabric == SURFACE_CLOTH ? SURFACE_GRAIN : fabric;
         }
     }
     // Neither old bronze nor what a fire has left has borders between its colours.
@@ -408,12 +410,14 @@ void main() {
             fine.gloss = 0.0;
         }
     }
-    if (wear.x > 0.03 && (kind == 2 || kind == 3) && canStain(fabric)) {
+    vec3 face = cross(dFdx(vPlace.xyz), dFdy(vPlace.xyz));
+    if (wear.x > 0.03 && canStain(kind, fabric)) {
+        vec4 marks = marksAt(own, face);
         // Whose it is must stay clear.
-        color = mix(color, stained(color, kind, fabric, normal, own, open, wear.x), index >= 16 && index < 32 ? 0.45 : 1.0);
-    }
-    if (kind == 2 && wear.x > 0.06 && uPixel3.x < OUT_OF_REACH && canCrack(fabric)) {
-        color *= 1.0 - 0.52 * smoothstep(OUT_OF_REACH, 3.0, uPixel3.x) * crackAt(own, wear.x, uPixel3.x);
+        color = mix(color, stained(color, kind, fabric, normal, marks, open, wear.x), index >= 16 && index < 32 ? 0.45 : 1.0);
+        if (kind == 2 && uPixel3.x < OUT_OF_REACH && canCrack(fabric)) {
+            color *= 1.0 - 0.52 * smoothstep(OUT_OF_REACH, 3.0, uPixel3.x) * crackAt(marks, wear.x, uPixel3.x);
+        }
     }
     // Earth gathers at the foot of walls. On a yard, a ramp or a platform it only lies in patches.
     float trodden = smoothstep(0.4, 0.8, normal.y) * (kind == 2 ? 1.0 : kind == 4 ? 0.0 : smoothstep(20.0, 14.0, vPlace.w));
@@ -421,6 +425,10 @@ void main() {
     // Steep as a conifer is, each of its twigs is a small shelf.
     bool isNeedle = kind == 4 && index >= CONIFER && index < CONIFER + 8;
     vec3 holding = isNeedle ? normalize(normal + vec3(0.0, 0.6 * smoothstep(0.05, 0.3, normal.y), 0.0)) : normal;
+    if (cover.x > 0.0 && kind == 4 && index >= FOLIAGE && index < CONIFER) {
+        // So is each bunch of leaves, even on a poplar that is as steep as a wall.
+        holding = normalize(normal + vec3(0.0, 0.9 * smoothstep(0.45, 0.72, lumps(own / 9.0 + 31.0)) * smoothstep(-0.2, 0.1, normal.y), 0.0));
+    }
     if (cover.x > 0.0 && wear.y > 0.0) {
         // Fires and hits leave holes in the snow, some metres wide, the rest of a roof stays white. Much new snow closes them.
         float spared = lumps(own / 120.0 + 17.0) * 0.55 + lumps(own / 34.0) * 0.3 + lumps(own / 11.0 + 5.0) * 0.15;

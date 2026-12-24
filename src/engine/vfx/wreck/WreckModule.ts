@@ -122,6 +122,12 @@ export class WreckModule implements VfxModule {
         }
         this.pieces.update(dt);
     }
+    rehearse(): void {
+        // In the 3D view a ship that sinks is a model like any other, but only if it has one.
+        if (this.tools.ctx.water.shore) {
+            this.ships.rehearse();
+        }
+    }
     onQualityChange(profile: QualityProfile): void {
         this.tools.art.typesPerSecond = getTypesPerSecond(profile);
         this.tools.fires.setQuality(profile);

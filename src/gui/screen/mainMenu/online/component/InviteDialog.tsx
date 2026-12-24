@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { copyText } from '@/platform/copyText';
 import { LobbyDialog } from './LobbyDialog';
 import type { Strings } from './OnlineView';
 
@@ -26,7 +27,7 @@ const CopyField: React.FC<{ strings: Strings; name: string; value: string }> = (
     const copy = async () => {
         field.current!.select();
         try {
-            await navigator.clipboard.writeText(value);
+            await copyText(value);
             setResult('TS:LanCopied');
         }
         catch {

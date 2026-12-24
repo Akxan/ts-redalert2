@@ -1,3 +1,4 @@
+import { inflate } from '@/platform/inflate';
 import { BotSandbox } from './BotSandbox';
 import { ThirdPartyBotMeta } from './ThirdPartyBotInterface';
 
@@ -160,7 +161,7 @@ export class BotUploader {
                 if (dataOffset + entry.compressedSize > bytes.length) continue;
                 const compressedData = new Uint8Array(buffer, dataOffset, entry.compressedSize);
                 try {
-                    const decompressed = await this.inflateRaw(compressedData);
+                    const decompressed = await inflate([compressedData], 'deflate-raw');
                     files.push({ name: entry.fileName, content: decompressed });
                 } catch {
                     console.warn(`[BotUploader] Skipping file ${entry.fileName}: decompression failed`);
@@ -169,34 +170,5 @@ export class BotUploader {
         }
 
         return files;
-    }
-
-    /**
-     * Decompress raw deflate data using DecompressionStream API.
-     */
-    private static async inflateRaw(data: Uint8Array): Promise<Uint8Array> {
-        const ds = new DecompressionStream('deflate-raw');
-        const writer = ds.writable.getWriter();
-        writer.write(data as unknown as BufferSource);
-        writer.close();
-
-        const reader = ds.readable.getReader();
-        const chunks: Uint8Array[] = [];
-        let totalLength = 0;
-
-        while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(value);
-            totalLength += value.length;
-        }
-
-        const result = new Uint8Array(totalLength);
-        let offset = 0;
-        for (const chunk of chunks) {
-            result.set(chunk, offset);
-            offset += chunk.length;
-        }
-        return result;
     }
 }

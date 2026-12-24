@@ -320,6 +320,12 @@ export class GameScreen extends RootScreen {
             }
         }
         this.gameTurnMgr.init();
+        // Behind the loading screen: in the match the picture would stand still for it.
+        this.disposables.add(() => this.renderer.stopRehearsal());
+        await this.renderer.rehearse(uiInitResult.worldViewInitResult.worldScene, (share: number) => loadingScreenApi.onLoadProgress(95 + share * 5));
+        if (cancellationToken.isCancelled()) {
+            return;
+        }
         const startGameHandler = () => {
             if (game.status !== GameStatus.Started) {
                 try {

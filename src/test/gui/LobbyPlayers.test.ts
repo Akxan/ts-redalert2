@@ -13,8 +13,8 @@ const settings = { alliesAllowed: true, allyChangeAllowed: true, mustAlly: false
 
 async function openLobby(saved: Record<string, string> = {}): Promise<PregameController> {
     const prefs = new Map(Object.entries(saved));
-    const map = { fileName: 'mp01t4.map', maxSlots: 4, official: true, gameModes: [{ mapFilter: 'standard' }], getFullMapTitle: () => 'Map (4)' };
     const mode = { id: 1, label: 'GUI:Battle', mapFilter: 'standard', mpDialogSettings: settings };
+    const map = { fileName: 'mp01t4.map', maxSlots: 4, official: true, gameModes: [mode], getFullMapTitle: () => 'Map (4)' };
     const lobby = new PregameController(
         { get: (key: string) => key },
         {

@@ -236,13 +236,29 @@
     opacity: .5;
 }
 
+/* Chrome before 111, Firefox before 113 and Safari before 16.2 cannot mix colours. */
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+    #ra2web-root .loading-match.room {
+        background: var(--ink);
+    }
+
+    #ra2web-root .loading-match.room::before {
+        border-color: var(--text);
+        opacity: .38;
+    }
+
+    #ra2web-root .player-bar {
+        background: rgba(255, 255, 255, .2);
+    }
+}
+
 /* Two columns of players and the text of the country need more width than a square window has. */
 @container loading (max-width: 88em) {
-    #ra2web-root .loading-panel:has(.many) {
+    #ra2web-root .loading-panel.crowded {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    #ra2web-root .loading-match.room:has(.many) {
+    #ra2web-root .loading-match.crowded {
         grid-row: 1;
         justify-self: stretch;
         margin-bottom: .9em;

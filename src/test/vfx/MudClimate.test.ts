@@ -2,10 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import type { WeatherState } from '@/engine/vfx/core/VfxSignals';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { MudClimate } from '@/engine/vfx/terrain/MudClimate';
+import { createWeather } from './fixture';
 
 const STORM = 600;
 const weather = (kind: WeatherKind, changes: Partial<WeatherState> = {}): WeatherState =>
-    ({ kind, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, ...changes });
+    createWeather({ kind, ...changes });
 const SUNNY = weather(WeatherKind.Clear);
 const CLOUDY = weather(WeatherKind.Cloudy);
 const POURING = weather(WeatherKind.Storm, { rain: 1 });

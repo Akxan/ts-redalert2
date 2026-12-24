@@ -165,9 +165,13 @@ describe('the library', () => {
         const pictures = upload(library), empty = () => pictures.every(({ image, mipmaps }) => !image.data && mipmaps!.every((mipmap) => !mipmap.data));
         expect(pictures.map(({ name }) => name).sort()).toEqual(['HTNK', 'MTNK']);
         expect(empty()).toBe(true);
+        // The renderer holds on to this list, and a card can be lost twice.
+        const { fresh } = library;
+        library.renew();
         library.renew();
         await until(() => !library.isRefreshing);
-        expect(new Set(library.fresh)).toEqual(new Set(pictures));
+        expect(library.fresh).toBe(fresh);
+        expect(new Set(fresh)).toEqual(new Set(pictures));
         expect(pictures.every(({ image, mipmaps }) => !!image.data && mipmaps!.length === 3 && mipmaps!.every((mipmap) => !!mipmap.data))).toBe(true);
     });
 

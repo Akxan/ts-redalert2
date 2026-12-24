@@ -4,8 +4,11 @@ import { Coords } from '@/game/Coords';
 import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
 import type { SpriteRef } from '@/engine/vfx/core/SpriteBank';
 import type { Footfall, Rolling, Underfoot } from '@/engine/vfx/core/Underfoot';
+import { Family } from '@/engine/vfx/core/VfxPalette';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
+import { Mover } from '@/engine/vfx/traffic/Mover';
 import { Matter } from '@/engine/vfx/traffic/splash/Landings';
-import { getFlightTime, getForce, getReach, launch } from '@/engine/vfx/traffic/splash/splashPhysics';
+import { getFlightTime, getForce, getReach, launch, surfacing } from '@/engine/vfx/traffic/splash/splashPhysics';
 import { Drive, type UnitProfile } from '@/engine/vfx/traffic/UnitProfile';
 import { EffectsQuality, getQualityProfile } from '@/performance/quality/VisualQuality';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
@@ -53,6 +56,12 @@ describe('the force of a splash', () => {
         // Nearly two metres high.
         expect(getFlightTime(launch(force, 1).rise)).toBeLessThan(1.35);
     });
+
+    test('stays below the surface where the water is higher than the axles', () => {
+        expect([2, 8, 20].map(surfacing)).toEqual([1, 1, 1]);
+        expect(surfacing(60)).toBeLessThan(0.5);
+        expect(surfacing(120)).toBeLessThan(surfacing(60));
+    });
 });
 
 describe('vehicles in a puddle', () => {
@@ -81,18 +90,66 @@ describe('vehicles in a puddle', () => {
     });
 });
 
-describe('ships', () => {
-    const sail = (speed: number, kind = Drive.Ship) => {
-        const traffic = createTraffic(24, () => ({ terrainType: TerrainType.Water }));
-        drive(traffic, createProfile(kind), speed);
-        return traffic.count(...WATER);
+/** What rises around a unit that crosses such a ground, and where, seen from the middle of its hull. */
+function watchHull(kind: Drive, terrainType: TerrainType, speed: number, height = 0) {
+    const traffic = createTraffic(24, () => ({ terrainType }));
+    const unit = new TestUnit(1, createProfile(kind));
+    unit.position.y = height;
+    traffic.traffic.follow(unit);
+    const { ctx: { particles, sprites } } = traffic;
+    const spawn = particles.spawn.bind(particles);
+    const places: { sprite: SpriteRef; along: number; across: number; rise: number }[] = [];
+    particles.spawn = (...args) => {
+        places.push({ sprite: args[0].sprite, along: args[1] - unit.position.x, across: args[3] - unit.position.z, rise: args[5] });
+        return spawn(...args);
     };
+    traffic.run(2, (dt) => { unit.position.x += speed * dt; });
+    return (...names: string[]) => places.filter(({ sprite }) => names.some((name) => sprites.get(name.includes(':') ? name : 'traffic:' + name) === sprite));
+}
 
-    test('throw up sheets at the bow, the more the faster, a hovercraft less', () => {
-        expect(sail(100)).toBe(0);
-        expect(sail(400)).toBeGreaterThan(10);
-        expect(sail(700)).toBeGreaterThan(sail(400) * 2);
-        expect(sail(700, Drive.Hover)).toBeLessThan(sail(700) / 2);
+describe('ships', () => {
+    const sail = (speed: number, kind = Drive.Ship) => watchHull(kind, TerrainType.Water, speed)(...WATER).map(({ rise }) => rise);
+
+    test('throw up sheets at the bow, the more the faster, those of a hovercraft stay low', () => {
+        expect(sail(100)).toHaveLength(0);
+        expect(sail(400).length).toBeGreaterThan(10);
+        expect(sail(700).length).toBeGreaterThan(sail(400).length * 2);
+        expect(Math.max(...sail(700, Drive.Hover))).toBeLessThan(Math.max(...sail(700)) * 0.8);
+    });
+});
+
+describe('a hovercraft', () => {
+    const HIGH = 120;
+    const DUST = ['dust', 'dustCloud', 'whiff'];
+    afterEach(() => { viewFrame.isSolid = false; });
+
+    test('tears off the water at the edge of its hull all around, where the hull is seen', () => {
+        for (const isSolid of [true, false]) {
+            viewFrame.isSolid = isSolid;
+            const pieces = watchHull(Drive.Hover, TerrainType.Water, 0, HIGH)('splash:veil');
+            // In the classic view something so high above the ground hides what lies farther back.
+            const back = isSolid ? 0 : HIGH * 1.22;
+            const [along, across] = [pieces.map((piece) => piece.along + back), pieces.map((piece) => piece.across + back)];
+            for (const [ways, edge] of [[along, 100], [across, 60]] as const) {
+                expect(Math.min(...ways)).toBeWithin(-edge - 7, -edge * 0.85);
+                expect(Math.max(...ways)).toBeWithin(edge * 0.85, edge + 7);
+            }
+        }
+    });
+
+    test.each([['mist', TerrainType.Water, ['splash:haze']], ['dust', TerrainType.Dirt, DUST]] as const)('does not run over its own %s', (_, terrainType, names) => {
+        viewFrame.isSolid = true;
+        const front = (speed: number) => Math.max(...watchHull(Drive.Hover, terrainType, speed, HIGH)(...names).map(({ along }) => along));
+        expect(front(0)).toBeGreaterThan(90);
+        expect(front(500)).toBeWithin(60, 106);
+        expect(watchHull(Drive.Hover, terrainType, 500, HIGH)(...names).filter(({ along, across }) => along > 90 && Math.abs(across) < 45)).toHaveLength(0);
+    });
+
+    test('presses the water of a pool down', () => {
+        const traffic = road();
+        traffic.ground.water = () => 20;
+        drive(traffic, createProfile(Drive.Hover), 300, 1);
+        expect(traffic.waves.length).toBeGreaterThan(10);
     });
 });
 
@@ -105,7 +162,8 @@ describe('blood', () => {
         const spawn = spyOn(traffic.ctx.particles, 'spawn');
         drive(traffic, createProfile(Drive.Tracks));
         drive(traffic, createProfile(Drive.Boots), 400, 2, 60, 2);
-        return { drops: traffic.count('splash:thickStrand', 'splash:thickBead'), rows: new Set(spawn.mock.calls.map((call) => call[8])), traffic };
+        const { calls } = spawn.mock;
+        return { drops: traffic.count('splash:thickStrand', 'splash:thickBead'), thrown: calls.map(([type]) => type), rows: new Set(calls.map((call) => call[8])), traffic };
     };
 
     test('flies out of a fresh pool, not off a dry stain', () => {
@@ -117,6 +175,16 @@ describe('blood', () => {
         const { drops, traffic } = cross(0.8, false);
         expect(drops).toBe(0);
         expect(traffic.kit.prints.count).toBe(0);
+    });
+
+    test('lets light through where it is a thin sheet, its strings and drops stay thick', () => {
+        const { thrown, traffic: { ctx: { sprites, palette }, kit: { footing: { tones } } } } = cross(0.8);
+        const families = (name: string) => [...new Set(thrown.filter(({ sprite }) => sprite === sprites.get(name)).map(({ palettes }) => palette.familyOf(palettes[0])))];
+        expect(families('splash:veil')).toEqual([Family.Water]);
+        expect(families('splash:thickStrand')).toEqual([Family.Blood]);
+        expect(families('splash:thickBead')).toEqual([Family.Blood]);
+        // Mixed with the water of a pool there is no more than a colour left of it.
+        expect([tones.pink, tones.bloody].map((row) => palette.familyOf(row))).toEqual([Family.Water, Family.Water]);
     });
 
     test('is thinner in the rain', () => {
@@ -189,6 +257,50 @@ describe('somebody who stands beside a puddle', () => {
         expect(pass(130, 700)).toBeGreaterThan(0);
         expect(pass(130, 250)).toBe(0);
         expect(pass(400, 700)).toBe(0);
+    });
+});
+
+describe('what comes out of the water', () => {
+    const BOTTOM = -80;
+    /** The whole ground lies as low as the bottom of a crater, with a pool up to x = 1500. */
+    const leave = (depth: number, profile: UnitProfile, blood = 0) => {
+        const traffic = createTraffic(24, () => ({ terrainType: TerrainType.Dirt }));
+        traffic.ctx.ground.relief = () => BOTTOM;
+        Object.assign(traffic.ground, { relief: () => BOTTOM, water: (x: number) => (x < 1500 ? depth : 0), blood: () => blood });
+        const spawn = spyOn(traffic.ctx.particles, 'spawn');
+        drive(traffic, profile, 500, 2);
+        const bead = traffic.ctx.sprites.get('splash:bead');
+        // What is thrown up rises at first.
+        const drips = spawn.mock.calls.filter(([{ sprite }, x, , , , rise]) => sprite === bead && !rise && x > 1600).map(([, , y, , , , , , row]) => ({ y, row }));
+        return { drips, tones: traffic.kit.footing.tones };
+    };
+    const boots = createProfile(Drive.Boots, { top: 60 });
+
+    test('drips for a while, where it stands and not where the match has it', () => {
+        const { drips, tones } = leave(20, boots);
+        expect(drips.length).toBeGreaterThan(2);
+        for (const { y, row } of drips) {
+            expect(y).toBeWithin(BOTTOM, BOTTOM + 30);
+            expect(row).toBe(tones.murky);
+        }
+    });
+
+    test('drips blood if that was in the water', () => {
+        const { drips, tones } = leave(20, boots, 1);
+        expect(new Set(drips.map(({ row }) => row))).toEqual(new Set([tones.bloody]));
+    });
+
+    test('is a hull as well, but not one that only got its tracks wet', () => {
+        const tank = createProfile(Drive.Tracks);
+        expect(leave(60, tank).drips.length).toBeGreaterThan(2);
+        expect(leave(6, tank).drips).toHaveLength(0);
+    });
+
+    test('loses the water longest that it was in the deepest', () => {
+        const mover = new Mover(new TestUnit(1, boots));
+        mover.soak(2, 7);
+        mover.soak(0.7, 9);
+        expect(mover).toMatchObject({ dripping: 2, dripRow: 7 });
     });
 });
 
@@ -346,13 +458,14 @@ describe('limits', () => {
         expect(traffic.count(...THROWN)).toBe(0);
     });
 
-    test('weak devices throw fewer drops, and none of the small ones', () => {
+    test('weak devices throw fewer drops, strings of them instead of single ones', () => {
         const traffic = road();
         traffic.ground.water = () => 6;
         const usual = splash();
         traffic.traffic.onQualityChange(getQualityProfile(EffectsQuality.Low));
         drive(traffic, createProfile(Drive.Tracks));
-        expect(traffic.count('splash:strand', 'splash:bead')).toBe(0);
+        expect(traffic.count('splash:bead')).toBe(0);
+        expect(traffic.count('splash:strand')).toBeGreaterThan(10);
         expect(traffic.count('splash:veil')).toBeGreaterThan(20);
         expect(traffic.count(...THROWN)).toBeLessThan(usual * 0.75);
     });

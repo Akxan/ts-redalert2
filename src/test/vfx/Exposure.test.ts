@@ -354,35 +354,31 @@ describe('ships and aircraft', () => {
 
 describe('loose things', () => {
     test('light ones roll with the wind, heavy ones stay', () => {
-        const { bodies, sprite, palette } = createPools(24);
-        const [light, heavy] = [0.3, 9].map((weight) => new BodyType({ sprite, palette: palette.row('master'), radius: 8, weight, bounce: 0.3, friction: 0.4, rest: 60 }));
-        const places = [light, heavy].map((type, i) => {
+        const { ctx: { bodies, palette, kit }, run, blow } = startExposure([]);
+        [0.3, 9].forEach((weight, i) => {
+            const type = new BodyType({ sprite: kit.sprites.chip, palette: palette.row('master'), radius: 8, weight, bounce: 0.3, friction: 0.4, rest: 60 });
             bodies.spawn(type, middle.x, 20, middle.z + i * 400, 0, 0, 0);
-            return i;
         });
-        const step = (seconds: number, x: number) => {
-            for (let time = 0; time < seconds; time += 1 / 60) {
-                bodies.blow(1 / 60, () => ({ x, y: 0, z: 0 }));
-                bodies.update(1 / 60);
-            }
-        };
-        const { x: positions } = bodies as unknown as { x: Float32Array };
-        step(2, 0);
-        const before = places.map((i) => positions[i]);
-        step(3, 1100);
-        expect(positions[0] - before[0]).toBeGreaterThan(300);
-        expect(Math.abs(positions[1] - before[1])).toBeLessThan(5);
+        const { x } = bodies as unknown as { x: Float32Array };
+        blow(0, 0);
+        run(2);
+        const before = [x[0], x[1]];
+        blow(1100, 0);
+        run(3);
+        // It rolls by its weight and not with the wind: four metres in three seconds.
+        expect(x[0] - before[0]).toBeWithin(150, 300);
+        expect(Math.abs(x[1] - before[1])).toBeLessThan(5);
     });
 
     test('a heavy one that slides comes to rest in the worst gale', () => {
-        const { bodies, sprite, palette } = createPools(24);
-        bodies.spawn(new BodyType({ sprite, palette: palette.row('master'), radius: 8, weight: 6, bounce: 0.1, friction: 0.5, rest: 60 }), middle.x, 12, middle.z, 260, 0, 0);
+        const { ctx: { bodies, palette, kit }, run, blow } = startExposure([]);
+        blow(1400, 0);
+        run(0.1);
+        const type = new BodyType({ sprite: kit.sprites.chip, palette: palette.row('master'), radius: 8, weight: 6, bounce: 0.1, friction: 0.5, rest: 60 });
+        bodies.spawn(type, middle.x, 12, middle.z, 260, 0, 0);
         const { x } = bodies as unknown as { x: Float32Array };
         const wait = (seconds: number) => {
-            for (let time = 0; time < seconds; time += 1 / 60) {
-                bodies.blow(1 / 60, () => ({ x: 1400, y: 0, z: 0 }));
-                bodies.update(1 / 60);
-            }
+            run(seconds);
             return x[0];
         };
         expect(wait(4)).toBe(wait(4));

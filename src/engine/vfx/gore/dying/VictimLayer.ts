@@ -21,9 +21,9 @@ const RIM = 1;
 const FADING = SpriteFlag.Snowed;
 /** Shadows of the match darken the ground by half. */
 const SHADE = 0.5;
-/** World units from the origin of the model of a parachute up to his neck and to the rim of its cloth. */
-const CORDS = 96;
-const CLOTH = 104;
+/** World units from the origin of the model of a parachute up to his neck and to the place about which its cloth swings. */
+const CORDS = 78;
+const CLOTH = 94;
 /** Share of his swinging that it follows. */
 const FOLLOWING = 0.35;
 /** How fast it stands upright once he is down, and how high and wide it is when it has fallen together. */

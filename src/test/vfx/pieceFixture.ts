@@ -79,13 +79,17 @@ export class FakeModels implements ModelSource {
     readonly figures = new Set<Figure>();
     readonly forgotten: LoadedModel[] = [];
     readonly climate = createClimate();
+    /** What the view shows of the things on the map. */
+    readonly placed = new Map<object, Figure>();
     /** Blades that were too fast for a model. */
     readonly whirls: Whirl[] = [];
     /** Places where grass was pressed down. */
     readonly pressed: { x: number; z: number; angle: number; halfLength: number; halfWidth: number }[] = [];
     constructor(readonly models: Record<string, LoadedModel>) { }
     readonly isSimple = false;
-    find(): undefined { }
+    find(thing: object): Figure | undefined {
+        return this.placed.get(thing);
+    }
     findSite(): undefined { }
     /** Nobody is there who could die as a figure of his own. */
     takeBody(): undefined { }

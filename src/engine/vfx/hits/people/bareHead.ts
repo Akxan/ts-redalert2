@@ -58,8 +58,8 @@ interface Piece {
 }
 function cut(model: LoadedModel): Bared | undefined {
     const { def: { parts, states }, source, range } = model, { position, aTexel } = source.attributes, index = source.index.array;
-    const head = parts.findIndex(({ name }) => name === "head"), read = readPicture(source.picture);
-    if (head < 0 || !read) {
+    const head = parts.findIndex(({ name }) => name === "head"), read = readPicture(source);
+    if (head < 0) {
         return undefined;
     }
     const pieces = findPieces(model, head, (vertex) => read.at(aTexel.array[vertex * 2], aTexel.array[vertex * 2 + 1]));
@@ -133,7 +133,7 @@ function cut(model: LoadedModel): Bared | undefined {
     const whole = ranges.get(":detail")!, bare: LoadedModel = {
         name: model.name, tops: model.tops, clip: model.clip, range: (state, level) => ranges.get(`${state}:${level}`) ?? ranges.get(`:${level}`)!,
         def: { ...model.def, range: whole, core: undefined, levels: undefined, states: Object.fromEntries(Object.keys(states ?? {}).map((state) => [state, ranges.get(`${state}:detail`)!])) },
-        source: { pack: source.pack, picture: source.picture, twin: source.twin ?? source, attributes, index: new THREE.BufferAttribute(new Uint32Array(order), 1) },
+        source: { ...source, twin: source.twin ?? source, attributes, index: new THREE.BufferAttribute(new Uint32Array(order), 1) },
     };
     return { whole: model, bare, helmet: loosen(model, head, worn) };
 }

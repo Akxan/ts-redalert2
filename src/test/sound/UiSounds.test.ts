@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { ChannelType } from '@/engine/sound/ChannelType';
+import type { OriginalSounds } from '@/engine/sound/OriginalSounds';
 import { Sound } from '@/engine/sound/Sound';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { UiSounds } from '@/engine/sound/UiSounds';
@@ -19,15 +20,16 @@ async function createUiSounds() {
     const heard = () => context.sources.map(({ offset }) => Object.entries(UI_SOUNDS).find(([, takes]) => takes.some(([, start]) => start === offset))![0]);
     return { context, uiSounds, heard };
 }
-/** @param files Names of the original recordings the player has */
-function createSound(files: string[], rules: Record<string, string>) {
+/** @param originals Names of the original sounds the player has */
+function createSound(rules: Record<string, string>, originals?: string[]) {
     const played: string[] = [];
     const specs = new Map(Object.values(rules).map((name) => [name, { name, control: new Set(), sounds: [`${name.toLowerCase()}1`], volume: 80, limit: 0 }]));
     const sound = new Sound({ playWavFile: (file: string) => {
         played.push(file);
         return { isPlaying: () => false, stop: () => { } };
-    } } as any, { get: (name: string) => name, has: (name: string) => files.includes(name) } as any, { getSpec: (name: string) => specs.get(name) } as any,
+    } } as any, { get: (name: string) => name, has: () => true }, { getSpec: (name: string) => specs.get(name) } as any,
         { ini: { getString: (key: string) => rules[key] } }, {} as Document);
+    sound.originals = originals && { has: (name: string) => originals.includes(name) } as OriginalSounds;
     return { sound, played };
 }
 const RULES = { GUIMainButtonSound: 'MenuClick', GUICheckboxSound: 'MenuTab' };
@@ -35,7 +37,7 @@ const RULES = { GUIMainButtonSound: 'MenuClick', GUICheckboxSound: 'MenuTab' };
 describe('the sounds of the menus', () => {
     test('are the original ones when the player has them', async () => {
         const { uiSounds, heard } = await createUiSounds();
-        const { sound, played } = createSound(['menuclick1.wav', 'menutab1.wav'], RULES);
+        const { sound, played } = createSound(RULES, ['MenuClick', 'MenuTab']);
         sound.uiSounds = uiSounds;
         sound.play(SoundKey.GUIMainButtonSound, ChannelType.Ui);
         sound.play(SoundKey.GUICheckboxSound, ChannelType.Ui);
@@ -45,7 +47,7 @@ describe('the sounds of the menus', () => {
 
     test('are ours where one is missing', async () => {
         const { uiSounds, heard } = await createUiSounds();
-        const { sound, played } = createSound(['menuclick1.wav'], RULES);
+        const { sound, played } = createSound(RULES, ['MenuClick']);
         const warnings = spyOn(console, 'warn').mockImplementation(() => { });
         sound.uiSounds = uiSounds;
         sound.play(SoundKey.GUIMainButtonSound, ChannelType.Ui);
@@ -54,6 +56,16 @@ describe('the sounds of the menus', () => {
         warnings.mockRestore();
         expect(played).toEqual(['menuclick1.wav']);
         expect(heard()).toEqual(['switch', 'slideIn']);
+    });
+
+    test('are ours too when the files only came with the site, as soon as ours are loaded', async () => {
+        const { uiSounds, heard } = await createUiSounds();
+        const { sound, played } = createSound(RULES);
+        sound.play(SoundKey.GUIMainButtonSound, ChannelType.Ui);
+        sound.uiSounds = uiSounds;
+        sound.play(SoundKey.GUIMainButtonSound, ChannelType.Ui);
+        expect(played).toEqual(['menuclick1.wav']);
+        expect(heard()).toEqual(['press']);
     });
 
     test('do not pile up before the first click', async () => {

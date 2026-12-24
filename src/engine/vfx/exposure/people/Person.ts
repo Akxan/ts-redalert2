@@ -40,7 +40,7 @@ const DUCK_STORM = 0.12;
 /** Lean and way of somebody who loses his feet. */
 const SLIP_LEAN = 0.5;
 const SLIP_SPEED = 80;
-/** Seconds between two breaths, and those of a dog. */
+/** Seconds between two breaths, and those of a dog that pants. */
 const BREATH_SECONDS = [2.2, 3.6] as const;
 const PANT_SECONDS = [0.5, 1.1] as const;
 /** World units from one picture to the next that nobody walks. */
@@ -49,10 +49,14 @@ const FARTHEST = 200;
 const WILD = ["POLARB", "JOSH"];
 /** Those who shake themselves when their coat is full. A cow just stands there. */
 const SHAKERS = ["DOG", "ADOG", "POLARB", "JOSH"];
+const DOGS = ["DOG", "ADOG"];
 /** World units of a person's height for a pixel of the picture. */
 const SOLID_PIXEL = 5.6;
 /** Size of a breath in the 3D view, where people have their real size. */
 const MODEL_BREATH = 0.85;
+/** World units from the top of a head down to the mouth, and from there to the lips. */
+const MOUTH_BELOW = 14;
+const LIPS = 14;
 const air: Place = { x: 0, z: 0 };
 const spot = { x: 0, y: 0, z: 0 };
 const mouth = new THREE.Vector3();
@@ -68,6 +72,7 @@ export class Person implements Exposed {
     private readonly garb: Garb;
     private readonly drops: Drops;
     private readonly isAnimal: boolean;
+    private readonly pause: readonly [number, number];
     private readonly shakes: boolean;
     private readonly situation: Situation;
     private readonly id: number;
@@ -90,6 +95,7 @@ export class Person implements Exposed {
         this.skin = new Skin(this.random);
         this.isAnimal = unit.rules?.isHuman === false || WILD.includes(unit.name);
         this.shakes = SHAKERS.includes(unit.name);
+        this.pause = DOGS.includes(unit.name) ? PANT_SECONDS : BREATH_SECONDS;
         this.drops = new Drops(kit);
         this.garb = new Garb(kit, this.traits, readUniform(this.builder, drawn.palette));
         this.breath = this.random.range(0, BREATH_SECONDS[1]);
@@ -302,7 +308,13 @@ export class Person implements Exposed {
         const { elements, ctx } = kit;
         const mesh = this.drawn.shpRenderable?.getShapeMesh();
         const figure = readFigure(this.builder);
-        if (!mesh || !figure || unit.zone === ZoneType.Water) {
+        if (unit.zone === ZoneType.Water) {
+            return;
+        }
+        if (kit.isSolid || mesh && figure) {
+            this.breathe(figure);
+        }
+        if (!mesh || !figure) {
             return;
         }
         if (!kit.isSolid && !skin.isClean && !unit.cloakableTrait?.isCloaked()) {
@@ -310,7 +322,6 @@ export class Person implements Exposed {
             this.covers.add(mesh, skin.cover, Math.cos(turn) * Math.min(1, speed / 420), ctx.light.tintAt(x, z), elements.viewer);
         }
         if (this.isAnimal) {
-            this.breathe(figure, PANT_SECONDS);
             return;
         }
         if (stands) {
@@ -323,9 +334,9 @@ export class Person implements Exposed {
                 garb.showArms(figure, place, acts, turn);
             }
         }
-        this.breathe(figure, BREATH_SECONDS);
     }
-    private breathe({ headX, headY }: Figure, [shortest, longest]: readonly [number, number]): void {
+    /** A model has a head even where the picture of somebody is not to be read, as with cows, bears and many civilians. */
+    private breathe(figure: Figure | undefined): void {
         const { kit, unit, random } = this;
         const { elements, ctx, breath } = kit;
         if (elements.cold < 0.3) {
@@ -333,14 +344,20 @@ export class Person implements Exposed {
         }
         this.breath -= elements.dt * (unit.isMoving ? 1.7 : 1);
         if (this.breath <= 0) {
-            this.breath = random.range(shortest, longest);
-            const model = ctx.models.find(unit), at = model?.locate("head", mouth);
+            this.breath = random.range(...this.pause);
+            const model = ctx.models.find(unit);
+            // The place where an animal bites is its mouth. That of people is below the top of their head.
+            const bite = this.isAnimal ? model?.locate("muzzle", mouth) : undefined, at = bite ?? model?.locate("head", mouth);
+            if (!at && !figure) {
+                return;
+            }
             // A model looks along +x when it is not turned, and its head is where it really is.
             const angle = model ? model.angle + Math.PI / 2 : ((unit.direction ?? 0) * Math.PI) / 180;
             const dirX = model ? Math.sin(angle) : -Math.sin(angle);
             const dirZ = model ? Math.cos(angle) : -Math.cos(angle);
-            const { x, y, z } = at ?? this.toWorld(headX, headY - 1, spot);
-            ctx.particles.spawn(breath, x + dirX * 14, y, z + dirZ * 14, dirX * 60, random.range(-4, 16), dirZ * 60, model ? MODEL_BREATH : 1);
+            const { x, y, z } = at ?? this.toWorld(figure!.headX, figure!.headY - 1, spot);
+            const lips = bite ? 0 : LIPS;
+            ctx.particles.spawn(breath, x + dirX * lips, at && !bite ? y - MOUTH_BELOW : y, z + dirZ * lips, dirX * 60, random.range(-4, 16), dirZ * 60, model ? MODEL_BREATH : 1);
         }
     }
     private readonly place = (right: number, up: number): typeof spot => this.toWorld(right, up, spot);

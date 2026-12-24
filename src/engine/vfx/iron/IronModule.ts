@@ -115,6 +115,11 @@ export class IronModule implements VfxModule {
         }
         stage.plates?.update(dt);
     }
+    rehearse(): void {
+        if (this.stage.follow()) {
+            this.stage.prepare();
+        }
+    }
     onQualityChange(): void {
         this.stage.applyQuality();
     }

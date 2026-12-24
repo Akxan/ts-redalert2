@@ -187,7 +187,7 @@ describe('loose pieces in the 3D view', () => {
     });
 
     test('snow and water gather on it slowly while it lies there, and go again', () => {
-        const { decals, sprite, source, source: { climate }, figure, createType, run } = createWorld();
+        const { decals, sprite, source: { climate }, figure, createType, run } = createWorld();
         // Snow lies all around it, but not on what has just come down.
         climate.snow = 0.9;
         decals.add({ sprite, image: 0, palette: 0, x: 1000, y: 0, z: 1000, loose: createType(['PLANK']), seconds: 900 });

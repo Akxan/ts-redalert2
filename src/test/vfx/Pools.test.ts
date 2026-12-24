@@ -258,7 +258,7 @@ describe('ParticlePool', () => {
         const batch = { add: (...values: any[]) => turns.push(values[7]) } as unknown as SpriteBatch;
         particles.spawn(new ParticleType({ sprite, palettes: [0], life: [9, 9], streak: true }), 0, 0, 0, 100, 0, 0);
         particles.draw(batch, batch, batch);
-        Object.assign(view, { toScreenX: (x: number) => x, toScreenY: (x: number, y: number, z: number) => z / 2 - y });
+        Object.assign(view, { toScreenX: (x: number) => x, toScreenY: (_x: number, y: number, z: number) => z / 2 - y });
         particles.draw(batch, batch, batch);
         expect(turns[0]).toBeCloseTo(Math.atan2(1, 2));
         expect(turns[1]).toBe(0);

@@ -34,7 +34,8 @@ export class BankLife {
     private isCalm = false;
     private gloom = 0;
     private isShown = false;
-    private isDisposed = false;
+    /** The effects stay when the player changes to another view. */
+    private readonly stops: (() => void)[];
     /**
      * @param dwellers See `DWELLER_VALUES`
      * @param uniforms Of the water and the view
@@ -81,8 +82,7 @@ export class BankLife {
             this.fish.raycast = () => { };
             pipeline.water.add(this.fish);
         }
-        ctx.signals.blast.on(this.frighten);
-        ctx.signals.step.on(({ x, z }) => this.disturb(x, z));
+        this.stops = [ctx.signals.blast.on(this.frighten), ctx.signals.step.on(({ x, z }) => this.disturb(x, z))];
     }
     setQuality(tier: QualityTier): void {
         this.isShown = tier >= EffectsQuality.Medium;
@@ -115,7 +115,7 @@ export class BankLife {
         }
     }
     dispose(): void {
-        this.isDisposed = true;
+        this.stops.forEach((stop) => stop());
         for (const mesh of [this.flies, this.fish]) {
             mesh?.removeFromParent();
             mesh?.geometry.dispose();
@@ -125,13 +125,13 @@ export class BankLife {
     }
     private readonly frighten = ({ x, z, power }: Blast): void => {
         const { focus } = this.pipeline.area;
-        if (!this.isDisposed && Math.hypot(x - focus.x, z - focus.z) < FRIGHT + FRIGHT_MORE * power + this.pipeline.area.halfWidth) {
+        if (Math.hypot(x - focus.x, z - focus.z) < FRIGHT + FRIGHT_MORE * power + this.pipeline.area.halfWidth) {
             this.hiding = HIDING;
         }
     };
     /** Somebody comes near: a frog saves itself. */
     private disturb(x: number, z: number): void {
-        if (this.isDisposed || !this.isShown || this.pause > JUMPS[0] || !this.isCalm) {
+        if (!this.isShown || this.pause > JUMPS[0] || !this.isCalm) {
             return;
         }
         for (const frog of this.frogs) {

@@ -1,6 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { TerrainType } from '@/engine/type/TerrainType';
-import { Surface } from '@/engine/vfx/core/GroundModel';
 import { Fluid } from '@/engine/vfx/core/Terrain';
 import { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { Drive, type UnitProfile } from '@/engine/vfx/traffic/UnitProfile';

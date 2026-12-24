@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { fallSeconds, findAircraftScale, findPersonScale, findVehicleScale, METER } from '@/engine/view3d/things/proportions';
+import { fallSeconds, findAircraftScale, findPersonScale, findTreeScale, findVehicleScale, METER } from '@/engine/view3d/things/proportions';
 
 const drawn = (name: string) => ({ name, def: {} }), real = (name: string) => ({ name, def: { real: true } });
 
@@ -8,10 +8,11 @@ describe('sizes of the models', () => {
         expect(findPersonScale(drawn('GI')) * 114).toBeCloseTo(1.88 * METER);
         expect(findPersonScale(drawn('DOG'))).toBeLessThan(findPersonScale(drawn('GI')));
         expect(findVehicleScale(drawn('V3'))).toBeGreaterThan(1);
+        expect(findTreeScale(drawn('TREE01'))).toBeGreaterThan(1);
     });
 
     test('models built to the scale of life keep their size', () => {
-        expect([findPersonScale(real('GI')), findPersonScale(real('DOG')), findVehicleScale(real('V3')), findVehicleScale(real('SOMETHING'))]).toEqual([1, 1, 1, 1]);
+        expect([findPersonScale(real('GI')), findPersonScale(real('DOG')), findVehicleScale(real('V3')), findVehicleScale(real('SOMETHING')), findTreeScale(real('TREE01'))]).toEqual([1, 1, 1, 1, 1]);
     });
 
     test('aircraft have their full size in the air and fit on their pads on the ground', () => {

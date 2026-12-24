@@ -81,9 +81,9 @@ void sicken(inout Weathered seen, vec3 normal, int kind, uint sick, float share,
         shine = taint * (0.08 + 0.42 * max(0.8 * vein, blotch));
         if (isBone) {
             // Nothing but bones: stained and eaten away, dark in their hollows, and there the poison still glows.
-            float worn = clamp(bright * 1.15 - 0.42 * lumps(own / 5.0 + 3.0), 0.0, 1.0);
-            seen.color = mix(vec3(0.10, 0.07, 0.08), vec3(0.74, 0.69, 0.5), smoothstep(0.08, 0.62, worn));
-            shine = taint * (0.1 + 0.75 * smoothstep(0.42, 0.12, worn) + 0.25 * vein);
+            float pits = lumps(own / 3.2 + 3.0), worn = clamp(0.62 * min(bright, 0.8) + 0.42 - 0.72 * pits - 0.18 * lumps(own / 11.0), 0.0, 1.0);
+            seen.color = mix(vec3(0.09, 0.06, 0.07), vec3(0.70, 0.62, 0.40), smoothstep(0.08, 0.55, worn));
+            shine = taint * (0.05 + 0.8 * smoothstep(0.6, 0.8, pits) + 0.3 * vein);
         }
         else {
             seen.color = mix(seen.color, vec3(0.5, 0.52, 0.36) * (0.4 + 0.9 * bright), 0.35 * taint);

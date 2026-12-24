@@ -50,7 +50,7 @@ void main() {
     // What the sun falls on is dull red, everything below that is black: it has to darken a bright meadow.
     vec3 color = mix(vec3(0.045, 0.014, 0.020), vec3(0.350, 0.090, 0.078), smoothstep(0.50, 0.84, heap)) * daylight(0.55);
     color = mix(color, mix(vec3(0.42, 0.030, 0.026), vec3(1.0, 0.36, 0.17), light * light), light);
-    float cover = max(dust * 0.96, light * 0.80 * smoothstep(1.0, 0.45, share));
+    float cover = max(dust * 0.96, light * 0.80 * smoothstep(0.80, 0.35, share));
     if (cover < 0.02) {
         discard;
     }

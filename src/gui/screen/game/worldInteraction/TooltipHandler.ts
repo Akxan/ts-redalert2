@@ -2,6 +2,8 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { Tooltip } from './Tooltip';
 import { resolveHoverTooltipText } from '@/gui/screen/game/TooltipTextResolver';
 import { reportFailure } from '@/engine/gfx/pixel/reportFailure';
+import { PixelIcons } from '@/engine/gfx/pixel/PixelIcons';
+import type { Invitation } from '@/engine/renderable/entity/pip/Invitation';
 import type { TooltipDetails } from './TooltipDetails';
 const REFRESH_INTERVAL = 250;
 class HoverTarget {
@@ -107,7 +109,17 @@ export class TooltipHandler {
         if (!title) {
             return undefined;
         }
-        return (!this.currentHover.entity && this.currentHover.uiObject?.userData.tooltipDetails?.()) || { title, rows: [] };
+        const { entity, uiObject } = this.currentHover;
+        if (entity) {
+            const invitation: Invitation | undefined = entity.pipOverlay?.invitation;
+            return {
+                title,
+                rows: invitation && this.strings.has(invitation.text)
+                    ? [{ icon: PixelIcons[invitation.isOpen ? 'arrowRight' : 'warning'], text: this.strings.get(invitation.text), tone: invitation.isOpen ? 'good' : 'bad' }]
+                    : [],
+            };
+        }
+        return uiObject?.userData.tooltipDetails?.() || { title, rows: [] };
     }
     private tryShowTooltip(): void {
         try {

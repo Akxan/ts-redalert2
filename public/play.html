@@ -4,6 +4,13 @@
 <p>正在进入试玩版…</p>
 <script>
 // Uses the self-made artwork instead of the player's own game files.
-localStorage.setItem('_r_gameRes', '1');
-location.replace('/');
+var game = '/';
+try {
+    localStorage.setItem('_r_gameRes', '1');
+}
+catch (error) {
+    // The browser keeps nothing for this page, so the address has to say it.
+    game = '/?play';
+}
+location.replace(game);
 </script></body></html>

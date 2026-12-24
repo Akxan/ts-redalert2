@@ -88,7 +88,7 @@ describe('the shore field', () => {
     });
 });
 
-const NO_PARTS: TileParts = { numbers: new Uint8Array(24 * 24 * 2), masks: new Uint8Array(0), height: 0 };
+const NO_PARTS: TileParts = { kinds: new Uint8Array(24 * 24), numbers: new Uint8Array(24 * 24 * 2), masks: new Uint8Array(0), height: 0 };
 const createBridge = (): GroundObject => ({
     isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => false, rules: {}, art: {},
 });
@@ -139,7 +139,7 @@ describe('the coast of a map', () => {
         for (let ry = 0; ry < 24; ry++) {
             numbers[(14 + ry * 24) * 2] = 1;
         }
-        const { coast } = createRiver({ numbers, masks, height: PART_CELLS });
+        const { coast } = createRiver({ ...NO_PARTS, numbers, masks, height: PART_CELLS });
         const field = createShoreField(coast)!;
         expect(at(field, 14, 12)).toBeCloseTo(TILE / 2, -1.2);
         expect(at(field, 15, 12)).toBeCloseTo(-TILE / 2, -1.2);

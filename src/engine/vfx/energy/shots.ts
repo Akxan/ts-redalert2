@@ -187,10 +187,14 @@ export class Shots {
         ctx.particles.spawn(kinds.glint, x, y, z);
     }
     /** Something cuts through metal from the inside. */
-    cut({ x, y, z }: Point): void {
-        const { ctx, kinds, beams } = this.stage;
+    cut(anchor: Anchor): void {
+        const { ctx, kinds, beams } = this.stage, place = anchor();
+        if (!place) {
+            return;
+        }
+        const { x, y, z } = place;
         if (beams.isOn) {
-            beams.add(new Gash({ x, y, z }, ctx.random.range(1, 90)));
+            beams.add(new Gash(anchor, ctx.random.range(1, 90)));
             if (Math.abs(beams.beat - this.lastGrind) > GRIND_BEATS) {
                 this.lastGrind = beams.beat;
                 ctx.signals.energy.emit({ x, y, z, noise: "grind", strength: 1 });

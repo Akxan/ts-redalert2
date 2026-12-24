@@ -102,7 +102,7 @@ export function getTileParts(...sources: Parameters<typeof readTileParts>): Tile
  */
 export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pictures: TilePictures, palette: Colors): TileParts {
     const { width, height } = ground;
-    const usual = findUsual(ground, tiles);
+    const usual = findUsual(ground, tiles, pictures);
     const byImage = new Map<any, Map<string, Picture>>();
     const byTile = new Map<number, Picture>();
     const kinds = new Uint8Array(width * height).fill(Surface.Rock);
@@ -153,15 +153,20 @@ export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pi
     });
     return { kinds, numbers, ...join(masks) };
 }
-/** What plain ground is on this map. */
-function findUsual(ground: GroundModel, tiles: readonly MapTile[]): Surface {
+/** What plain ground is on this map. Sand is open ground like a meadow for the map, only the name of the set tells: in a desert the slopes are sand too. */
+function findUsual(ground: GroundModel, tiles: readonly MapTile[], pictures: TilePictures): Surface {
     const counts = new Array<number>(KINDS).fill(0);
-    for (const { rx, ry, terrainType } of tiles) {
+    for (const { rx, ry, tileNum, terrainType } of tiles) {
         if (terrainType === undefined || terrainType === TerrainType.Clear || terrainType === TerrainType.Default || terrainType === TerrainType.Rough) {
-            counts[ground.surfaceOf(rx + ry * ground.width)]++;
+            const surface = ground.surfaceOf(rx + ry * ground.width);
+            const isSand = surface === Surface.Grass && findNamed(pictures.getTile(tileNum)?.owner?.setName ?? "") === Surface.Sand;
+            counts[isSand ? Surface.Sand : surface]++;
         }
     }
     return counts.indexOf(Math.max(...counts));
+}
+function findNamed(setName: string): Surface | undefined {
+    return NAMES.find(([pattern]) => pattern.test(setName))?.[1];
 }
 function expect(terrainType: number, setName: string, usual: Surface): Surface {
     switch (terrainType) {
@@ -175,9 +180,9 @@ function expect(terrainType: number, setName: string, usual: Surface): Surface {
         case TerrainType.Tunnel:
             return Surface.Rock;
     }
-    const named = NAMES.find(([pattern]) => pattern.test(setName));
-    if (named) {
-        return named[1];
+    const named = findNamed(setName);
+    if (named !== undefined) {
+        return named;
     }
     return terrainType === TerrainType.Pavement || terrainType === TerrainType.Railroad ? Surface.Hard
         : terrainType === TerrainType.Dirt ? Surface.Soil : usual;

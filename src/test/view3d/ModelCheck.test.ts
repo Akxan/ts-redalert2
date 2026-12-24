@@ -144,7 +144,7 @@ describe('what the check finds', () => {
         });
         expect(sweep(() => {})).toEqual([]);
         const [fault] = sweep((m) => m.box(-18, -4, 12, -12, 4, 18, S.gun));
-        expect(fault).toMatch(/^! turning, the gun( \(-4 degrees\))? runs into part body at .*, at 165, 180, 195 degrees$/);
+        expect(fault).toMatch(/^! turning, the gun( of turret)?( \(-4 degrees\))? runs into part body at .*, at 165, 180, 195 degrees$/);
     });
 
     test('a core with another outline, and surfaces in one plane', () => {

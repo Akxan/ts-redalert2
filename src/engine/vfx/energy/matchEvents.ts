@@ -194,9 +194,9 @@ export class MatchEvents {
         if (!attacker || attacker.rules?.organic || target?.parasiteableTrait?.getParasite?.() !== attacker) {
             return;
         }
-        const place = getWorldPlace(this.world, this.energy.stage.ctx.ground, target, getObjectShape(target).height * 5);
-        if (this.isSeen(place)) {
-            this.energy.shots.cut(place);
+        const { world, energy: { shots, stage: { ctx: { ground } } } } = this, height = getObjectShape(target).height * 5;
+        if (this.isSeen(target.position.worldPosition)) {
+            shots.cut(() => target.isSpawned ? getWorldPlace(world, ground, target, height) : undefined);
         }
     }
     /** Keeps up with an object of the match for as long as it exists. */

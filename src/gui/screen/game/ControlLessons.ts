@@ -3,9 +3,9 @@ import { StorageKey, type LocalPrefs } from "@/LocalPrefs";
 export enum Lesson {
     /** The wheel brings the battlefield closer. */
     Zoom = 0,
-    /** Alt and the mouse walk around it. */
+    /** The mouse walks around it while the right button is held. */
     Turn = 1,
-    /** Delete leads back to the usual view. */
+    /** A click with the middle button leads back to the usual view. */
     Reset = 2,
     /** The tiles in the corner select units, one or all of a kind. */
     Roster = 3,

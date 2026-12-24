@@ -1,10 +1,9 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { TheaterType } from '@/engine/TheaterType';
 import { GroundModel, Paving, Surface } from '@/engine/vfx/core/GroundModel';
 import { Fluid } from '@/engine/vfx/core/Terrain';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
-import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { createOutline, createRays } from '@/engine/vfx/terrain/crater/outline';
 import { Patch } from '@/engine/vfx/terrain/crater/Patch';
 import { getDrying } from '@/engine/vfx/terrain/crater/pitFlow';
@@ -207,8 +206,8 @@ describe('digging', () => {
         const ground = new GroundModel(map, TheaterType.Temperate);
         place({ isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => false, rules: {}, art: {} }, [[5, 6], [6, 6], [7, 6]], true);
         const grid = new TerrainGrid(ground, new VfxRandom(5), 32);
-        expect(ground.isLowBridge(6 + 6 * ground.width)).toBe(true);
-        expect(ground.isLowBridge(4 + 6 * ground.width)).toBe(false);
+        expect(ground.pavingOf(6 + 6 * ground.width)).toBe(Paving.LowBridge);
+        expect(ground.pavingOf(4 + 6 * ground.width)).toBe(Paving.None);
         grid.dig(6.5 * 256, 6.5 * 256, 200, 60);
         expect(grid.reliefAt(6.5 * 256, 6.5 * 256)).toBe(0);
         expect(ground.surfaceOf(6 + 6 * ground.width)).toBe(Surface.Hard);
@@ -318,7 +317,8 @@ describe('water in deep craters', () => {
             const isBasin = Math.abs(z - CENTER) < 100 && Math.abs(Math.abs(x - CENTER) - 150) < 100;
             const isGap = Math.abs(x - CENTER) < 60 && Math.abs(z - CENTER) < 20;
             page.relief[i] = page.firm[i] = isBasin ? -40 : isGap ? 4 : 25;
-            page.soil[i] = 1;
+            // As a shell leaves it: what wheels have pressed in closes again.
+            page.soil[i] = page.grit[i] = 1;
         });
         grid.climate.wetness = 1;
         const next = () => {

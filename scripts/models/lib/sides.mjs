@@ -68,7 +68,9 @@ function castThrough(bvh, open, o, d, far) {
 // only if a ray close beside it meets the same. From near one looks through panes into rooms, there the rays are twice as dense.
 const BESIDE = [[0.05, 0.02], [-0.02, 0.05], [-0.05, -0.02], [0.02, -0.05]];
 function lookAgain(model, level, parts, solid, directions, open) {
-    const late = new Set(model.anims.flatMap(([, def]) => (TOGGLED.has(def.kind) ? (def.parts ?? []).slice(1) : []))), { pos, from } = soup(model.faces.filter((f) => isDrawn(f, level) && !late.has(model.parts[f.part].name)), solid), bvh = new Bvh(pos);
+    const late = new Set(model.anims.flatMap(([, def]) => (TOGGLED.has(def.kind) ? (def.parts ?? []).slice(1) : [])));
+    for (const { name, parent } of model.parts) if (late.has(parent)) late.add(name);
+    const { pos, from } = soup(model.faces.filter((f) => isDrawn(f, level) && !late.has(model.parts[f.part].name)), solid), bvh = new Bvh(pos);
     if (!from.length) return;
     const [x0, y0, z0, x1, y1, z1] = bvh.box, middle = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2], reach = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2 + 1, step = clamp(reach / 45, 0.3, level === LEVELS.length - 1 ? 0.7 : 1.4), met = new Uint8Array(from.length * 2);
     // Which triangle a ray meets, times two, plus one if it meets the back; -1 if it meets nothing or only grazes it.

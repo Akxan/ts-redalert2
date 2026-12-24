@@ -64,9 +64,9 @@ export class ImpactFx {
         const y = ground.floorY(x, z, height + 20);
         const surface = ground.surfaceAt(x, z, y);
         if (this.matter.isFlooded(x, z, y)) {
-            const level = this.matter.getWaterY(x, z, y);
-            particles.spawn(kit.splashCrown, x, level, z);
-            kit.burst(kit.droplet, ctx.amount(4), x, level + 4, z, 80, 300);
+            const level = this.matter.getWaterY(x, z, y), row = kit.waterRow(x, z);
+            particles.spawn(kit.splashCrown, x, level, z, 0, 0, 0, 1, row);
+            kit.burst(kit.droplet, ctx.amount(4), x, level + 4, z, 80, 300, 1, row);
             return;
         }
         const row = this.matter.getSoilRow(x, z, surface);

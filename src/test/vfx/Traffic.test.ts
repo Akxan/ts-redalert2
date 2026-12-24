@@ -189,6 +189,24 @@ describe('what vehicles stir up', () => {
         expect(stir.mock.calls.length).toBeGreaterThan(4 * 30);
     });
 
+    test('reaches them where it stands: at the bottom of a crater, below the skirt of a hovercraft', () => {
+        const reach = (kind: Drive, y: number, relief: number) => {
+            const traffic = createTraffic();
+            traffic.ctx.ground.relief = () => relief;
+            const [meet, stir] = [spyOn(traffic.ctx.bodies, 'meet'), spyOn(traffic.ctx.bodies, 'stir')];
+            const unit = new TestUnit(1, createProfile(kind));
+            unit.position.y = y;
+            traffic.traffic.follow(unit);
+            traffic.run(0.2, (dt) => { unit.position.x += 400 * dt; });
+            expect(stir.mock.calls.at(-1)![1]).toBe(meet.mock.calls.at(-1)![0].y);
+            return meet.mock.calls.at(-1)![0].y;
+        };
+        expect(reach(Drive.Tracks, 0, 0)).toBe(0);
+        expect(reach(Drive.Boots, 0, -60)).toBe(-60);
+        expect(reach(Drive.Hover, 120, 0)).toBe(0);
+        expect(reach(Drive.Jetpack, 400, 0)).toBe(400);
+    });
+
     test('ships and planes leave them alone', () => {
         const traffic = createTraffic();
         const meet = spyOn(traffic.ctx.bodies, 'meet');
@@ -440,6 +458,17 @@ describe('TrafficModule', () => {
         traffic.run(1);
         expect(traffic.count('glint')).toBeGreaterThan(1);
         expect(traffic.count('clod')).toBeGreaterThan(3);
+    });
+
+    test('a harvester picks its ore up from the bottom of a crater', () => {
+        const traffic = createTraffic();
+        traffic.ground.relief = traffic.ctx.ground.relief = () => -70;
+        const spawn = spyOn(traffic.ctx.particles, 'spawn');
+        traffic.traffic.follow(Object.assign(new TestUnit(1, createProfile(Drive.Tracks)), { work: Work.Harvesting }));
+        traffic.run(1);
+        const glints = spawn.mock.calls.filter(([type]) => type === traffic.kit.glint);
+        expect(glints.length).toBeGreaterThan(1);
+        glints.forEach(([, , y]) => expect(y).toBeWithin(-70, -29));
     });
 
     test('takes its mesh along and stops listening when it is closed', () => {

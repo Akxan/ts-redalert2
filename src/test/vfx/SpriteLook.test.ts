@@ -123,6 +123,8 @@ describe('SpriteBatch', () => {
     test('tears particles that fade into shreds', () => {
         const { puff } = create();
         const type = new ParticleType({ sprite: puff, palettes: [0], life: [1, 1], flags: SpriteFlag.Ground });
-        expect(type.flags).toBe(SpriteFlag.Ground | SpriteFlag.Snowed);
+        // The 3D view fades it instead.
+        expect(type.classicFlags).toBe(SpriteFlag.Ground | SpriteFlag.Snowed);
+        expect(type.flags).toBe(SpriteFlag.Ground);
     });
 });

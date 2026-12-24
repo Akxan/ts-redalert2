@@ -2,7 +2,7 @@ import { Gesture } from "../dying/postures";
 import type { Bearing, Skeleton } from "./Skeleton";
 import { mix, multiply, setAxisAngle, setFromAxes } from "./turns";
 const DEGREE = Math.PI / 180;
-/** Where a hand is and to which side its elbow points: ahead, up and outwards from the middle of the breast, in units of the model. */
+/** Where a wrist is, seen from its shoulder, and to which side the elbow points: ahead, up and outwards, in lengths of an upper arm. */
 interface Reach {
     readonly hand: readonly [ahead: number, up: number, out: number];
     readonly elbow: readonly [ahead: number, up: number, out: number];
@@ -17,19 +17,19 @@ interface Change {
     /** Degrees by which the head and the upper body are bent forwards. */
     readonly nod?: number;
     readonly bow?: number;
-    /** So much lower are his hips. */
+    /** So much lower are his hips, in lengths of a shin. */
     readonly sink?: number;
 }
 const reach = (hand: Reach["hand"], elbow: Reach["elbow"]): Reach => ({ hand, elbow });
-const HIGH = reach([4, 54, 21], [0.2, 0, 1]);
-const WIDE = reach([10, 39, 38], [-0.4, -0.3, 1]);
-const HEAD = reach([3, 43, 13], [0.7, -0.2, 1]);
-const THROAT = reach([10, 30, 4], [0.2, -0.6, 1]);
-const BELLY = reach([12, 4, 2], [-0.4, -0.2, 1]);
+const HIGH = reach([0.25, 1.75, 0.4], [0.2, 0, 1]);
+const WIDE = reach([0.55, 0.9, 1.35], [-0.4, -0.3, 1]);
+const HEAD = reach([0.2, 0.62, -0.18], [0.7, -0.2, 1]);
+const THROAT = reach([0.5, 0.15, -0.3], [0.2, -0.6, 1]);
+const BELLY = reach([0.55, -1.15, -0.38], [-0.4, -0.2, 1]);
 /** Without strength: arms swing about, and so do the legs. */
 const SWINGING = {
-    ahead: reach([20, 36, 24], [-0.2, -0.6, 1]), behind: reach([-15, 6, 28], [-0.6, -0.2, 1]), above: reach([3, 50, 24], [-0.5, 0, 1]),
-    below: reach([16, 1, 24], [-0.5, -0.4, 1]),
+    ahead: reach([1.15, 0.7, 0.55], [-0.2, -0.6, 1]), behind: reach([-0.85, -1, 0.8], [-0.6, -0.2, 1]), above: reach([0.15, 1.5, 0.55], [-0.5, 0, 1]),
+    below: reach([0.9, -1.3, 0.55], [-0.5, -0.4, 1]),
 };
 const CHANGES: Partial<Record<Gesture, Change>> = {
     [Gesture.ArmsUp]: { left: HIGH, right: HIGH, nod: -12 },
@@ -37,15 +37,15 @@ const CHANGES: Partial<Record<Gesture, Change>> = {
     [Gesture.WaveRight]: { left: WIDE, right: HIGH, nod: -6 },
     [Gesture.HoldHead]: { left: HEAD, right: HEAD, nod: 16, bow: 8 },
     [Gesture.HoldThroat]: { left: THROAT, right: THROAT, nod: -14, bow: 6 },
-    [Gesture.HoldShoulder]: { left: reach([10, 21, -10], [0.8, -0.8, 0.6]), right: reach([2, -9, 20], [-1, 0, 0.4]), nod: 14, bow: 12 },
+    [Gesture.HoldShoulder]: { left: reach([0.5, -0.1, -0.85], [0.8, -0.8, 0.6]), right: reach([0.1, -1.85, 0.3], [-1, 0, 0.4]), nod: 14, bow: 12 },
     [Gesture.HoldBelly]: { left: BELLY, right: BELLY, nod: 20, bow: 26 },
-    [Gesture.Stiff]: { left: reach([0, 26, 49], [-1, 0, 0]), right: reach([0, 26, 49], [-1, 0, 0]), legs: [[0, 16, 2], [0, 16, 2]], nod: -16, bow: -6 },
-    [Gesture.Kneel]: { legs: [[6, 5, 98], [10, 5, 102]], sink: 19, nod: 14 },
+    [Gesture.Stiff]: { left: reach([0, 0.15, 1.98], [-1, 0, 0]), right: reach([0, 0.15, 1.98], [-1, 0, 0]), legs: [[0, 16, 2], [0, 16, 2]], nod: -16, bow: -6 },
+    [Gesture.Kneel]: { legs: [[6, 5, 98], [10, 5, 102]], sink: 1.05, nod: 14 },
     [Gesture.LimpA]: { left: SWINGING.ahead, right: SWINGING.behind, legs: [[38, 8, 46], [-14, 6, 12]], nod: 22 },
     [Gesture.LimpB]: { left: SWINGING.behind, right: SWINGING.above, legs: [[-10, 5, 24], [44, 12, 62]], nod: -20 },
     [Gesture.LimpC]: { left: SWINGING.above, right: SWINGING.below, legs: [[32, 14, 30], [10, 9, 74]], nod: 10 },
     [Gesture.LimpD]: { left: SWINGING.below, right: SWINGING.ahead, legs: [[4, 7, 4], [40, 16, 22]], nod: -8 },
-    [Gesture.Hang]: { left: reach([5, -9, 17], [-1, 0, 0.3]), right: reach([4, -10, 18], [-1, 0, 0.3]), legs: [[7, 4, 16], [-3, 3, 9]], nod: 40 },
+    [Gesture.Hang]: { left: reach([0.3, -1.85, 0.15], [-1, 0, 0.3]), right: reach([0.25, -1.9, 0.2], [-1, 0, 0.3]), legs: [[7, 4, 16], [-3, 3, 9]], nod: 40 },
 };
 /** A turn that a part gets instead of its own, or on top of it. */
 interface Bend {
@@ -116,7 +116,8 @@ function createBent(skeleton: Skeleton, { left, right, legs, nod = 0, bow = 0, s
     if (bow) {
         add("chest", turnForwards(-bow), true);
     }
-    return { bends, sink };
+    const foot = skeleton.find("footL");
+    return { bends, sink: foot < 0 ? 0 : sink * Math.abs(skeleton.pivots[foot * 3 + 1]) };
 }
 /** @param degrees Turns what hangs down forwards, and what stands up backwards */
 function turnForwards(degrees: number): Float32Array {
@@ -132,7 +133,7 @@ function bendArm({ pivots, names }: Skeleton, upperName: string, lowerName: stri
         return turns;
     }
     const a = Math.abs(pivots[lower * 3 + 1]), b = a * 1.05;
-    const way = [hand[0] - pivots[upper * 3], hand[1] - pivots[upper * 3 + 1], hand[2] * side - pivots[upper * 3 + 2]];
+    const way = [hand[0] * a, hand[1] * a, hand[2] * side * a];
     const length = Math.hypot(...way), d = Math.min(length, (a + b) * 0.985), dir = way.map((v) => v / length);
     // The elbow lies on a circle around the way to the hand, as far to its side as it can.
     const along = (a * a - b * b + d * d) / (2 * d), off = Math.sqrt(Math.max(0, a * a - along * along));

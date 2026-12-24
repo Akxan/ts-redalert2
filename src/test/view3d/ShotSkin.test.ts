@@ -1,14 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import type { Lamps } from '@/engine/view3d/light/Lamps';
 import { Figure } from '@/engine/view3d/model/Figure';
-import type { FigureField } from '@/engine/view3d/model/FigureField';
-import type { LoadedModel, ModelLibrary } from '@/engine/view3d/model/ModelLibrary';
+import type { LoadedModel } from '@/engine/view3d/model/ModelLibrary';
 import { findPersonScale } from '@/engine/view3d/things/proportions';
 import { ShotSkin } from '@/engine/view3d/things/ShotSkin';
-import { Wardrobe } from '@/engine/view3d/things/Skin';
-import { getModel } from '../vfx/dollFixture';
+import { getModel, hasPeople } from '../vfx/dollFixture';
 import { createMachine } from '../vfx/pieceFixture';
+import { createWardrobe } from './skinFixture';
 
 const DT = 1 / 60;
 const PLAYER = 0x2040ff;
@@ -20,9 +18,7 @@ const ROCKET = () => createMachine('DRAGON', [
 /** A shot that has just appeared and does not know its way yet. */
 function launch(image: string, model?: LoadedModel, direction = 0) {
     const colors: (number | undefined)[] = [];
-    const figures = { add: (_name: string, color?: number) => (colors.push(color), new Figure(model!, 1, 0)), remove: () => { }, team: () => 0 } as unknown as FigureField;
-    const wardrobe = new Wardrobe(figures, { has: () => !!model } as unknown as ModelLibrary, {} as Lamps, { reliefAt: () => 0, waterAt: () => 0 },
-        { press: () => { }, pressAlong: () => { } });
+    const wardrobe = createWardrobe({ has: () => !!model, get: () => model }, { show: (shown, color) => (colors.push(color), new Figure(shown, 1, 0)) });
     const target = new THREE.Object3D(), vxlRotWrapper = new THREE.Object3D(), shadow = new THREE.Object3D();
     const shot = { id: 7, art: { imageName: image }, direction, velocity: new THREE.Vector3(), fromPlayer: { color: { asHex: () => PLAYER } } };
     const drawn = { gameObject: shot, vxlRotWrapper, blobShadow: { get3DObject: () => shadow }, get3DObject: () => target, getPosition: () => target.position };
@@ -93,13 +89,13 @@ describe('A shot of the 3D view', () => {
         expect(skin.model!.turn.angleTo(new THREE.Quaternion())).toBeCloseTo(0);
     });
 
-    test('is the dog itself while it leaps: in the colours of its player, and it does not dive head first', () => {
+    test.skipIf(!hasPeople)('is the dog itself while it leaps: in the colours of its player, and it does not dive head first', () => {
         const { pass, shot, skin, colors } = launch('DOGP', getModel('DOG'));
         shot.velocity.set(20, -20, 0);
         const nose = pass(1);
         expect(nose.y).toBeLessThan(-0.1);
         expect(nose.y).toBeGreaterThan(-0.45);
-        expect(skin.model!.scale).toBeCloseTo(findPersonScale('DOG'));
+        expect(skin.model!.scale).toBeCloseTo(findPersonScale(getModel('DOG')));
         expect(colors).toEqual([PLAYER]);
     });
 });

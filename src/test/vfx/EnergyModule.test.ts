@@ -20,7 +20,7 @@ import { WeaponType } from '@/game/WeaponType';
 import { PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
 import { EventDispatcher } from '@/util/event';
-import { createLighting, createMap, createScene } from './fixture';
+import { createLighting, createMap, createScene, createSurface } from './fixture';
 
 const errors = spyOn(console, 'error').mockImplementation(() => { });
 afterEach(() => errors.mockClear());
@@ -279,9 +279,7 @@ describe('the ground below a bolt', () => {
         let soot = 0;
         ground.relief = () => relief;
         ground.pool = () => water;
-        surface.install({
-            dig: () => { }, scorch: () => soot++, spill: () => { }, press: () => { }, wipeBlood: () => { }, reliefAt: () => relief, waterAt: () => water, iceAt: () => 0, mudAt: () => 0, snowAt: () => 0, bloodAt: () => 0,
-        });
+        surface.install(createSurface({ scorch: () => soot++, reliefAt: () => relief, waterAt: () => water }));
         const shot = SHOTS['at the ground']();
         if (deck) {
             const bridge = { isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => true, tileElevation: deck, rules: {}, art: { height: 0 } };

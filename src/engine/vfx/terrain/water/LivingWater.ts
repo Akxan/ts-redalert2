@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import { setCue } from "@/engine/gfx/rehearsal/cues";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { Blast } from "../../core/VfxSignals";
 import type { VfxContext, VfxWorld } from "../../core/VfxContext";
@@ -93,6 +94,7 @@ export class LivingWater {
             this.layer = new WaterLayer(ctx, coast, field);
             this.sources = new RippleSources(ctx, this.layer.ripples, world.scan, new UnitProfiles(world.voxels), (x, z) => shoreAt(field, x, z) > 0);
             this.ground.add(this.layer.root);
+            setCue(this.layer.root, (renderer) => this.run(() => this.detail >= RIPPLE_DETAIL && this.layer?.ripples.rehearse(renderer, ctx.view)));
             const { uShore, uField } = this.layer.uniforms;
             ctx.water.shore = { texture: uShore.value, area: uField.value, distanceAt: (x, z) => shoreAt(field, x, z) };
             ctx.water.current = new RiverFlow(field);

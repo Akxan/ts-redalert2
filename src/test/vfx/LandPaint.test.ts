@@ -41,7 +41,7 @@ describe('facts about the land', () => {
         const data = createLandMap(ground, parts);
         return (rx: number, ry: number) => {
             const at = (rx + ry * SIZE) * 4;
-            return { kind: data[at], water: (data[at + 1] / 255) * LAND_REACH, rock: (data[at + 2] / 255) * LAND_REACH, lush: data[at + 3] / 255 };
+            return { number: data[at] + data[at + 2] * 256, water: (data[at + 1] / 255) * LAND_REACH, lush: data[at + 3] / 255 };
         };
     };
 
@@ -52,7 +52,6 @@ describe('facts about the land', () => {
         expect(at(2, 8).lush).toBeGreaterThan(at(1, 8).lush);
         expect(at(6, 8).lush).toBeGreaterThan(at(2, 8).lush);
         expect(at(12, 8).lush).toBeCloseTo(at(6, 8).lush, 2);
-        expect([at(0, 8).kind, at(1, 8).kind]).toEqual([Surface.Hard, Surface.Grass]);
     });
 
     test('a tile that is only half grass is half a border', () => {
@@ -62,13 +61,19 @@ describe('facts about the land', () => {
         expect(at(1, 8).lush).toBeGreaterThan(next(1, 8).lush);
     });
 
-    test('distances to water and rock count tiles, further than they reach they stay the same', () => {
-        const at = facts((rx, ry) => (rx === 0 ? 'w' : rx === 15 && ry === 0 ? 'c' : 'g'));
+    test('a tile keeps the number of its parts, also a large one', () => {
+        const { ground, parts } = createLand(() => 'g');
+        parts.masks = new Uint8Array(400 * PART_CELLS * PART_CELLS).fill(Surface.Grass);
+        parts.numbers.set([300 & 255, 300 >> 8], 5 * 2);
+        const data = createLandMap(ground, parts);
+        expect([4, 5].map((index) => data[index * 4] + data[index * 4 + 2] * 256)).toEqual([0, 300]);
+    });
+
+    test('distances to water count tiles, further than they reach they stay the same', () => {
+        const at = facts((rx) => (rx === 0 ? 'w' : 'g'));
         expect(at(0, 5).water).toBe(0);
         expect(at(3, 5).water).toBeCloseTo(3, 1);
         expect(at(12, 5).water).toBeCloseTo(LAND_REACH, 5);
-        expect(at(12, 3).rock).toBeCloseTo(3 * Math.SQRT2, 1);
-        expect(at(2, 14).rock).toBeCloseTo(LAND_REACH, 5);
         // Water makes the meadow next to it greener.
         expect(at(1, 8).lush).toBeGreaterThan(facts((rx) => (rx === 0 ? 'r' : 'g'))(1, 8).lush);
     });

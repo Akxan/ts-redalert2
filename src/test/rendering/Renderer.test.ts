@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { GraphicsHealth } from '../../engine/gfx/recovery/GraphicsHealth';
 import { Renderer, type ScenePipeline, type ScenePostPass, type ViewportArea } from '../../engine/gfx/Renderer';
+import { getVisualQuality } from '../../performance/quality/QualityManager';
+import { EffectsQuality } from '../../performance/quality/VisualQuality';
+import { BoxedVar } from '../../util/BoxedVar';
 
 function setup(outputScale?: number) {
     const calls: string[] = [], compiled: string[] = [];
@@ -21,7 +25,7 @@ function setup(outputScale?: number) {
         resetState: () => calls.push('reset'),
         getContext: () => ({ isContextLost: () => false }),
     };
-    const renderer = new Renderer(1000, 700, outputScale);
+    const renderer = new Renderer(1000, 700, outputScale, new GraphicsHealth(() => ({ isGranted: true, reason: '' })));
     (renderer as any).renderer = gl;
     const addScene = (scene: string, viewport: ViewportArea) => {
         const entry = {
@@ -194,20 +198,28 @@ test('keeps every shader that can come back, but not without limit', () => {
 
 test('draws again after the context came back and tells it, because the canvases of the interface are empty then', () => {
     const { calls, gl, renderer } = setup();
-    const canvas = {} as HTMLCanvasElement;
+    const canvas = Object.assign(new EventTarget(), { style: {} }) as unknown as HTMLCanvasElement;
     Object.assign(gl, { domElement: canvas, dispose: () => calls.push('dispose') });
     renderer.createGlRenderer = (kept) => {
-        assert.equal(kept, canvas);
+        assert.ok(!kept || kept === canvas);
         return gl as any;
     };
-    renderer.onContextRestored.subscribe(() => {
+    renderer.init({ appendChild() { } } as unknown as HTMLElement);
+    // The interface listens to the canvas, after the renderer.
+    renderer.getCanvas().addEventListener('webglcontextrestored', () => {
         calls.push('restored');
         renderer.render();
     });
-    (renderer as any).handleContextLost({ preventDefault() { } });
+    calls.length = 0;
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
     renderer.render();
     assert.deepEqual(calls, []);
-    (renderer as any).handleContextRestored();
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    // A choice by hand ends the careful mode, which other tests must not inherit.
+    const setting = new BoxedVar<EffectsQuality>(EffectsQuality.Auto);
+    getVisualQuality().bind(setting);
+    setting.value = EffectsQuality.High;
+    setting.value = EffectsQuality.Auto;
     assert.deepEqual(calls.slice(0, 3), ['dispose', 'restored', 'clear']);
     assert.ok(calls.includes('draw ui'));
 });

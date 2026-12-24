@@ -9,7 +9,7 @@ import { fromDirection, turnVector } from "../solid/rotation";
 import type { Part } from "../solid/Solid";
 import { VOXEL } from "../units";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
-import { getRazing, type Blow, type Cause } from "./blow";
+import { getRazing, getSinge, type Blow, type Cause } from "./blow";
 import { slowDown, sweepOff, throwOut, type Flight } from "./blastThrow";
 import { getDustRow, getFabricTypes, getMaterial, type SmallFabric } from "./fabric";
 export interface SmallDeath extends Footprint {
@@ -69,10 +69,11 @@ export class SmallBreak {
             return;
         }
         const isInPieces = this.breakUp(death, dirX, dirZ), zero = getRazing(death);
-        const pictures = look && !zero ? art.getBuilding(look, true) : undefined;
+        const isBurnt = getSinge(death) > 0;
+        const pictures = look && !isBurnt ? art.getBuilding(look, true) : undefined;
         const row = look && art.getRow(look, death.color);
         const height = Math.min(260, Math.max(30, death.levels * 60));
-        const types = fabric === "sand" ? [] : getFabricTypes(debris, fabric, !!zero);
+        const types = fabric === "sand" ? [] : getFabricTypes(debris, fabric, isBurnt);
         for (let n = ctx.amount(isInPieces ? 4 : 8); n > 0; n--) {
             const ofImage = pictures?.fragments && row !== undefined && (n > 3 || !types.length);
             const type = ofImage ? pictures.fragments : types.length ? random.pick(types) : undefined;
@@ -136,7 +137,7 @@ export class SmallBreak {
                     vx: dirX * speed * kick + random.spread(aside), vy: up * kick, vz: dirZ * speed * kick + random.spread(aside),
                     wx: dirZ * turn * kick + random.spread(sway), wy: random.spread(sway), wz: -dirX * turn * kick + random.spread(sway),
                 },
-                friction: 0.7, bounce: isWood ? 0.3 : 0.15, heat, soot: zero ? BLACK : Math.min(1, heat * 0.3 + (figure?.soot ?? 0)), rust: figure?.rust, mud: figure?.mud, cover: figure,
+                friction: 0.7, bounce: isWood ? 0.3 : 0.15, heat, soot: zero ? BLACK : Math.max(getSinge(death), Math.min(1, heat * 0.3 + (figure?.soot ?? 0))), rust: figure?.rust, mud: figure?.mud, cover: figure,
                 burn: isWood && heat ? random.range(1.5, 4) : 0, keep: figure ? random.range(40, 75) : random.range(10, 17),
             });
         }

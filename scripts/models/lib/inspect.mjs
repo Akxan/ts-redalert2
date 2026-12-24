@@ -197,7 +197,7 @@ function measure({ mesh, tree, name, kind, state, parts, stands, foundation }, o
     }
     const thin = new Set();
     for (const list of listOf(bodiesOf(mesh), part.length).values()) { const [x, y, z] = sizeOf(boxOfList(mesh, list)); if (z > 6 && x < 1.6 && y < 1.6) list.forEach((t) => thin.add(t)); }
-    const hull = boxOfList(mesh, Array.from(part, (_, t) => t).filter((t) => !thin.has(t) && !/^(barrel|tube|rotor|prop|crane|boom|arm|load|gear|flame)/i.test(parts[part[t]].name)));
+    const hull = boxOfList(mesh, Array.from(part, (_, t) => t).filter((t) => !thin.has(t) && !/^(barrel|tube|rotor|prop|crane|boom|arm|load|gear|flame|spark)/i.test(parts[part[t]].name)));
     const gun = Math.max(0, all[3] - hull[3]);
     out.size = `${sizeOf(hull).map((v) => (v / METRE).toFixed(2)).join(' x ')} m${gun > 1 ? `, gun +${(gun / METRE).toFixed(2)}` : ''}`;
     const wanted = SIZES[name];
@@ -248,10 +248,16 @@ function checkLeaves({ mesh, kind, parts, anims, state }, out) {
 
 // ---------------------------------------------------------------- turret and gun
 const under = (parts, name) => { const set = new Set(); parts.forEach((p, i) => { if (name.test(p.name) || set.has(p.parent)) set.add(i); }); return set; };
-function checkSweep({ coarse, kind, parts, state }, out) {
-    const ring = parts.findIndex((p) => p.name === 'turret'), trunnion = parts.findIndex((p) => p.name === 'barrel');
-    if (ring < 0 || state !== 'normal' || kind === 'aircraft') return;
-    const turret = under(parts, /^turret$/), guns = under(parts, /^barrel\d*$/), fixed = pick(coarse, (p) => !turret.has(p) && !/^(hatch|garrison|door|aerial)/i.test(parts[p].name)), turning = pick(coarse, (p) => turret.has(p) && !/^hatch/i.test(parts[p].name)), tree = new Bvh(fixed.pos);
+function checkSweep(all, out) {
+    if (all.state !== 'normal' || all.kind === 'aircraft') return;
+    // Turrets that take turns are never there together
+    const turns = all.anims.filter((a) => a.kind === 'frames').map((a) => a.parts.map((p) => all.parts[p].name)).find((names) => names.includes('turret')) ?? ['turret'];
+    for (const name of turns) sweep(all, name, name.replace('turret', 'barrel'), new RegExp(`^(${turns.filter((other) => other !== name).join('|') || '-'})$`), out);
+}
+function sweep({ coarse, parts }, name, gun, absent, out) {
+    const ring = parts.findIndex((p) => p.name === name), trunnion = parts.findIndex((p) => p.name === gun), away = under(parts, absent);
+    if (ring < 0) return;
+    const turret = under(parts, new RegExp(`^${name}$`)), guns = under(parts, /^barrel\d*$/), fixed = pick(coarse, (p) => !turret.has(p) && !away.has(p) && !/^(hatch|garrison|door|aerial)/i.test(parts[p].name)), turning = pick(coarse, (p) => turret.has(p) && !/^hatch/i.test(parts[p].name)), tree = new Bvh(fixed.pos);
     if (!fixed.part.length || !turning.part.length) return;
     const [cx, cy] = parts[ring].at, spin = (a) => mulMat(mulMat(moveMat(cx, cy, 0), rotZ(a)), moveMat(-cx, -cy, 0)), met = new Map();
     const meet = (matrix, use) => {
@@ -276,7 +282,7 @@ function checkSweep({ coarse, kind, parts, state }, out) {
             });
         }
     }
-    for (const { what, e, angles, x, line, part } of [...met.values()].slice(0, 6)) out.faults.push(`turning, the ${what}${what === 'gun' && e ? ` (${e} degrees)` : ''} runs into part ${part} at ${spot(x)}${from(line)}, at ${[...angles].slice(0, 6).join(', ')}${angles.size > 6 ? ' ...' : ''} degrees`);
+    for (const { what, e, angles, x, line, part } of [...met.values()].slice(0, 6)) out.faults.push(`turning, the ${what} of ${name}${what === 'gun' && e ? ` (${e} degrees)` : ''} runs into part ${part} at ${spot(x)}${from(line)}, at ${[...angles].slice(0, 6).join(', ')}${angles.size > 6 ? ' ...' : ''} degrees`);
 }
 
 // ---------------------------------------------------------------- places
@@ -294,7 +300,8 @@ function checkPlaces({ mesh, tree, kind, state, parts, points }, out) {
     });
     // The bore: the ring of corners at the very end of the gun.
     if (kind !== 'person' && kind !== 'animal') (points.muzzle ?? []).forEach(({ at, part }, i) => {
-        const corners = Array.from(mesh.part, (p, t) => (p === part ? cornersOf(mesh.pos, t) : [])).flat().filter((p) => Math.abs(p[0] - at[0]) < 6 && Math.hypot(p[1] - at[1], p[2] - at[2]) < 2.4);
+        // Of two barrels side by side each has the corners that lie nearer to its own muzzle.
+        const off0 = (p, { at: [, b, c] }) => Math.hypot(p[1] - b, p[2] - c), twins = points.muzzle.filter((q) => q.part === part), corners = Array.from(mesh.part, (p, t) => (p === part || parts[p].parent === part ? cornersOf(mesh.pos, t) : [])).flat().filter((p) => Math.abs(p[0] - at[0]) < 6 && off0(p, { at }) < 2.4 && twins.every((q) => off0(p, { at }) <= off0(p, q)));
         if (!corners.length) { out.faults.push(`point muzzle ${i} at ${spot(at)} is not at the end of a gun in part ${parts[part].name}`); return; }
         const end = Math.max(...corners.map((p) => p[0])), ring = [...new Map(corners.filter((p) => p[0] > end - 0.15).map((p) => [spot(p), p])).values()], box = boxOf(ring), [, y, z] = middleOf(box), off = Math.hypot(y - at[1], z - at[2]);
         if (off > 0.4) out.faults.push(`point muzzle ${i} is ${say(off)} units off the axis of the bore, which ends at ${spot([end, y, z])}`);
@@ -444,6 +451,7 @@ export function inspect(shape) {
     const { kind, parts, anims, levels } = shape, out = { faults: [], hints: [], size: '' };
     // Of parts that show one after the other only the first is there.
     const late = new Set(anims.filter((a) => a.kind === 'frames' || a.kind === 'tread').flatMap((a) => a.parts.slice(1)));
+    parts.forEach((p, i) => { if (late.has(p.parent)) late.add(i); });
     const shown = Object.fromEntries(Object.entries(levels).map(([level, mesh]) => [level, pick(mesh, (p) => !late.has(p))])), mesh = shown.fine ?? shown.detail;
     const tree = new Bvh(mesh.pos), full = shape.whole && pick(shape.whole, (p) => !late.has(p));
     const all = { ...shape, levels: shown, mesh, coarse: shown.detail, tree, whole: full ? { mesh: full, tree: new Bvh(full.pos) } : { mesh, tree }, stands: !['projectile', 'ship'].includes(kind) };

@@ -46,15 +46,16 @@ export class Surroundings {
     private readonly soot: Float32Array;
     private readonly earth: Float32Array;
     private lastSnow?: number;
-    private isOver = false;
+    /** The effects stay when the player changes to another view. */
+    private readonly stops: (() => void)[];
     constructor(private readonly place: Place) {
         const { ground: { width, height }, signals } = place;
         this.width = width;
         this.height = height;
         this.soot = new Float32Array(width * height);
         this.earth = new Float32Array(width * height);
-        signals.blast.on(({ x, z, power, kind }) => {
-            if (kind === 'toxic' || this.isOver) {
+        const stopBlasts = signals.blast.on(({ x, z, power, kind }) => {
+            if (kind === 'toxic') {
                 return;
             }
             const strength = Math.min(1, power);
@@ -63,11 +64,7 @@ export class Surroundings {
                 this.settle(this.earth, x, z, 90 + 110 * power, EARTH * strength);
             }
         });
-        signals.fire.on(({ x, z, size }) => {
-            if (!this.isOver) {
-                this.settle(this.soot, x, z, 120 + 100 * size, FIRE_SOOT);
-            }
-        });
+        this.stops = [stopBlasts, signals.fire.on(({ x, z, size }) => this.settle(this.soot, x, z, 120 + 100 * size, FIRE_SOOT))];
     }
     update(dt: number, { rain, snowfall, wetness, snow }: Climate): void {
         const melted = Math.max(0, (this.lastSnow ?? snow) - snow);
@@ -81,7 +78,7 @@ export class Surroundings {
         this.splashing += (Math.min(1, Math.max(rain * 1.3, thaw * 0.6)) - this.splashing) * (1 - Math.exp(-dt / SPLASH_SECONDS));
     }
     dispose(): void {
-        this.isOver = true;
+        this.stops.forEach((stop) => stop());
     }
     sootOn(spot: Spot): number {
         return this.gather(this.soot, spot);

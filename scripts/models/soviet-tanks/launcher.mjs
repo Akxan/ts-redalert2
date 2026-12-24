@@ -7,6 +7,7 @@ import { G, M, S, facing, lod, onto, small, tiny } from '../lib/gear.mjs';
 import { TAU, add, norm, scale, sub } from '../lib/math.mjs';
 import { circle } from '../lib/Model.mjs';
 import { noise3 } from '../lib/noise.mjs';
+import { jack } from '../lib/works.mjs';
 import { bent, breach, scar, tongue } from '../lib/wreck.mjs';
 
 const RIGHT = TAU / 4, RING = { open: true, bottom: null };
@@ -117,25 +118,6 @@ function frame(m) {
     G.towHook(m, -30.4, 0, 8.4, { side: '-x' });
     m.point('tow', -30.8, 0, 8.4);
 }
-// Jack: cylinder in a bracket on the edge of the deck, a plate as foot that hangs over the ground. It goes down before the launch.
-function jack(m, name, x, y) {
-    const home = m.now, s = Math.sign(y);
-    lod(m, () => m.cyl(x, y, 6.6, 14.4, 1.15, 1.15, S.armour, { n: 5 }), ...[7, 11].map((n) => () => m.lathe(x, y, [[1.2, 6.6], [1.2, 14.2], [0.9, 14.5]], S.armour, { n, bottom: S.gloom })));
-    small(m, () => {
-        m.box(x - 1.35, y - s * 6.2, 8.4, x + 1.35, y, 10.4, S.fitting);
-        m.fine(() => m.lathe(x, y, [[1.2, 7.5], [1.5, 7.56], [1.5, 8.1], [1.2, 8.16]], S.fitting, { n: 11, ...RING }));
-        m.round(0.8, (n) => m.lathe(x, y, [[0.86, 14.45], [0.7, 14.95]], S.redPaint, { n, bottom: null }));
-        G.hose(m, [[x - 1.1, y, 13.4], [x - 2, y - s * 0.6, 13.7], [x - 2.4, y - s * 1.8, 12.8], [x - 2.4, y - s * 2.4, DECK]], 0.14);
-    });
-    m.part(name, { parent: m.parts[home].name, pivot: [x, y, 6], open: { way: [0, 0, -5.1] } });
-    m.detail(() => {
-        // So long that it still ends in the cylinder when the foot stands on the ground
-        m.round(0.7, (n) => m.lathe(x, y, [[0.72, 5.9], [0.72, 12.2]], S.bright, { n, ...RING }));
-        m.level(() => m.lathe(x, y, [[2, 5.2], [2, 5.5], [0.7, 6.1]], S.fitting, { n: 8, open: true }), () => m.lathe(x, y, [[1.8, 5.15], [2.05, 5.3], [2.05, 5.55], [1, 5.85], [0.72, 6.4]], S.fitting, { n: 11, open: true }));
-    });
-    m.now = home;
-}
-
 // ---------------------------------------------------------------- cab
 const FRONT = [28.75, 0, 14.9], TILT = [0.83, 0, 0.56], FLOOR = 7.3, TOP = 18.52, REACH = { low: -1.5, high: 1 };
 // Below this line the rear of the cab leaves room for the first wheels; the door before them hangs on the front pillar.

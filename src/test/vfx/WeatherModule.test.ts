@@ -16,7 +16,7 @@ import { GameEventBus } from '@/game/GameEventBus';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality, PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
-import { createBuilding, createLighting, createMap, createScene } from './fixture';
+import { createBuilding, createLighting, createMap, createScene, createSurface, createWeather } from './fixture';
 
 const SIZE = 64;
 const TILE = 256;
@@ -130,9 +130,7 @@ describe('WeatherModule', () => {
         system.dispose();
         expect(currentWeather.value).toBeUndefined();
         expect(ctx.wind).toEqual({ x: 0, z: 0 });
-        expect(ctx.weather).toEqual({
-            kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, gale: 0, whirl: undefined,
-        });
+        expect(ctx.weather).toEqual(createWeather());
         settings.weather.value = WeatherMode.Snow;
         expect(currentWeather.value).toBeUndefined();
     });
@@ -164,7 +162,7 @@ describe('WeatherModule', () => {
     });
 
     test('stays within the limits of the device, whatever the sky does', () => {
-        const place = setUp({ mode: WeatherMode.Clear });
+        const place = setUp();
         const module = addWeather(place);
         const { Minimal, Low, High, Ultra } = EffectsQuality;
         for (const [tier, maxQuads, maxLayers] of [[Minimal, 3800, 9], [Low, 10500, 15], [High, 33000, 17], [Ultra, 44000, 18]] as const) {
@@ -455,10 +453,7 @@ describe('Lightning', () => {
         const burnt: number[] = [];
         const fires: number[] = [];
         ctx.signals.fire.on(({ x }) => fires.push(x));
-        ctx.terrain.install({
-            dig: () => { }, spill: () => { }, press: () => { }, wipeBlood: () => { }, scorch: (x) => burnt.push(x),
-            reliefAt: () => 0, waterAt: (x) => (x > 40 * TILE ? 9 : 0), iceAt: () => 0, mudAt: () => 0, snowAt: () => 0, bloodAt: () => 0,
-        });
+        ctx.terrain.install(createSurface({ scorch: (x) => burnt.push(x), waterAt: (x) => (x > 40 * TILE ? 9 : 0) }));
         for (const rx of [30, 5, 45]) {
             lightning.strike(rx * TILE, 32 * TILE, 1);
             lightning.update(0.016, 0.2, 0);

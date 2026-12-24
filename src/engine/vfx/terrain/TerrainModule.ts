@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { snowCover } from "@/engine/gfx/material/snowCover";
+import { setSpare } from "@/engine/gfx/rehearsal/cues";
 import { EventType } from "@/game/event/EventType";
 import { Surface, type GroundObject, type OccupationChange } from "../core/GroundModel";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
@@ -147,6 +148,7 @@ export class TerrainModule implements VfxModule {
     /** Leaves the drawing to the 3D view. The picture and the water go on working out what it needs. */
     set isDrawnIn3D(isDrawnIn3D: boolean) {
         this.picture.isDrawnIn3D = this.water.isDrawnIn3D = this.isHidden = isDrawnIn3D;
+        [this.ground, this.canvas.cover].forEach((object) => setSpare(object, isDrawnIn3D));
         this.updateDepth();
     }
     /** At the lowest levels the classic picture only shades its craters, but the 3D view digs them at every level. */

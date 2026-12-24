@@ -9,7 +9,7 @@ import type { ShipDeath } from "../ShipWreck";
 import { chooseFate } from "./chooseFate";
 import { DeckLoad } from "./DeckLoad";
 import { createSample } from "./HullMaterial";
-import { getYaw, readFigure, readHull, type DrawnShip, type HullShape } from "./HullShape";
+import { getYaw, readFigure, readHull, type DrawnShip, type HullPart, type HullShape } from "./HullShape";
 import { createKeel } from "./keel";
 import { ShipFx } from "./ShipFx";
 import { SinkingShip, type Dockyard } from "./SinkingShip";
@@ -43,9 +43,19 @@ export class ShipDeaths {
     prepare(drawn: DrawnShip | undefined): void {
         const shape = drawn && readHull(drawn);
         if (shape) {
-            this.samples = createSample(shape.parts[0]);
-            this.yard.tools.ctx.root.add(...this.samples);
+            this.showSample(shape.parts[0]);
         }
+    }
+    /** The same before there is any ship: the shader does not ask what it looks like. */
+    rehearse(): void {
+        if (!this.isReady) {
+            const { palette: { texture } } = this.yard.tools.ctx;
+            this.showSample({ geometry: new THREE.BufferGeometry(), place: new THREE.Matrix4(), palette: texture, paletteCount: 1, paletteOffset: 0, extraLight: new THREE.Vector3(), isOnDeck: false });
+        }
+    }
+    private showSample(part: HullPart): void {
+        this.samples = createSample(part);
+        this.yard.tools.ctx.root.add(...this.samples);
     }
     /** Returns false when it has to end in the usual way. */
     begin(death: ShipDeath): boolean {

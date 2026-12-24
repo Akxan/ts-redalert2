@@ -592,6 +592,10 @@ export class SpriteBatch {
         this.fading?.dispose();
         this.shadows?.dispose();
     }
+    /** There will be shadows, so the graphics card can get ready for them before the first one is thrown. */
+    expectShadows(): void {
+        this.getShadows();
+    }
     /** Drawn after everything that covers something, so they take a mesh of their own. It hangs on that of this batch. */
     private getShadows(): SpriteBatch {
         if (!this.shadows) {

@@ -1,9 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { landAir, LandAir, MOST_RUSHES } from '@/engine/vfx/terrain/paint/LandAir';
+import { getDiscSpeed } from '@/engine/vfx/air/rotor';
+import { landAir, MOST_RUSHES } from '@/engine/vfx/terrain/paint/LandAir';
 import { findChassis } from '@/engine/view3d/ground/chassis';
 import { PRESS_REACH, PRESS_ZERO, PressField } from '@/engine/view3d/ground/PressField';
 import type { AnimDef, ModelDef, PartDef } from '@/engine/view3d/model/ModelPack';
+import { createAir } from '../vfx/airFixture';
 
 const SIZE = 1024, TEXEL = PRESS_REACH / SIZE;
 
@@ -129,55 +131,71 @@ describe('pressed grass', () => {
 });
 
 describe('air that rushes over the ground', () => {
-    const rushes = (air: LandAir) => air.uniforms.uRushes.value.slice(0, air.uniforms.uRushCount.value);
+    const BLADES = { y: 200, floor: 0, radius: 185, power: 1, speed: getDiscSpeed(8.5, 8.2) };
+    /** The one that all shaders of the ground look at, with an air of its own to tell it something. */
+    const start = () => {
+        const { air, run } = createAir();
+        landAir.isUsed = true;
+        return {
+            air,
+            /** @returns What the shaders get to know after so many seconds. @param tell Runs before every frame */
+            look: (seconds: number, tell?: () => void) => {
+                run(seconds, tell);
+                landAir.update(seconds, 0, 0);
+                const { uRushes, uRushCount } = landAir.uniforms;
+                return uRushes.value.slice(0, uRushCount.value).map(({ x, y, z, w }) => ({ x, z: y, reach: z, strength: w }));
+            },
+        };
+    };
+    afterEach(() => {
+        landAir.isUsed = false;
+        landAir.clear();
+    });
 
     test('the wash of a rotor builds up and dies down', () => {
-        const air = new LandAir(), rotor = {}, strengths: number[] = [];
-        air.isUsed = true;
-        for (let i = 0; i < 240; i++) {
-            if (i < 60) {
-                air.wash(rotor, 100, 200, 400, 1);
+        const { air, look } = start(), rotor = {}, strengths: number[] = [];
+        for (let i = 0; i < 300; i++) {
+            const [wash] = look(1 / 30, i < 120 ? () => air.wash(rotor, { ...BLADES, x: 100, z: 200 }) : undefined);
+            strengths.push(wash?.strength ?? 0);
+            if (i === 119) {
+                expect([wash.x, wash.z]).toEqual([100, 200]);
+                expect(wash.reach).toBeGreaterThan(BLADES.radius);
             }
-            air.update(1 / 30, 0, 0);
-            strengths.push(rushes(air)[0]?.w ?? 0);
         }
-        expect(strengths[0]).toBeLessThan(0.2);
-        expect(strengths[59]).toBeGreaterThan(0.9);
-        expect(strengths[75]).toBeLessThan(strengths[59]);
-        expect(strengths[75]).toBeGreaterThan(0.3);
-        expect(strengths[239]).toBe(0);
+        const full = strengths[119];
+        // Next to a storm, for a helicopter of 8.5 t right above the ground.
+        expect(full).toBeWithin(0.8, 1.001);
+        expect(strengths[0]).toBeLessThan(full * 0.2);
+        expect(strengths[59]).toBeGreaterThan(full * 0.9);
+        expect(strengths[135]).toBeWithin(full * 0.3, full);
+        expect(strengths[299]).toBe(0);
     });
     test('a blast runs outwards, gets weaker and is gone', () => {
-        const air = new LandAir(), radii: number[] = [];
-        air.isUsed = true;
-        air.blast(0, 0, 80);
+        const { air, look } = start(), radii: number[] = [], strengths: number[] = [];
+        air.blast(0, 0, 0, 80);
         for (let i = 0; i < 60; i++) {
-            air.update(1 / 60, 0, 0);
-            const [ring] = rushes(air);
+            const [ring] = look(1 / 60);
             if (ring) {
-                expect(ring.w).toBeLessThan(0);
-                radii.push(ring.z);
+                expect(ring.strength).toBeLessThan(0);
+                radii.push(ring.reach);
+                strengths.push(-ring.strength);
             }
         }
         expect(radii.length).toBeGreaterThan(8);
         expect(radii.length).toBeLessThan(40);
         radii.forEach((radius, i) => expect(radius).toBeGreaterThan(radii[i - 1] ?? 0));
+        expect(strengths).toEqual([...strengths].sort((a, b) => b - a));
     });
     test('of too many the strong and close ones count, and nobody listens in the classic view', () => {
-        const air = new LandAir();
-        air.wash({}, 0, 0, 100, 1);
-        air.blast(0, 0, 50);
-        air.update(1, 0, 0);
-        expect(rushes(air)).toHaveLength(0);
-        air.isUsed = true;
-        for (let i = 0; i < 20; i++) {
-            air.wash({ i }, i * 2000, 0, 100, 1);
-        }
-        air.update(0.1, 0, 0);
-        expect(rushes(air).map(({ x }) => x).sort((a, b) => a - b)).toEqual(Array.from({ length: MOST_RUSHES }, (_, i) => i * 2000));
-        air.clear();
-        air.update(0.1, 0, 0);
-        expect(rushes(air)).toHaveLength(0);
-        expect(landAir.isUsed).toBe(false);
+        const { air, look } = start(), rotors = Array.from({ length: 20 }, (_, i) => ({ ...BLADES, x: i * 2000, z: 0 }));
+        landAir.isUsed = false;
+        const [near] = rotors;
+        expect(look(1, () => air.wash(near, near))).toHaveLength(0);
+        landAir.isUsed = true;
+        const heard = look(0.1, () => rotors.forEach((rotor) => air.wash(rotor, rotor)));
+        expect(heard.map(({ x }) => x).sort((a, b) => a - b)).toEqual(Array.from({ length: MOST_RUSHES }, (_, i) => i * 2000));
+        landAir.clear();
+        landAir.update(0.1, 0, 0);
+        expect(landAir.uniforms.uRushCount.value).toBe(0);
     });
 });

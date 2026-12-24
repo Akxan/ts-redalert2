@@ -194,7 +194,7 @@ function turret(m) {
         for (const t of gone(2) ? [2.5] : [0.95, 2.5]) { const { p, n } = onCasting(DOME, t, 17.75); G.eye(m, ...p, n, 0.42); }
     });
     // Openings beside the gun: the machine gun on the right, the telescope on the left
-    for (const [t, z, r] of [[0.265, 15, 0.42], [-0.265, 16, 0.5]]) { const { p, n } = onCasting(DOME, t, z); small(m, () => upon(m, p, norm([n[0], n[1] * 0.6, 0.12]), () => { m.level(() => m.lathe(0, 0, [[r + 0.45, -0.6], [r + 0.35, 0.4]], S.castArmour, { n: 7, ...RING, top: t > 0 ? S.gloom : S.optic }), () => m.lathe(0, 0, [[r + 0.45, -0.7], [r + 0.38, 0.35], [r + 0.2, 0.45], [r, 0.45], [r * 0.9, -0.4]], S.castArmour, { n: 11, ...RING, bands: [S.castArmour, S.castArmour, S.castArmour, S.gloom], top: t > 0 ? S.gloom : S.optic })); if (t > 0) m.rod([0, 0, -0.4], [0, 0, 0.95], 0.17, S.iron, { n: 6, top: S.gloom }); })); }
+    for (const [t, z, r] of [[0.265, 15, 0.42], [-0.265, 16, 0.5]]) { const { p, n } = onCasting(DOME, t, z); small(m, () => upon(m, p, norm([n[0], n[1] * 0.6, 0.12]), () => { m.level(() => m.lathe(0, 0, [[r + 0.45, -0.6], [r + 0.35, 0.4]], S.castArmour, { n: 7, bottom: null, top: t > 0 ? S.gloom : S.optic }), () => m.lathe(0, 0, [[r + 0.45, -0.7], [r + 0.38, 0.35], [r + 0.2, 0.45], [r, 0.45], [r * 0.9, -0.4]], S.castArmour, { n: 11, bottom: null, bands: [S.castArmour, S.castArmour, S.castArmour, S.gloom], top: t > 0 ? S.gloom : S.optic })); if (t > 0) m.rod([0, 0, -0.4], [0, 0, 0.95], 0.17, S.iron, { n: 6, top: S.gloom }); })); }
 
     // Commander left, loader right with the heavy machine gun on a ring
     G.hatch(m, -1.2, -3.3, ROOF, 2.15, { name: 'hatch0', blocks: 5, ajar: isWreck(m) ? 1.5 : 0 });

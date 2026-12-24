@@ -56,8 +56,11 @@ export class LimbPieces {
         }
         const own = models.get(name.toUpperCase());
         const model = own && isBurnt && random.chance(BURNT_SHARE) ? models.get(BURNT) ?? own : own;
-        const pieces = model && cutPerson(model), [least, most] = model === own ? SOOT.own : SOOT.burnt;
-        return pieces?.def.states?.[part] && LoosePiece.create(models, {
+        if (!model) {
+            return undefined;
+        }
+        const pieces = cutPerson(model), [least, most] = model === own ? SOOT.own : SOOT.burnt;
+        return pieces.def.states?.[part] && LoosePiece.create(models, {
             model: pieces, state: part, size: findPersonScale(model), rust: 0, soot: isBurnt ? random.range(least, most) : 0, isExact: true,
             mud: worn?.mud, cover: worn && worn.snow >= 0 ? worn : undefined,
         }, random, owner) || undefined;

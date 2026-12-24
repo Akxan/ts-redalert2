@@ -18,7 +18,7 @@ export const THEATERS = {
 };
 /** Tile sets that take the pictures, by number. The app puts no edges of its own on any of them. */
 const SETS = {
-    temperate: { ramp: 9, cliff: 10, shore: 12, wcliff: 15, road: 20, water: 21, ground: 35, pave: 38 },
+    temperate: { ramp: 9, cliff: 10, shore: 12, wcliff: 15, road: 20, water: 21, ground: 35, pave: 38, sand: 74, dirt: 16 },
     urban: { ramp: 9, cliff: 10, shore: 12, wcliff: 15, road: 20, water: 21, ground: 35, pave: 38 },
     snow: { ramp: 9, cliff: 10, shore: 12, wcliff: 15, road: 20, water: 21, ground: 40, pave: 69 },
 };
@@ -80,10 +80,12 @@ export class TileStore {
     }
     /** Tile number and part for a cell. */
     place(world, rx, ry) {
-        const t = this.painter.paint(world, rx, ry), hash = (t.hash ??= mark(t));
+        const t = this.painter.paint(world, rx, ry), plain = (t.hash ??= mark(t));
+        // The set of the plain ground is called grass, and the app goes by the name: a map that is all sand would turn into a meadow.
+        const own = world.base === 'sand' && this.seen.get(plain)?.tile === 0 ? world.mat(rx, ry) : '', isBare = (own === 'sand' || own === 'dirt') && [1, 2, 3].every((i) => world.mat(rx + (i & 1), ry + (i >> 1)) === own), hash = isBare ? plain + own : plain;
         let e = this.seen.get(hash);
         if (!e) {
-            const kind = SETS[this.theater][t.kind] === undefined ? 'ground' : t.kind, list = (this.fresh[kind] ??= []), file = this.next[kind] + Math.floor(list.length / LARGEST), set = this.sets[SETS[this.theater][kind]];
+            const kind = isBare ? own : SETS[this.theater][t.kind] === undefined ? 'ground' : t.kind, list = (this.fresh[kind] ??= []), file = this.next[kind] + Math.floor(list.length / LARGEST), set = this.sets[SETS[this.theater][kind]];
             if (file > set.count) throw new Error(`${this.theater}: too many pictures of kind ${kind}, the set ${set.file} has room for ${set.count} files`);
             e = { tile: set.first + file - 1, sub: list.length % LARGEST };
             list.push(t);

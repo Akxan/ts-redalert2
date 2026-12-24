@@ -1,9 +1,11 @@
 import { airField } from "../air/AirField";
 import * as THREE from "three";
+import { setPreparation } from "@/engine/gfx/rehearsal/cues";
 import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, getQualityProfile, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { EventType } from "@/game/event/EventType";
 import type { TerrainBreachEvent } from "@/game/event/TerrainBreachEvent";
+import { getFlightRecorder } from "@/engine/gfx/recovery/FlightRecorder";
 import { ShroudType } from "@/game/map/MapShroud";
 import { BodyPool } from "./BodyPool";
 import { DecalPool } from "./DecalPool";
@@ -32,8 +34,6 @@ const MAX_STEP = 0.05;
 const GLOW_CAPACITY = 1500;
 /** Times as many lights in the 3D view, where each of them is a small lamp and not a picture that covers half the screen. */
 const SOLID_LAMPS = 3;
-/** Blood in the water of a crater from which on it splashes red. */
-const BLOODY = 0.5;
 interface Slot {
     module: VfxModule;
     failed: boolean;
@@ -78,10 +78,12 @@ export class VfxSystem {
         const { bank, palette } = this;
         this.root.name = "vfx";
         this.root.matrixAutoUpdate = false;
+        setPreparation(this.root, () => this.slots.forEach((slot) => this.run(slot, () => slot.module.rehearse?.())));
         // Sized for a good device, so that the level can go up during a match.
         const room = getQualityProfile(this.quality.profile.value.tier === EffectsQuality.Ultra
             ? EffectsQuality.Ultra : EffectsQuality.High);
         this.solid = new SpriteBatch(room.maxParticles * 2 + room.maxBodies * 2, bank, palette, BatchMode.Solid, 3);
+        this.solid.expectShadows();
         this.glow = new SpriteBatch(GLOW_CAPACITY, bank, palette, BatchMode.Glow, 8);
         const lamps: LampBatches = new Set();
         this.lights = new SpriteBatch(room.groundLights * SOLID_LAMPS, bank, palette, BatchMode.Light, 6, { depthTest: false, lamps });
@@ -96,17 +98,19 @@ export class VfxSystem {
         this.particles = new ParticlePool(room.maxParticles, this.ground, this.light, this.view, wind, random, this.palette);
         const models = new ModelPlaces(), terrain = new Terrain(), maker = new PieceMaker(models, palette, random);
         this.decals = new DecalPool(this.marks, this.light, this.ground, maker, terrain);
-        const kit = new VfxKit(bank, palette, this.particles, random);
+        const kit = new VfxKit(bank, palette, this.particles, random, terrain, source.settings.gore);
         this.bodies = new BodyPool(room.maxBodies, this.ground, this.light, this.view, this.particles, this.decals, random,
             kit.shadow, palette.row("master"), maker, terrain);
         this.bodies.onSplash = (x, y, z, speed, radius) => {
             const size = Math.min(3, (speed * radius) / 6000 + 0.5);
-            const { terrain } = this.ctx;
-            // The water in a crater has earth in it, or blood.
-            const isBloody = source.settings.gore.value && terrain.bloodAt(x, z) > BLOODY;
-            kit.splash(x, y, z, size, terrain.waterAt(x, z) > 0 ? palette.row(isBloody ? "blood" : "murky") : -1);
+            kit.splash(x, y, z, size);
             this.signals.splash.emit({ x, y, z, size });
         };
+        getFlightRecorder().describe("effects", () => {
+            const { frame, particles, bodies, solid, glow, lights, marks, ctx: { weather } } = this;
+            return { time: frame.time, speed: source.speed.value, weather, particles: particles.count, bodies: bodies.count,
+                drawn: [solid.count, glow.count, lights.count, marks.count], failed: this.slots.filter((slot) => slot.failed).map((slot) => slot.module.name) };
+        });
         const quality = this.quality;
         this.ctx = {
             source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,

@@ -91,6 +91,8 @@ export class PointerSprite extends UiObject {
             const element = htmlContainer.getElement();
             element.appendChild(canvas);
             element.style.zIndex = String(PointerSprite.HTML_ZINDEX);
+            // It may lie under a free mouse, whose events belong to the battlefield.
+            element.style.pointerEvents = "none";
             const context = canvas.getContext("2d", { alpha: true });
             if (!context) {
                 throw new Error("Couldn't create pointer canvas context");

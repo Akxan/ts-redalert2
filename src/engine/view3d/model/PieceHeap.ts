@@ -10,6 +10,8 @@ const ROOM = 32768;
 /** The numbers of a piece take the place of two parts in their texture, and leave a little of it empty. */
 const PARTS = 2;
 const FLOATS = 24;
+/** Corners that a draw call needs at least to be one. */
+const SAMPLE_ROOM = 6;
 /** Where a piece lies in its heap, and what the graphics card knows of it. */
 interface Place {
     block: Block;
@@ -98,6 +100,10 @@ export class PieceHeap {
             this.remove(figure);
         }
     }
+}
+/** An empty heap that stays hidden. It lies in memory like a real one, but is small. */
+export function createHeapSample(material: SolidMaterial): { mesh: THREE.Mesh; dispose(): void } {
+    return new Block(material, SAMPLE_ROOM);
 }
 /** The corners of many pieces in one geometry. */
 class Block {

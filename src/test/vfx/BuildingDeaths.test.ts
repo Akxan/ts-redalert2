@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { NEARER_PER_DEPTH, PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 import type { Blast, Clatter } from '@/engine/vfx/core/VfxSignals';
 import { cutShell, OPENING_GLOW, type PlacedImage, type ShellArt } from '@/engine/vfx/wreck/art/shellArt';
@@ -248,11 +249,30 @@ describe('the pieces of a building', () => {
             const count = pieces.length;
             place(11, 11);
             expect(countCovered()).toBeGreaterThan(1);
-            // Some of them are still in the air.
-            run(6);
+            // Some of them are still in the air, and whatever lies on the heap falls once more when that sinks.
+            run(10);
             expect([way, heap.isGone, countCovered()]).toEqual([way, true, 0]);
             // Whatever lies farther away stays for its time.
             expect([way, pieces.length > 0, pieces.length < count]).toEqual([way, true, true]);
+        }
+    });
+
+    test('hide nobody who stands in front of the building, and the ground hides nothing of them', () => {
+        /** How near the viewer a place is, in world units along the line of sight. */
+        const measure = (sum: number, height = 0) => sum * Math.sqrt(3 / 8) + height / 2;
+        for (const kind of ['house', 'tower'] as const) {
+            const { module, kill, run, tools } = createWreckScene();
+            force(module, 'implode');
+            const drawn = spyOn(tools.solids['flying'], 'add');
+            kill(createBuilding(kind));
+            run(0.1);
+            const standing = tools.solids.pieces.filter(({ isHeld }: { isHeld: boolean }) => isHeld);
+            expect(standing).toHaveLength(1);
+            const [, , , x, y, z, , , , , nearer] = drawn.mock.lastCall!;
+            const depth = measure(x + z, y) + (nearer * 2) / NEARER_PER_DEPTH;
+            const ground = x + z + ((standing[0].lowest - y / PIXEL_RISE) * TILE) / 15;
+            expect(depth).toBeGreaterThan(measure(ground));
+            expect(depth).toBeLessThan(measure((24 + BUILDINGS[kind].foundation.width + 0.25) * TILE));
         }
     });
 });
@@ -294,7 +314,7 @@ describe('limits of the collapses', () => {
     });
 
     test('weak devices let buildings fall to pieces in one go', () => {
-        for (const tier of [EffectsQuality.Minimal, EffectsQuality.Low]) {
+        for (const tier of [EffectsQuality.Minimal, EffectsQuality.Low] as const) {
             const { kill, tools } = createWreckScene({ tier });
             kill(createBuilding('house'));
             expect(tools.solids.count).toBe(0);

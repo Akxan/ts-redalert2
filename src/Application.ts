@@ -19,8 +19,8 @@ import { LocalPrefs, StorageKey } from './LocalPrefs';
 import type { Viewport, ViewportRect } from './gui/Viewport';
 import { Gui, type MenuRoute } from './Gui';
 import { BasicErrorBoxApi } from './gui/component/BasicErrorBoxApi';
-import { isBlock } from './engine/gfx/recovery/askForContext';
-import { createBlockedBox, listWaysOut } from './gui/recovery/GraphicsNotice';
+import { askForContext, isBlock } from './engine/gfx/recovery/askForContext';
+import { showBlockedPage } from './gui/recovery/GraphicsNotice';
 import { MainMenuScreenType } from './gui/screen/ScreenType';
 import { TEST_MENU_ROUTE } from './gui/screen/mainMenu/main/testTools';
 import { Engine } from './engine/Engine';
@@ -31,8 +31,10 @@ import { ConsoleVars } from './ConsoleVars';
 import { GeneralOptions } from './gui/screen/options/GeneralOptions';
 import { FullScreen } from './gui/FullScreen';
 import { browserFileSystemAccess } from './engine/gameRes/browserFileSystemAccess';
+import { findAlignment, findWholeScale, measureInGamePixels, watchPixelRatio } from './platform/wholePixels';
 import type { TestToolRuntimeContext } from './tools/TestToolSupport';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime';
+import { getDeviceFacts } from './performance/quality/DeviceProbe';
 import { getVisualQuality } from './performance/quality/QualityManager';
 import { setupVisualQuality } from './performance/quality/setupVisualQuality';
 
@@ -134,6 +136,7 @@ export class Application {
     private readonly handleEndOfTyping = () => {
         setTimeout(this.handleViewportEnvironmentChange, 500);
     };
+    private stopWatchingRatio?: () => void;
     private readonly handlePreferredResolutionChange = (resolution?: {
         width: number;
         height: number;
@@ -374,10 +377,13 @@ export class Application {
     private computeViewportLayout(isFullScreen: boolean): ViewportRect {
         const availableSize = this.getAvailableDisplaySize();
         const mobileLayout = this.isMobileLayout();
+        const wholeScale = mobileLayout ? 1 : findWholeScale(window.devicePixelRatio, availableSize);
         // The keyboard of a phone takes a part of the screen: the page becomes smaller, but keeps the field it writes into.
         const isTyping = mobileLayout && Boolean(document.activeElement?.matches('input[type=text], input[type=password], textarea'));
-        const logicalSize = isTyping ? this.viewport.value : this.computeViewportSize(isFullScreen, availableSize, mobileLayout);
-        const scale = Math.min(1, availableSize.width / logicalSize.width, availableSize.height / logicalSize.height);
+        // A phone shows the picture smaller. A tablet has more room than that, and half of its screen would stay empty.
+        const { width, height } = Application.MOBILE_BASE_VIEWPORT, isTablet = mobileLayout && !this.getRequestedResolution() && availableSize.width >= width && availableSize.height >= height;
+        const logicalSize = isTyping ? this.viewport.value : this.computeViewportSize(isFullScreen || isTablet, measureInGamePixels(availableSize, wholeScale), mobileLayout);
+        const scale = Math.min(wholeScale, availableSize.width / logicalSize.width, availableSize.height / logicalSize.height);
         return {
             x: 0,
             y: 0,
@@ -396,9 +402,17 @@ export class Application {
         }
         this.rootEl.style.width = `${viewport.width}px`;
         this.rootEl.style.height = `${viewport.height}px`;
-        this.rootEl.style.transform = viewport.scale && viewport.scale < 1 ? `scale(${viewport.scale})` : '';
-        this.rootEl.style.transformOrigin = 'center center';
-        this.rootEl.style.willChange = 'transform';
+        const { scale = 1 } = viewport, { style } = this.rootEl, ratio = window.devicePixelRatio;
+        style.transform = scale === 1 ? '' : `scale(${scale})`;
+        style.transformOrigin = 'center center';
+        style.willChange = 'transform';
+        if (scale !== 1 && Number.isInteger(Number((scale * ratio).toFixed(3)))) {
+            // Every game pixel covers whole pixels of the screen, as long as the first one begins with one.
+            const { left, top } = this.rootEl.getBoundingClientRect();
+            style.transform = `translate(${findAlignment(left, ratio)}px, ${findAlignment(top, ratio)}px) scale(${scale})`;
+            // With this hint the browser would keep the letters at the size they have without the scale.
+            style.willChange = '';
+        }
         this.rootEl.dataset.mobileLayout = String(Boolean(viewport.isMobileLayout));
         this.rootEl.dataset.orientation = viewport.isPortrait ? 'portrait' : 'landscape';
         this.rootEl.dataset.compactLayout = String(viewport.height <= 640 || viewport.width <= 800);
@@ -451,11 +465,13 @@ export class Application {
         }
         this.viewportAdapter.rootElement = this.rootEl;
         this.applyRootLayout(this.viewport.value);
+        const facts = getDeviceFacts();
         setupVisualQuality({
             rootElement: this.rootEl,
             graphics: this.generalOptions.graphics,
             storage: this.localPrefs,
             hasSavedOptions: this.hasLoadedGeneralOptionsFromStorage,
+            facts,
         });
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback({
@@ -493,6 +509,14 @@ export class Application {
             console.error(`Missing translation ${locale}.`, e);
             return;
         }
+        // The probe may have failed by chance, for example while another page kept the graphics card busy.
+        const answer = facts.webgl2 ? undefined : askForContext();
+        if (answer && !answer.isGranted) {
+            // Better now than after hundreds of megabytes of game files.
+            this.splashScreenUpdateCallback?.(null);
+            this.showStartError(new RendererError('The browser has no WebGL 2', answer.reason));
+            return;
+        }
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback({
                 width: this.viewport.value.width,
@@ -522,6 +546,10 @@ export class Application {
         this.fsAccessLib = browserFileSystemAccess;
         const urlParams = new URLSearchParams(window.location.search);
         const modName = urlParams.get('mod');
+        if (urlParams.has('play')) {
+            // From play.html, which leaves a note if the browser lets it.
+            this.localPrefs.setItem(StorageKey.GameRes, String(GameResSource.Cdn));
+        }
         let gameResConfig = this.loadGameResConfig(this.localPrefs);
         try {
             const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "res/", this.sentry);
@@ -601,7 +629,7 @@ export class Application {
             const isShutOut = isBlock(error.reason);
             if (isShutOut || this.localPrefs.getBool(StorageKey.HadPicture)) {
                 // The machine is good enough, so this is the end of an accident with the graphics card.
-                this.rootEl!.append(createBlockedBox(this.strings, [...listWaysOut(this.strings, isShutOut), this.strings.get('TS:GraphicsUpdate')]));
+                showBlockedPage(this.rootEl!, this.strings, isShutOut);
                 return;
             }
         }
@@ -675,6 +703,7 @@ export class Application {
             window.addEventListener('resize', this.handleViewportEnvironmentChange);
             window.addEventListener('orientationchange', this.handleViewportEnvironmentChange);
             window.visualViewport?.addEventListener('resize', this.handleViewportEnvironmentChange);
+            this.stopWatchingRatio = watchPixelRatio(window, this.handleViewportEnvironmentChange);
             this.generalOptions.graphics.resolution.onChange.subscribe(this.handlePreferredResolutionChange);
         }
         this.updateViewportSize();
@@ -685,6 +714,8 @@ export class Application {
         window.removeEventListener('resize', this.handleViewportEnvironmentChange);
         window.removeEventListener('orientationchange', this.handleViewportEnvironmentChange);
         window.visualViewport?.removeEventListener('resize', this.handleViewportEnvironmentChange);
+        this.stopWatchingRatio?.();
+        this.stopWatchingRatio = undefined;
         this.generalOptions.graphics.resolution.onChange.unsubscribe(this.handlePreferredResolutionChange);
         this.runtimeVars.forceResolution.onChange.unsubscribe(this.handleForceResolutionChange);
         this.fullScreen.dispose();
@@ -786,7 +817,10 @@ export class Application {
     }
     private async handleGameResImportError(error: Error, strings: Strings): Promise<void> {
         let errorMessage = strings.get("ts:import_failed");
-        if (error.name === "FileNotFoundError") {
+        if (error.name === "FilesNotKeptError") {
+            errorMessage = strings.get("ts:import_not_kept");
+        }
+        else if (error.name === "FileNotFoundError") {
             const fileField = (error as any).file || '';
             const template = strings.get("ts:import_file_not_found");
             const replaced = template.indexOf("%s") >= 0 ?

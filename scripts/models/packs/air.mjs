@@ -1,6 +1,9 @@
 // Everything that flies (see lib/plane.mjs). Front = +X, wheels on z = 0, `gear` is drawn in by its animation, `ammo0` and `ammo1`
 // are the weapons that are gone after the attack.
 import { A, G, H, M, RING, S, TAU, circle, row, skin, small } from '../lib/plane.mjs';
+import { aircraft } from '../air/kit.mjs';
+import { hind, hindDown } from '../air/hind.mjs';
+import { nighthawk, nighthawkDown } from '../air/nighthawk.mjs';
 
 const RIGHT = Math.PI / 2, { abs, cos, sin } = Math, T = 'team:5';
 const wingOf = (s, name) => name + (s > 0 ? 'R' : 'L');
@@ -226,56 +229,6 @@ function turbines(m, x0, x1, y, z, r, plate, mast, { cowl = H } = {}) {
     const [a, , c] = mast;
     m.loft([[[a - 5, -y * 0.8, z - r], [a - 5, y * 0.8, z - r], [a + 4, y * 0.8, z - r], [a + 4, -y * 0.8, z - r]], [[a - 2.4, -1.1, c - 2.2], [a - 2.4, 1.1, c - 2.2], [a + 1.8, 1.1, c - 2.2], [a + 1.8, -1.1, c - 2.2]]], plate, { crease: 1 });
 }
-function nighthawk(m) {
-    m.part('body');
-    const top = 'olive:3.7', mat = A.livery({ top, belly: 'olive:2.7', at: 4.4, px: 5, fields: [[-29, -24, 0, 20, T], [-11.4, -7, 0, 20, T]], text: [[-18.4, 10.2, 1.9, 'A47']] }), plate = skin(top);
-    A.body(m, [[-13, 2.2, 6.2, 12.6], [-9, 4, 3, 13.6], [-2, 4.7, 2.2, 14.2], [8.4, 4.7, 2.2, 14], [9, 4.6, 2.2, 8.4], [13, 3.8, 2.6, 8], [16.4, 2.4, 3.2, 7], [18.6, 0.9, 4.2, 5.8]], mat, { k: 0.62, n: 12 });
-    A.canopy(m, [[8.4, 4.5, 6.4, 13.8], [11, 4.2, 6.4, 13.2], [14.4, 3.2, 6.2, 10], [16.8, 1.9, 6, 7.6]], { hoops: [9.8, 13.2], k: 0.62, frame: plate }); for (const y of [-1.8, 1.8]) A.pilot(m, 11, y, 7.6, { helmet: S.gun });
-    tail(m, [-11, -36, 11], mat, plate, { r: 6.4, high: 9.4, span: 8 });
-    turbines(m, -7, 5.4, 2.7, 15.2, 1.7, plate, [-2, 0, 19.4]);
-    G.rotor(m, -2, 0, 19.4, 27, { blades: 4, chord: 2.3, droop: 1.2 });
-    m.both((s) => {
-        // Sliding door on rails: open on the right, where soldiers sit and a gun looks out
-        if (s > 0) {
-            m.box(-4.4, 4.3, 3.4, 4, 4.82, 11.6, S.dark); m.detail(() => m.box(-11, 4.8, 3.6, -4.6, 5.16, 11.4, H, { bevel: 0.2 })); small(m, () => m.box(-9.4, 5.1, 7.6, -6.4, 5.24, 10.2, S.glassDark, { bevel: 0.1 }));
-            for (const x of [-2.6, 0]) { m.push().move(x, 5.1, 4.4).rotZ(RIGHT); A.pilot(m, 0, 0, 0.6, { k: 1.15, helmet: S.can, panel: false }); m.pop(); } small(m, () => { for (const x of [-2.6, 0]) m.box(x - 0.6, 5.2, 2, x + 0.6, 6.4, 4.6, S.suit, { bevel: 0.2 }); });
-            m.push().move(3, 4.9, 5.4).rotZ(0.8); small(m, () => { m.box(-1, -0.4, 0, 1, 0.4, 0.9, S.gun); m.rod([1, 0, 0.5], [4.4, 0, 0.4], 0.26, S.gun, { n: 6, top: S.dark }); m.box(-0.4, 0.4, -0.4, 0.8, 1.2, 0.8, S.can); m.rod([0, 0, 0], [0, 0, -2.4], 0.24, S.steelDark, { n: 5 }); }); m.pop();
-        } else { m.box(-4.8, 4.4, 3.4, 4.2, 4.98, 11.8, H, { bevel: 0.3 }); small(m, () => { for (const x of [-3.8, 0.4]) m.box(x, 4.9, 7.4, x + 3.2, 5.12, 10.4, S.glassDark, { bevel: 0.15 }); m.box(3.2, 4.9, 6, 3.8, 5.3, 6.6, S.black); }); }
-        small(m, () => { m.box(-11, 4.7, 11.8, 4.6, 5.1, 12.2, S.steelLight); m.box(-10, 4.5, 2.9, 4, 4.9, 3.3, S.steelLight); m.box(9.2, 4.2, 3.6, 11.6, 4.75, 8, plate, { bevel: 0.2 }); m.box(9, 2, 2.2, 11, 5.4, 2.5, S.steelDark); });
-        G.headlamp(m, 16.4, 1.3, 3.8, 0.7); A.lamp(m, -2, 5, 12.6, s > 0 ? 'green' : 'red', 0.45);
-        // Fixed wheels on their struts
-        m.push().move(7, 5.8, 1.5).rotX(-RIGHT).lathe(0, 0, [[1.1, -0.55], [1.5, -0.3], [1.5, 0.3], [1.1, 0.55]], S.rubber, { n: 9, top: S.hub, bottom: S.hub }).pop(); m.beam([7, 5.4, 1.5], [3.4, 4.4, 4.4], 0.7, 0.8, plate); m.detail(() => m.rod([7, 5.2, 1.5], [7.4, 4.4, 6.4], 0.32, S.chrome, { n: 5 }));
-    });
-    m.push().move(-29, 0, 1.1).rotX(-RIGHT).lathe(0, 0, [[0.8, -0.4], [1.1, -0.2], [1.1, 0.2], [0.8, 0.4]], S.rubber, { n: 9, top: S.hub, bottom: S.hub }).pop(); m.beam([-29, 0, 1.2], [-26, 0, 8.8], 0.5, 0.6, S.steelLight);
-    // Winch above the door, search ball below the nose, refuelling probe, aerials
-    small(m, () => { m.rod([2.8, 4.4, 13.4], [2.8, 6.6, 13.4], 0.42, S.steelLight, { n: 6 }); m.rod([2.8, 6.4, 13.4], [2.8, 6.4, 11], 0.1, S.black, { n: 3 }); m.ball(15.4, 0, 2.7, 1.1, S.gun, { n: 8, rows: 5 }); m.rod([6, -4.2, 3.4], [22, -4.2, 3.8], 0.36, S.steelLight, { n: 6 }); m.rod([20.6, -4.2, 3.76], [22.6, -4.2, 3.82], 0.6, S.gun, { n: 6 }); });
-    A.blade(m, -15, 0, 12.4, 1.8, 1.4); A.blade(m, 5, 0, 2.1, 1.6, -1.1); A.lamp(m, -18, 0, 12.8, 'red', 0.45);
-    m.point('muzzle', 6, 8, 5.8).point('missile', 18, 0, 3).point('lamp', 17, 0, 3.6).point('smoke', -7, 0, 16).point('fire', -3, 0, 14.6).point('hatch', 0, 6, 3).point('dust', 0, 0, 0);
-    m.hole(-6, -4, 9, 3.4); m.hole(3, 2.4, 14.6, 2.8); m.hole(-25, 1, 11, 2.2);
-}
-function hind(m) {
-    m.part('body');
-    const top = 'sand:3.8', mat = A.livery({ top, belly: 'steel:4', at: 4.4, px: 5, fields: [[-15, -10.6, 0, 20, T], [-30, -26, 0, 20, T]], text: [[-20, 9.8, 1.9, '24', 'white:6']] }), plate = skin(top);
-    A.body(m, [[-14, 2, 6.4, 11.6], [-8, 3.8, 3, 12.6], [2, 4.2, 2.2, 13], [8, 3.4, 2.4, 11.4], [9, 2.6, 2.4, 9], [15, 2.4, 2.6, 7], [18, 1.6, 3, 6], [20, 0.6, 3.6, 5]], mat, { k: 0.7, n: 12 });
-    // Two bubbles, one above and behind the other
-    A.canopy(m, [[4.6, 1.2, 10, 11.6], [6.6, 2.1, 9, 14], [9.4, 2, 8.4, 13.4], [11.4, 1, 8, 10]], { hoops: [6.4, 9.6], crew: [8] });
-    A.canopy(m, [[11, 1.2, 6.4, 8.8], [12.8, 1.8, 6, 10.6], [15.4, 1.6, 5.6, 9.6], [17.6, 0.7, 5.4, 6.8]], { hoops: [12.6, 15.4], crew: [14] });
-    tail(m, [-12, -36, 10.4], mat, plate, { r: 5.6, high: 8.6, span: 7, blades: 3 }); turbines(m, -7, 5, 2.4, 14.2, 1.6, plate, [-2, 0, 18]);
-    G.rotor(m, -2, 0, 18, 25, { blades: 5, chord: 2.2, droop: 1.6 });
-    m.both((s) => {
-        A.wing(m, [-6, 1, 3.8, 8.4], [-5.4, -0.6, 14, 6], { t: 1.2, tt: 0.8, mat: plate, cuts: [[0.55, plate], [0.94, H], [1, plate]] });
-        for (const y of [8, 11.2]) { m.detail(() => A.pylon(m, -5, -0.6, y, 5.6 - (y - 8) * 0.4, 7.2 - (y - 8) * 0.6)); A.pod(m, -7.6, 1.8, y, 4.4 - (y - 8) * 0.5, 1.35, y === 8 ? S.steelDark : plate); }
-        m.detail(() => m.box(-5.4, 13.8, 4.4, -0.4, 14.4, 6.4, plate)); for (const z of [4.6, 5.8]) A.missile(m, -6.4, 0.6, 14.9, z, 0.36, { nose: S.tubeRed });
-        small(m, () => { m.box(-6, 3.8, 3.4, -1.4, 4.35, 8.2, H, { bevel: 0.2 }); for (const x of [-5.4, -3.4]) m.box(x, 4.25, 5.8, x + 1.4, 4.45, 7.4, S.glassDark, { bevel: 0.1 }); m.box(4.6, 3.1, 3.4, 6.8, 3.7, 7.6, plate, { bevel: 0.2 }); });
-        A.lamp(m, -3, 14.6, 6.6, s > 0 ? 'green' : 'red', 0.45); m.point('missile', 2, 8, 4.4).point('missile', 2, 11.2, 2.9);
-    });
-    // Gun under the chin with four barrels
-    m.part('turret', { parent: 'body', pivot: [15, 0, 2.6] }); m.detail(() => m.ball(15, 0, 2.4, 1.3, S.steelDark, { n: 8, rows: 5 })); small(m, () => { for (const [y, z] of [[-0.24, 0.24], [0.24, 0.24], [-0.24, -0.24], [0.24, -0.24]]) m.rod([15.8, y, 2 + z], [20.6, y, 1.8 + z], 0.17, S.gun, { n: 5, top: S.dark }); m.rod([18.4, 0, 1.9], [19, 0, 1.87], 0.6, S.steelDark, { n: 7 }); }); m.point('muzzle', 21, 0, 1.8); m.now = 0;
-    A.needle(m, [18.4, 1, 5.2], [23.4, 1, 5.2]); A.lamp(m, -9, 0, 12.8, 'red', 0.45); A.blade(m, -12, 0, 11.8, 1.6, 1.3);
-    A.gear(m, [[12.4, 0, 1.1, { twin: true, h: 3 }], [-3.6, 4, 1.4, { h: 3.6 }]], 3, { mat: plate });
-    m.point('lamp', 19, 0, 3).point('smoke', -7, 0, 15).point('fire', -3, 0, 13.6).point('hatch', -3.6, 5, 3).point('dust', 0, 0, 0);
-    m.hole(-6, -3.4, 8, 3); m.hole(3, 2.2, 13.8, 2.6); m.hole(-26, 1, 10, 2.2);
-}
 
 // Siege chopper: great gun below the belly. In the air it lies along the body, on the ground four legs brace against the recoil.
 function siegeChopper(m, { landed = false } = {}) {
@@ -454,8 +407,8 @@ export const models = {
     HORNET: { kind: 'aircraft', states: ['damaged'], build: hornet },
     ASW: { kind: 'aircraft', states: ['damaged'], build: osprey },
     ZEP: { kind: 'aircraft', states: ['damaged'], build: kirov },
-    SHAD: { kind: 'aircraft', states: ['damaged'], build: nighthawk },
-    HIND: { kind: 'aircraft', states: ['damaged'], build: hind },
+    SHAD: aircraft(nighthawk, { wreck: nighthawkDown }),
+    HIND: aircraft(hind, { wreck: hindDown }),
     SCHP: { kind: 'aircraft', states: ['damaged'], build: siegeChopper },
     SCHD: { kind: 'aircraft', states: ['damaged'], build: (m) => siegeChopper(m, { landed: true }) },
     PDPLANE: { kind: 'aircraft', states: ['damaged'], build: cargoPlane },

@@ -5,7 +5,7 @@ import { ArmorType } from '@/game/type/ArmorType';
 import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { WATER_DROP } from '@/engine/view3d/ground/waterShader';
 import type { LoadedModel } from '@/engine/view3d/model/ModelLibrary';
-import { MaterialKind, POSITION_STEP } from '@/engine/view3d/model/ModelPack';
+import { MaterialKind, POSITION_STEP, type Range } from '@/engine/view3d/model/ModelPack';
 import { findPersonScale } from '@/engine/view3d/things/proportions';
 import type { VfxContext } from '@/engine/vfx/core/VfxContext';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
@@ -36,7 +36,7 @@ interface Corner {
     kind: number;
 }
 function read(model: LoadedModel, part: BodyPart): Corner[] {
-    const { source: { attributes: { position, aPart, aNormal }, index } } = model, [first, count] = model.def.states![part];
+    const { source: { attributes: { position, aPart, aNormal }, index } } = model, [first, count] = model.def.states![part] as Range;
     return Array.from({ length: count }, (_, i) => index.array[first + i]).map((vertex) => ({
         at: new THREE.Vector3().fromBufferAttribute(position, vertex).multiplyScalar(POSITION_STEP),
         normal: new THREE.Vector3().fromBufferAttribute(aNormal, vertex), mark: aPart.array[vertex * 4 + 3], kind: aPart.array[vertex * 4 + 1],
@@ -107,7 +107,7 @@ describe('limbs of the 3D view', () => {
         head.show(0, 0, 0);
         const [figure] = source.figures;
         expect(figure.state).toBe('head');
-        expect(figure.scale).toBeCloseTo(findPersonScale('GI'));
+        expect(figure.scale).toBeCloseTo(findPersonScale(createPerson('GI')));
         expect(figure.soot).toBe(0);
         head.remove();
         expect(source.figures.size).toBe(0);

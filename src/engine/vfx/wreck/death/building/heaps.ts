@@ -1,6 +1,8 @@
 import { VOXEL } from "../../units";
+import { burnt } from "../../../core/pieces/LoosePiece";
 import { HEAP_MODELS } from "../../pieces/DebrisTypes";
 import type { WreckTools } from "../../WreckTools";
+import { getSinge } from "../blow";
 import type { BuildingDeath } from "../BuildingCollapse";
 const TILE = 256;
 const KEEP_SECONDS = 172;
@@ -39,9 +41,10 @@ export function pileUp(tools: WreckTools, death: BuildingDeath, height: number, 
  * @param start Distance of the first ones from the edge
  * @param share Of the tiles that get one
  */
-export function leaveHeaps({ ctx: { random, decals, ground, palette }, rubble }: WreckTools, { x: left, z: top, width, depth, fabric }: BuildingDeath, start: number, share: number,
+export function leaveHeaps({ ctx: { random, decals, ground, palette }, rubble }: WreckTools, death: BuildingDeath, start: number, share: number,
     { rise = 0, deep = 0 } = {}): void {
-    const sprite = rubble.heaps[fabric];
+    const { x: left, z: top, width, depth, fabric } = death, singe = getSinge(death);
+    const sprite = rubble.heaps[fabric], models = singe ? burnt(HEAP_MODELS[fabric], singe) : HEAP_MODELS[fabric];
     for (let dx = start; dx < width; dx += TILE) {
         for (let dz = start; dz < depth; dz += TILE) {
             const x = left + dx + random.spread(26);
@@ -49,7 +52,7 @@ export function leaveHeaps({ ctx: { random, decals, ground, palette }, rubble }:
             if (random.chance(share) && !ground.isWater(x, z)) {
                 decals.add({
                     sprite, image: random.int(0, sprite.variants - 1), palette: palette.row("master"),
-                    x, y: ground.groundY(x, z), z, seconds: KEEP_SECONDS + random.spread(24), models: HEAP_MODELS[fabric], rise, deep,
+                    x, y: ground.groundY(x, z), z, seconds: KEEP_SECONDS + random.spread(24), models, rise, deep,
                 });
             }
         }

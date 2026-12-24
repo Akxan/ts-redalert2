@@ -5,7 +5,12 @@ import { Mixer } from '@/engine/sound/Mixer';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
 
 class FakeNode {
-    gain = { value: 1 };
+    gain = {
+        value: 1,
+        setTargetAtTime(value: number) {
+            this.value = value;
+        },
+    };
     pan = { value: 0 };
     playbackRate = { value: 1 };
     connect(node: FakeNode): FakeNode {

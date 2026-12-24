@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, setDefaultTimeout, spyOn, test } from 'bun:test';
 import { ChannelType } from '@/engine/sound/ChannelType';
+import type { OriginalSounds } from '@/engine/sound/OriginalSounds';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 import { SoundBank } from '@/engine/vfx/sound/SoundBank';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
@@ -9,6 +10,7 @@ import { SceneSurvey } from '@/gui/screen/mainMenu/backdrop/SceneSurvey';
 import { getDelay, getLoudness, getPan, getTone } from '@/gui/screen/mainMenu/backdrop/sound/hearing';
 import { SCENE_BOOK, type SceneSingle } from '@/gui/screen/mainMenu/backdrop/sound/levels';
 import { MenuSound } from '@/gui/screen/mainMenu/backdrop/sound/MenuSound';
+import { Originals } from '@/gui/screen/mainMenu/backdrop/sound/Originals';
 import { LOOPS, SINGLES } from '@/gui/screen/mainMenu/backdrop/sound/recordings';
 import { FakeAudio, type Heard } from '../vfx/fakeAudio';
 
@@ -21,11 +23,16 @@ afterEach(() => {
 });
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-/** The sounds of a scene in which only happens what the test wants. */
-function createStage() {
+/**
+ * The sounds of a scene in which only happens what the test wants.
+ * @param recordings What the player has himself: names of sounds of the game and of their files
+ */
+function createStage(recordings?: Record<string, string[]>) {
     const audio = new FakeAudio();
     const bank = new SoundBank(async (file) => new TextEncoder().encode(file).buffer as ArrayBuffer);
-    const sound = new MenuSound(audio, bank, new VfxRandom(3));
+    const originals = recordings && new Originals({ find: (name: string) => recordings[name] ?? [] } as unknown as OriginalSounds);
+    const { singles } = originals?.book ?? SCENE_BOOK;
+    const sound = new MenuSound(audio, originals, bank, new VfxRandom(3));
     const events = new SceneEvents();
     const survey = new SceneSurvey();
     const scene = { events, survey: () => survey } as unknown as BattlefieldScene;
@@ -41,7 +48,7 @@ function createStage() {
     /** Every recording is there, as after some minutes. */
     const load = async () => {
         await run(0.1);
-        for (const [file] of Object.values(SCENE_BOOK.singles).flat()) {
+        for (const [file] of Object.values(singles).flat()) {
             bank.preload([file], audio.context as unknown as BaseAudioContext);
         }
         await run(3);
@@ -102,8 +109,7 @@ describe('events of the scene', () => {
         expect(near.startTime - start).toBeLessThan(0.15);
         expect(near.pan).toBeLessThan(-0.2);
         const later = audio.context.currentTime;
-        const [far] = await hear('blast', 0.5, 1, 0.8);
-        expect(kindOf(far)).toBe('blastFar');
+        const far = (await hear('blast', 0.5, 1, 0.8, 2.5)).find((sound) => kindOf(sound) === 'blastFar')!;
         expect(far.startTime - later).toBeGreaterThan(1.5);
         expect(far.pan).toBeGreaterThan(0.2);
         expect(far.tone!).toBeLessThan(near.tone!);
@@ -162,6 +168,49 @@ describe('events of the scene', () => {
         await run(30);
         const [rested] = await hear('blast', 0, 0.2, 1.6, 0.4);
         expect(20 * Math.log10((rested as any).gain.gain.value)).toBeGreaterThan(loud[4] + 3);
+    });
+
+    test('but not those that the player has ordered', async () => {
+        const { load, hear } = createStage();
+        await load();
+        const loudnessOf = async () => 20 * Math.log10(((await hear('blast', 0, 0.2, 1.6, 0.4)).find((sound) => kindOf(sound) === 'blastNear') as any).gain.gain.value);
+        for (let i = 0; i < 5; i++) {
+            await loudnessOf();
+        }
+        const usual = await loudnessOf();
+        await hear('battery', -1, 1);
+        expect(await loudnessOf()).toBeGreaterThan(usual + 3);
+        expect(await loudnessOf()).toBeGreaterThan(usual + 3);
+    });
+});
+
+describe('with files of the player', () => {
+    test('his own recordings take the place of ours, and ours fill the gaps', async () => {
+        const { load, hear, run, survey, audio } = createStage({ GrizzlyTankAttack: ['vgriatta', 'vgriattb'], KirovMoveLoop: ['vkirlo2a', 'vkirlo2b'] });
+        await load();
+        for (let i = 0; i < 6; i++) {
+            const [shot] = await hear('tankGun', 0, 0.2, 1, 1);
+            expect(['original/vgriatta', 'original/vgriattb']).toContain(shot.source.buffer.file);
+        }
+        const [far] = await hear('tankGun', 0, 1, 1, 2.5);
+        expect(kindOf(far)).toBe('gunFar');
+        const [howitzer] = await hear('howitzer', 0, 0.2);
+        expect(kindOf(howitzer)).toBe('howitzerNear');
+        survey.begin();
+        survey.addMachine('airship', 7, 0, 0.3, 0.8, 0);
+        await run(1);
+        expect(loopsOf(audio)).toContain('original/KirovMoveLoop');
+    });
+
+    test('bursts that are not sorted by their rounds are taken as they come', async () => {
+        const { load, hear } = createStage({ GIAttack: ['igiat1a', 'igiat1b'], ConscriptAttack: ['iconatta'] });
+        await load();
+        const heard = new Set<string>();
+        for (let i = 0; i < 12; i++) {
+            const [burst] = await hear('rifle', 0, 0.2, 6, 4);
+            heard.add(burst.source.buffer.file);
+        }
+        expect([...heard].sort()).toEqual(['original/iconatta', 'original/igiat1a', 'original/igiat1b']);
     });
 });
 
@@ -260,6 +309,18 @@ describe('the sound of a whole battle', () => {
             });
             expect(pictures[0] === pictures[1]).toBe(true);
         }
+    });
+
+    test('only cuts off what is covered by something much louder', async () => {
+        const { load, hear, audio } = createStage();
+        await load();
+        const [crow] = await hear('crows', 0, 0.2, 1, 0.1);
+        for (let i = 0; i < 40; i++) {
+            await hear((['rifle', 'machineGun', 'tankGun', 'flak'] as const)[i % 4], 0, 0.45, 2, 0.05);
+        }
+        expect(kindOf(crow)).toBe('crowsFlee');
+        expect(crow.isPlaying).toBe(true);
+        expect(audio.live.length).toBeLessThanOrEqual(16);
     });
 
     test('ends within a moment when the page is left, and comes back with it', async () => {

@@ -75,6 +75,10 @@ export class GroundZero implements Point {
     forceAt(x: number, z: number): number {
         return Math.max(0, Math.min(1, (this.flat - this.distanceTo(x, z)) / (this.flat - this.core)));
     }
+    /** How hot it gets there: 1 up to where everything lies flat, 0 where the fire ends. */
+    heatAt(x: number, z: number): number {
+        return Math.max(0, Math.min(1, (this.reach - this.distanceTo(x, z)) / (this.reach - this.flat)));
+    }
     /** Seconds until the front of the pressure is there. */
     delayAt(x: number, z: number): number {
         return this.distanceTo(x, z) / FRONT_SPEED;

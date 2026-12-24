@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { TheaterType } from '@/engine/TheaterType';
 import { getPoisonRamps, mixPoison, readRadColor } from '@/engine/vfx/core/poisonColors';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { Contamination } from '@/engine/vfx/radiation/Contamination';
 import { RadiationModule } from '@/engine/vfx/radiation/RadiationModule';
 import { Sufferers, taintOf } from '@/engine/vfx/radiation/Sufferers';
@@ -84,6 +85,22 @@ describe('contaminated land', () => {
         expect(at(0).dead).toBe(0);
         expect(land.isClean).toBe(true);
         expect(landPoison.isPoisoned).toBe(false);
+        land.dispose();
+    });
+
+    test('around it the land falls ill in a belt, but does not die and does not glow', () => {
+        const { land, poison, run, at } = createLand();
+        poison(6);
+        run(20);
+        expect(at(5).glow).toBeGreaterThan(0);
+        expect(at(6).glow).toBe(0);
+        expect(at(6).dead).toBeWithin(0.1, 0.5);
+        expect(at(7).dead).toBeLessThan(at(6).dead);
+        expect(at(9).dead).toBe(0);
+        poison(6, 0);
+        run(600);
+        expect(at(6).dead).toBe(0);
+        expect(land.isClean).toBe(true);
         land.dispose();
     });
 
@@ -216,6 +233,23 @@ describe('radiation of a match', () => {
         expect(radiation['listeners'].size).toBe(0);
         expect(landPoison.isPoisoned).toBe(false);
         expect(system.get3DObject().children.length).toBeLessThanOrEqual(children);
+    });
+
+    test('only the classic view lays a sheet over the dead land', () => {
+        const { system, module, run, poison } = createMatch(), wasSolid = viewFrame.isSolid;
+        const { sheet } = module as unknown as { sheet: { count: number } };
+        viewFrame.isSolid = false;
+        run(0.1);
+        expect(sheet.count).toBe(0);
+        const tiles = poison(9);
+        run(1);
+        expect(sheet.count).toBeWithin(tiles, tiles * 2);
+        viewFrame.isSolid = true;
+        run(0.1);
+        expect(sheet.count).toBe(0);
+        viewFrame.isSolid = wasSolid;
+        expect(errors.mock.calls).toEqual([]);
+        system.dispose();
     });
 
     test('nothing goes on while the match is paused', () => {

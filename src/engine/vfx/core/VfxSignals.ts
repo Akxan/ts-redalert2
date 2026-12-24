@@ -83,6 +83,10 @@ export interface FarAction {
 /** Time opens, claps shut, bursts open, lets a single thing jump and land; pieces come loose; bolts, machines, rays and foreign wills; canopies that open and fall together; the arms of a squid. */
 export type EnergyNoise = "riftOpen" | "riftClap" | "riftBurst" | "timeJump" | "timeLand" | "timeErase" | "cubeTick" | "arcSnap" | "skyCrack" | "steamBurst" | "machineFire" | "stormThrow"
     | "mirageShift" | "mindTake" | "mindBreak" | "sensePulse" | "grind" | "chuteOpen" | "chuteFall" | "tentacleSlap";
+/** Something drops into water. `size` 1 = a big splinter. */
+export interface Splash extends Place {
+    size: number;
+}
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
     /** The air claps together or bursts apart. It pushes and shakes like an explosion, but nothing burns and nobody is hurt. */
@@ -93,7 +97,7 @@ export class VfxSignals {
     /** Open water swings once and sends out waves. `height`: world units that it gives way within `radius`. */
     readonly ripple = new Signal<{ x: number; z: number; radius: number; height: number }>();
     /** Something fell into water. `size` 1 = a big splinter. */
-    readonly splash = new Signal<{ x: number; y: number; z: number; size: number }>();
+    readonly splash = new Signal<Splash>();
     /** A weapon was reloaded. `heavy`: a gun breech instead of a magazine. */
     readonly reload = new Signal<{ x: number; y: number; z: number; heavy: boolean }>();
     /** A bolt from the sky, not from a weapon. `strength` 0 to 1. `isMade`: by a machine, it thunders when there is no weather as well. */

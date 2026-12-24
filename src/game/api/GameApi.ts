@@ -276,8 +276,9 @@ export class GameApi {
             ? this.game.generateRandom()
             : Math.random();
     }
+    /** As the match was set up. The player can change the pace on the way, and a bot that went by that would play otherwise in the recording. */
     getTickRate(): number {
-        return this.game.speed.value * GameSpeed.BASE_TICKS_PER_SECOND;
+        return GameSpeed.computeGameSpeed(this.game.gameOpts.gameSpeed) * GameSpeed.BASE_TICKS_PER_SECOND;
     }
     getBaseTickRate(): number {
         return GameSpeed.BASE_TICKS_PER_SECOND;

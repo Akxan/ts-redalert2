@@ -22,7 +22,7 @@ export function blossoms(m, x, y, z, r, h, colour, d) {
 export function wallLamp(m, x, z, { colour = 'warm', reach = 0, size = 1 } = {}) {
     const s = size, y = reach;
     m.detail(() => {
-        if (reach) { m.box(x - 0.5, -0.1, z - 0.4, x + 0.5, 0.2, z + 0.8, MAT.steelDark); bar(m, [x, 0.1, z + 0.4], [x, reach, z + 0.9], 0.16, MAT.steelDark); m.lathe(x, y + 0.6, [[1.1 * s, z - 0.5], [0.9 * s, z + 0.2], [0.3, z + 0.9]], MAT.steelDark, { n: 8, bottom: null }); m.lathe(x, y + 0.6, [[0.2, z - 0.9], [0.62 * s, z - 0.5], [0.62 * s, z - 0.1]], lamp(colour), { n: 6, bottom: null }); }
+        if (reach) { m.box(x - 0.5, -0.1, z - 0.4, x + 0.5, 0.2, z + 0.8, MAT.steelDark); bar(m, [x, 0.1, z + 0.4], [x, reach + 0.6, z + 0.8], 0.16, MAT.steelDark); m.lathe(x, y + 0.6, [[1.1 * s, z - 0.5], [0.9 * s, z + 0.2], [0.3, z + 0.9]], MAT.steelDark, { n: 7, bottom: null }); m.lathe(x, y + 0.6, [[0.2, z - 0.9], [0.62 * s, z - 0.5], [0.62 * s, z - 0.1]], lamp(colour), { n: 5, bottom: null, open: true }); }
         else { m.box(x - 0.9 * s, -0.1, z - 0.6 * s, x + 0.9 * s, 0.4, z + 0.6 * s, MAT.steelDark); m.box(x - 0.7 * s, 0.4, z - 0.45 * s, x + 0.7 * s, 0.85, z + 0.45 * s, lamp(colour), { bevel: 0.15 }); m.extrude('x', [[-0.1, z + 0.6 * s], [1.3, z + 0.5 * s], [1.3, z + 0.64 * s], [-0.1, z + 0.95 * s]], x - 1.1 * s, x + 1.1 * s, MAT.steelDark); }
     });
     m.fine(() => { if (!reach) { for (const q of [-0.4, 0, 0.4]) m.box(x + q * s - 0.05, 0.4, z - 0.6 * s, x + q * s + 0.05, 0.98, z + 0.6 * s, MAT.steelDark); m.rod([x, 0.12, z + 0.9 * s], [x, 0.12, z + 3.4], 0.1, MAT.steelDark, { n: 4 }); } });
@@ -89,7 +89,7 @@ export function roundel(m, x, y, z, r, { ink = plate('white:5.6'), ground = plat
     return m.texels(2.5, () => { for (let i = 0; i < n; i++) { const a = (TAU * i) / n, b = (TAU * (i + 1)) / n; m.poly([at(r * 0.88, a, 0.1), at(r * 0.88, b, 0.1), at(r, b, 0.1), at(r, a, 0.1)], [0, 0, 1], rim); m.poly([at(0, a, 0.1), at(r * 0.88, a, 0.1), at(r * 0.88, b, 0.1)], [0, 0, 1], ground); } for (let i = 0; i < 5; i++) { const a = (TAU * i) / 5 - TAU / 4; for (const s of [-1, 1]) m.poly([at(0, a, 0.2), at(r * 0.72, a, 0.2), at(r * 0.28, a + (s * TAU) / 10, 0.2)], [0, 0, 1], ink); } });
 }
 // Ring of bolts around (x, y) at height z.
-export const bolts = (m, x, y, z, r, n, { size = 0.24, high = 0.2, mat = MAT.zinc } = {}) => m.fine(() => { for (let i = 0; i < n; i++) { const a = (TAU * (i + 0.5)) / n; m.cyl(x + r * Math.cos(a), y + r * Math.sin(a), z, z + high, size / 2, size / 2, mat, { n: 6 }); } });
+export const bolts = (m, x, y, z, r, n, { size = 0.24, high = 0.2, mat = MAT.zinc } = {}) => m.fine(() => { for (let i = 0; i < n; i++) { const a = (TAU * (i + 0.5)) / n; m.cyl(x + r * Math.cos(a), y + r * Math.sin(a), z, z + high, size / 2, size / 2, mat, { n: 5, bottom: null }); } });
 // Fire extinguisher on a wall, with its board.
 export const extinguisher = (m, x, z = 7) => m.detail(() => {
     m.box(x - 1.2, 0, z - 1, x + 1.2, 0.12, z + 7, plate('white:6')); m.round(0.7, (n) => m.lathe(x, 1, [[0.62, z], [0.7, z + 0.2], [0.7, z + 4], [0.3, z + 4.8]], plate('red:4.2'), { n: Math.min(n, 9) })); m.box(x - 0.2, 0.7, z + 4.8, x + 0.2, 1.8, z + 5.4, MAT.black);

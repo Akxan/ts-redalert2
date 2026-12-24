@@ -137,9 +137,12 @@ export class PipMarks {
         this.sources.add(source);
         this.nextTime = now;
     }
-    release(source: PipMarkSource): void {
-        this.sources.delete(source);
-        this.lastTime = undefined;
+    /** @param source None if whoever acquired it has never requested anything */
+    release(source?: PipMarkSource): void {
+        if (source) {
+            this.sources.delete(source);
+            this.lastTime = undefined;
+        }
         if (--this.userCount <= 0) {
             PipMarks.instances.delete(this.root);
             this.root.remove(this.lines.mesh, this.mesh);

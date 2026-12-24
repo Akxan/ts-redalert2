@@ -46,8 +46,8 @@ const STEADY = 12;
 /** Share of the movement to the ground at which somebody kneels, and by which share of his height he is lower then. */
 const KNEELING = 0.4;
 const KNEEL_DEPTH = 0.2;
-/** Half the thickness of somebody who lies on his belly, in units of his model. */
-const HALF_THICKNESS = 11;
+/** Half the thickness of somebody who lies on his belly, in world units. */
+const HALF_THICKNESS = 7.5;
 /** Percent of health that a hit has to cost for the brightest flash. */
 const HARDEST_HIT = 60;
 /** Snow that stays on helmets and shoulders before it is shaken off, and how much more walking shakes than driving. */
@@ -271,10 +271,10 @@ export class PersonSkin extends FigureSkin {
 const offset = new THREE.Vector3(), turn = new THREE.Quaternion(), LENGTHWISE = new THREE.Vector3(1, 0, 0);
 /** Rolls somebody who lies on the ground around his long axis, as far aside as his girth goes. */
 function roll(figure: Figure, angle: number): void {
-    const { place, scale } = figure, thick = HALF_THICKNESS * scale;
-    place.add(offset.set(0, thick, thick * angle).applyQuaternion(figure.turn));
+    const { place } = figure;
+    place.add(offset.set(0, HALF_THICKNESS, HALF_THICKNESS * angle).applyQuaternion(figure.turn));
     figure.turn.multiply(turn.setFromAxisAngle(LENGTHWISE, angle));
-    place.sub(offset.set(0, thick, 0).applyQuaternion(figure.turn));
+    place.sub(offset.set(0, HALF_THICKNESS, 0).applyQuaternion(figure.turn));
 }
 const RESTING: Partial<Record<SequenceType, string>> = {
     [SequenceType.Walk]: 'Ready', [SequenceType.Panic]: 'Ready', [SequenceType.Crawl]: 'Prone', [SequenceType.Swim]: 'Tread',

@@ -25,7 +25,7 @@ const WORK = /^(cutter|conveyor|harvest|unload|pour|spark|field|mixer|saw|jib|cr
 /** The match opens them, they do not swing by the clock. */
 const DOORS = /^((G|N)A(GATE|MISL)|GAWEAP_[23]|NAWEAP_[24]|lift|ramp|bay)/;
 /** States that follow from what happens to the thing, in the order in which they are offered. The text key of a state ends with its name. */
-export const STATES = ['', 'occupied', 'damaged', 'flooded', 'ruin', 'wreck'];
+export const STATES = ['', 'occupied', 'damaged', 'flooded', 'ruin', 'wreck', 'remains'];
 export function isWork(anim: string): boolean {
     return WORK.test(anim);
 }

@@ -3,6 +3,7 @@ import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { HarvesterStatus } from '@/game/gameobject/trait/HarvesterTrait';
 import { LocomotorType } from '@/game/type/LocomotorType';
 import { SpeedType } from '@/game/type/SpeedType';
+import type { VfxWorld } from '@/engine/vfx/core/VfxContext';
 import { MatchUnit, Work } from '@/engine/vfx/traffic/TrafficUnit';
 import { Drive, UnitProfiles, createProfile, type UnitType } from '@/engine/vfx/traffic/UnitProfile';
 

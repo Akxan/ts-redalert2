@@ -1,13 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { TheaterType } from '@/engine/TheaterType';
-import { getCraterRadius } from '@/engine/vfx/combat/blastClass';
+import { getCraterRadius, NUKE_POWER } from '@/engine/vfx/combat/blastClass';
 import { Trail } from '@/engine/vfx/combat/FlightFx';
 import { HitMaterial } from '@/engine/vfx/combat/ImpactFx';
 import type { ExplosionView, GroundView, MatchDetonation } from '@/engine/vfx/combat/matchTypes';
 import type { Point } from '@/engine/vfx/combat/Shot';
 import { WeaponClass } from '@/engine/vfx/combat/weaponClass';
 import { SIGHT_WAY, type GroundObject } from '@/engine/vfx/core/GroundModel';
+import { RAZING_POWER } from '@/engine/vfx/core/GroundZeros';
 import { NEUTRAL_TINT } from '@/engine/vfx/core/LightGrid';
 import type { BlastKind } from '@/engine/vfx/core/VfxSignals';
 import { EventType } from '@/game/event/EventType';
@@ -82,6 +83,27 @@ describe('traces of explosions', () => {
         combat.explode(PLACE.x, PLACE.y, PLACE.z, 1, 'shell');
         expect(levels).toEqual([0, 20]);
         expect(terrain.craters).toHaveLength(2);
+    });
+
+    test.each([
+        ['a bullet', ({ combat }, x) => combat.impact(x, 0, PLACE.z, HitMaterial.Ground, 1, 0)],
+        ['a shell', ({ combat }, x) => combat.explode(x, 0, PLACE.z, 1, 'shell')],
+        ['a splinter', ({ ctx }, x) => ctx.kit.splash(x, 0, PLACE.z, 1)],
+    ] as [string, (match: ReturnType<typeof createCombat>, x: number) => void][])('%s throws up the water that is there: clear in a lake, brown in a crater, red where somebody bled', (_name, hit) => {
+        const match = createCombat((rx) => rx === 6 ? { terrainType: TerrainType.Water } : {}), { ctx, terrain, combat } = match;
+        const { kit, palette, source: { settings: { gore } } } = ctx, spawn = spyOn(ctx.particles, 'spawn');
+        const wet = [kit.splashCrown, kit.droplet, ...combat['blasts']['types'].column];
+        const findRows = (x: number, water: number, blood = 0) => {
+            Object.assign(terrain, { water, blood });
+            spawn.mockClear();
+            hit(match, x);
+            return [...new Set(spawn.mock.calls.filter(([type]) => wet.includes(type)).map(([, , , , , , , , row = -1]) => row))];
+        };
+        expect(findRows(1600, 0)).toEqual([-1]);
+        expect(findRows(PLACE.x, 20)).toEqual([palette.row('murky')]);
+        expect(findRows(PLACE.x, 20, 1)).toEqual([palette.row('bloody')]);
+        gore.value = false;
+        expect(findRows(PLACE.x, 20, 1)).toEqual([palette.row('murky')]);
     });
 
     describe('in mud', () => {
@@ -200,6 +222,18 @@ describe('traces of explosions', () => {
         advance(30);
         expect(combat['nuke']['clouds']).toHaveLength(0);
     });
+
+    test('the melt of a strike that later ones have pushed out of memory goes dark as well', () => {
+        const { combat, ctx, advance } = createCombat();
+        for (let i = 0; i < 9; i++) {
+            ctx.zeros.strike({ x: PLACE.x + i * 40, y: PLACE.y, z: PLACE.z }, 12, 200);
+        }
+        advance(0.1);
+        expect(combat['aftermath']['shining'].size).toBe(ctx.zeros.all.length);
+        ctx.zeros.all.forEach((zero) => (zero.age = 47));
+        advance(0.1);
+        expect(combat['aftermath']['shining'].size).toBe(0);
+    });
 });
 
 describe('fire on the ground', () => {
@@ -286,16 +320,16 @@ describe('limits', () => {
         }
     });
 
-    test('everything is over some seconds after the last shot', () => {
-        const { combat, ctx, advance } = createCombat();
-        combat.explode(PLACE.x, PLACE.y, PLACE.z, 12, 'nuke');
-        combat.explode(PLACE.x, PLACE.y, PLACE.z, 3, 'fire');
-        combat.explode(PLACE.x, PLACE.y, PLACE.z, 3, 'building');
-        advance(40);
-        expect(combat.fires.count).toBe(0);
-        expect(ctx.particles.count).toBe(0);
-        expect(ctx.bodies.count).toBe(0);
-    });
+    test('everything is over some seconds after the last shot, and some minutes after the strongest explosions', () => {
+        for (const [power, seconds] of [[RAZING_POWER - 0.1, 40], [NUKE_POWER, 110]]) {
+            const { combat, ctx, advance } = createCombat();
+            combat.explode(PLACE.x, PLACE.y, PLACE.z, power, 'nuke');
+            combat.explode(PLACE.x, PLACE.y, PLACE.z, 3, 'fire');
+            combat.explode(PLACE.x, PLACE.y, PLACE.z, 3, 'building');
+            advance(seconds);
+            expect([power, combat.fires.count, ctx.particles.count, ctx.bodies.count]).toEqual([power, 0, 0, 0]);
+        }
+    }, 20000);
 
     test('a long fight does not push the corpses and wrecks of other modules off the ground', () => {
         const { combat, ctx, advance } = createCombat(() => ({ terrainType: TerrainType.Pavement }));
@@ -432,6 +466,106 @@ describe('shots of a match', () => {
         expect(blasts[0].z).toBeGreaterThan(1408);
         expect(blasts[0].y).toBeGreaterThan(20);
         expect(terrain.craters).toEqual([]);
+    });
+
+    test('a garrison fires through the wall on the side of its target, or out of a window if the building is a model', () => {
+        const house = createObject('building', [1408, 0, 1408], { garrisonTrait: {}, art: { height: 4 } } as object);
+        const shoot = (goal: Point, locateMuzzle?: (shooter: object, muzzle: Point) => boolean) => {
+            const { connect, fire, place, combat } = createCombat();
+            const fired = spyOn(combat, 'fire');
+            place(house as unknown as GroundObject, [[5, 5]], true);
+            connect({ renderableManager: { getRenderableByGameObject: () => undefined, locateMuzzle } } as object);
+            fire(rifle, house, goal);
+            const [{ x, y, z, dx, dz }] = fired.mock.calls[0];
+            return { x, y, z, dx, dz };
+        };
+        const wall = shoot({ x: 1408, y: 0, z: 2400 });
+        expect(wall).toMatchObject({ x: 1408, dx: 0 });
+        expect(wall.z).toBeWithin(1408 + 127, 1408 + 170);
+        expect(wall.y).toBeGreaterThan(20);
+        expect(shoot({ x: 400, y: 0, z: 1408 }).x).toBeWithin(1408 - 170, 1408 - 127);
+        const seen: object[] = [];
+        const window = shoot({ x: 1408, y: 0, z: 2400 }, (shooter, muzzle) => {
+            seen.push(shooter);
+            return !!Object.assign(muzzle, { x: 1380, y: 150, z: 1500 });
+        });
+        expect(window).toMatchObject({ x: 1380, y: 150, z: 1500 });
+        expect(new Set(seen)).toEqual(new Set([house]));
+    });
+
+    test('the shot that brings a building down is seen on its wall as well, and so are those right after it', () => {
+        const { connect, fire, detonate, advance, events, blasts, terrain, place } = createCombat();
+        const centre = { x: 1408, y: 0, z: 1408 };
+        const house = createObject('building', [1408, 0, 1408], { art: { height: 4 } } as object);
+        const shoot = () => detonate(fire(tankGun, createObject('vehicle', [1408, 0, 2400]), centre, house), centre);
+        place(house as unknown as GroundObject, [[5, 5]], true);
+        connect();
+        events.dispatch(new ObjectDestroyEvent(house as any, undefined, false));
+        place(house as unknown as GroundObject, [[5, 5]], false);
+        shoot();
+        advance(0.2);
+        shoot();
+        expect(blasts.map(({ y, z }) => y > 20 && z > 1408 + 127)).toEqual([true, true]);
+        expect(terrain.craters).toEqual([]);
+        advance(0.4);
+        shoot();
+        expect(blasts[2]).toMatchObject(centre);
+        expect(terrain.craters).toHaveLength(1);
+    });
+
+    describe('a rocket that comes down on a building like a plane', () => {
+        const centre = { x: 1408, y: 0, z: 1408 };
+        function land(weapon: ReturnType<typeof createWeapon>, isGameFirst: boolean) {
+            const { connect, events, blasts, combat, place, ctx, advance } = createCombat();
+            place(createObject('building', [1408, 0, 1408], { art: { height: 4 } } as object) as unknown as GroundObject, [[5, 5]], true);
+            const explosions: ExplosionView = {};
+            const shown: (Readonly<Point> | undefined)[] = [];
+            const show = (event: MatchDetonation) => void shown.push(explosions.locate!(event));
+            if (isGameFirst) {
+                events.subscribe(EventType.WarheadDetonate, show);
+            }
+            connect({ explosions });
+            if (!isGameFirst) {
+                events.subscribe(EventType.WarheadDetonate, show);
+            }
+            events.dispatch(new WarheadDetonateEvent(weapon.warhead, centre as any, 'ANY', false) as any);
+            expect(blasts).toHaveLength(1);
+            const { x, y, z } = blasts[0];
+            expect(shown).toMatchObject([{ x, y, z }]);
+            const watchCloud = (seconds: number) => {
+                const drawn = spyOn(combat['nuke']['batch'], 'add');
+                drawn.mockClear();
+                advance(seconds);
+                return drawn.mock.calls;
+            };
+            return { height: y, roof: ctx.ground.roofY(1408, 1408), clouds: combat['nuke']['clouds'].map((cloud) => cloud['y']), watchCloud };
+        }
+
+        test('goes off on the roof, and so does the picture of the game, whoever hears of it first', () => {
+            for (const isGameFirst of [true, false]) {
+                const { height, roof } = land(tankGun, isGameFirst);
+                expect(roof).toBeGreaterThan(100);
+                expect(height).toBe(roof);
+            }
+        });
+
+        test('a small mushroom cloud stands on the roof, that of a missile outlasts the building and stands on the ground', () => {
+            const small = land(createWeapon(rules, 'TerrorBomb'), true);
+            expect(small.clouds).toEqual([small.roof]);
+            // Nothing is left of the house below these.
+            for (const name of ['Demobomb', 'NukePayload']) {
+                const large = land(createWeapon(rules, name), true);
+                expect([name, large.height, large.clouds]).toEqual([name, 0, [0]]);
+            }
+        });
+
+        test('the pressure wave of a small cloud begins on the roof and pours down to the ground', () => {
+            const { roof, watchCloud } = land(createWeapon(rules, 'TerrorBomb'), true);
+            const lowest = (seconds: number) => Math.min(...watchCloud(seconds).map(([, , , , y]) => y));
+            // It has poured over the edge for one frame.
+            expect(lowest(0.01)).toBeGreaterThan(roof - 45);
+            expect(lowest(1)).toBeLessThan(60);
+        });
     });
 
     describe('at a slim tower on a wide foundation', () => {

@@ -5,13 +5,17 @@ import { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { PAGE_SIZE } from '@/engine/vfx/terrain/TerrainPage';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import { GameEventBus } from '@/game/GameEventBus';
-import { PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
+import { getVisualQuality } from '@/performance/quality/QualityManager';
+import { EffectsQuality, PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
 import { EventDispatcher } from '@/util/event';
 import { createBuilding, createLighting, createMap, createScene } from './fixture';
 
 const warnings = spyOn(console, 'warn').mockImplementation(() => { });
-afterEach(() => warnings.mockClear());
+afterEach(() => {
+    warnings.mockClear();
+    getVisualQuality().setDeviceTier(EffectsQuality.High);
+});
 
 interface FakeSmudge {
     tile: { rx: number; ry: number };
@@ -132,6 +136,59 @@ test('a line of sight goes on into the crater of the next page', () => {
     expect(depth).toBe(Math.ceil(-Math.min(...left.relief)));
 });
 
+describe('the 3D view', () => {
+    /** What the shaders know about a page: its place in the textures, how deep and high its ground is, and whether anything dug is in reach. */
+    const readEntry = ({ picture }: TerrainModule, px: number, pz: number) => {
+        const { image } = picture.uniforms.uPages.value as { image: { data: Uint8Array; width: number } };
+        return [...image.data.slice((px * 2 + pz * image.width) * 4).slice(0, 4)];
+    };
+    const border = PAGE_SIZE * 2, middle = PAGE_SIZE * 2.5;
+
+    test('looks into a crater of the next page from every side, the classic one only from its own', () => {
+        const { grid, module, run } = createMatch();
+        for (let i = 0; i < 8; i++) {
+            grid.dig(border + 140, middle, 128, 45);
+            run(0.7);
+        }
+        const [, near] = readEntry(module, 1, 2), [, own] = readEntry(module, 2, 2);
+        expect(own).toBeGreaterThan(80);
+        expect(near).toBeLessThan(own / 2);
+        module.isDrawnIn3D = true;
+        run(0.1);
+        expect(readEntry(module, 1, 2).slice(1)).toEqual([own, readEntry(module, 2, 2)[2], 255]);
+        module.isDrawnIn3D = false;
+        run(0.1);
+        expect(readEntry(module, 1, 2)[1]).toBe(near);
+    });
+
+    test('knows where shells have dug, and takes no burnt or wet ground for a crater', () => {
+        const { grid, system, module, run } = createMatch();
+        module.isDrawnIn3D = true;
+        grid.scorch(at(6), at(6), 100, 0.8);
+        Object.assign(system.ctx.weather, { rain: 1, wetness: 1 });
+        run(1);
+        expect(grid.pages.size).toBeGreaterThan(0);
+        expect(module.picture.hasPits(0, 0, 32)).toBe(false);
+        grid.dig(at(34), at(6), 128, 42);
+        run(1);
+        expect(module.picture.hasPits(0, 0, 32)).toBe(false);
+        expect(module.picture.hasPits(32, 0, 32)).toBe(true);
+        expect(module.picture.hasPits(32, 32, 32)).toBe(false);
+    });
+
+    test('sinks its units into craters at every level of quality', () => {
+        const { grid, module } = createMatch();
+        for (const tier of [EffectsQuality.Minimal, EffectsQuality.Low] as const) {
+            getVisualQuality().setDeviceTier(tier);
+            expect(grid.isFlat).toBe(true);
+            module.isDrawnIn3D = true;
+            expect(grid.isFlat).toBe(false);
+            module.isDrawnIn3D = false;
+            expect(grid.isFlat).toBe(true);
+        }
+    });
+});
+
 describe('buildings', () => {
     test('make the ground below them even', () => {
         const { grid, place } = createMatch();
@@ -174,16 +231,21 @@ describe('weather', () => {
         expect(grid.waterAt(at(12), at(12))).toBeGreaterThan(depth * 0.5);
     });
 
-    test('long rain turns the ground of the whole map to mud, and it dries within minutes', () => {
+    test('long rain turns bare earth to mud everywhere, a meadow stays firm, and it dries within minutes', () => {
         const { grid, module, system, speed, run } = createMatch();
         const { weather } = system.ctx;
         const mud = () => grid.mudAt(at(12), at(12));
         run(1);
+        // The living roots of the grass hold the earth, and it soon grows again.
+        const tear = () => grid.killTurf(at(12), at(12), 300, 1);
+        tear();
         Object.assign(weather, { rain: 1, wetness: 1 });
         run(30);
         expect(mud()).toBe(0);
         run(210);
+        tear();
         expect(mud()).toBeGreaterThan(0.6);
+        expect(grid.mudAt(at(30), at(30))).toBeLessThan(0.2);
         // Paused.
         speed.value = Number.EPSILON;
         const before = mud();
@@ -193,6 +255,7 @@ describe('weather', () => {
         speed.value = 2;
         run(430);
         expect(mud()).toBe(0);
+        tear();
         module.soak(1);
         run(0.1);
         expect(mud()).toBeGreaterThan(0.6);

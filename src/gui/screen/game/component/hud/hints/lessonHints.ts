@@ -1,4 +1,3 @@
-import { isAppleKeyboard } from "@/util/keyboard";
 import { Lesson } from "@/gui/screen/game/ControlLessons";
 import { KeyCommandType } from "@/gui/screen/game/worldInteraction/keyboard/KeyCommandType";
 import { Gesture, type HintPainter } from "@/gui/screen/game/component/hud/hints/HintPainter";
@@ -21,14 +20,11 @@ const plus: HintPart = (painter, x) => painter.write("+", x);
 const or: HintPart = (painter, x) => painter.write("/", x);
 /** One after the other. */
 const then: HintPart = (painter, x) => painter.write("→", x);
-/** Any one of these keys. */
-const oneOf = (names: readonly string[]): HintPart[] => names.flatMap((name, i) => i ? [or, key(name)] : [key(name)]);
 export function getLessonHints(): Record<Lesson, LessonHint> {
-    const isApple = isAppleKeyboard();
     return {
-        [Lesson.Zoom]: { label: "TS:HintZoom", parts: [key("Tab"), plus, mouse(Gesture.Wheel)] },
-        [Lesson.Turn]: { label: "TS:HintTurn", parts: [...oneOf(isApple ? ["fn", "⌘", "⌥"] : ["Alt"]), plus, mouse(Gesture.Move)] },
-        [Lesson.Reset]: { label: "TS:HintReset", parts: oneOf(isApple ? ["⌫"] : ["Delete", "⌫"]) },
+        [Lesson.Zoom]: { label: "TS:HintZoom", parts: [mouse(Gesture.Wheel)] },
+        [Lesson.Turn]: { label: "TS:HintTurn", parts: [mouse(Gesture.Turn)] },
+        [Lesson.Reset]: { label: "TS:HintReset", parts: [mouse(Gesture.Middle)] },
         [Lesson.Minimap]: { label: "TS:HintMinimap", parts: [map, mouse(Gesture.Drag)] },
         [Lesson.LastEvent]: { label: "TS:HintLastEvent", parts: [command(KeyCommandType.CenterOnRadarEvent)] },
         [Lesson.SameKind]: { label: "TS:HintSameKind", parts: [mouse(Gesture.Click), twice] },

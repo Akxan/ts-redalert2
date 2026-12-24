@@ -546,7 +546,7 @@ describe('The whole module', () => {
         [WeatherKind.SunShower, { rain: 0.3, wetness: 0.8 }], [WeatherKind.Aurora, { intensity: 1 }],
         [WeatherKind.Tornado, { gale: 0.6, whirl: { x: MIDDLE * TILE, z: MIDDLE * TILE, radius: 2000, strength: 1 } }],
     ];
-    for (const tier of [EffectsQuality.Minimal, EffectsQuality.Low, EffectsQuality.Ultra]) {
+    for (const tier of [EffectsQuality.Minimal, EffectsQuality.Low, EffectsQuality.Ultra] as const) {
         test(`survives every kind of weather at quality ${tier}`, () => {
             getVisualQuality().setDeviceTier(tier);
             const { weather, wind, run, system, outdoors } = start({ health: 30 });

@@ -1,5 +1,5 @@
 // Steel: columns, girders, trusses, bracing, platforms with grating, stairs, ladders with cage, frame halls.
-import { M, MAT, SIDES, SIZE, TAU, add, bar, cross, edgeOf, length, mesh, bookOf, norm, on, onWall, post, ring, scale, sheet, sheetOf, sideOf, spanOf, stand, sub, tube } from './base.mjs';
+import { M, MAT, SIDES, barred, SIZE, TAU, add, bar, cross, edgeOf, length, mesh, bookOf, norm, on, onWall, onceOf, post, ring, scale, sheet, sheetOf, sideOf, spanOf, stand, sub, tube } from './base.mjs';
 import { bolts } from './small.mjs';
 import { railing, wall } from './walls.mjs';
 
@@ -20,7 +20,7 @@ export function column(m, x, y, z0, z1, { size = 2.4, kind = 'i', mat = MAT.stee
     else if (kind === 'box') m.box(x - s, y - s, z, x + s, y + s, z1, mat);
     else girder(m, [x, y, z], [x, y, z1], { w: size, h: size, mat, thick: 0.26, turn: axis === 'x' ? 0 : TAU / 4 });
     m.detail(() => { m.box(x - s * 1.45, y - s * 1.45, z, x + s * 1.45, y + s * 1.45, z + 0.24, mat); if (head) m.box(x - s * 1.25, y - s * 1.25, z1 - 0.24, x + s * 1.25, y + s * 1.25, z1 + 0.08, mat); });
-    m.fine(() => { for (const [i, j] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) m.cyl(x + i * s * 1.18, y + j * s * 1.18, z + 0.24, z + 0.62, 0.17, 0.17, MAT.zinc, { n: 6 }); if (kind === 'i') for (const j of [1, -1]) m.extrude('x', [[y + j * s, z + 0.24], [y + j * s * 1.4, z + 0.24], [y + j * s, z + 1.6]], x - 0.1, x + 0.1, mat); });
+    m.fine(() => { for (const [i, j] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) m.cyl(x + i * s * 1.18, y + j * s * 1.18, z + 0.24, z + 0.62, 0.18, 0.18, MAT.zinc, { n: 5, bottom: null }); if (kind === 'i') for (const j of [1, -1]) m.extrude('x', [[y + j * s, z + 0.24], [y + j * s * 1.4, z + 0.24], [y + j * s, z + 1.6]], x - 0.1, x + 0.1, mat); });
     return m;
 }
 // Lattice girder between two points at the level of its upper chord, h high, with n fields, gusset plates and round or square bars.
@@ -37,6 +37,15 @@ export function truss(m, a, b, { h = 5, n = Math.max(2, Math.round(length(sub(b,
         m.beam(at(0, 1), at(1, 1), chord, chord, mat); m.beam(at(0, 1), at(0), chord * 0.8, chord * 0.8, mat);
         m.fine(() => { const u = norm([way[0], way[1], 0]), v = [-u[1], u[0], 0]; for (let i = 0; i <= n; i++) for (const low of [0, 1]) { const p = at(i / n, low), q = [[-1.1, low ? 0 : -1.4], [1.1, low ? 0 : -1.4], [0.8, low ? 1.4 : 0], [-0.8, low ? 1.4 : 0]]; for (const s of [1, -1]) m.poly(q.map(([c, d]) => [p[0] + u[0] * c + v[0] * s * chord * 0.6, p[1] + u[1] * c + v[1] * s * chord * 0.6, p[2] + d]), scale(v, s), mat); } });
     });
+}
+// Upright lattice mast on four legs from (x, y, z0) to z1, s0 and s1 = its width at the foot and at the top, bays = fields one above the other. Below the
+// fine level the bars between the legs are painted on sheets with holes.
+const zigzag = (mat) => onceOf(mat, 'lattice', () => M.make((o, s, t, w, h, ...at) => { const q = M.mod(s, h * 2), z = q < h ? q : 2 * h - q; if (Math.abs(t - z) < o.px * 0.8 || M.mod(s, h) < o.px) mat.shade(o, s, t, w, h, ...at); else o.index = 0; }, { cut: true, edge: 0, casts: false, kind: mat.kind, surface: 'none' }));
+export function lattice(m, x, y, z0, z1, s0, s1, { mat = MAT.steel, r = 0.34, bays = Math.max(2, Math.round((z1 - z0) / ((s0 + s1) * 0.55))) } = {}) {
+    const c = (i, t) => { const s = (s0 + (s1 - s0) * t) / 2; return [x + (i === 0 || i === 3 ? -s : s), y + (i < 2 ? -s : s), z0 + (z1 - z0) * t]; }, thin = (a, b, k) => m.rod(a, b, k, mat, { n: 4, open: true, bottom: null });
+    for (let i = 0; i < 4; i++) m.beam(c(i, 0), c(i, 1), r * 2, r * 2, mat);
+    m.detail(() => m.level(() => { const h = (s0 + s1) / 2, L = h * bays; for (let i = 0; i < 4; i++) { const j = (i + 1) % 4, a = (c(i, 0)[0] + c(j, 0)[0]) / 2 - x, b = (c(i, 0)[1] + c(j, 0)[1]) / 2 - y; m.texels(4, () => m.poly([c(i, 0), c(j, 0), c(j, 1), c(i, 1)], [a, b, 0], zigzag(mat), [[0, 0], [0, h], [L, h], [L, 0]], [L, h])); } }, () => { for (let i = 0; i < 4; i++) for (let b = 0; b < bays; b++) { const j = (i + 1) % 4, up = b & 1; thin(c(up ? j : i, b / bays), c(up ? i : j, (b + 1) / bays), r * 0.55); thin(c(i, (b + 1) / bays), c(j, (b + 1) / bays), r * 0.55); } }));
+    return m;
 }
 // Crossed ties in a field between two columns, with plates at the ends and a turnbuckle: a and b = lower corners, h = height.
 export const brace = (m, a, b, h, { mat = MAT.steelDark, r = 0.22 } = {}) => m.detail(() => { const up = (p) => [p[0], p[1], p[2] + h]; bar(m, a, up(b), r, mat); bar(m, b, up(a), r, mat); m.fine(() => { for (const [p, q] of [[a, up(b)], [b, up(a)]]) { const c = add(p, scale(sub(q, p), 0.3)), d = add(p, scale(sub(q, p), 0.38)); m.rod(c, d, r * 2.2, mat, { n: 6 }); } }); });
@@ -72,8 +81,8 @@ export function stairs(m, x, y, z0, z1, { wide = 8, turn = 0, mat = MAT.steel, r
         else {
             for (const s of [-1, 1]) m.extrude('x', [[-0.4, 0], [1.6, 0], [L, high - 1.6], [L, high], [L - 0.6, high], [-0.4, 1.2]], s * w - 0.12, s * w + 0.12, mat);
             m.core(() => m.poly([[-w, 0, rise], [w, 0, rise], [w, L, high], [-w, L, high]], [0, -high, L], mat));
-            m.detail(() => { for (let i = 0; i < n; i++) { const z = (i + 1) * rise; m.level(() => m.box(-w + 0.12, i * run - 0.1, z - 0.3, w - 0.12, (i + 1) * run + 0.1, z, tread === MAT.grating ? mat : tread), () => { m.texels(4, () => m.poly([[-w + 0.12, i * run, z], [w - 0.12, i * run, z], [w - 0.12, (i + 1) * run, z], [-w + 0.12, (i + 1) * run, z]], [0, 0, 1], tread)); m.box(-w + 0.12, i * run - 0.12, z - 0.36, w - 0.12, i * run, z, mat); m.box(-w + 0.12, (i + 1) * run, z - 0.3, w - 0.12, (i + 1) * run + 0.1, z, mat); }); } });
-            if (high > 24) { const y = L * 0.55, z = high * 0.55; for (const s of [-1, 1]) column(m, s * w, y, -0, z - 0.4, { size: 1.1, mat, kind: 'box', foot: 1 }); }
+            m.detail(() => { for (let i = 0; i < n; i++) { const z = (i + 1) * rise; m.level(() => m.box(-w + 0.12, i * run - 0.1, z - 0.3, w - 0.12, (i + 1) * run + 0.1, z, tread === MAT.grating ? mat : tread, { skip: '-x +x -z' }), () => { m.texels(4, () => m.poly([[-w + 0.12, i * run, z], [w - 0.12, i * run, z], [w - 0.12, (i + 1) * run, z], [-w + 0.12, (i + 1) * run, z]], [0, 0, 1], tread)); m.box(-w + 0.12, i * run - 0.12, z - 0.36, w - 0.12, i * run, z, mat, { skip: '-x +x' }); m.box(-w + 0.12, (i + 1) * run, z - 0.3, w - 0.12, (i + 1) * run + 0.1, z, mat, { skip: '-x +x' }); }); } });
+            if (high > 24) { const y = L * 0.55, z = high * 0.55; for (const s of [-1, 1]) column(m, s * w, y, 0, z - 0.55, { size: 1.1, mat, kind: 'box', foot: 1 }); }
             if (foot) m.box(-w - 0.8, -0.8, 0, w + 0.8, 1.6, 0.3, MAT.foot);
         }
         for (const k of rails) { const s = k === 'l' ? -w + 0.1 : w - 0.1; railing(m, [[s, 0.3, rise * 0.3], [s, L, high]], 0, { mat: rail, foot: false }); }
@@ -94,11 +103,14 @@ export function ladder(m, side, at, a, z0, z1, { off = 1.8, mat = MAT.galvanised
         m.core(() => m.box(-w, off - 0.2, z0, w, off + 0.2, z1, mat));
         m.detail(() => {
             for (const s of [-w, w]) { m.box(s - 0.12, off - 0.3, z0, s + 0.12, off + 0.3, top, mat); if (over) { bar(m, [s, off, top], [s, -1.4, top], 0.16, mat); } for (let z = z0 + 4; z < z1; z += 16) m.box(s - 0.1, 0, z - 0.2, s + 0.1, off, z + 0.2, mat); }
-            for (let z = z0 + SIZE.rung; z < z1 + 0.4; z += SIZE.rung) m.level(() => m.box(-w, off - 0.1, z - 0.1, w, off + 0.1, z + 0.1, mat), () => m.rod([-w, off, z], [w, off, z], 0.1, mat, { n: 5 }));
+            // Below the fine level rungs and cage are painted on sheets with holes.
+            m.level(() => m.texels(4, () => m.poly([[-w, off, z0 + SIZE.rung], [w, off, z0 + SIZE.rung], [w, off, z1 + 0.2], [-w, off, z1 + 0.2]], [0, 1, 0], barred())), () => { for (let z = z0 + SIZE.rung; z < z1 + 0.4; z += SIZE.rung) m.rod([-w, off, z], [w, off, z], 0.12, mat, { n: 3, open: true, bottom: null }); });
             if (cage) {
                 const R = 2.8, arc = (z, k) => Array.from({ length: k + 1 }, (_, i) => { const q = (i / k) * Math.PI; return [-Math.cos(q) * R * 0.86, off + Math.sin(q) * R * 1.55, z]; }), hoop = (z, k) => [[-w, off, z], ...arc(z, k), [w, off, z]], from = z0 + 20;
-                for (let z = from; z <= top + 0.1; z += 7.2) m.level(() => m.pipe(hoop(z, 4), 0.14, mat, { n: 3 }), () => m.pipe(hoop(z, 8), 0.14, mat, { n: 4 }));
-                m.level(() => { for (const i of [1, 2, 3]) { const p = arc(0, 4)[i]; m.rod([p[0], p[1], from], [p[0], p[1], top], 0.12, mat, { n: 3 }); } }, () => { for (let i = 1; i < 8; i++) { const p = arc(0, 8)[i]; m.rod([p[0], p[1], from], [p[0], p[1], top], 0.1, mat, { n: 4 }); } });
+                m.level(() => m.texels(4, () => m.skin([hoop(from, 4), hoop(top, 4)], barred('steel:5.4', 7.2, 2.6), { closed: false })), () => {
+                    for (let z = from; z <= top + 0.1; z += 7.2) m.skin([hoop(z, 8), hoop(Math.min(z + 0.4, top + 0.1), 8)], mat, { closed: false });
+                    for (let i = 1; i < 8; i++) { const p = arc(0, 8)[i]; m.rod([p[0], p[1], from], [p[0], p[1], top], 0.13, mat, { n: 4, open: true, bottom: null }); }
+                });
             }
         });
         m.fine(() => { for (const s of [-w, w]) for (let z = z0 + 4; z < z1; z += 16) m.box(s - 0.5, 0, z - 0.7, s + 0.5, 0.16, z + 0.7, mat); });

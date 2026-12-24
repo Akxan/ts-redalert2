@@ -4,8 +4,10 @@ import { ViewArea } from '@/engine/view3d/camera/ViewArea';
 import type { PaletteTexture } from '@/engine/view3d/material/PaletteTexture';
 import type { SolidMaterial } from '@/engine/view3d/material/SolidMaterial';
 import { FigureField } from '@/engine/view3d/model/FigureField';
+import { IronShell } from '@/engine/view3d/model/IronShell';
 import type { LoadedModel } from '@/engine/view3d/model/ModelLibrary';
 import type { Level } from '@/engine/view3d/model/ModelPack';
+import { Phase } from '@/engine/view3d/phase/Phase';
 import type { ViewUniforms } from '@/engine/view3d/pipeline/ViewUniforms';
 import { createMachine } from '../vfx/pieceFixture';
 
@@ -32,10 +34,12 @@ function setup(models = [createTank()]) {
     models.forEach((model) => field.show(model));
     const draw = (zoom: number, sharpness = SHARP) => {
         field.update(area, zoom, sharpness);
-        return field.group.children.map((mesh) => findLevel(mesh as THREE.Mesh, false));
+        return listDrawn(field).map((mesh) => findLevel(mesh, false));
     };
     return { field, draw, area };
 }
+/** Hidden things only wait there with their shaders. */
+const listDrawn = ({ group }: FigureField) => group.children.filter(({ visible }) => visible) as THREE.Mesh[];
 /** What `three` draws of it, asked in the moment in which it reads that. */
 function findLevel(mesh: THREE.Mesh, isShadow: boolean): string | undefined {
     const { surface, shadow } = mesh.userData.solid as SolidMaterial;
@@ -93,7 +97,7 @@ describe('the models on the map', () => {
         const { field, draw } = setup();
         field.setFinest('fine');
         draw(2);
-        const mesh = field.group.children[0] as THREE.Mesh;
+        const [mesh] = listDrawn(field);
         expect([true, false, true, false].map((isShadow) => findLevel(mesh, isShadow))).toEqual(['core', 'fine', 'core', 'fine']);
         draw(1);
         expect([true, false].map((isShadow) => findLevel(mesh, isShadow))).toEqual(['core', 'detail']);
@@ -109,13 +113,25 @@ describe('the models on the map', () => {
         expect(draw(4)[0]).toBe('detail');
     });
 
+    test('look the same while they are built, below iron and on their way through time', () => {
+        const model = createTank(), { field, draw } = setup([]);
+        field.setFinest('fine');
+        const [work, iron, phase] = [field.show(model), field.show(model), field.show(model)];
+        work.work = { values: new Float32Array(model.def.parts.length * 12), slot: -1, needsUpload: true };
+        iron.iron = new IronShell(0, 60, 20);
+        phase.phase = new Phase(model.def, 1);
+        expect([1, 2, 1].map((zoom) => draw(zoom))).toEqual(['detail', 'fine', 'detail'].map((level) => [level, level, level]));
+        field.setFinest('core');
+        expect(draw(2)).toEqual(['core', 'core', 'core']);
+    });
+
     test('are only drawn where one can see them', () => {
         const { field, area, draw } = setup(), aside = field.show(createTank('ASIDE'));
         aside.place.set(3000, 0, 0);
         draw(1);
-        expect([field.size, field.group.children.length, aside.isInView]).toEqual([2, 1, false]);
+        expect([field.size, listDrawn(field).length, aside.isInView]).toEqual([2, 1, false]);
         aside.place.set(700, 0, 0);
         field.update(area, 1);
-        expect([field.group.children.length, aside.isInView]).toEqual([2, true]);
+        expect([listDrawn(field).length, aside.isInView]).toEqual([2, true]);
     });
 });

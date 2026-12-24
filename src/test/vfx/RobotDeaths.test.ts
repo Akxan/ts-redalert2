@@ -11,7 +11,7 @@ import type { Cause } from '@/engine/vfx/wreck/death/blow';
 import { Variety } from '@/engine/vfx/wreck/death/Variety';
 import { fromDirection, turnVector } from '@/engine/vfx/wreck/solid/rotation';
 import { DOWN, NEAR, project, RIGHT } from '@/engine/vfx/wreck/solid/view';
-import { EffectsQuality } from '@/performance/quality/VisualQuality';
+import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 import { createObject, createWreckScene, expectNoErrors, restoreQuality, TILE } from './wreckFixture';
 
 afterEach(() => {
@@ -131,7 +131,7 @@ describe('a robot that the game has only in pictures', () => {
                 seen.add(Math.floor(SIZE / 2 + project(rotation, RIGHT, x, y, z)) + Math.floor(Math.round(SIZE * 0.7) + project(rotation, DOWN, x, y, z)) * SIZE);
             }
         }
-        const filled = [...imageData.keys()].filter((at) => imageData[at]);
+        const filled = Array.from(imageData, (_, at) => at).filter((at) => imageData[at]);
         expect(filled.filter((at) => seen.has(at)).length / filled.length).toBeGreaterThan(0.85);
         expect([...seen].filter((at) => imageData[at]).length / seen.size).toBeGreaterThan(0.85);
     });
@@ -237,7 +237,7 @@ describe('the way a robot dies', () => {
     });
 
     test('is the old one without pictures and on weak devices', () => {
-        for (const options of [{ pictures: {} }, { pictures: { spider: SPIDER }, tier: EffectsQuality.Minimal }]) {
+        for (const options of [{ pictures: {} }, { pictures: { spider: SPIDER }, tier: EffectsQuality.Minimal as const }]) {
             const { kill, run, tools, listen, ctx } = createRobotScene(options.pictures as Record<string, ImageFile>, { tier: options.tier });
             const blasts = listen<Blast>(ctx.signals.blast);
             kill(createDrone());
@@ -248,7 +248,7 @@ describe('the way a robot dies', () => {
     });
 
     test('is prepared as soon as it is damaged, and only where it can be shown', () => {
-        const countReads = (tier: EffectsQuality) => {
+        const countReads = (tier: QualityTier) => {
             let reads = 0;
             const file = { ...SPIDER, getImage: (index: number) => (reads++, SPIDER.getImage(index)) };
             const { kill, run, objects } = createRobotScene({ spider: file }, { tier });

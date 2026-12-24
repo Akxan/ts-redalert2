@@ -1,5 +1,5 @@
 // Walls with their real thickness, windows, doors and gates in them, storeys with rooms behind, firing ports.
-import { above, clear, FROST, LETTER, LIT, M, MAT, PANE, SIDE, SIDES, SIZE, TAU, TEAM, WARM, bar, bookOf, breachIn, canvas, ceramic, clamp, cloth, dice, edgeOf, frame, hash, inner, isTorn, lamp, louvre, mesh, mirrored, nearBreach, on, onWall, once, plain, planks, plaster, plate, post, ring, sheetOf, sideOf, slats, spanOf, stand, tornEdge, tube, wood } from './base.mjs';
+import { above, clear, FROST, LETTER, LIT, M, MAT, PANE, SIDE, SIDES, SIZE, TAU, TEAM, WARM, bar, bookOf, breachIn, rails, canvas, ceramic, clamp, cloth, dice, edgeOf, frame, hash, inner, isTorn, lamp, louvre, mesh, mirrored, nearBreach, on, onWall, once, plain, planks, plaster, plate, post, ring, sheetOf, sideOf, slats, spanOf, stand, tornEdge, tube, wood } from './base.mjs';
 import { bag, blossoms, wallLamp } from './small.mjs';
 import { furnish } from './inside.mjs';
 
@@ -86,7 +86,8 @@ MAT.potClay = M.paint('terracotta:4.4', { kind: 'masonry', surface: 'none', edge
 //   mat = frame, bars = panes across and up, depth = glass behind the wall, lit, look = curtain net blind slats plant open, colour of the cloth
 //   ledge = sill outside (or null), head = lintel arch trim hood none, headMat, shutters = material, box = flowers, guard = railing in front
 //   port = name of a part for the glass, which the game takes away when it breaks; flat = as in wall(): in the core the pane lies on the wall
-export function windowIn(m, w, h, { t = T, free = 99, mat = MAT.trim, bars = [2, 2], depth = SIZE.glass, lit = false, look, colour, ledge = MAT.light, head = 'lintel', headMat = ledge ?? MAT.light, shutters, box = false, guard, port, frost = false, seed = 0, flat = false } = {}) {
+//   pane = what one sees in the glass below the fine level, where the source draws a room of its own behind it (look: 'open')
+export function windowIn(m, w, h, { t = T, free = 99, mat = MAT.trim, bars = [2, 2], depth = SIZE.glass, lit = false, look, colour, ledge = MAT.light, head = 'lintel', headMat = ledge ?? MAT.light, shutters, box = false, guard, port, frost = false, seed = 0, flat = false, pane: view } = {}) {
     const d = dice(m, `window ${seed} ${m.frame.map((v) => Math.round(v * 4)).join()}`), y = -depth, f = SIZE.frame, now = m.now, [nx, ny] = bars, small = w < 6;
     m.detail(() => {
         frame(m, 0, 0, w, h, f, y - 0.1, y + 0.36, mat, 'lrtb', true);
@@ -102,7 +103,7 @@ export function windowIn(m, w, h, { t = T, free = 99, mat = MAT.trim, bars = [2,
     // The glass.
     const mirror = dice(m, `mirror ${seed} ${m.frame.map((v) => Math.round(v * 4)).join()}`).pick([0, 1, 0, 3, 0, 2, 0]);
     if (port) m.part(port, { parent: m.parts[now].name, pivot: [w / 2, y, h / 2], casts: false });
-    const pane = frost ? FROST : lit && !m.damaged ? LIT : PANE, laid = (q, mat) => m.poly([[0, q, 0], [w, q, 0], [w, q, h], [0, q, h]], [0, 1, 0], mat), deep = flat ? (fn) => m.detail(fn) : (fn) => fn();
+    const pane = frost ? FROST : view ?? (lit && !m.damaged ? LIT : PANE), laid = (q, mat) => m.poly([[0, q, 0], [w, q, 0], [w, q, h], [0, q, h]], [0, 1, 0], mat), deep = flat ? (fn) => m.detail(fn) : (fn) => fn();
     if (flat) m.core(() => laid(port ? 0.2 : 0.1, pane));
     deep(() => m.texels(4, () => m.level(
         () => laid(y, pane),
@@ -306,33 +307,34 @@ export function canopyOver(m, mid, W, H, { kind = 'slab', mat, out = 8, wide = W
 }
 
 // ---------------------------------------------------------------- gates
-// Gate in an opening w x h with its lower left corner at the origin. kind = sectional (rises), roller (rises), slide (moves along the wall),
-// swing (two leaves, parts gate<n> and gate<n>b). name = of the part, default gate0, gate1 ...; animations of the game are added by the source.
+// Gate in an opening w x h with its lower left corner at the origin. kind = sectional (rises), roller (rises), tilt (swings up under the ceiling, for halls with
+// a deck close above it), slide (moves along the wall), swing (two leaves, parts gate<n> and gate<n>b). name = of the part, default gate0, gate1 ...; animations of the game are added by the source.
 export function gateIn(m, w, h, { kind = 'sectional', mat = TEAM, trim = MAT.steelDark, t = T, name, windows = true, light = 'warm', posts = true, floor: given, room = 18 } = {}) {
     const high = given ?? above(m, [w / 2, 4, 0]), n = bookOf(m).gates++, now = m.now, group = m.parts[now].name, part = name ?? `gate${n}`, y = kind === 'slide' ? 0.5 : kind === 'swing' ? -t + 0.4 : -t - 0.7;
     m.detail(() => {
-        frame(m, -0.8, 0, w + 0.8, h + 0.8, 0.9, -0.1, 0.4, trim, 'lrt'); m.box(-0.8, -0.1, h + 0.8, w + 0.8, 0.4, h + 1, trim);
+        frame(m, -0.8, 0, w + 0.8, h + 0.8, 0.9, -0.1, 0.4, trim, 'lrt'); m.box(-0.8, -0.1, h + 0.8, w + 0.8, 0.4, h + 1, trim, { skip: '-y -z' });
         if (posts) for (const x of [-2.6, w + 2.6]) post(m, x, 2.4, -high - 0.2, 7.2 - high, 0.7, MAT.warn);
         if (kind === 'slide') m.box(-w - 2, 0, h + 0.8, w + 2, 1.4, h + 2, trim);
-        else if (kind === 'roller') m.box(-0.6, 0, h + 0.2, w + 0.6, 2.2, h + 3, trim);
+        else if (kind === 'roller') m.box(-0.6, 0, h + 0.2, w + 0.6, 2.2, h + 3, trim, { skip: '-y' });
     });
     const panel = (id, x, wide, move) => {
         m.part(id, { parent: group, ...move });
         m.push().move(x, y, 0);
         const rows = kind === 'sectional' ? Math.max(2, Math.round(h / 5)) : 1, p = h / rows;
-        if (kind === 'roller') m.box(0, 0, 0, wide, 0.4, h, louvre('steel:4.6', 1.2));
+        if (kind === 'roller') m.box(0, 0, 0.3, wide, 0.4, h, louvre('steel:4.6', 1.2));
+        else if (kind === 'tilt') { m.box(0, 0, 0.3, wide, 0.4, h, mat); m.detail(() => { frame(m, 0, 0.36, wide, h, 0.8, 0.4, 0.75, trim); for (const q of [1, 2]) m.box((wide * q) / 3 - 0.4, 0.4, 1.1, (wide * q) / 3 + 0.4, 0.7, h - 0.8, trim, { skip: '-y -z +z' }); }); }
         else for (let i = 0; i < rows; i++) {
             const glass = windows && i === Math.floor(rows * 0.6);
             m.box(0, 0, i * p + (i ? 0.1 : 0.3), wide, 0.6, (i + 1) * p - (i + 1 === rows ? 0.1 : 0), mat, { bevel: 0.1 });
             m.detail(() => { const k = Math.max(2, Math.round(wide / 7)), q = wide / k; for (let c = 0; c < k; c++) m.box(c * q + 0.7, 0.6, i * p + p * 0.2, (c + 1) * q - 0.7, 0.72, (i + 0.82) * p, mat, glass ? { front: PANE } : {}); });
         }
         if (kind === 'slide' || kind === 'swing') m.detail(() => { frame(m, 0, 0, wide, h, 1, 0.6, 1, trim); m.beam([0.8, 0.8, 0.8], [wide - 0.8, 0.8, h / 2], 0.8, 0.3, trim); m.box(1, 0.6, h / 2 - 0.4, wide - 1, 1, h / 2 + 0.4, trim); });
-        m.detail(() => { m.box(0, -0.05, 0, wide, 0.7, 0.4, MAT.rubber); m.box(wide / 2 - 0.9, 0.7, 2.6, wide / 2 + 0.9, 1, 3, MAT.zinc); });
+        m.detail(() => { m.box(0.1, -0.12, 0, wide - 0.1, kind === 'tilt' ? 0.9 : 0.72, 0.4, MAT.rubber); m.box(wide / 2 - 0.9, 0.7, 2.6, wide / 2 + 0.9, 1, 3, MAT.zinc); });
         m.pop();
         m.now = now;
     };
     if (kind === 'swing') { panel(part, 0.1, w / 2 - 0.15, { pivot: [0, y, 0], open: { axis: [0, 0, 1], angle: -1.62 } }); m.push().move(w, 0, 0).scale(-1, 1, 1); panel(`${part}b`, 0.1, w / 2 - 0.15, { pivot: [0, y, 0], open: { axis: [0, 0, 1], angle: -1.62 } }); m.pop(); }
-    else panel(part, 0, w, { pivot: [w / 2, y, 0], open: { way: kind === 'slide' ? [w + 0.6, 0, 0] : [0, 0, h - 1.6] } });
+    else panel(part, 0, w, kind === 'tilt' ? { pivot: [w / 2, y, h - 0.4], open: { axis: [1, 0, 0], angle: -1.5 } } : { pivot: [w / 2, y, 0], open: { way: kind === 'slide' ? [w + 0.6, 0, 0] : [0, 0, h - 1.6] } });
     if (room && !inHall(m, [w / 2, -t - 8, 4])) plain(m, () => m.texels(1.5, () => {
         const q = -t - room, a = -1, b = w + 1, top = h + 1;
         m.poly([[a, -t, 0], [b, -t, 0], [b, q, 0], [a, q, 0]], [0, 0, 1], MAT.slab); m.poly([[a, q, 0], [b, q, 0], [b, q, top], [a, q, top]], [0, 1, 0], MAT.dark);
@@ -454,10 +456,14 @@ export function railing(m, pts, z, { h = SIZE.rail, mat = MAT.steelDark, bars = 
         const P = closed ? [...pts, pts[0]] : pts;
         for (let i = 0; i + 1 < P.length; i++) {
             const [a, b] = [P[i], P[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(l / every)), at = (t, q) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, z + q], za = a[2] ?? 0, zb = b[2] ?? 0, put = (t, q) => { const p = at(t, q); p[2] += za + (zb - za) * t; return p; };
-            bar(m, put(0, h), put(1, h), 0.2, mat);
-            if (bars) { bar(m, put(0, 0.8), put(1, 0.8), 0.14, mat); const k = Math.max(2, Math.round(l / bars)); m.level(() => { for (let j = 1; j < k; j += 2) m.rod(put(j / k, 0.8), put(j / k, h), 0.14, mat, { n: 3 }); }, () => { for (let j = 1; j < k; j++) m.rod(put(j / k, 0.8), put(j / k, h), 0.1, mat, { n: 4 }); }); }
-            else { bar(m, put(0, h * 0.52), put(1, h * 0.52), 0.13, mat); if (foot) m.fine(() => m.beam(put(0, 0.6), put(1, 0.6), 0.12, 1.1, mat)); }
-            for (let j = i && !closed ? 1 : 0; j <= n; j++) { if ((closed && j === n) || (skip[0] && !i && !j) || (skip[1] && i === P.length - 2 && j === n)) continue; bar(m, put(j / n, 0), put(j / n, h), 0.18, mat); m.fine(() => { const [x, y, q] = put(j / n, 0); m.box(x - 0.45, y - 0.45, q, x + 0.45, y + 0.45, q + 0.12, mat); }); }
+            // Below the fine level a painted sheet.
+            m.with('until', Math.min(m.until, 1), () => m.texels(4, () => m.poly([put(0, 0), put(1, 0), put(1, h + 0.2), put(0, h + 0.2)], [b[1] - a[1], a[0] - b[0], 0], rails(mat, every, bars, foot), [[0, 0], [l, 0], [l, h + 0.2], [0, h + 0.2]], [l, h + 0.2])));
+            m.fine(() => {
+                bar(m, put(0, h), put(1, h), 0.2, mat);
+                if (bars) { bar(m, put(0, 0.8), put(1, 0.8), 0.14, mat); const k = Math.max(2, Math.round(l / bars)); for (let j = 1; j < k; j++) m.rod(put(j / k, 0.8), put(j / k, h), 0.1, mat, { n: 4 }); }
+                else { bar(m, put(0, h * 0.52), put(1, h * 0.52), 0.13, mat); if (foot) m.beam(put(0, 0.6), put(1, 0.6), 0.12, 1.1, mat); }
+                for (let j = i && !closed ? 1 : 0; j <= n; j++) { if ((closed && j === n) || (skip[0] && !i && !j) || (skip[1] && i === P.length - 2 && j === n)) continue; bar(m, put(j / n, 0), put(j / n, h), 0.18, mat); const [x, y, q] = put(j / n, 0); if (za === zb) m.box(x - 0.45, y - 0.45, q, x + 0.45, y + 0.45, q + 0.12, mat, { skip: '-z' }); }
+            });
         }
     });
 }
@@ -466,7 +472,18 @@ export function base(m, rect, z, { mat = MAT.foot, out = 0.4, under = 2.4, gaps 
     const [x0, y0, x1, y1] = rect;
     return m.texels(4, () => {
         if (!holes.length) return ring(m, rect, -under, z + under, out, 0.4, mat, { drop: 0.3, inside: false, gaps });
-        for (const side of SIDES.filter((s) => !gaps.includes(s))) { const corner = side[1] === 'y' ? out : -0.4, [a0, a1] = spanOf(side, rect), cut = holes.filter((o) => o.side === side).map((o) => [o.a - 0.8, o.a + o.w + 0.8]).sort((a, b) => a[0] - b[0]); let from = a0 - corner; for (const [p, q] of [...cut, [a1 + corner, 0]]) { if (p > from) onWall(m, side, rect, 0, 0, () => m.box(from, -0.4, -under, p, out, z, mat)); from = q; } }
+        // With gates: pieces between them, mitred at the corners of the house.
+        for (const side of SIDES.filter((s) => !gaps.includes(s))) onWall(m, side, rect, 0, 0, () => {
+            const [a0, a1] = spanOf(side, rect), cut = holes.filter((o) => o.side === side).map((o) => [o.a - 0.8, o.a + o.w + 0.8]).sort((a, b) => a[0] - b[0]), low = z - 0.3, back = 0.4; let from = a0 - out;
+            for (const [p, q] of [...cut, [a1 + out, 0]]) {
+                if (p > from) {
+                    const b = from < a0 ? a0 + back : from, e = p > a1 ? a1 - back : p;
+                    m.poly([[from, out, -under], [p, out, -under], [p, out, low], [from, out, low]], [0, 1, 0], mat); m.poly([[from, out, low], [p, out, low], [e, -back, z], [b, -back, z]], [0, 0.3, 1], mat);
+                    for (const [k, s] of [[from, -1], [p, 1]]) if (k >= a0 && k <= a1) m.poly([[k, -back, -under], [k, out, -under], [k, out, low], [k, -back, z]], [s, 0, 0], mat);
+                }
+                from = q;
+            }
+        });
         return m;
     });
 }

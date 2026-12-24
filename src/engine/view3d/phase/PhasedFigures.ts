@@ -3,8 +3,8 @@ import { createSolidMesh, skipMeasuring, type SolidMaterial } from '../material/
 import { signTurn } from '../model/afloat';
 import type { Figure } from '../model/Figure';
 import { packShares, packSoot } from '../model/figureNumbers';
-import type { LoadedModel, LoadedPack } from '../model/ModelLibrary';
-import type { Range } from '../model/ModelPack';
+import type { LoadedModel, LoadedPack, Painted } from '../model/ModelLibrary';
+import type { Level, Range } from '../model/ModelPack';
 import { packSickness } from '../model/sicknessShader';
 import type { AfterImage, Phase } from './Phase';
 import { PHASE_FIELDS } from './phase.glsl';
@@ -21,7 +21,7 @@ function put(values: Float32Array, at: number, a: number, b: number, c: number, 
     return at + 4;
 }
 /** Figures of one model in one state that are on their way through time. They change in every frame, but only for some seconds. */
-class PhaseBatch {
+export class PhaseBatch {
     readonly mesh: THREE.Mesh;
     private count = 0;
     private room = 0;
@@ -93,6 +93,8 @@ interface Known {
     readonly batch: PhaseBatch;
     readonly model: LoadedModel;
     readonly state: string;
+    /** What of the model is drawn in this frame. */
+    range: Range;
 }
 /** Draws all figures that are on their way through time, see `Phase`. Costs nothing while there are none. */
 export class PhasedFigures {
@@ -103,15 +105,15 @@ export class PhasedFigures {
      * @param group What is drawn goes in there
      * @param createMaterial Of models with the picture of a pack, with the define PHASE
      */
-    constructor(private readonly group: THREE.Group, private readonly createMaterial: (picture: THREE.Texture) => SolidMaterial) { }
+    constructor(private readonly group: THREE.Group, private readonly createMaterial: (painted: Painted) => SolidMaterial) { }
     begin(): void {
         if (this.isBusy) {
             this.known.forEach(({ batch }) => batch.begin());
         }
     }
-    /** @param number For the line around it, 0 = none */
-    push(figure: Figure, phase: Phase, slot: number, state: string, number: number): void {
-        const batch = this.find(figure.model, state);
+    /** @param number For the line around it, 0 = none @param level How fine it is drawn */
+    push(figure: Figure, phase: Phase, slot: number, state: string, number: number, level: Level): void {
+        const { batch } = this.find(figure.model, state, level);
         this.isBusy = true;
         if (figure.isInView && phase.gone < 1) {
             batch.push(figure, phase, slot, number);
@@ -120,12 +122,11 @@ export class PhasedFigures {
             batch.push(figure, phase, slot, NO_LINE, image);
         }
     }
-    /** @param isSimple Shows only the big shapes */
-    end(isSimple: boolean): void {
+    end(): void {
         if (this.isBusy) {
             this.isBusy = false;
-            for (const { batch, model, state } of this.known) {
-                batch.end(model.range(state, isSimple ? 'core' : 'detail'));
+            for (const { batch, range } of this.known) {
+                batch.end(range);
                 this.isBusy ||= batch.mesh.visible;
             }
         }
@@ -136,20 +137,22 @@ export class PhasedFigures {
         this.materials.forEach((material) => material.dispose());
         this.materials.clear();
     }
-    private find(model: LoadedModel, state: string): PhaseBatch {
+    private find(model: LoadedModel, state: string, level: Level): Known {
+        const range = model.range(state, level);
         for (const known of this.known) {
             if (known.model === model && known.state === state) {
-                return known.batch;
+                known.range = range;
+                return known;
             }
         }
         const { source } = model;
         let material = this.materials.get(source.picture);
         if (!material) {
-            this.materials.set(source.picture, (material = this.createMaterial(source.picture)));
+            this.materials.set(source.picture, (material = this.createMaterial(source.base ?? source.twin ?? source)));
         }
-        const batch = new PhaseBatch(source, material);
-        this.known.push({ batch, model, state });
-        this.group.add(batch.mesh);
-        return batch;
+        const known: Known = { batch: new PhaseBatch(source, material), model, state, range };
+        this.known.push(known);
+        this.group.add(known.batch.mesh);
+        return known;
     }
 }

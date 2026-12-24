@@ -13,7 +13,7 @@ import { layDown } from '@/engine/vfx/gore/figureCutter';
 import { GoreModule } from '@/engine/vfx/gore/GoreModule';
 import { drawStandIn } from '@/engine/vfx/gore/goreSprites';
 import type { Look, PictureFile } from '@/engine/vfx/gore/SoldierArt';
-import { createLighting, createMap, createScene, type TileSpec } from './fixture';
+import { createLighting, createMap, createScene, createSurface, createWater, type TileSpec } from './fixture';
 
 const STANDING = 8;
 const DYING = 4;
@@ -92,17 +92,17 @@ export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec
     const { ctx } = system;
     ctx.ground.relief = (x, z) => ground.relief(x, z);
     ctx.ground.pool = () => ground.water;
-    ctx.terrain.install({
-        dig: () => { }, press: () => { }, bloodAt: () => 0, wipeBlood: () => { spills.length = 0; },
-        reliefAt: (x, z) => ground.relief(x, z), waterAt: () => ground.water, iceAt: () => 0, mudAt: () => 0, snowAt: () => ground.snow,
+    ctx.terrain.install(createSurface({
+        wipeBlood: () => { spills.length = 0; },
+        reliefAt: (x, z) => ground.relief(x, z), waterAt: () => ground.water, snowAt: () => ground.snow,
         scorch: (x, z) => soot.push({ x, z }),
         spill: (fluid, x, z, amount) => {
             if (fluid === Fluid.Blood) {
                 spills.push({ x, z, amount });
             }
         },
-    });
-    ctx.water.install({ spill: (_film, x, z) => ctx.ground.isWater(x, z), ignite: () => { }, float: () => false });
+    }));
+    ctx.water.install(createWater({ spill: (_film, x, z) => ctx.ground.isWater(x, z) }));
     system.add(module);
     system.connect({
         game: {

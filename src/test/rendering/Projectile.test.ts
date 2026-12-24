@@ -4,17 +4,19 @@ import { Projectile } from '../../engine/renderable/entity/Projectile';
 import { ProjectileState } from '../../game/gameobject/Projectile';
 
 type Locate = (place: THREE.Vector3Like) => THREE.Vector3Like | undefined;
+type LocateMuzzle = (shooter: object, muzzle: THREE.Vector3) => boolean;
 /** All of the ground is seen here. */
 const aside: Locate = ({ x, y, z }) => ({ x: x + 60, y, z: z + 60 });
 /** Somebody in a crater, who is drawn elsewhere than the match has him. */
 const createTarget = () => ({ isSpawned: true, position: { worldPosition: new THREE.Vector3(3000, 0, 500) }, isBuilding: () => false, isUnit: () => true });
 /** A shell that flies along x, 100 world units above the ground. Whoever fired it is drawn in a crater. Without a target it goes to the ground at x = 3000. */
-function setUp({ isBuilding = false, isSplinter = false, locateGround = undefined as Locate | undefined, target = undefined as ReturnType<typeof createTarget> | undefined } = {}) {
+function setUp({ isBuilding = false, isSplinter = false, locateGround = undefined as Locate | undefined, locateMuzzle = undefined as LocateMuzzle | undefined,
+    target = undefined as ReturnType<typeof createTarget> | undefined } = {}) {
     const poseObj = new THREE.Object3D();
     poseObj.position.set(60, 0, 60);
     poseObj.updateMatrix();
     const at = new THREE.Vector3(1080, 100, 500);
-    const shooter = { position: { worldPosition: new THREE.Vector3(1000, 0, 500) }, isBuilding: () => isBuilding, art: { primaryFirePixelOffset: [] } };
+    const shooter = { position: { worldPosition: new THREE.Vector3(1000, 0, 500) }, isBuilding: () => isBuilding, art: { primaryFirePixelOffset: [12, -40] } };
     const shell: any = {
         rules: { name: 'Cannon' }, art: {}, state: ProjectileState.Travel, direction: 270, velocity: new THREE.Vector3(200, 0, 0),
         position: { worldPosition: at }, fromObject: isSplinter ? undefined : shooter,
@@ -24,12 +26,12 @@ function setUp({ isBuilding = false, isSplinter = false, locateGround = undefine
     const lighting = { compute: () => new THREE.Vector3() };
     const none = undefined;
     const drawn = new Projectile(shell, { general: { prism: {} } }, none, none, none, none, {}, none, none, { value: 1 }, lighting, none, none, false, false);
-    const flashes: THREE.Vector3[] = [];
+    const flashes: THREE.Vector3[] = [], picture: { extraOffset?: { x: number; y: number } } = {};
     drawn.setPosition(at);
     drawn.onCreate({
-        locateGround,
+        locateGround, locateMuzzle,
         getRenderableByGameObject: (object: any) => (object === shooter || object.isSpawned ? { getPosition: () => object.position.worldPosition, poseObj } : undefined),
-        createTransientAnim: (_name: string, place: (anim: object) => void) => place({ setPosition: (point: THREE.Vector3) => flashes.push(point.clone()) }),
+        createTransientAnim: (_name: string, place: (anim: object) => void) => place(Object.assign(picture, { setPosition: (point: THREE.Vector3) => flashes.push(point.clone()) })),
     });
     /** Way from the path of the match to the drawn shell. */
     const getOffset = () => drawn.getPosition().clone().sub(at).toArray();
@@ -38,7 +40,7 @@ function setUp({ isBuilding = false, isSplinter = false, locateGround = undefine
         drawn.setPosition(at.set(x, y, 500));
         return getOffset().map(Math.round);
     };
-    return { shell, drawn, at, flashes, getOffset, fly };
+    return { shell, drawn, at, flashes, picture, getOffset, fly };
 }
 
 describe('a shot on the screen', () => {
@@ -52,6 +54,16 @@ describe('a shot on the screen', () => {
         drawn.update(0, 1);
         expect(drawn.getPosition().toArray()).toEqual([at.x + 200, 100, 500]);
         expect(at.toArray()).toEqual([1280, 100, 500]);
+    });
+
+    test('leaves the barrel of a model with its flash, whatever the picture of the shooter is like', () => {
+        const { flashes, picture, getOffset } = setUp({ locateMuzzle: (_shooter, muzzle) => !!muzzle.set(1100, 90, 520) });
+        expect(flashes.map((flash) => flash.toArray())).toEqual([[1100, 90, 520]]);
+        expect(getOffset()).toEqual([20, -10, 20]);
+        expect(picture.extraOffset).toBeUndefined();
+        for (const locateMuzzle of [undefined, () => false]) {
+            expect(setUp({ locateMuzzle }).picture.extraOffset).toEqual({ x: 12, y: 20 });
+        }
     });
 
     test('starts where the match has it if a building fired', () => {

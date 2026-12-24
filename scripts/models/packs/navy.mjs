@@ -4,6 +4,8 @@
 import { A } from '../lib/plane.mjs';
 import { R } from '../lib/rockets.mjs';
 import { B, G, M, S, circle, row, small } from '../lib/ship.mjs';
+import { destroyer as DEST } from '../navy/destroyer.mjs';
+import { vessel } from '../navy/harm.mjs';
 
 const { abs, cos, hypot, sin } = Math, TAU = Math.PI * 2, RIGHT = Math.PI / 2, RING = { open: true, bottom: null };
 const TEAM = M.house({ px: 9, py: 7, seam: 0.76 }), H = S.house;
@@ -610,7 +612,7 @@ function tug(m) {
 
 const PAINTS = { white: M.steel('white:5.2', { px: 7, py: 4, seam: 0.76, rivets: false }), stone: M.steel('stone:4.2', { px: 7, py: 4, seam: 0.72, rivets: false }), violet: M.steel('steel:4', { px: 7, py: 4, seam: 0.72, rivets: false }) };
 export const models = {
-    DEST: { kind: 'ship', states: ['damaged'], build: destroyer },
+    DEST: vessel(DEST),
     AEGIS: { kind: 'ship', states: ['damaged'], build: aegis },
     CARRIER: { kind: 'ship', states: ['damaged'], build: carrier },
     DRED: { kind: 'ship', states: ['damaged'], build: dreadnought },

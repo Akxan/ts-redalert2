@@ -68,6 +68,8 @@ const SHAKEN = 420;
 const GLOWING = 0.12;
 /** Seconds after which the grass below something is bent down again, and pixels from its centre to its end for that. */
 const PRESS_SECONDS = 1.3;
+/** Points of a large thing whose ground is looked at. */
+const MOST_FEET = 8;
 const PRESS_REACH = 4;
 /** Skinned pieces have no picture. */
 const NO_SLOT: Slot = { width: 0, height: 0, x: [0, 0], y: [0, 0] } as unknown as Slot;
@@ -131,6 +133,8 @@ export class SolidPieces implements PieceGroup {
     private readonly hills: number[] = [];
     private limits: Limits;
     private time = 0;
+    /** Seconds of the last frame. */
+    private step = 0;
     /** Piece that is the next to get a new picture when there are too many at once. */
     private turnOf = 0;
     /** Things fall on the rubble, not through it. */
@@ -144,7 +148,7 @@ export class SolidPieces implements PieceGroup {
         this.lying = createBatch(CAPACITY, this.atlas, LYING_ORDER, false);
         this.heaps = createBatch(MAX_HEAPS, this.heapAtlas, HEAP_ORDER, false);
         this.sinking = new Sinking(ctx, debris, fires);
-        this.shoving = new Shoving(ctx, debris, () => this.landed);
+        this.shoving = new Shoving(ctx, debris, () => this.landed, () => this.step);
         ctx.bodies.heavies.add(this.shoving);
         this.figures = new SkinFigures(ctx.models);
         this.version = ctx.models.version;
@@ -253,6 +257,7 @@ export class SolidPieces implements PieceGroup {
     }
     update(dt: number): void {
         this.time += dt;
+        this.step = dt;
         if (this.version !== this.ctx.models.version) {
             // What was cut for one view cannot be shown in the other.
             this.version = this.ctx.models.version;
@@ -491,6 +496,7 @@ export class SolidPieces implements PieceGroup {
             }
             this.keepUp(piece, dt);
             this.clearSite(piece);
+            this.keepUp(piece, dt);
         }
         if (piece.isSkinned && !piece.isAloft && piece.reach > PRESS_REACH && Math.floor(piece.age / PRESS_SECONDS) !== Math.floor((piece.age - dt) / PRESS_SECONDS)) {
             this.pressGrass(piece);
@@ -512,15 +518,21 @@ export class SolidPieces implements PieceGroup {
     }
     /** What has lost the ground below it falls: a hole was torn there, or the rubble that it lay on is gone. */
     private keepUp(piece: Piece, dt: number): void {
-        const { body, body: { x, y, z }, restedFor, isFixed } = piece;
-        if (isFixed || (piece.base !== undefined && Math.floor(restedFor / LOOK_SECONDS) === Math.floor((restedFor - dt) / LOOK_SECONDS))) {
+        const { body, body: { x, y, z, rotation: r, support }, restedFor, isFixed, isSkinned } = piece;
+        if (isFixed || isCrumbling(piece) || (piece.base && Math.floor(restedFor / LOOK_SECONDS) === Math.floor((restedFor - dt) / LOOK_SECONDS))) {
             return;
         }
-        const floor = this.floorAt(x, y, z);
-        piece.base ??= floor;
-        if (floor < piece.base - LOST) {
+        // A large one lies on its ends: the ground can sink below one of them and stay in the middle.
+        const step = isSkinned ? Math.max(3, Math.ceil(support.length / 3 / MOST_FEET) * 3) : Infinity, floors = [this.floorAt(x, y, z)];
+        for (let i = 0; i < support.length && step < Infinity; i += step) {
+            const rise = r[3] * support[i] + r[4] * support[i + 1] + r[5] * support[i + 2];
+            floors.push(this.floorAt(x + r[0] * support[i] + r[1] * support[i + 1] + r[2] * support[i + 2], y + rise, z + r[6] * support[i] + r[7] * support[i + 1] + r[8] * support[i + 2]));
+        }
+        const { base } = piece;
+        if (base && floors.some((floor, i) => floor < base[i] - LOST)) {
             body.wake();
         }
+        piece.base ??= floors;
     }
     /** Things bend down the grass that they lie on. It would rise again in between. */
     private pressGrass({ body: { x, y, z, rotation: r, support }, reach }: Piece): void {

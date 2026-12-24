@@ -277,7 +277,7 @@ export class TrafficKit {
         if (kind === Smear.Water || kind === Smear.Snow) {
             this.splash.addTrace(kind, sprite, footing, x, z, dirX, dirZ, 1 - soles.strength);
         }
-        else if (kind !== undefined) {
+        else if (kind !== undefined && !(kind === Smear.Mud && isWiped(footing))) {
             const [seconds, coverage] = SMEARS[kind];
             this.prints.add(sprite, footing.tones.smears[kind], x, footing.y, z, dirX, dirZ,
                 kind === Smear.Mud ? this.rinsed(seconds) : seconds, coverage, 1 - soles.strength);
@@ -294,6 +294,10 @@ export class TrafficKit {
             this.prints.addSpot(this.sprites.blot, this.footing.tones.mud, x, y, z, this.rinsed(SPOT_SECONDS));
         }
     }
+}
+/** Tall or wet grass wipes the mud off: it falls between the blades, and no print lies on top of them. */
+function isWiped({ surface, wet }: Footing): boolean {
+    return surface === Surface.Grass && (viewFrame.isSolid || wet >= 0.5);
 }
 /** Turf has the grass on it as long as it is dry. */
 function getLumpRow({ mud, surface, row, dustRow }: Footing): number {

@@ -98,8 +98,12 @@ const LUMP = 29;
 const SPUTTER = 22;
 const MAX_RAY_PIECES = 42;
 const MAX_SPITS = 24;
-/** Highest number of strokes that `strokeRadiation()` adds: edge, thorns, stream, core, two threads and what it spits out. */
-export const MAX_RAY_STROKES = 6 * MAX_RAY_PIECES + MAX_SPITS;
+/** Pixels before its end within which the ray runs out into a point, so that whoever is hit is seen. */
+const POINT = 26;
+/** Forks that grasp around him, each of three strokes. */
+const FORKS = 4;
+/** Highest number of strokes that `strokeRadiation()` adds: edge, thorns, stream, core, two threads, what it spits out, and the forks. */
+export const MAX_RAY_STROKES = 6 * MAX_RAY_PIECES + MAX_SPITS + 3 * FORKS;
 /** Share of its time after which the ray tears. */
 const TEARING = 0.55;
 /**
@@ -116,13 +120,17 @@ export function strokeRadiation(strokes: PixelStrokes, from: Point, to: Point, c
     const jump = (i: number) => hold(i / pieces) * ((hash(i, beat) - 0.5) * 4.4 + Math.sin(i * 0.8 + time * 15) * 1.3);
     // It tears where it comes from first, and then everywhere.
     const isGone = (i: number) => torn > 0.18 + 0.5 * (i / pieces) + 0.32 * hash(i, 77);
+    // Its shreds are thin and run out into points, as the whole ray does where it hits.
+    const slim = (i: number) => Math.min(1, 0.12 + (1 - i / pieces) * length / POINT);
+    const thick = (i: number, joint: number, width: number) => isGone(i + joint) ? 1 : Math.max(1, width * (1 - 0.7 * torn) * slim(joint > 0 ? i + 1 : i));
     const swell = (i: number) => 0.5 + 0.5 * Math.sin((i / pieces) * (length / LUMP) * Math.PI * 2 - time * 34 + hash(i, 5) * 1.4);
     for (let i = 0; i < pieces; i++) {
         if (isGone(i)) {
             continue;
         }
         const t0 = i / pieces, t1 = (i + 1) / pieces, side0 = jump(i), side1 = jump(i + 1), thorn = hash(i, beat + 50);
-        strokeAlong(strokes, t0, t1, 4 + Math.round((swell(i) * 4 + thorn * 2) * (0.6 + 0.4 * force)), colors.dark, 1, side0, side1);
+        const width = 4 + Math.round((swell(i) * 4 + thorn * 2) * (0.6 + 0.4 * force));
+        strokeAlong(strokes, t0, t1, thick(i, -1, width), colors.dark, 1, side0, side1, thick(i, 1, width));
         if (thorn > 0.84) {
             const side = hash(i, beat + 51) < 0.5 ? -1 : 1;
             strokeAlong(strokes, t0, Math.min(1, t1 + 5 / length), 3, colors.dark, 1, side0, side0 + side * (6 + 5 * hash(i, beat + 52)), 1);
@@ -130,13 +138,27 @@ export function strokeRadiation(strokes: PixelStrokes, from: Point, to: Point, c
     }
     for (let i = 0; i < pieces; i++) {
         if (!isGone(i) && hash(i, beat + 9) > 0.08 + 0.3 * torn) {
-            const lump = swell(i) * force;
-            strokeAlong(strokes, i / pieces, (i + 1) / pieces, 2 + Math.round(lump * 3), lump > 0.55 ? colors.light : colors.bright, 1, jump(i), jump(i + 1));
+            const lump = swell(i) * force, width = 2 + Math.round(lump * 3);
+            strokeAlong(strokes, i / pieces, (i + 1) / pieces, thick(i, -1, width), lump > 0.55 ? colors.light : colors.bright, 1, jump(i), jump(i + 1), thick(i, 1, width));
         }
     }
     for (let i = 0; i < pieces && torn < 0.5; i++) {
         if (!isGone(i) && hash(i, beat + 70) > 0.22) {
-            strokeAlong(strokes, i / pieces, (i + 1) / pieces, swell(i) * force > 0.5 ? 2 : 1, colors.core, 1, jump(i), jump(i + 1));
+            strokeAlong(strokes, i / pieces, (i + 1) / pieces, swell(i) * force * slim(i) > 0.5 ? 2 : 1, colors.core, 1, jump(i), jump(i + 1));
+        }
+    }
+    for (let i = 0; i < FORKS && torn < 0.6 && length > POINT; i++) {
+        // Each of them jumps at another time.
+        const turn = (beat + (i & 1)) >> 1, sign = i & 1 ? -1 : 1, wild = (n: number) => hash(i * 7 + n, turn + 90);
+        if (wild(0) > 0.7) {
+            continue;
+        }
+        let at = 1 - (7 + 10 * wild(1)) / length, side = sign * 0.8;
+        for (let k = 0; k < 3; k++) {
+            const next = at + (2 + 4 * wild(2 + k)) / length, aside = sign * (k === 0 ? 1.5 + 3 * wild(5) : k === 1 ? 2.5 + 5.5 * wild(6) : 0.4 + 3.2 * wild(7));
+            strokeAlong(strokes, at, next, 1, k === 0 ? colors.core : k === 1 ? colors.light : colors.bright, k === 2 ? 0.7 : 1, side, aside);
+            at = next;
+            side = aside;
         }
     }
     for (const sign of [-1, 1]) {

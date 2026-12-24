@@ -96,7 +96,12 @@ class Studio {
                 figure.pose.show(garrison, false);
                 figure.pose.compute();
             }
-            if (shot.open && figure.model.def.foundation) {
+            if (!stand.isBeside && figure.model.def.anims?.turretNo) {
+                figure.pose.choose('turretNo', shot.pick);
+                figure.pose.compute();
+            }
+            // Doors of buildings, hatches and doors of vehicles
+            if (shot.open && (figure.model.def.foundation || !stand.isBeside && figure.model.def.kind === 'vehicle')) {
                 figure.model.def.parts.forEach(({ open }, part) => {
                     if (open?.way) figure.pose.shift(part, ...open.way.map((v) => v * shot.open));
                     else if (open) figure.pose.turn(part, ...open.axis, open.angle * shot.open);

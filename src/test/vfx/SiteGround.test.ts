@@ -74,30 +74,35 @@ describe('ground of building sites', () => {
 
     test('whoever works goes before what is long over, and there are never too many', () => {
         const { ground, works, uSites, seen } = create();
-        for (let i = 0; i < 16; i++) {
-            works.plots = [plotAt(i * 4)];
-            ground.update(0.4);
-        }
-        works.plots = [plotAt(100), plotAt(104)];
-        ground.update(0.05);
-        expect(uSites.value).toBe(16);
-        expect(seen()).toEqual([...Array.from({ length: 14 }, (_, i) => (i + 2) * 4), 100, 104]);
-        works.plots = Array.from({ length: 24 }, (_, i) => plotAt(200 + i * 4));
-        ground.update(0.05);
+        works.plots = Array.from({ length: 40 }, (_, i) => plotAt(200 + i * 4));
         for (let i = 0; i < 4; i++) {
             ground.update(0.05);
-            expect(seen()).toEqual(Array.from({ length: 16 }, (_, k) => 200 + k * 4));
+            expect(seen()).toEqual(Array.from({ length: 24 }, (_, k) => 200 + k * 4));
         }
+        works.plots = [];
+        ground.update(0.05);
+        works.plots = [plotAt(100), plotAt(104)];
+        ground.update(0.05);
+        expect(uSites.value).toBe(24);
+        expect(seen().slice(0, 2)).toEqual([100, 104]);
     });
 
-    test('hurries when the list gets full', () => {
-        const { ground, works, uSites } = create();
-        works.plots = Array.from({ length: 14 }, (_, i) => plotAt(i * 4));
-        ground.update(0.05);
-        works.plots = [];
-        for (let time = 0; time < 15; time++) {
-            ground.update(1);
+    test('when it gets crowded the oldest close within seconds, but none vanishes at once', () => {
+        const { ground, works, seen, workOf } = create(), fresh = new Map<number, number>();
+        for (let i = 0; i < 60; i++) {
+            // One wall after the other, half a second each, beside the earth of houses.
+            works.plots = [i < 8 ? plotAt(i * 4) : plotAt(i * 4, 1)];
+            for (let k = 0; k < 10; k++) {
+                ground.update(0.05);
+                fresh.forEach((before, rx) => expect(before - (seen().includes(rx) ? workOf(rx)[3] : 0)).toBeLessThan(0.05));
+                fresh.clear();
+                seen().forEach((rx) => fresh.set(rx, workOf(rx)[3]));
+            }
+            expect(fresh.size).toBeLessThan(24);
         }
-        expect(uSites.value).toBe(0);
+        // The rest takes its time again.
+        works.plots = [];
+        ground.update(5);
+        expect(seen().length).toBeWithin(8, 15);
     });
 });

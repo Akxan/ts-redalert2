@@ -16,6 +16,7 @@ import { CREW_MODELS } from "./crew/CrewPieces";
 import { VehicleCrews } from "./crew/VehicleCrews";
 import { CHEST, Place } from "./deathPlan";
 import { EmptyChutes } from "./EmptyChutes";
+import type { Doll } from "./doll/Doll";
 import { DeathFx } from "./dying/DeathFx";
 import { Dying } from "./dying/Dying";
 import { FigureArt } from "./dying/FigureArt";
@@ -47,6 +48,11 @@ const SEAT = 45;
 const SWEEP_SECONDS = 4;
 /** Pixels around the screen in which a death matters. */
 const VIEW_MARGIN = 60;
+/** World units between somebody and his place in the match: from there on it matters, more cannot be, and up or down it would show. */
+const ASTRAY = 24;
+const FARTHEST = 600;
+const LEVEL = 10;
+const seen = { x: 0, z: 0 };
 const BLOODLESS = [InfDeathType.Fire, InfDeathType.Electro, InfDeathType.Nuke];
 /** What happens to soldiers who are hit or die: blood, limbs, bodies and what they carried. */
 export class GoreModule implements VfxModule {
@@ -250,8 +256,20 @@ export class GoreModule implements VfxModule {
         }
         if (doll) {
             casualty.animation = undefined;
+            this.leaveThere(casualty, doll);
         }
         return isOwnWay;
+    }
+    /** A blow may have thrown somebody aside in the picture, or he was getting out of the way: he dies where he was seen last. */
+    private leaveThere(casualty: Casualty, doll: Doll): void {
+        const { x, y, z, circumstances } = casualty, { ground } = this.ctx;
+        doll.findMiddle(seen);
+        const astray = Math.hypot(seen.x - x, seen.z - z);
+        if (circumstances.place === Place.Ground && astray > ASTRAY && astray < FARTHEST && !ground.isWater(seen.x, seen.z, y) && Math.abs(ground.floorY(seen.x, seen.z, y) - ground.floorY(x, z, y)) < LEVEL) {
+            doll.belongAt(seen.x, seen.z);
+            casualty.x = seen.x;
+            casualty.z = seen.z;
+        }
     }
     private dieInOwnWay(casualty: Casualty): void {
         this.checkFooting(casualty);

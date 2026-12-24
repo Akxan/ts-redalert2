@@ -29,6 +29,8 @@ const FALLING = 0.45;
 const LYING = 34;
 const FADING = 7;
 const FLAT = 1.42;
+/** Water deeper than this is the pond of a crater, where only rushes grow. They count as turf. */
+const POND = 5;
 const axis = new THREE.Vector3();
 const lean = new THREE.Quaternion();
 /** The objects of the match that matter here. */
@@ -160,7 +162,7 @@ export class YoungTrees {
             return;
         }
         shoot.rest += dt;
-        if (shoot.rest > SAPLING_REST && turf > SAPLING_NEEDS && weather.snow < SNOWED_IN && !ground.isSnowy) {
+        if (shoot.rest > SAPLING_REST && turf > SAPLING_NEEDS && weather.snow < SNOWED_IN && !ground.isSnowy && terrain.waterAt(x, z) < POND) {
             shoot.grown = Math.min(1, shoot.grown + (dt * shoot.speed) / SAPLING_SECONDS);
         }
         if (shoot.grown > 0) {

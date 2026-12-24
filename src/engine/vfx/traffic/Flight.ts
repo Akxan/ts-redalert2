@@ -76,10 +76,15 @@ export class Flight {
             nozzle.set(mover.x - mover.dirX * 14, mover.y + PACK_HEIGHT, mover.z - mover.dirZ * 14);
             aim.set(0, -1, 0);
         }
-        const { x, y, z } = nozzle;
-        for (let mark = clock.first(JET_SECONDS); mark <= clock.last(JET_SECONDS); mark++) {
-            kit.hover(x, y, z, mover.vx, mover.vy, mover.vz, aim.x, aim.y, aim.z);
+        // A model with engines of its own tells where the flame of each comes out.
+        const engines = figure?.count?.("exhaust") || 1;
+        for (let i = 0; i < engines; i++) {
+            figure?.locate?.("exhaust", nozzle, i);
+            for (let mark = clock.first(JET_SECONDS); mark <= clock.last(JET_SECONDS); mark++) {
+                kit.hover(nozzle.x, nozzle.y, nozzle.z, mover.vx, mover.vy, mover.vz, aim.x, aim.y, aim.z);
+            }
         }
+        const { x, y, z } = nozzle;
         for (let mark = clock.first(SMOKE_SECONDS); mark <= clock.last(SMOKE_SECONDS); mark++) {
             if (kit.amount(0.6)) {
                 particles.spawn(kit.fumes, x + aim.x * FUMES, y + aim.y * FUMES, z + aim.z * FUMES, mover.vx * 0.2 + aim.x * 90 + random.spread(15), aim.y * 90,

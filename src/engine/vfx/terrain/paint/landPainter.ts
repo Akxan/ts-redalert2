@@ -137,7 +137,8 @@ bool findStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
     }
     float pioneers = landBare > 0.0 && landFrost < 0.5 && landSick < 0.5 && roots.x == 1.0 ? pioneersAt(landBare) : 0.0;
 #ifdef FINE_MEADOW
-    pioneers *= 1.0 - landMarsh;
+    // Where somebody has just walked or driven they lie below the grass, and stand up with it.
+    pioneers *= (1.0 - landMarsh) * (1.0 - smoothstep(0.15, 0.6, m.laid));
 #endif
     if (pioneers > 0.0 && !stands && paintPioneer(p, m, pioneers, g.color)) {
         g.lift = 4.0 * landDepth / uReach;

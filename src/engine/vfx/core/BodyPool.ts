@@ -534,8 +534,8 @@ export class BodyPool {
         }
     }
     /**
-     * For air of a special kind, such as the tornado that keeps pieces on a circle: whatever is lifted more than `airField` would do it moves the way it says.
-     * Everything else is moved by the pool itself.
+     * For air of a special kind, such as the tornado that keeps pieces on a circle: whatever it lifts moves the way it says, light pieces as well,
+     * which `airField` alone would throw out at once. Everything else is moved by the pool itself.
      */
     blow(dt: number, airAt: (piece: Readonly<Blown>) => Readonly<Air>): void {
         const { random, blown } = this;
@@ -553,7 +553,7 @@ export class BodyPool {
             blown.speed = Math.hypot(this.vx[i], this.vz[i]);
             const hold = (blown.hold = AIR_HOLD / (0.25 + this.types[i].weight));
             const air = airAt(blown);
-            if (air.y <= Math.max(0, airField.at(this.x[i], this.y[i], this.z[i], flow).y) + 1) {
+            if (air.y <= 0) {
                 continue;
             }
             this.carried[i] = 1;

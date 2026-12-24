@@ -8,7 +8,7 @@ import type { VehicleLook } from "../art/WreckArt";
 import type { Fabric } from "../sprites/rubbleSprites";
 import type { Glow } from "../solid/paints";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
-import { getRazing, type Blow } from "./blow";
+import { getRazing, getSinge, type Blow } from "./blow";
 import { COLLAPSES, type Collapse } from "./building/acts";
 import { leaveTrail, sweepAway, tearAway } from "./building/blastActs";
 import { BuildingScene } from "./building/BuildingScene";
@@ -181,7 +181,7 @@ export class BuildingCollapse {
     private throwRubble(death: BuildingDeath, tiles: number, fragments: BodyType | undefined, row: number | undefined, zero?: GroundZero): void {
         const { ctx, schedule } = this.tools;
         const { random, bodies } = ctx;
-        const types = getFabricTypes(this.tools.debris, death.fabric, !!zero);
+        const singe = zero ? 1 : getSinge(death), types = getFabricTypes(this.tools.debris, death.fabric), charred = singe ? getFabricTypes(this.tools.debris, death.fabric, true) : types;
         const ownRow = this.tools.art.getPaintRow(death.color);
         const { x: middleX, z: middleZ } = zero ?? { x: death.x + death.width / 2, z: death.z + death.depth / 2 };
         for (let wave = 0; wave < 3; wave++) {
@@ -190,8 +190,8 @@ export class BuildingCollapse {
                     const place = this.pickPlace(death);
                     const flat = Math.hypot(place.x - middleX, place.z - middleZ) || 1;
                     const speed = random.range(45, 265) * (zero ? SWEPT : 1);
-                    const useImage = fragments && row !== undefined && !zero && random.chance(0.45);
-                    bodies.spawn(useImage ? fragments : random.pick(types), place.x, death.y + random.range(20, 90 * death.levels), place.z,
+                    const useImage = fragments && row !== undefined && !singe && random.chance(0.45);
+                    bodies.spawn(useImage ? fragments : random.pick(singe && random.chance(singe) ? charred : types), place.x, death.y + random.range(20, 90 * death.levels), place.z,
                         ((place.x - middleX) / flat) * speed, random.range(115, 520), ((place.z - middleZ) / flat) * speed, -1, useImage ? row : ownRow);
                 }
             });

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { AnimationType } from '@/engine/renderable/entity/building/AnimationType';
 import { DamageType } from '@/engine/renderable/entity/building/DamageType';
 import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
 import { sweptRuins } from '@/engine/vfx/core/sweptRuins';
@@ -16,19 +15,23 @@ import { Scorch, Wear } from './look';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 import { TickValue } from './TickValue';
 import { Construction } from './site/Construction';
+import { approach, ease } from './WorkClock';
+import { Works } from './Works';
 const DEGREE = Math.PI / 180;
 const HALF_TILE = Coords.LEPTONS_PER_TILE / 2;
-/** Moves only while the building works. */
-const WORK = /^(cutter|conveyor|pour|spark|field|mixer|saw)/;
-/** Doors open for what comes out, lids for what flies out. Gates are opened by nobody in this game. */
-const DOOR = /^(GAWEAP|NAWEAP)_/;
+/** Doors open for what drives out, the roof for what flies out, lids for a great rocket. Gates are opened by nobody in this game. */
+const DOOR = /^(GA|NA)WEAP_2/;
+const ROOF = /^(GAWEAP_3|NAWEAP_4)/;
 const LID = /^NAMISL_/;
 const GATE = /^(G|N)AGATE/;
+/** A barrier goes up now and then, and never down into the road. */
+const BAR = /^CAGRD1_A/;
+const BAR_SECONDS = 18;
+const BAR_ANGLE = 1.2;
 const DOOR_TIME = 0.9;
 const LID_TIME = 2.2;
-/** Moves without power as well. */
-const FREE = /^(flag|cups|exhaust)/;
 const TURRET = /^turret\d?$/;
+const BARREL = /^barrel\d?$/;
 /** Sandbags and boards that soldiers put into the windows when they move in. */
 const GARRISON = 'garrison';
 /** Buildings of the map have stood there for a long time. */
@@ -38,6 +41,8 @@ const LARGEST_HOUSE = 5;
 const HOUSES = 3;
 const LAMPS = [['lamp', 420, 0xffc070, 0.8], ['beacon', 260, 0xff5030, 0.5], ['window', 210, 0xffd9a0, 0.4]] as const;
 const MOST_LAMPS = 5;
+/** World units. Something flat is still easy to hit with the mouse. */
+const LOWEST_TARGET = 40;
 const place = new THREE.Vector3();
 export class BuildingSkin extends FigureSkin {
     private readonly wear: Wear;
@@ -54,8 +59,12 @@ export class BuildingSkin extends FigureSkin {
     /** Share of it that stands, 1 = it is finished. */
     private built = 1;
     private door = 0;
+    private roof = 0;
     private lid = 0;
+    private works?: Works;
     private isPosed = false;
+    /** Seconds of the match at which its parts have been set for the last time. */
+    private posedAt?: number;
     /** Are there soldiers in it who one can see? */
     private isManned = false;
     /** @param unit Building of the match, @param drawn its renderable */
@@ -97,8 +106,7 @@ export class BuildingSkin extends FigureSkin {
     protected showPicture(isShown: boolean): void {
         const { drawn, target, figure } = this;
         drawn.spriteWrap.visible = isShown;
-        // What is built to the scale of life is as high as it is in life. All others were made to the height of the pictures.
-        drawn.pipOverlay?.setRoof(!isShown && figure?.model.def.real ? getSurface(figure.model, '', true).roof : undefined);
+        drawn.pipOverlay?.setRoof(!isShown && figure ? getSurface(figure.model, '', true).roof : undefined);
         const placeholder = drawn.placeholderObj?.get3DObject();
         if (placeholder) {
             placeholder.visible = isShown;
@@ -156,9 +164,10 @@ export class BuildingSkin extends FigureSkin {
         figure.hasPower &&= work.isLit;
     }
     private move(figure: Figure, moment: Moment, isRuin: boolean): void {
-        const { unit, drawn } = this, { model: { def, tops }, pose } = figure, { dt } = moment;
-        const isDelivering = unit.factoryTrait?.status === FactoryStatus.Delivering;
-        this.door = approach(this.door, isDelivering ? 1 : 0, dt / DOOR_TIME);
+        const { unit, drawn } = this, { model: { def, tops }, pose } = figure, { time, dt } = moment;
+        const factory = unit.factoryTrait, isDelivering = factory?.status === FactoryStatus.Delivering, flies = !!factory?.deliveringUnit?.rules.consideredAircraft;
+        this.door = approach(this.door, isDelivering && !flies ? 1 : 0, dt / DOOR_TIME);
+        this.roof = approach(this.roof, isDelivering && flies ? 1 : 0, dt / DOOR_TIME);
         this.lid = approach(this.lid, drawn.lastSuperWeaponAlmostCharged ? 1 : 0, dt / LID_TIME);
         const isManned = !isRuin && !!unit.garrisonTrait?.isOccupied();
         if (isManned !== this.isManned) {
@@ -169,21 +178,26 @@ export class BuildingSkin extends FigureSkin {
         if (this.isPosed && (!isMoving || !figure.isInView && this.built === 1)) {
             return;
         }
-        const type: AnimationType = drawn.currentAnimType;
-        const isWorking = isDelivering || type !== AnimationType.IDLE && type !== undefined;
         pose.reset();
         if (def.anims && !this.work.site) {
-            pose.animate({ time: this.work.findTime(moment.time), way: 0 }, (name) =>
-                !isRuin && (figure.hasPower || FREE.test(name)) && (isWorking || !WORK.test(name)));
+            if (!isRuin) {
+                const works = this.works ??= this.startWorks(time);
+                works.run(time, time - (this.posedAt ?? time), figure.hasPower);
+                pose.animate({ time, way: 0, timeOf: works.timeOf }, works.runs);
+            }
             this.openDoors(def, figure);
             figure.guide?.(pose);
         }
+        this.posedAt = time;
         def.parts.forEach(({ name }, part) => name === GARRISON && pose.show(part, isManned));
         if (unit.turretTrait) {
             const turned = (this.aim.at(unit.turretTrait.facing, moment) + 90) * DEGREE;
             def.parts.forEach(({ name }, part) => {
                 if (TURRET.test(name)) {
                     pose.turn(part, 0, 1, 0, turned);
+                }
+                else if (BARREL.test(name)) {
+                    pose.shift(part, -(drawn.recoil ?? 0) / figure.scale, 0, 0);
                 }
             });
         }
@@ -194,12 +208,24 @@ export class BuildingSkin extends FigureSkin {
         this.work.show();
         this.isPosed = true;
     }
+    /** Its machines run already, or gather speed if it was built a moment ago. */
+    private startWorks(time: number): Works {
+        const works = new Works(this.unit, this.drawn);
+        if (this.work.findTime(time) !== time) {
+            works.run(time, 0, false);
+        }
+        return works;
+    }
     private openDoors({ anims }: ModelDef, { pose }: Figure): void {
-        for (const [name, { kind }] of Object.entries(anims!)) {
-            if (kind === 'slide') {
-                const share = DOOR.test(name) ? this.door : LID.test(name) ? this.lid : GATE.test(name) ? 0 : undefined;
+        for (const [name, anim] of Object.entries(anims!)) {
+            if (anim.kind === 'swing' && BAR.test(name) && this.works) {
+                const { part, axis: [x, y, z] } = anim;
+                pose.turn(part, x, y, z, ease(Math.sin(this.works.timeOf(name) / BAR_SECONDS * Math.PI * 2) * 4 - 2) * BAR_ANGLE);
+            }
+            if (anim.kind === 'slide') {
+                const share = DOOR.test(name) ? this.door : ROOF.test(name) ? this.roof : LID.test(name) ? this.lid : GATE.test(name) ? 0 : undefined;
                 if (share !== undefined) {
-                    pose.slide(name, share * share * (3 - 2 * share));
+                    pose.slide(name, ease(share));
                 }
             }
         }
@@ -231,7 +257,4 @@ export class BuildingSkin extends FigureSkin {
             }
         }
     }
-}
-function approach(from: number, to: number, step: number): number {
-    return from + Math.max(-step, Math.min(step, to - from));
 }

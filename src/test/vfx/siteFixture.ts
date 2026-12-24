@@ -39,9 +39,9 @@ export function createModel(name: string, boxes: BoxPart[], foundation?: [number
     const corners = boxes.flatMap(({ size: [dx, dy, dz], at: [x, y, z] }) => [[x - dx / 2, y, z - dz / 2], [x + dx / 2, y + dy, z + dz / 2]]);
     const least = [0, 1, 2].map((axis) => Math.min(...corners.map((c) => c[axis]))), most = [0, 1, 2].map((axis) => Math.max(...corners.map((c) => c[axis])));
     const def = { kind: 'building', range: [0, index.length], bounds: [...least, ...most], foundation, parts, anims } as ModelDef;
-    const picture = new THREE.DataTexture(new Uint8Array([PAINT, 0]), 1, 1, THREE.RGFormat);
+    const picture = new THREE.DataTexture(null, 1, 1, THREE.RGFormat);
     const source = {
-        pack: { name: 'test', index: { version: 1, atlas: [1, 1], vertices: position.length / 4, indices: index.length, models: {} } }, picture,
+        pack: { name: 'test', index: { version: 1, atlas: [1, 1], vertices: position.length / 4, indices: index.length, models: {} } }, picture, findColor: () => PAINT,
         attributes: {
             position: new THREE.BufferAttribute(new Int16Array(position), 4), aPart: new THREE.BufferAttribute(new Uint8Array(part), 4),
             aTexel: new THREE.BufferAttribute(new Uint16Array(position.length / 2), 2),

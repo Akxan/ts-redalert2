@@ -20,7 +20,7 @@ import { Victim } from '@/engine/vfx/gore/dying/Victim';
 import { Limb } from '@/engine/vfx/gore/figureCutter';
 import type { Look } from '@/engine/vfx/gore/SoldierArt';
 import type { Figure } from '@/engine/view3d/model/Figure';
-import { FakeView } from './dollFixture';
+import { FakeView, hasPeople } from './dollFixture';
 import { createFile, createGore, createLook, createSoldier, SEQUENCES } from './goreFixture';
 
 const errors = spyOn(console, 'error').mockImplementation(() => { });
@@ -131,7 +131,7 @@ const heightOf = ({ figure, parts }: ReturnType<FakeView['look']>[number]) => Ma
 /** Nothing of somebody who lies there is higher. */
 const LYING = 42;
 
-describe('one death is one body', () => {
+describe.skipIf(!hasPeople)('one death is one body', () => {
     const causes = Object.values(InfDeathType).filter((cause): cause is InfDeathType => typeof cause === 'number');
     for (const isCrowded of [false, true]) {
         for (const isGore of [true, false]) {
@@ -214,7 +214,7 @@ describe('one death is one body', () => {
     });
 });
 
-describe('every death', () => {
+describe.skipIf(!hasPeople)('every death', () => {
     const kinds: [string, Partial<Casualty>, (() => { terrainType: TerrainType })?][] = [
         ['soldier', { helmet: 0 as any, weapon: 0 as any }], ['soldier on the move', { isMoving: true }], ['soldier on his belly', { isProne: true }],
         ['soldier who was hit from nowhere', { dirX: 0, dirZ: 0 }],
@@ -253,7 +253,7 @@ describe('every death', () => {
     }));
 });
 
-describe('the figures of the dead', () => {
+describe.skipIf(!hasPeople)('the figures of the dead', () => {
     test('are gone with the view, and pictures go on', () => {
         const stage = createStage();
         for (let i = 0; i < 6; i++) {

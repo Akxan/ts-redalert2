@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { TheaterType } from '@/engine/TheaterType';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { GroundModel } from '@/engine/vfx/core/GroundModel';
-import { Terrain } from '@/engine/vfx/core/Terrain';
+import { Terrain, type TerrainSurface } from '@/engine/vfx/core/Terrain';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { ViewWindow } from '@/engine/vfx/core/ViewWindow';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { describeAir } from '@/engine/vfx/weather/climate';
@@ -11,11 +12,11 @@ import { FogField } from '@/engine/vfx/weather/FogField';
 import { GroundWeather } from '@/engine/vfx/weather/GroundWeather';
 import { DriftLayer } from '@/engine/vfx/weather/layers/DriftLayer';
 import { toPlace } from '@/engine/vfx/weather/places';
-import { PUDDLE_CELL_HEIGHT, PUDDLE_CELL_WIDTH, PUDDLE_CELLS, PuddleMap } from '@/engine/vfx/weather/PuddleMap';
+import { BARE, PUDDLE_CELL_HEIGHT, PUDDLE_CELL_WIDTH, PUDDLE_CELLS, PuddleMap, UNTOUCHED } from '@/engine/vfx/weather/PuddleMap';
 import { HEIGHT_RANGE, Landing, TileMap } from '@/engine/vfx/weather/TileMap';
 import { WindModel } from '@/engine/vfx/weather/WindModel';
 import { Coords } from '@/game/Coords';
-import { createBuilding, createMap, createScene } from './fixture';
+import { createBuilding, createMap, createScene, createSurface } from './fixture';
 
 const air = (kind: WeatherKind, strength = 0.5) => describeAir(kind, strength, TheaterType.Temperate);
 /** Seconds until `isDone`, at most half an hour. */
@@ -304,7 +305,7 @@ describe('TileMap', () => {
         const world = createMap(SIZE, (rx, ry) => ({ terrainType: rx < 4 ? TerrainType.Water : TerrainType.Clear, z: ry > 24 ? 0 : 3 }));
         const terrain = new Terrain();
         let hasCrater = true;
-        terrain.install({ ...terrain, reliefAt: (x: number, z: number) => (hasCrater && x > 4096 && x < 4608 && z > 4096 && z < 4608 ? -70 : 12) } as any);
+        terrain.install(createSurface({ reliefAt: (x, z) => (hasCrater && x > 4096 && x < 4608 && z > 4096 && z < 4608 ? -70 : 12) }));
         const tiles = createTiles(new GroundModel(world.map, TheaterType.Temperate), terrain);
         const fogAt = (rx: number, ry: number) => read(tiles, rx, ry)[2];
         const usual = fogAt(16, 16);
@@ -331,14 +332,14 @@ describe('TileMap', () => {
 describe('PuddleMap', () => {
     const isInside = (x: number, z: number, from: number, to: number) => x > from && x < to && z > from && z < to;
     const isHole = (x: number, z: number) => isInside(x, z, 5300, 5700);
-    const isWet = (x: number, z: number) => isInside(x, z, 5000, 6000) && !isHole(x, z);
-    function createPuddles() {
+    const isWet = (x: number, z: number) => isInside(x, z, 5000, 6000);
+    /** From above one looks past the rim of the hole at the water 10 below it, or at its wall. */
+    const isRimOfHole = (x: number, z: number) => isInside(x, z, 5260, 5740) && !isInside(x, z, 5340, 5660);
+    function createPuddles(changes: Partial<TerrainSurface> = { waterAt: (x, z) => (isWet(x, z) ? 20 : 1), reliefAt: (x, z) => (isHole(x, z) ? -30 : 0) }) {
         const scene = createScene();
         const view = new ViewWindow(scene);
         const terrain = new Terrain();
-        terrain.install({
-            ...terrain, waterAt: (x: number, z: number) => (isInside(x, z, 5000, 6000) ? 20 : 1), reliefAt: (x: number, z: number) => (isHole(x, z) ? -30 : 0),
-        } as any);
+        terrain.install(createSurface(changes));
         const look = (x: number, z: number) => {
             scene.camera.position.set(x, 0, z);
             view.update();
@@ -346,9 +347,13 @@ describe('PuddleMap', () => {
         look(5500, 5500);
         return { view, look, puddles: new PuddleMap(terrain, view, 60) };
     }
+    /** Depth of the water and state of the ground at a cell. */
+    function readCell(puddles: PuddleMap, column: number, row: number): number[] {
+        const index = (column & (PUDDLE_CELLS - 1)) + (row & (PUDDLE_CELLS - 1)) * PUDDLE_CELLS;
+        return [...(puddles.texture.image.data as Uint8Array).subarray(index * 2, index * 2 + 2)];
+    }
     /** Compares all cells in the view with the ground. */
     function check(puddles: PuddleMap, view: ViewWindow) {
-        const data = puddles.texture.image.data as Uint8Array;
         let wet = 0;
         let holes = 0;
         let wrong = 0;
@@ -356,17 +361,16 @@ describe('PuddleMap', () => {
             for (let x = view.centerX - view.halfWidth + 8; x < view.centerX + view.halfWidth; x += PUDDLE_CELL_WIDTH) {
                 const [column, row] = [Math.floor(x / PUDDLE_CELL_WIDTH), Math.floor(y / PUDDLE_CELL_HEIGHT)];
                 const place = toPlace((column + 0.5) * PUDDLE_CELL_WIDTH, (row + 0.5) * PUDDLE_CELL_HEIGHT);
-                const index = ((column & (PUDDLE_CELLS - 1)) + (row & (PUDDLE_CELLS - 1)) * PUDDLE_CELLS) * 2;
-                const [depth, hole] = [data[index], data[index + 1]];
+                const [depth, state] = readCell(puddles, column, row), isLow = state < BARE;
                 wet += Number(depth > 0);
-                holes += Number(hole > 0);
-                wrong += Number(depth > 0 !== isWet(place.x, place.z) || hole > 0 !== isHole(place.x, place.z));
+                holes += Number(isLow);
+                wrong += Number(!isRimOfHole(place.x, place.z) && (depth > 0 !== isWet(place.x, place.z) || isLow !== isHole(place.x, place.z)));
             }
         }
         return { wet, holes, wrong };
     }
 
-    test('finds standing water in the view, a film of water and what lies deep in a crater do not count', () => {
+    test('finds standing water in the view and how low it is, a film of water does not count', () => {
         const { puddles, view } = createPuddles();
         for (let i = 0; i < 200; i++) {
             puddles.update(0.03, 450);
@@ -380,7 +384,7 @@ describe('PuddleMap', () => {
 
     test('forgets places that share a texel with the ones in the view', () => {
         const { puddles, view, look } = createPuddles();
-        const wetCells = () => (puddles.texture.image.data as Uint8Array).filter(Boolean).length;
+        const wetCells = () => (puddles.texture.image.data as Uint8Array).filter((value, i) => i % 2 === 0 && value > 0).length;
         for (let i = 0; i < 200; i++) {
             puddles.update(0.03, 450);
         }
@@ -404,6 +408,40 @@ describe('PuddleMap', () => {
         expect(wet).toBeGreaterThan(20);
         expect(wrong).toBe(0);
         expect(puddles.corner.x).toBe(Math.floor((view.centerX - view.halfWidth) / PUDDLE_CELL_WIDTH));
+        puddles.dispose();
+    });
+
+    /** A pit with straight walls, 80 deep, and the water ends 50 below the ground. `at` reads on the line from its far corner to the near one. */
+    function lookIntoPit(from: number, to: number) {
+        const isPit = (x: number, z: number) => isInside(x, z, from, to), isBank = (x: number, z: number) => !isPit(x, z) && isInside(x, z, from - 100, to + 100);
+        const { puddles } = createPuddles({
+            waterAt: (x, z) => (isPit(x, z) ? 30 : 0), reliefAt: (x, z) => (isPit(x, z) ? -80 : isBank(x, z) ? 12 : 0), soilAt: (x, z) => (isPit(x, z) || isBank(x, z) ? 1 : 0),
+        });
+        for (let i = 0; i < 200; i++) {
+            puddles.update(0.03, 450);
+        }
+        return { puddles, at: (place: number) => readCell(puddles, 0, Math.floor((place * Coords.ISO_TILE_SIZE) / Coords.LEPTONS_PER_TILE / PUDDLE_CELL_HEIGHT)) };
+    }
+
+    test('sees the pool of a crater further down on the screen, below its far wall', () => {
+        const [from, to] = [5000, 5600], { puddles, at } = lookIntoPit(from, to);
+        expect(at(from - 300)).toEqual([0, UNTOUCHED]);
+        expect(at(from - 50)).toEqual([0, BARE]);
+        // The wall is seen until the line of sight reaches the water, 50 times 1.22 further.
+        expect(at(from + 30)).toEqual([0, BARE - 80]);
+        expect(at(from + 90)).toEqual([255, BARE - 80]);
+        expect(at(to - 20)).toEqual([255, BARE - 80]);
+        expect(at(to + 50)).toEqual([0, BARE]);
+        puddles.dispose();
+    });
+
+    test('tells the 3D view at every place how low its pool is there', () => {
+        viewFrame.isSolid = true;
+        const [from, to] = [5000, 5600], { puddles, at } = lookIntoPit(from, to);
+        viewFrame.isSolid = false;
+        expect(at(from - 50)).toEqual([0, BARE]);
+        expect(at(from + 30)).toEqual([255, BARE - 50]);
+        expect(at(to - 20)).toEqual([255, BARE - 50]);
         puddles.dispose();
     });
 });

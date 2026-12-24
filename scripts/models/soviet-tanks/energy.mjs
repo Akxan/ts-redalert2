@@ -1,12 +1,12 @@
-// Machines that work with currents and fields: Arcwright (throws lightning from a tilted coil), Lodestone (lifts vehicles with a
-// magnet on a jib), Orrery (crawler whose turning rings bend minds), Puffball (small hovering drone that sprays gas).
-import { ARMOUR, CAST, DECK, FINS, G, GLAZE, K, LOWER, M, NIGHT, PLASMA, RIGHT, RING, S, SHELL, TAU, TEAM, VIOLET, WINDING, aerial, barrelled, circle, crewHatch, cutRect, insulator, lost, places, searchlight, slope, small, tools, towCable } from './common.mjs';
+// Machines that work with currents and fields: Lodestone (lifts vehicles with a magnet on a jib), Orrery (crawler whose turning rings
+// bend minds), Puffball (small hovering drone that sprays gas).
+import { G, GLAZE, K, M, NIGHT, PLASMA, RIGHT, RING, S, SHELL, TAU, TEAM, VIOLET, WINDING, aerial, circle, crewHatch, cutRect, insulator, lost, places, searchlight, slope, small } from './common.mjs';
 
-const TESLA = M.light('tesla'), ACID = M.light('acid');
+const ACID = M.light('acid');
 // Ring of light or metal around the point p whose axis is the Z of the frame turned by `turn(m)`.
 const ring = (m, p, turn, R, r, mat, opt) => { m.push().move(...p); turn(m); m.torus(0, 0, 0, R, r, mat, { n: 18, k: 4, ...opt }); return m.pop(); };
 // Crackling sparks: `count` pictures of short bent wires between a and b(i), one at a time.
-function sparks(m, name, count, from, to, { r = 0.32, seconds = 0.5, mat = TESLA } = {}) {
+function sparks(m, name, count, from, to, { r = 0.32, seconds = 0.5, mat = PLASMA } = {}) {
     const home = m.now, parts = [];
     for (let k = 0; k < count; k++) {
         m.now = home;
@@ -17,69 +17,6 @@ function sparks(m, name, count, from, to, { r = 0.32, seconds = 0.5, mat = TESLA
     }
     m.now = home;
     return m.anim(name, { kind: 'frames', parts, seconds });
-}
-
-export function arcwright(m) {
-    m.part('body');
-    m.extrude('y', [[-18, 3.2], [11.6, 3], [18.4, 7.4], [11, 10.8], [-17, 10.8], [-19.2, 8]], -7, 7, ARMOUR, { sides: [LOWER, LOWER, ARMOUR, DECK, LOWER, LOWER] });
-    G.track(m, { x0: -20, x1: 19.4, y: 10.2, w: 5.8, h: 9.2, wheels: 6 });
-    m.both((s) => {
-        G.fender(m, { x0: -18, x1: 13.6, y0: 7, y1: 13.4, z: 10.2, front: 5.2, rear: 2, drop: 3, mat: ARMOUR });
-        G.skirt(m, { x0: -17.6, x1: 13.4, y: 13.2, z0: 5.8, z1: 9.8, plates: 4, mats: [TEAM, ARMOUR], lost: (i) => lost(m, s, i) });
-        // Capacitors in a row on the fender: cans with brass caps, joined by a copper bar
-        for (let i = 0; i < 4; i++) { const x = -5.6 + i * 3.6; m.cyl(x, 11.3, 10.2, 13.8, 1.5, 1.5, i & 1 ? TEAM : S.steelLight, { n: 8, bottom: null }); m.detail(() => { m.cyl(x, 11.3, 13.7, 14.3, 1.2, 1, S.steelDark, { n: 8, bottom: null }); m.cyl(x, 11.3, 14.2, 15, 0.45, 0.35, S.brass, { n: 5 }); }); }
-        m.detail(() => { m.box(-6, 11, 14.8, 5.6, 11.6, 15.2, S.copper); for (const x of [-7.4, 7]) m.box(x - 0.3, 9.8, 10.2, x + 0.3, 12.8, 14.4, S.steelDark); });
-        G.towHook(m, 16.6, 4, 5.6);
-        G.towHook(m, -19, 4, 5.4, { side: '-x' });
-        G.tailLamp(m, -19, 5.8, 8.4);
-        slope(m, [11, 10.8], [18.4, 7.4], (l) => { G.headlamp(m, l * 0.5, 5.2, 1.9, 1.05); G.weld(m, [0.3, 6.8, 0], [l - 0.4, 6.8, 0]); });
-        m.detail(() => G.exhaust(m, [[-15, 8.4, 11.6], [-19, 8.4, 11.6], [-20.4, 8.4, 13]], 0.8, { shield: false }));
-    });
-    slope(m, [11, 10.8], [18.4, 7.4], (l) => { m.detail(() => G.hatch(m, l * 0.3, -2.4, 0, 1.6)); for (const y of [-3.6, -2.4, -1.2]) G.periscope(m, l * 0.56, y, 0, (y + 2.4) * 0.4, 0.7); G.plate(m, l * 0.16, 0.6, 0, l * 0.44, 4.2, 0.6, ARMOUR, { bolts: 2 }); });
-    // Transformer at the rear: ribbed tank, oil drum on top, three insulators with cables to the turret
-    m.box(-17.4, -5.6, 10.8, -11, 5.6, 16.4, DECK, { bevel: 0.6, front: FINS, back: FINS });
-    m.detail(() => { for (const s of [-1, 1]) for (let i = 0; i < 5; i++) m.box(-17 + i * 1.3, s * 5.6, 11.4, -16.6 + i * 1.3, s * 6.9, 15.6, S.steel); });
-    m.rod([-16, -3.6, 17.8], [-16, 3.6, 17.8], 1.4, TEAM, { n: 8 });
-    for (const y of [-3.4, 0, 3.4]) { m.detail(() => insulator(m, [-12.6, y, 16.2], [-12.6, y, 20], 1.2, 3)); G.hose(m, [[-12.6, y, 20.4], [-11, y * 0.9, 21.6], [-8.4, y * 0.7, 19.4], [-6.6, y * 0.6, 16.4]], 0.32, S.black); }
-    G.numberPlate(m, '-x', -19, 0, 6.6, '6-30');
-    G.marking(m, '-x', -17.4, 0, 13.6, 3.4, { shape: 'triangle', color: 'gold:5' });
-    tools(m, 'top', 7.4, 12.4, 10.2, ['shovel', 'bar']);
-    towCable(m, [[8, -8.4, 10.6], [12.6, -8.8, 10.6], [13.2, -11, 10.5], [9, -12.4, 10.6], [-14, -12.6, 10.6]]);
-    places(m, { smoke: [[-14, 0, 17]], fire: [[-14, 3, 17], [0, 10, 15], [8, -3, 11]], tow: [[18, 4, 5.6], [18, -4, 5.6], [-20.6, 4, 5.4], [-20.6, -4, 5.4]] });
-
-    // Turntable with two cheeks that carry the coil
-    m.push().move(-0.6, 0, 10.8);
-    m.part('turret', { pivot: [0, 0, 0] });
-    m.cyl(0, 0, -0.2, 1, 8, 8, S.gun, { n: 14, bottom: null });
-    m.lathe(0, 0, [[7.6, 0.9], [7.8, 2.6], [6.4, 4]], ARMOUR, { n: 14, bottom: null, top: DECK });
-    m.both((s) => {
-        m.extrude('y', [[-5.4, 1], [4.6, 1], [5.8, 3.2], [2.6, 10.8], [-1.8, 11.4], [-6, 5]], 5, 7.4, TEAM, { bevel: 0.6 });
-        m.push().move(0.2, 7.4, 8).rotX(-RIGHT).lathe(0, 0, [[2, -0.1], [1.9, 0.5], [0.9, 0.9], [0, 0.9]], S.steelDark, { n: 9, ...RING }).pop();
-        G.studs(m, [-4.8, 7.4, 2.4], [4.4, 7.4, 2.4], 4, [0, 1, 0]);
-        G.smokeLaunchers(m, 4.4, 7.8, 4, { n: 3, yaw: 0.6, spread: 0.5, r: 0.65 });
-    });
-    crewHatch(m, -4.6, 3, 3.9, 1.6);
-    m.box(-7, -4.4, 3.4, -4.4, 0.6, 6.6, ARMOUR, { bevel: 0.4, back: S.louvre });
-    aerial(m, -6.4, 4.8, 3.6, 12, { lean: 0.12 });
-
-    // Coil: spiral of the primary, wound column, ring at its tip, electrode in the middle
-    m.part('barrel', { parent: 'turret', pivot: [0.2, 0, 8] });
-    m.push().move(0.2, 0, 8).rotY(-0.42);
-    barrelled(m, 0, 0, 0, [[-5.6, 2.4], [-4.8, 3.9], [1, 4.2], [2.4, 3.4]], CAST, { n: 12 });
-    barrelled(m, 0, 0, 0, [[2.2, 2.9], [16.6, 2.6]], WINDING, { n: 12 });
-    small(m, () => {
-        for (const [u, R] of [[2.2, 5.2], [3.3, 5.8], [4.4, 6.4]]) m.push().move(u, 0, 0).rotY(RIGHT).torus(0, 0, 0, R, 0.42, S.copper, { n: 16, k: 4 }).pop();
-        for (let i = 0; i < 4; i++) { const a = (i * TAU) / 4 + TAU / 8; m.beam([1.4, Math.cos(a) * 4.4, Math.sin(a) * 4.4], [5.2, Math.cos(a) * 6.6, Math.sin(a) * 6.6], 0.6, 0.6, GLAZE); }
-        for (const u of [-3.4, -0.8]) barrelled(m, 0, 0, 0, [[u, 4], [u + 0.1, 4.5], [u + 0.9, 4.5], [u + 1, 4]], S.steelDark, { n: 12, ...RING });
-        barrelled(m, 0, 0, 0, [[8.8, 2.6], [8.8, 3.2], [9.5, 3.2], [9.5, 2.6]], GLAZE, { n: 10, ...RING });
-    });
-    m.push().move(17.6, 0, 0).rotY(RIGHT).torus(0, 0, 0, 4.6, 1.7, S.chrome, { n: 14, k: 6 }).pop();
-    barrelled(m, 0, 0, 0, [[16.4, 4.2], [17.2, 3.4], [18.4, 3.4]], S.steelLight, { n: 12, bottom: null });
-    barrelled(m, 0, 0, 0, [[18.2, 1.2], [20.6, 0.9], [21.4, 1.4], [22.6, 1], [23, 0]], S.brass, { n: 8, open: true, smooth: true, bottom: null });
-    sparks(m, 'spark', 4, (k) => [22.2, 0, 0], (k) => [17.6 + Math.sin(k) * 0.6, Math.cos(k * 1.7 + 0.4) * 5.6, Math.sin(k * 1.7 + 0.4) * 5.6]);
-    m.point('muzzle', 23, 0, 0);
-    m.pop();
-    m.pop();
 }
 
 export function lodestone(m) {

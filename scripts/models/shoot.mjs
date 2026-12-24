@@ -19,7 +19,8 @@
 //   --ground grass     grass snow sand road soil rock water  --hour 0.5     0 noon, 0.5 sunset, 1 night; --night is --hour 1
 //   --age 0.6          rust, 0..1; also --soot --mud         --snow 0.6 --wet 1   what the weather has left on everything
 //   --clip Walk        movement of a body, --time 0.4 its second            --team red       red blue green gold orange sky violet pink
-//   --turret 30 --barrel 8   degrees      --open 1    doors      --spin 1   rotors turn      --built 0.5   half finished building
+//   --turret 30 --barrel 8   degrees      --pick 2     which one of turrets that take turns
+//   --open 1           doors and hatches  --spin 1     rotors turn          --built 0.5   half finished building
 //   --garrison 1       soldiers have moved in: sandbags and boards at the windows
 // For all pictures:
 //   --beside GI,HTNK   stand next to it, to compare sizes    --dark   without power    --works   what moves only while it works
@@ -39,9 +40,9 @@ import { readList } from './lib/list.mjs';
 import { writePng } from './lib/png.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url)), ROOT = resolve(HERE, '..', '..'), PACKS = join('public', 'res', 'models');
-const FLAGS = ['fresh', 'night', 'dark', 'works', 'plain', 'quiet'], LISTS = ['yaw', 'pitch', 'zoom', 'state', 'level', 'ground', 'hour', 'age', 'soot', 'mud', 'snow', 'wet', 'clip', 'time', 'team', 'turret', 'barrel', 'open', 'garrison', 'spin', 'built'];
+const FLAGS = ['fresh', 'night', 'dark', 'works', 'plain', 'quiet'], LISTS = ['yaw', 'pitch', 'zoom', 'state', 'level', 'ground', 'hour', 'age', 'soot', 'mud', 'snow', 'wet', 'clip', 'time', 'team', 'turret', 'barrel', 'pick', 'open', 'garrison', 'spin', 'built'];
 const SINGLE = ['model', 'pack', 'ws', 'dir', 'against', 'renderer', 'beside', 'focus', 'size', 'dpr', 'columns', 'enlarge', 'quality', 'sizes', 'surface', 'out', 'jobs', 'max'];
-const DEFAULTS = { yaw: '0,90,180,270', pitch: '30', zoom: '4', state: '', level: '', ground: 'grass', hour: '0', age: '0', soot: '0', mud: '0', snow: '0', wet: '0', clip: 'Ready', time: '0.4', team: 'red', turret: '0', barrel: '0', open: '0', garrison: '0', spin: '0', built: '1' };
+const DEFAULTS = { yaw: '0,90,180,270', pitch: '30', zoom: '4', state: '', level: '', ground: 'grass', hour: '0', age: '0', soot: '0', mud: '0', snow: '0', wet: '0', clip: 'Ready', time: '0.4', team: 'red', turret: '0', barrel: '0', pick: '0', open: '0', garrison: '0', spin: '0', built: '1' };
 const TEXTS = new Set(['state', 'level', 'ground', 'clip', 'team']);
 const TEAMS = { red: 0xc22018, blue: 0x2a4fc4, green: 0x2f8f36, gold: 0xd9b428, orange: 0xe07a1c, sky: 0x3fa6d8, violet: 0x7a3fc0, pink: 0xd860a8 };
 /** By number, as in the packs. */

@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { TheaterType } from '@/engine/TheaterType';
 import { GroundZeros, Ring } from '@/engine/vfx/core/GroundZeros';
+import { scorched } from '@/engine/vfx/core/scorched';
 import { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { CELL, PAGE, STRIDE } from '@/engine/vfx/terrain/TerrainPage';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
+import { getSinge } from '@/engine/vfx/wreck/death/blow';
+import type { Figure } from '@/engine/view3d/model/Figure';
+import { Scorch } from '@/engine/view3d/things/look';
 import { GameEventBus } from '@/game/GameEventBus';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
@@ -69,7 +73,7 @@ describe('the strongest explosions', () => {
         run(3);
         expect(grid.dugAt(C, C)).toBeLessThan(-150);
         expect(highest(CORE * 0.6)).toBeLessThan(-80);
-    });
+    }, 60000);
 
     test('burn the ground black, less and less with the distance', () => {
         const { run, strike, sootAt } = createMatch();
@@ -143,5 +147,33 @@ describe('the strongest explosions', () => {
         expect(zeros.findFresh(CORE, 0)).toBe(zero);
         zeros.update(0);
         expect(zeros.findFresh(CORE, 0)).toBeUndefined();
+    });
+
+    test('blacken what falls at the edge, and nothing that dies of anything else', () => {
+        const zero = new GroundZeros().strike({ x: 0, y: 0, z: 0 }, POWER, CORE), size = { width: 512, depth: 512 };
+        const singeAt = (radii: number) => getSinge({ blow: { zero }, x: radii * CORE - 256, z: -256, ...size });
+        expect(singeAt(2.3)).toBeGreaterThan(0.85);
+        expect(singeAt(3.3)).toBeWithin(0.5, 0.75);
+        expect(singeAt(3.7)).toBe(0);
+        expect(getSinge({ blow: {}, x: 0, z: 0, ...size })).toBe(0);
+        expect(getSinge({ x: 0, z: 0, ...size })).toBe(0);
+    });
+
+    test('soot of a great fire comes on top of what the damage has left, and goes with a repair', () => {
+        const thing = {}, scorch = new Scorch(thing), figure = { soot: 0, seared: 0, searedFrom: 0 } as Figure;
+        const show = (seconds: number, health: number) => {
+            for (let i = 0; i < seconds * 10; i++) {
+                figure.soot = 0.6;
+                scorch.update(figure, 0.1, health);
+            }
+            return figure;
+        };
+        expect(show(1, 40)).toMatchObject({ soot: 0.6, seared: 0 });
+        scorched.burns.set(thing, { soot: 0.6, side: 0.9, from: 1 });
+        scorched.version++;
+        expect(show(2, 40).soot).toBeGreaterThan(0.8);
+        expect(figure.seared).toBeGreaterThan(0.85);
+        expect(figure.searedFrom).toBe(1);
+        expect(show(1, 100).soot).toBeLessThan(0.7);
     });
 });

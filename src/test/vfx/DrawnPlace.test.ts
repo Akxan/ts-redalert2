@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import * as THREE from 'three';
-import { getDrawnPlace, getWorldPlace, toDrawn, toDrawnGround, toDrawnMuzzle } from '@/engine/vfx/core/drawnPlace';
+import { getDrawnPlace, getWorldPlace, toDrawn, toDrawnGround, toDrawnMuzzle, type DrawnWorld } from '@/engine/vfx/core/drawnPlace';
 import { Barrel } from '@/engine/vfx/motion/Barrel';
 import { NEARER, setHeight } from '@/engine/vfx/motion/Motion';
 
@@ -101,8 +101,29 @@ test('a muzzle goes up and back with its gun, which hangs in the turret at its r
     const unit = { ...createUnit(), direction: 33, turretTrait: { facing: THREE.MathUtils.radToDeg(hull + turret) } };
     const { worldPosition: place } = unit.position;
     const muzzle = tip.clone().applyAxisAngle(up, hull + turret).add(place);
-    toDrawnMuzzle({ renderableManager: { getRenderableByGameObject: () => ({ getPosition: () => place, poseObj, barrel: node }) } }, unit, muzzle, hull + turret);
+    const lowered = muzzle.clone();
+    const world = { renderableManager: { getRenderableByGameObject: () => ({ getPosition: () => place, poseObj, barrel: node }) } };
+    toDrawnMuzzle(world, unit, muzzle);
+    toDrawn(world, unit, lowered);
     const drawn = tip.applyMatrix4(node.matrix).applyAxisAngle(up, hull).applyMatrix4(poseObj.matrix).add(place);
     expect(muzzle.distanceTo(drawn)).toBeCloseTo(0, 5);
-    expect(drawn.y).toBeGreaterThan(place.y + 40);
+    expect(muzzle.y - lowered.y).toBeWithin(30, 45);
+});
+
+test('the model of a shooter has the last word on where his muzzle is', () => {
+    const seen: [number, boolean][] = [];
+    const locateMuzzle = (shooter: { isBuilding(): boolean }, muzzle: { x: number }, isMissile: boolean) => {
+        seen.push([muzzle.x, isMissile]);
+        muzzle.x = shooter.isBuilding() ? muzzle.x : 77;
+        return !shooter.isBuilding();
+    };
+    const renderableManager = { getRenderableByGameObject: () => ({ getPosition: () => ({ x: 990, y: 100, z: 500 }) }), locateMuzzle };
+    const locate = (world: DrawnWorld, isBuilding: boolean, isMissile?: boolean) => {
+        const muzzle = { x: 1050, y: 160, z: 500 };
+        return [toDrawnMuzzle(world, createUnit(isBuilding), muzzle, isMissile), muzzle.x];
+    };
+    expect([locate({ renderableManager }, false), locate({ renderableManager }, false, true), locate({ renderableManager }, true)]).toEqual([[true, 77], [true, 77], [false, 1050]]);
+    // What the match has is moved to the drawn unit before.
+    expect(seen).toEqual([[1040, false], [1040, true], [1050, false]]);
+    expect(locate({}, false)).toEqual([false, 1050]);
 });

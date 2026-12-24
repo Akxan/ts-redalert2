@@ -11,6 +11,8 @@ interface ShownAnimation {
 }
 /** The same for a soldier as the match draws it. */
 export interface ShownSoldier {
+    /** Tells the match not to show this death. */
+    isDeathTaken?: boolean;
     renderableManager?: unknown;
     deathAnimSequencePlaying?: boolean;
     deathAnimRenderable?: ShownAnimation;

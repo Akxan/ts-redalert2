@@ -219,7 +219,8 @@ describe('Renderer without its graphics card', () => {
         };
         lose();
         expect(giveBack).not.toThrow();
-        expect(reported.length).toBe(1);
+        // Beside the note of what was drawn last.
+        expect(reported.filter((line) => !line.includes('Black box')).length).toBe(1);
         frame(renderer);
         expect(states).toEqual([Lost, Careful]);
     });

@@ -1,14 +1,15 @@
 // What keeps a house running: pipes with flanges, valves and saddles, ducts, air conditioners, fans, vents, transformers, switch boxes, cable trays, lamps,
 // aerials, dishes, tanks, generators. Everything stands on feet or hangs on brackets.
-import { FROST, LIT, M, MAT, SIZE, TAU, TEAM, add, bar, bookOf, clamp, cross, dice, frame, hash, lamp, length, lerp, louvre, mesh, norm, on, once, plate, post, scale, seg, stand, sub, tube } from './base.mjs';
+import { FROST, LIT, M, MAT, SIZE, TAU, TEAM, add, bar, bookOf, clamp, cross, dice, frame, hash, lamp, length, lerp, louvre, mesh, norm, on, once, plate, post, scale, seg, segCoarse, stand, sub, tube } from './base.mjs';
 import { bolts, sign } from './small.mjs';
 
 // Pipe through points [x, y, z] with mitred bends, flanges every `flanges` units and at the ends (0 = none), saddles down to height `ground` every
 // `saddles` units (0 = none), valve = place 0..1 of a hand wheel.
 export function pipe(m, points, r, { mat = MAT.steel, flanges = 24, saddles = 16, ground = 0, valve, ends = true, n, bend = 0 } = {}) {
-    const P = bend ? points.flatMap((p, i) => { if (!i || i === points.length - 1) return [p]; const a = norm(sub(points[i - 1], p)), b = norm(sub(points[i + 1], p)); return [add(p, scale(a, bend)), add(p, scale(add(a, b), bend * 0.3)), add(p, scale(b, bend))]; }) : points;
-    m.round(r, (k) => m.pipe(P, r, mat, { n: n ?? Math.max(6, k) }));
-    const flange = (p, d) => m.along(p, add(p, d), () => { m.round(r * 1.45, (k) => m.cyl(0, 0, -0.35, 0.35, r * 1.45 + 0.1, r * 1.45 + 0.1, mat, { n: Math.max(6, k) })); if (r > 0.7) m.fine(() => { const k = Math.max(4, Math.round(r * 5)); for (let i = 0; i < k; i++) { const a = (TAU * (i + 0.5)) / k; m.cyl((r * 1.22 + 0.1) * Math.cos(a), (r * 1.22 + 0.1) * Math.sin(a), -0.55, 0.55, 0.15, 0.15, MAT.zinc, { n: 5 }); } }); });
+    const turned = (soft) => (bend ? points.flatMap((p, i) => { if (!i || i === points.length - 1) return [p]; const a = norm(sub(points[i - 1], p)), b = norm(sub(points[i + 1], p)); return [add(p, scale(a, bend)), ...(soft ? [add(p, scale(add(a, b), bend * 0.3))] : []), add(p, scale(b, bend))]; }) : points);
+    m.core(() => m.pipe(points, r, mat, { n: n ?? (r > 1.6 ? 6 : 4) }));
+    m.detail(() => m.level(() => m.pipe(turned(false), r, mat, { n: n ?? Math.max(6, segCoarse(r)) }), () => m.pipe(turned(true), r, mat, { n: n ?? Math.max(6, seg(r)) })));
+    const flange = (p, d) => m.along(p, add(p, d), () => { m.round(r * 1.45, (k) => m.cyl(0, 0, -0.35, 0.35, r * 1.45 + 0.1, r * 1.45 + 0.1, mat, { n: Math.max(6, k) })); if (r > 0.7) m.fine(() => { const k = Math.max(4, Math.round(r * 4)); for (let i = 0; i < k; i++) { const a = (TAU * (i + 0.5)) / k; m.cyl((r * 1.22 + 0.1) * Math.cos(a), (r * 1.22 + 0.1) * Math.sin(a), -0.55, 0.55, 0.16, 0.16, MAT.zinc, { n: 4 }); } }); });
     m.detail(() => points.slice(1).forEach((b, i) => {
         const a = points[i], d = sub(b, a), l = length(d), u = norm(d), level = Math.abs(u[2]) < 0.3;
         if (flanges) { if (ends && i === 0) flange(add(a, scale(u, 0.4)), u); if (ends && i === points.length - 2) flange(sub(b, scale(u, 0.4)), u); const k = Math.floor(l / flanges); for (let j = 1; j <= k; j++) if (j * flanges < l - 3) flange(add(a, scale(u, j * flanges)), u); }
@@ -34,7 +35,7 @@ export function rotor(m, x, y, z, r, { part, blades = 5, mat = MAT.steelDark, gu
     if (part) m.part(part, { parent: group, pivot: [x, y, z + 0.3], casts: false });
     m.detail(() => { for (let i = 0; i < blades; i++) { const a = (TAU * i) / blades; m.push().move(x, y, z + 0.3).rotZ(a); m.poly([[0.3, -0.25, 0], [r * 0.9, -r * 0.2, -0.12], [r * 0.9, r * 0.2, 0.3], [0.3, 0.25, 0.1]], [0, 0, 1], mat); m.pop(); } m.cyl(x, y, z, z + 0.6, r * 0.2, r * 0.16, mat, { n: 7 }); });
     m.now = now;
-    if (guard) m.fine(() => { for (const q of [0.45, 0.75, 1]) m.torus(x, y, z + 0.75, r * q, 0.07, MAT.zinc, { n: 14, k: 3 }); for (let i = 0; i < 4; i++) { const a = (TAU * i) / 8; m.rod([x - r * Math.cos(a), y - r * Math.sin(a), z + 0.8], [x + r * Math.cos(a), y + r * Math.sin(a), z + 0.8], 0.07, MAT.zinc, { n: 3 }); } });
+    if (guard) m.fine(() => { for (const q of [0.55, 1]) m.torus(x, y, z + 0.75, r * q, 0.07, MAT.zinc, { n: 11, k: 3 }); for (let i = 0; i < 4; i++) { const a = (TAU * i) / 8; m.rod([x - r * Math.cos(a), y - r * Math.sin(a), z + 0.8], [x + r * Math.cos(a), y + r * Math.sin(a), z + 0.8], 0.07, MAT.zinc, { n: 3 }); } });
     return m;
 }
 // Air conditioner or heat pump on feet: w x d x h, fan on top (kind 'top') or in the front (+y, 'front').
@@ -75,7 +76,7 @@ export function transformer(m, x, y, z, { w = 12, d = 7, h = 10, turn = 0, mat =
         });
     });
 }
-export const insulator = (m, x, y, z, h, { mat = plate('brick:3.4', { gloss: 0.5 }), r = 0.6 } = {}) => { const n = Math.max(2, Math.round(h / 0.7)); m.level(() => m.lathe(x, y, [[r, z], [r * 0.7, z + h]], mat, { n: 6 }), () => m.lathe(x, y, Array.from({ length: n }, (_, i) => [[r * 1.1, z + (i * h) / n], [r * 0.55, z + ((i + 0.55) * h) / n]]).flat().concat([[r * 0.5, z + h]]), mat, { n: 8, open: true, bottom: null, smooth: false })); return m.cyl(x, y, z + h, z + h + 0.5, 0.2, 0.2, MAT.brass, { n: 5 }); };
+export const insulator = (m, x, y, z, h, { mat = plate('brick:3.4', { gloss: 0.5 }), r = 0.6 } = {}) => { const n = Math.max(2, Math.round(h / 1.15)); m.level(() => m.lathe(x, y, [[r, z], [r * 0.6, z + h + 0.4]], mat, { n: 5, bottom: null }), () => m.lathe(x, y, Array.from({ length: n }, (_, i) => [[r * 1.1, z + (i * h) / n], [r * 0.55, z + ((i + 0.55) * h) / n]]).flat().concat([[r * 0.5, z + h]]), mat, { n: r > 0.8 ? 7 : 5, open: true, bottom: null, smooth: false })); return m.fine(() => m.cyl(x, y, z + h, z + h + 0.5, 0.2, 0.2, MAT.brass, { n: 5, bottom: null })); };
 // Switch box on a wall or on its own feet (in the frame of a wall, x = middle): doors, handles, warning sign, conduit down (or up) to height `to`.
 export function switchbox(m, x, z, { w = 5, h = 7, d = 1.8, mat = plate('steel:4.6'), to, doors = Math.max(1, Math.round(w / 4)) } = {}) {
     m.box(x - w / 2, 0, z, x + w / 2, d, z + h, mat, { skip: '-y' });

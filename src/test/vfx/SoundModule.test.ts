@@ -17,7 +17,7 @@ import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality, PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
 import { FakeAudio, type Heard } from './fakeAudio';
-import { createBuilding, createLighting, createMap, createScene, type TileSpec } from './fixture';
+import { createBuilding, createLighting, createMap, createScene, createSurface, type TileSpec } from './fixture';
 
 const systems: VfxSystem[] = [];
 let clock = 1000;
@@ -115,10 +115,6 @@ function createStage({ spec, theater = TheaterType.Temperate, isRevealed = () =>
         await run(seconds);
         return audio.sounds.slice(before);
     };
-    const ground: TerrainSurface = {
-        dig: () => { }, scorch: () => { }, spill: () => { }, press: () => { }, wipeBlood: () => { },
-        reliefAt: () => 0, bloodAt: () => 0, waterAt: () => 0, iceAt: () => 0, mudAt: () => 0, snowAt: () => 0,
-    };
     /** Every sound gets a chance to be loaded. */
     const load = async () => {
         const names = Object.keys(SINGLE_SPECS) as (keyof typeof SINGLE_SPECS)[];
@@ -129,7 +125,7 @@ function createStage({ spec, theater = TheaterType.Temperate, isRevealed = () =>
     };
     return {
         audio, originals, module, system, ctx, speed, settings, lighting, world, scene, worldSound, place, run, clatter, hear, load, holdFiles,
-        cover: (change: Partial<TerrainSurface>) => ctx.terrain.install({ ...ground, ...change }),
+        cover: (change: Partial<TerrainSurface>) => ctx.terrain.install(createSurface(change)),
         destroy: (target: object) => destroy({ target }),
         played: () => audio.sounds.map(({ name }) => name),
     };
@@ -343,7 +339,7 @@ describe('single sounds', () => {
             ctx.signals.blast.emit({ ...hidden, power: 12, kind: 'nuke' });
             ctx.signals.fire.emit({ ...hidden, seconds: 10, size: 1 });
             ctx.signals.step.emit({ ...hidden, on: 'paved', weight: 1, speed: 300 });
-            ctx.signals.roll.emit({ ...hidden, id: 1, on: 'paved', way: 'tracks', heft: 1, speed: 700, depth: 0 });
+            ctx.signals.roll.emit({ ...hidden, id: 1, on: 'paved', way: 'tracks', heft: 1, speed: 700, depth: 0, effort: 0.3, slip: 0 });
             destroy({ ...TREE, position: { worldPosition: hidden } });
             await run(0.1);
         }
@@ -493,7 +489,7 @@ describe('what rolls', () => {
         return async (seconds: number, ...units: Partial<Rolling>[]) => {
             for (let i = Math.round(seconds * 5); i > 0; i--) {
                 units.forEach((unit, id) => stage.ctx.signals.roll.emit({
-                    ...stage.place, id, on: 'earth', way: 'tracks', heft: 1, speed: 700, depth: 0, ...unit,
+                    ...stage.place, id, on: 'earth', way: 'tracks', heft: 1, speed: 700, depth: 0, effort: 0.3, slip: 0, ...unit,
                 }));
                 await stage.run(0.2);
             }
@@ -561,7 +557,8 @@ describe('what rolls', () => {
         const squelches = () => stage.played().filter((name) => name === 'squelch').length;
         for (let i = 1; i <= 5; i++) {
             await drive(0.2, { on: 'mud' });
-            await stage.run(1);
+            // Longer than the longest pause between two of a kind.
+            await stage.run(2);
             expect(squelches()).toBe(i);
         }
         await drive(10, { on: 'mud' });
@@ -642,7 +639,7 @@ describe('weather', () => {
         await run(6);
         expect(audio.loops).toEqual(['rainSoft', 'rainSteady']);
         cover({ waterAt: (x) => (x < MIDDLE ? 5 : 0) });
-        world.place(createBuilding(3), [[12, 11], [12, 12], [13, 11], [13, 12], [11, 11], [11, 12]], true);
+        world.place(createBuilding(3), Array.from({ length: 36 }, (_, i) => [10 + (i % 6), 10 + Math.floor(i / 6)]), true);
         await run(8);
         expect(audio.loops).toEqual(['rainPuddles', 'rainRoof', 'rainSoft', 'rainSteady']);
         ctx.weather.rain = 0;
@@ -983,7 +980,7 @@ describe('messages without a place or a size', () => {
         signals.step.emit({ ...step, y: NaN });
         signals.splash.emit({ ...place, size: NaN });
         signals.blast.emit({ ...place, x: NaN, power: 1, kind: 'shell' });
-        signals.roll.emit({ ...place, x: NaN, id: 1, on: 'paved', way: 'tracks', heft: 1, speed: 700, depth: 0 });
+        signals.roll.emit({ ...place, x: NaN, id: 1, on: 'paved', way: 'tracks', heft: 1, speed: 700, depth: 0, effort: 0.3, slip: 0 });
         signals.fire.emit({ ...place, z: NaN, seconds: 5, size: 1 });
         clatter({ speed: NaN });
         await run(0.5);
@@ -999,7 +996,7 @@ describe('messages without a place or a size', () => {
         module.dispose();
         const before = audio.sounds.length;
         for (let id = 0; id < 50; id++) {
-            signals.roll.emit({ ...place, id, on: 'paved', way: 'tracks', heft: 1, speed: 700, depth: 0 });
+            signals.roll.emit({ ...place, id, on: 'paved', way: 'tracks', heft: 1, speed: 700, depth: 0, effort: 0.3, slip: 0 });
             signals.fire.emit({ ...place, x: place.x + 600 * id, seconds: 5, size: 1 });
         }
         expect((module as any).rolling.units.size).toBe(0);

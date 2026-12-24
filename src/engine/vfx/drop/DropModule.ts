@@ -133,6 +133,9 @@ export class DropModule implements VfxModule, CanopySource {
         this.move(dt, time, world);
         this.draw(dt, world);
     }
+    rehearse(): void {
+        this.prepare();
+    }
     dispose(): void {
         this.clear();
         this.ctx.canopies = undefined;

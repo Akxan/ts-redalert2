@@ -194,9 +194,8 @@ function findStill({ parts, anims = {} }: ModelDef): boolean[] {
 }
 /** Goes through all triangles once. @param windows Gets glass and lit panes in the walls, more than are needed */
 function look(model: LoadedModel, state: string, top: Point, windows: ModelWindow[], random: VfxRandom): Relief {
-    const { def, source: { index: { array: corners }, picture, attributes: { position: { array: p }, aPart: { array: marks }, aTexel: { array: texels } } } } = model;
+    const { def, source: { index: { array: corners }, findColor, attributes: { position: { array: p }, aPart: { array: marks }, aTexel: { array: texels } } } } = model;
     const origins = findOrigins(def), still = findStill(def), [minX, , minZ, maxX, , maxZ] = def.bounds, relief = new Relief(minX, minZ, maxX, maxZ);
-    const { data, width } = picture.image as { data: Uint8Array; width: number };
     // An antenna is no roof, but the first one to shed its ice. Bolts and handles are only drawn close up.
     const [first, count] = model.range(state, "core"), places = new Array<number>(9);
     for (let i = first; i < first + count; i += 3) {
@@ -218,7 +217,7 @@ function look(model: LoadedModel, state: string, top: Point, windows: ModelWindo
         const nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay), ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az), nz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
         const size = Math.hypot(nx, ny, nz), a = corners[i] * 2, b = corners[i + 1] * 2, c = corners[i + 2] * 2;
         if (ny > 0.15 * size) {
-            relief.add(places, marks[own + 1] & KIND_MASK || MATERIAL_KINDS[data[(texels[a + 1] * width + texels[a]) * 2]]);
+            relief.add(places, marks[own + 1] & KIND_MASK || MATERIAL_KINDS[findColor?.(texels[a], texels[a + 1]) ?? 0]);
         }
         else if (ny > -0.3 * size && Math.max(ay, by, cy) >= ROOF_HEIGHT) {
             for (let looks = Math.min(MOST_LOOKS, random.round(size / 2 / WALL_LOOK)); looks > 0; looks--) {
@@ -226,8 +225,8 @@ function look(model: LoadedModel, state: string, top: Point, windows: ModelWindo
                 if (u + v > 1) {
                     [u, v] = [1 - u, 1 - v];
                 }
-                const across = Math.floor(texels[a] + u * (texels[b] - texels[a]) + v * (texels[c] - texels[a])), down = Math.floor(texels[a + 1] + u * (texels[b + 1] - texels[a + 1]) + v * (texels[c + 1] - texels[a + 1]));
-                const color = data[(down * width + across) * 2], isLit = color >= LAMP_INDEX.window && color <= LAMP_INDEX.cool;
+                const across = texels[a] + u * (texels[b] - texels[a]) + v * (texels[c] - texels[a]), down = texels[a + 1] + u * (texels[b + 1] - texels[a + 1]) + v * (texels[c + 1] - texels[a + 1]);
+                const color = findColor?.(across, down) ?? 0, isLit = color >= LAMP_INDEX.window && color <= LAMP_INDEX.cool;
                 if (isLit || (color >= RAMP_START.glass && color < RAMP_START.glass + TONES)) {
                     windows.push({ x: ax + u * (bx - ax) + v * (cx - ax), y: ay + u * (by - ay) + v * (cy - ay), z: az + u * (bz - az) + v * (cz - az), isLit });
                 }

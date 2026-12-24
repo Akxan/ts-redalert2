@@ -6,9 +6,8 @@ import type { SpriteRef } from "../core/SpriteBank";
 import type { VfxContext, VfxFrame } from "../core/VfxContext";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { defineEnergySprites, type EnergySprites } from "./energySprites";
-import { createPuffMaterial } from "./PixelPuffs";
-import { getStrokeMaterial, PixelStrokes } from "./PixelStrokes";
-import { createPrimer } from "./shaderPrimer";
+import { createPuffSample } from "./PixelPuffs";
+import { PixelStrokes } from "./PixelStrokes";
 import { Beams } from "../beams/Beams";
 import { STROKE_ORDER } from "./StrokeFx";
 import type { Point } from "./ScreenLine";
@@ -56,9 +55,8 @@ export class Stage {
     isRevealed: (x: number, z: number) => boolean = () => true;
     private solid: SpriteBatch;
     private glow: SpriteBatch;
-    /** The effects of projectiles and damaged units use the same shaders. */
-    private puffMaterial = createPuffMaterial();
-    private primers = [getStrokeMaterial(false), this.puffMaterial].map(createPrimer);
+    /** Projectiles and damaged units have effects of their own that need these shaders. */
+    private samples = [false, true].map(createPuffSample);
     private acts: Act[] = [];
     /** Ticks of the match per second of the effects. */
     private pace = 2 * TICKS_PER_SECOND;
@@ -68,7 +66,7 @@ export class Stage {
         this.solid = new SpriteBatch(SPRITE_CAPACITY, ctx.sprites, ctx.palette, BatchMode.Solid, 4);
         this.glow = new SpriteBatch(SPRITE_CAPACITY, ctx.sprites, ctx.palette, BatchMode.Glow, 8);
         this.beams = new Beams(ctx);
-        ctx.root.add(this.front.mesh, this.floor.mesh, this.solid.mesh, this.glow.mesh, ...this.primers);
+        ctx.root.add(this.front.mesh, this.floor.mesh, this.solid.mesh, this.glow.mesh, ...this.samples);
         this.setQuality(ctx.quality);
     }
     get size(): number {
@@ -137,11 +135,11 @@ export class Stage {
             batch.mesh.removeFromParent();
             batch.dispose();
         }
-        for (const primer of this.primers) {
-            primer.removeFromParent();
-            primer.geometry.dispose();
+        for (const sample of this.samples) {
+            sample.removeFromParent();
+            sample.geometry.dispose();
+            sample.material.dispose();
         }
-        this.puffMaterial.dispose();
     }
 }
 function createParticles({ kit, palette, particles, random, terrain }: VfxContext, sprites: EnergySprites): EnergyParticles {

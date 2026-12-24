@@ -1,8 +1,8 @@
 import { Coords } from '@/game/Coords';
-/** So many places the shader of the land knows at a time. From the second number on the old ones among them make room faster. */
-const MOST = 16;
-const CROWDED = 12;
-const HURRY = 6;
+/** So many places the shader of the land knows at a time. What goes beyond the second number, the oldest first, closes so much faster: nothing may vanish at once. */
+const MOST = 24;
+const CROWDED = 14;
+const HURRY = 16;
 /** Seconds in which grass closes over the earth around a house, and cells from which on it takes that long. */
 const HEALING = 80;
 const LARGE = 4;
@@ -40,6 +40,7 @@ export class SiteGround {
         uSitePlaces: { value: new Float32Array(MOST * 4) },
         uSiteWorks: { value: new Float32Array(MOST * 4) },
     };
+    /** The oldest first. */
     private readonly places: Place[] = [];
     /** @param dt Seconds since the last frame */
     update(dt: number): void {
@@ -48,15 +49,17 @@ export class SiteGround {
             place.isOpen = false;
         }
         this.works?.forEachPlot(this.visit);
-        const pace = dt / HEALING * (places.length > CROWDED ? HURRY : 1);
-        for (let i = places.length - 1; i >= 0; i--) {
-            const place = places[i], { plot: { width, height } } = place;
-            place.fresh -= place.isOpen ? 0 : pace * LARGE / Math.min(LARGE, width * height);
-            if (place.fresh <= 0) {
-                places[i] = places[places.length - 1];
-                places.pop();
+        const pace = dt / HEALING * LARGE;
+        let surplus = places.length - CROWDED, kept = 0;
+        for (const place of places) {
+            if (!place.isOpen) {
+                place.fresh -= pace / Math.min(LARGE, place.plot.width * place.plot.height) * (surplus-- > 0 ? HURRY : 1);
+            }
+            if (place.fresh > 0) {
+                places[kept++] = place;
             }
         }
+        places.length = kept;
         places.forEach(this.write);
         this.uniforms.uSites.value = places.length;
     }

@@ -20,6 +20,9 @@ const COVERAGE_STEPS = 16;
 const SNOW_SECONDS = 75;
 /** World units by which patches are off their place, so that their edges do not line up. */
 const SCATTER = 26;
+/** The middle and the edges of a patch in world units, and the depth of a crater above which it would hang there. */
+const SPOTS = [[0, 0], [-56, 0], [56, 0], [0, -56], [0, 56]] as const;
+const HOLE = -12;
 /** The 3D view paints soot into the ground: world units around a patch, and how strong it is after so many steps of `DARKEN_SECONDS`. */
 const SOOT_RADIUS = 96;
 const SOOT = [0.35, 0.65, 0.95];
@@ -143,12 +146,12 @@ export class BurntGround {
         batch.upload(i * 2, 2);
     }
     private refresh(i: number): void {
-        const { ground } = this.ctx;
+        const { ground, terrain } = this.ctx;
         const x = this.x[i];
         const z = this.z[i];
         const age = this.time - this.born[i];
         const share = age / this.life[i];
-        const isHidden = !(share < 1) || ground.hasRoof(x, z);
+        const isHidden = !(share < 1) || ground.hasRoof(x, z) || SPOTS.some(([right, down]) => terrain.reliefAt(x + right, z + down) < HOLE);
         // Fire melts the snow that lies there, but more can fall on it.
         const bare = Math.exp(Math.min(0, Math.max(this.since[i], this.melted) - this.fallen));
         const black = isHidden ? 0 : Math.min(1, 0.45 + age / DARKEN_SECONDS) * Math.min(1, (1 - share) / (1 - HEALING)) * bare;

@@ -3,7 +3,7 @@ import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 import type { Doll } from '@/engine/vfx/gore/doll/Doll';
 import type { Dolls } from '@/engine/vfx/gore/doll/Dolls';
 import { measureWay, PIECE } from '@/engine/vfx/gore/doll/pieces';
-import { FakeView } from './dollFixture';
+import { FakeView, hasPeople } from './dollFixture';
 import { createGore, createLook } from './goreFixture';
 
 const errors = spyOn(console, 'error').mockImplementation(() => { });
@@ -73,7 +73,7 @@ function createHeap(seed: number, count: number, isCrater = false) {
     };
 }
 
-describe('bodies that fall onto each other', () => {
+describe.skipIf(!hasPeople)('bodies that fall onto each other', () => {
     test('the way between two pieces', () => {
         const piece = (...numbers: number[]) => Float64Array.from(numbers);
         const flat = piece(-10, 0, 0, 10, 0, 0, 3);

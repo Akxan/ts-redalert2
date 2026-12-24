@@ -66,6 +66,8 @@ export class Contamination {
     total = 0;
     /** Goes up whenever a cell begins or ends to glow. */
     version = 0;
+    /** Goes up whenever a cell is added or dropped. */
+    layout = 0;
     private readonly texture: DataTexture;
     private readonly picture: Uint8Array<ArrayBuffer>;
     private readonly cells = new Map<number, PoisonedCell>();
@@ -76,6 +78,10 @@ export class Contamination {
         this.texture = new DataTexture(this.picture, width, height, RGBAFormat, UnsignedByteType);
         this.texture.magFilter = this.texture.minFilter = LinearFilter;
         landPoison.setPicture(this.texture, floor, width, height);
+    }
+    /** Every cell that has something of it, also those that are only ill, dead or healing. */
+    get all(): Iterable<PoisonedCell> {
+        return this.cells.values();
     }
     /** Nothing of it is seen anywhere. */
     get isClean(): boolean {
@@ -129,6 +135,7 @@ export class Contamination {
             hasChanged = write(picture, at + 3, wave) || hasChanged;
             if (!cell.dead && !cell.level && !cell.glow && !cell.source?.level) {
                 cells.delete(cell.index);
+                this.layout++;
             }
         }
         if (hasChanged) {
@@ -143,6 +150,7 @@ export class Contamination {
     }
     clear(): void {
         this.cells.clear();
+        this.layout++;
         this.picture.fill(0);
         this.texture.needsUpdate = true;
         this.total = this.hot.length = 0;
@@ -160,6 +168,7 @@ export class Contamination {
             index, x: (rx + 0.5) * TILE, z: (ry + 0.5) * TILE, chance, isVent: (rx * 3 + ry * 5) % 11 === 0, level: 0, glow: 0, dead: 0, healed: 0, delay: 0, surge: SURGE_SECONDS, rest: 0, ill: 0,
         };
         this.cells.set(index, cell);
+        this.layout++;
         landPoison.include(cell.x, cell.z);
         return cell;
     }

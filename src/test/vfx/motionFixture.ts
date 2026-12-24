@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { TheaterType } from '@/engine/TheaterType';
 import { PIXEL_IN_WORLD, PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
-import type { TerrainSurface } from '@/engine/vfx/core/Terrain';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import { MotionModule } from '@/engine/vfx/motion/MotionModule';
 import { GameEventBus } from '@/game/GameEventBus';
@@ -14,7 +13,7 @@ import { LocomotorType } from '@/game/type/LocomotorType';
 import { SpeedType } from '@/game/type/SpeedType';
 import { PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
-import { createLighting, createMap, createScene, type TileSpec } from './fixture';
+import { createLighting, createMap, createScene, createSurface, type TileSpec } from './fixture';
 
 const TILE = 256;
 const SIZE = 24;
@@ -130,7 +129,7 @@ export function startMotion(units: TestUnit[], spec?: (rx: number, ry: number) =
     };
     const dig = (reliefAt: (x: number, z: number) => number, water = 0, mud = 0) => {
         system.ctx.ground.relief = reliefAt;
-        system.ctx.terrain.install({ reliefAt, waterAt: () => water, iceAt: () => 0, mudAt: () => mud, snowAt: () => 0, bloodAt: () => 0 } as unknown as TerrainSurface);
+        system.ctx.terrain.install(createSurface({ reliefAt, waterAt: () => water, mudAt: () => mud }));
     };
     /** What hides the parts of units that are below water or snow. */
     const waterline = system.get3DObject().getObjectByName('vfx_waterline') as THREE.InstancedMesh;

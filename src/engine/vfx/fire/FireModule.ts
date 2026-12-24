@@ -98,7 +98,7 @@ export class FireModule implements VfxModule {
         this.stage.begin();
         this.splits.update();
         this.treeModels.update(this.trees.all, dt, ({ tree }) => this.isRevealed(tree.x, tree.z));
-        this.treeView.begin(dt, tilt);
+        this.treeView.begin(tilt);
         for (const figure of this.trees.all) {
             this.showTree(figure, dt, time);
         }

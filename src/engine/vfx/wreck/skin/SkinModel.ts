@@ -279,7 +279,7 @@ class VertexList {
         const parts = new THREE.BufferAttribute(marks.slice(0, count * 4), 4);
         parts.gpuType = THREE.IntType;
         return {
-            pack: base.pack, picture: base.picture, base, index: new THREE.BufferAttribute(range(count), 1),
+            ...base, base, index: new THREE.BufferAttribute(range(count), 1),
             attributes: {
                 position: new THREE.BufferAttribute(places.slice(0, count * 4), 4), aPart: parts,
                 aNormal: new THREE.BufferAttribute(normals.slice(0, count * 4), 4, true), aTexel: new THREE.BufferAttribute(texels.slice(0, count * 2), 2),

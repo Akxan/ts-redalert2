@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { TheaterType } from '@/engine/TheaterType';
 import { GroundModel, Paving, Surface, type GroundObject } from '@/engine/vfx/core/GroundModel';
-import { readGroundPictures } from '@/engine/vfx/terrain/TileLooks';
+import { getTileParts } from '@/engine/vfx/terrain/TileParts';
 import { Face, GroundTiles } from '@/engine/vfx/weather/GroundTiles';
 import { HillRims } from '@/engine/vfx/weather/HillRims';
 import { createBuilding, createMap, createPools } from './fixture';
@@ -31,7 +31,7 @@ function createRow(row: { terrainType: TerrainType; picture: ReturnType<typeof p
     const ground = new GroundModel(pools.map, theater);
     const tiles = pools.map.tiles.getAll().map(({ rx, ry }) => ({ rx, ry, subTile: 0, tileNum: rx }));
     const palette = { getColor: (index: number) => { const [r, g, b] = COLORS[index] ?? [0, 0, 0]; return { r, g, b }; } };
-    const read = () => readGroundPictures(ground, tiles, { getTile: (n) => ({ files: [{ images: [row[n].picture] }] }) }, palette as Parameters<typeof readGroundPictures>[3]);
+    const read = () => getTileParts(ground, tiles, { getTile: (n) => ({ files: [{ images: [row[n].picture] }] }) }, palette);
     const grounds = new GroundTiles(ground, pools.light, pools.view, 0);
     /** Along the row from the left corner of the picture (0) to the right one (1). */
     const lookAt = (tile: number, across: number) => grounds.lookAt((tile + across) * TILE, (1 - across) * TILE);
@@ -39,15 +39,17 @@ function createRow(row: { terrainType: TerrainType; picture: ReturnType<typeof p
 }
 const lowBridge: GroundObject = { isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => false, rules: {}, art: {} };
 
-describe('looks of tiles', () => {
-    test('a road ends in the grass, and dirt on it is still a road', () => {
+describe('GroundTiles', () => {
+    const codeOf = (grounds: GroundTiles, tile: number) => (grounds.uniforms.uFaces.value.image.data as Uint8Array)[tile * 4 + 3];
+
+    test('a road ends in the grass, and dirt covers it', () => {
         const { grounds, read, lookAt } = createRow([
             { terrainType: TerrainType.Pavement, picture: paint((x) => (x < 30 ? ASPHALT : GRASS)) },
             { terrainType: TerrainType.Pavement, picture: paint((x) => (x < 30 ? ASPHALT : EARTH)) },
         ]);
-        grounds.setParts(read().looks);
+        grounds.setParts(read());
         expect([lookAt(0, 0.2), lookAt(0, 0.8)]).toEqual([Surface.Hard, Surface.Grass]);
-        expect([lookAt(1, 0.2), lookAt(1, 0.8)]).toEqual([Surface.Hard, Surface.Hard]);
+        expect([lookAt(1, 0.2), lookAt(1, 0.8)]).toEqual([Surface.Hard, Surface.Soil]);
     });
 
     test('plain ground is what its picture shows', () => {
@@ -56,33 +58,33 @@ describe('looks of tiles', () => {
             { terrainType: TerrainType.Clear, picture: paint((x) => (x < 30 ? GRASS : EARTH)) },
         ]);
         expect(lookAt(1, 0.8)).toBe(Surface.Grass);
-        grounds.setParts(read().looks);
+        grounds.setParts(read());
         expect(lookAt(0, 0.5)).toBe(Surface.Grass);
         expect([lookAt(1, 0.2), lookAt(1, 0.8)]).toEqual([Surface.Grass, Surface.Soil]);
     });
 
-    test('in winter a little bare soil is enough to be covered by new snow', () => {
-        const spotted = paint((x, y) => ((x + y) % 3 ? SNOW : EARTH));
-        const { grounds, read, lookAt } = createRow([{ terrainType: TerrainType.Clear, picture: spotted }], TheaterType.Snow);
-        grounds.setParts(read().looks);
-        expect(lookAt(0, 0.5)).toBe(Surface.Soil);
+    test('a tile of the map that is called snow may show bare soil', () => {
+        const { grounds, read, lookAt } = createRow([
+            { terrainType: TerrainType.Clear, picture: paint(() => EARTH) },
+            { terrainType: TerrainType.Clear, picture: paint(() => SNOW) },
+        ], TheaterType.Snow);
+        expect(lookAt(0, 0.5)).toBe(Surface.Snow);
+        grounds.setParts(read());
+        expect([lookAt(0, 0.5), lookAt(1, 0.5)]).toEqual([Surface.Soil, Surface.Snow]);
+        expect([0, 1].map((tile) => codeOf(grounds, tile) & 7)).toEqual([Surface.Soil, Surface.Snow]);
     });
 
     test('the pictures are read once for a match', () => {
         const { read } = createRow([{ terrainType: TerrainType.Clear, picture: paint(() => GRASS) }]);
         expect(read()).toBe(read());
     });
-});
-
-describe('GroundTiles', () => {
-    const codeOf = (grounds: GroundTiles, tile: number) => (grounds.uniforms.uFaces.value.image.data as Uint8Array)[tile * 4 + 3];
 
     test('the picture of a tile does not count as long as a low bridge covers it', () => {
         const { ground, grounds, read, lookAt, place } = createRow([
             { terrainType: TerrainType.Clear, picture: paint((x) => (x < 30 ? GRASS : EARTH)) },
             { terrainType: TerrainType.Clear, picture: paint(() => GRASS) },
         ]);
-        grounds.setParts(read().looks);
+        grounds.setParts(read());
         place(lowBridge, [[0, 0]], true);
         grounds.update(0);
         expect(ground.pavingOf(0)).toBe(Paving.LowBridge);

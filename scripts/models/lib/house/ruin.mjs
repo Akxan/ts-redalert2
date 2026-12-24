@@ -24,6 +24,14 @@ export function debris(m, x, y, { z = 0, r = 12, n = 12, mats = [brick('brick:4'
         m.push().move(X, Y, z - above(m, [X, Y, z])).rotZ(d(0, TAU)).rotX(d(-0.12, 0.12)); m.box(-l, -w, -0.1, l, w, h * d(0.8, 1.1), mat); m.pop();
     } });
 }
+// Torn and bent sheets that lie around (x, y), size = their length: from walls of sheet metal, hoods, tanks.
+export function scraps(m, x, y, { z = 0, r = 10, n = 4, mat = MAT.zinc, size = 4.6, seed = 0 } = {}) {
+    const d = dice(m, `scraps ${x} ${y} ${seed}`);
+    return m.detail(() => { for (let i = 0; i < n; i++) {
+        const a = d(0, TAU), q = Math.sqrt(d()) * r, X = x + q * Math.cos(a), Y = y + q * Math.sin(a), l = size * d(0.6, 1.2), w = l * d(0.3, 0.45), lift = d(0.4, 1.6);
+        m.push().move(X, Y, z - above(m, [X, Y, z]) + 0.14).rotZ(d(0, TAU)); m.skin([[-0.5, 0.3], [-0.1, 0], [0.5, lift]].map(([u, h]) => [-1, 1].map((v) => [u * l, v * w * d(0.7, 1), h])), mat, { closed: false, crease: 60, flip: true }); m.pop();
+    } });
+}
 // State `ruin` of a house: its base with stumps of the outer walls of uneven height, floor, heaps, the chimney. rect and z as in storeys().
 export function ruins(m, rect, z, { mat = MAT.white, core = MAT.brickCore, kind = 'masonry', high = 16, t = SIZE.wall, foot = MAT.foot, heaps = 3 } = {}) {
     const [x0, y0, x1, y1] = rect, d = dice(m, `ruins ${rect}`);

@@ -41,7 +41,7 @@ describe('layOn', () => {
     });
 });
 
-const FIRM: Bed = { slope: 0, ahead: 0, grip: 0.8, drag: 0.05, loose: 0.4 };
+const FIRM: Bed = { slope: 0, ahead: 0, grip: 0.8, drag: 0.05, loose: 0.4, care: 0 };
 const RADIUS = 230;
 
 /** The bowl of a shell with its rim, as the terrain digs it. */
@@ -66,7 +66,10 @@ interface Drive {
 /** Drives from far before the place 0 to far behind it. The match moves 30 times a second, `fps` pictures are drawn. */
 function drive({ ground = () => 0, bed, heft = 1, speed = 700, burden = 0, fps = 60, maySlide = true, seed = 5 }: Drive = {}) {
     const traction = new Traction(heft, seed);
-    const seen = { hardest: 0, ahead: 0, behind: 0, slip: 0, effort: 0, edges: 0, blows: 0, bites: 0, last: 0, finite: true, lock: 0, yaw: 0, spread: 0, slowest: 0 };
+    const seen = {
+        hardest: 0, ahead: 0, behind: 0, slip: 0, effort: 0, edges: 0, blows: 0, bites: 0, last: 0, finite: true, lock: 0, yaw: 0, spread: 0, slowest: 0,
+        most: 1, least: 1, uneven: 0,
+    };
     let x = -1500;
     let ticks = 0;
     for (let frame = 1; x < 2200; frame++) {
@@ -75,6 +78,7 @@ function drive({ ground = () => 0, bed, heft = 1, speed = 700, burden = 0, fps =
         ticks = now;
         x += way;
         const at = x + traction.slide;
+        const before = traction.slide;
         const { slope } = rest(ground, at, traction.bed.slope);
         const front = at + REACH;
         Object.assign(traction.bed, FIRM, Math.abs(at) < RADIUS * 1.3 ? { loose: 1, ...bed } : {}, { slope, ahead: (ground(front + 60) - ground(front)) / 60 });
@@ -92,6 +96,13 @@ function drive({ ground = () => 0, bed, heft = 1, speed = 700, burden = 0, fps =
         seen.hardest = Math.max(seen.hardest, traction.impact);
         seen.bites += traction.bite > 0 ? 1 : 0;
         seen.last = traction.slide;
+        const moved = way + traction.slide - before;
+        const turns = traction.unroll(moved, 1 / fps) / moved;
+        if (moved > 4) {
+            seen.most = Math.max(seen.most, turns);
+            seen.least = Math.min(seen.least, turns);
+        }
+        seen.uneven = Math.max(seen.uneven, Math.abs(traction.unroll(moved, 1 / fps, 1) - traction.unroll(moved, 1 / fps, -1)));
         seen.finite &&= [traction.slide, traction.effort, traction.slip, traction.trackL, traction.trackR, traction.yaw].every(Number.isFinite);
     }
     return { ...seen, traction };
@@ -160,6 +171,16 @@ describe('Traction', () => {
             expect(lock).toBeLessThan(-0.4);
             expect(slowest).toBeGreaterThan(-40);
         }
+    });
+
+    test('its tracks turn as far as it is seen to move, further when they spin and less when the brakes are locked', () => {
+        const level = drive();
+        expect([level.most, level.least, level.uneven]).toEqual([1, 1, 0]);
+        const { most, least, uneven } = drive({ ground: crater(110), bed: { grip: 0.35 } });
+        expect(most).toBeGreaterThan(1.5);
+        expect(least).toBeWithin(0, 0.6);
+        // Only the track without grip races.
+        expect(uneven).toBeGreaterThan(1);
     });
 
     test('labours on a slope that leads up, not on one that leads down', () => {

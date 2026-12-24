@@ -15,6 +15,9 @@ const keyListeners = new Map<string, (event: object) => void>();
 /** @param held The keys that are down after that */
 const press = (type: "keydown" | "keyup", held: object): void => keyListeners.get(type)!({ key: "Shift", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...held });
 let calls: string[], interaction: WorldInteraction, send: (type: string, x: number, button?: number, time?: number, keys?: object) => void, showFrame: () => void;
+/** The classic view cannot be turned, there the right button may move the view. */
+const viewTurn: any = { canTurn: false, isHeld: false, isTurning: false, init: () => {}, dispose: () => {}, release: () => {}, begin: () => void (viewTurn.isHeld = true), reset: () => void calls.push("view.reset"),
+    finish: () => { const was = viewTurn.isTurning; viewTurn.isHeld = viewTurn.isTurning = false; return was; } };
 const rightClickMove = { value: false }, rightClickScroll = { value: false };
 beforeEach(() => {
     calls = [];
@@ -22,6 +25,7 @@ beforeEach(() => {
     sameOnScreen = [];
     selection = [];
     rightClickMove.value = rightClickScroll.value = false;
+    viewTurn.canTurn = viewTurn.isHeld = viewTurn.isTurning = false;
     const listeners = new Map<string, (event: object) => void>(), frames: ((time: number) => void)[] = [];
     const pointerEvents = { addEventListener: (_: string, type: string, listener: any) => listeners.set(type, listener), intersectionsEnabled: true };
     const mapHoverHandler = listen("map", ["update", "finish"], { onHoverChange: anything, getCurrentHover: () => hover, setShroud: anything });
@@ -46,7 +50,7 @@ beforeEach(() => {
     const renderer = { onFrame: { subscribe: (listener: any) => void frames.push(listener) } };
     const viewport = { x: 0, y: 0, width: 800, height: 600 };
     interaction = new WorldInteraction({ viewport, add: anything }, { getPosition: () => ({ x: 0, y: 0 }), setPointerType: anything }, pointerEvents, anything, mapScrollHandler, mapHoverHandler, anything,
-        anything, unitSelectionHandler, defaultActionHandler, anything, anything, anything, minimapHandler, anything, { addEventListener: (type: string, listener: any) => keyListeners.set(type, listener) } as any, renderer, anything, rightClickMove, rightClickScroll, undefined, anything, anything);
+        anything, unitSelectionHandler, defaultActionHandler, anything, anything, anything, minimapHandler, anything, { addEventListener: (type: string, listener: any) => keyListeners.set(type, listener) } as any, renderer, anything, rightClickMove, rightClickScroll, undefined, viewTurn, anything);
     interaction.init();
     interaction.isCovered = ({ x }) => x < 200;
     send = (type, x, button = 0, timeStamp = 0, keys = {}) => listeners.get(type)!({ pointer: { x, y: 300 }, button, timeStamp, ...keys });
@@ -107,6 +111,23 @@ describe("a hand that is not quite still", () => {
         expect(drag(407, 2, 5000)).toEqual(["orders.execute"]);
         rightClickMove.value = false;
         expect(drag(420, 2)).toEqual(["selection.deselectAll"]);
+    });
+    test("in the 3D view the right button turns, and is a click only if it has not turned anything", () => {
+        viewTurn.canTurn = rightClickScroll.value = true;
+        send("mousedown", 400, 2);
+        viewTurn.isTurning = true;
+        send("mousemove", 500, 2);
+        showFrame();
+        calls = [];
+        send("mouseup", 500, 2, 900);
+        expect(calls.filter((call) => !call.startsWith("map"))).toEqual([]);
+        expect(drag(412, 2, 900)).toEqual(["selection.deselectAll"]);
+    });
+    test("a click with the wheel leads back to the usual view, a drag with it does not", () => {
+        drag(402, 1);
+        expect(calls).toContain("view.reset");
+        drag(440, 1);
+        expect(calls).not.toContain("view.reset");
     });
 });
 describe("a double click on a unit", () => {

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import * as THREE from 'three';
 import { FigureField } from '@/engine/view3d/model/FigureField';
 import type { Figure } from '@/engine/view3d/model/Figure';
 import type { LoadedModel } from '@/engine/view3d/model/ModelLibrary';
+import type { Range } from '@/engine/view3d/model/ModelPack';
 import { BurningCrew } from '@/engine/vfx/wreck/pieces/BurningCrew';
 import { NumberTable } from '@/engine/vfx/wreck/skin/NumberTable';
 import { cutSkin } from '@/engine/vfx/wreck/skin/SkinMesh';
@@ -134,7 +136,7 @@ describe('wrecks of the 3D view', () => {
     });
 
     test('what glows stays free of the snow that covers the rest', () => {
-        const { source, source: { climate }, put, everything, kill, run } = createMatch({ TANK: createTank() });
+        const { source: { climate }, put, everything, kill, run } = createMatch({ TANK: createTank() });
         const tank = createObject('Vehicle', 12, 12);
         put(tank, 'TANK', 12 * TILE, 0, 12 * TILE);
         climate.snow = climate.snowfall = 1;
@@ -211,7 +213,7 @@ describe('wrecks of the 3D view', () => {
             name: 'SHAD', isCrashing: true, direction: 90, rules: { strength: 175, locomotor: LocomotorType.Jumpjet, explosion: ['BOOM'] },
             art: { isVoxel: true, remapable: true, paletteType: 0, imageName: 'copter' },
         });
-        craft.position.worldPosition.y = 520;
+        Object.assign(craft.position.worldPosition, { y: 520 });
         put(craft, 'COPTER', 12 * TILE, 520, 12 * TILE);
         events.dispatch({ type: EventType.ObjectCrashing, gameObject: craft } as any);
         run(0.4);
@@ -342,12 +344,13 @@ describe('the line around a figure', () => {
     function findLines(zoom: number, sizes: readonly number[], reach?: number): number[] {
         const box = (half: number) => createModel(`BOX${half}`, boxCorners({ half: [half, half, half] }));
         const uniform = () => ({ value: 0 });
-        const field = new FigureField({ team: () => 3, texture: null } as any,
+        const field = new FigureField({ team: () => 3, texture: new THREE.DataTexture() } as any,
             { uTime: uniform(), uWind: uniform(), uClimate: uniform(), uFrost: uniform() } as any);
         const figures = sizes.map((half) => Object.assign(field.show(box(half)), { reach }));
         field.update({ isNear: () => true } as any, zoom);
         expect(figures.every(({ isInView }) => isInView)).toBe(true);
-        return field.group.children.map((mesh: any) => mesh.geometry.getAttribute('aLook').getY(0));
+        // The group also holds an empty mesh that makes the shader of the building sites ready.
+        return field.group.children.filter(({ visible }) => visible).map((mesh: any) => mesh.geometry.getAttribute('aLook').getY(0));
     }
 
     test('is left out for things of a few pixels, as soon as they are that small', () => {
@@ -383,7 +386,7 @@ describe('a model in small triangles', () => {
         const whole = createSkinModel([solid as SkinnedSolid]);
         expect(whole.source.index.count).toBe(mesh.count * 3);
         const parts = shatterSolid(solid, 12, new VfxRandom(3), 0).map((part) => part.solid as SkinnedSolid), broken = createSkinModel(parts);
-        const ranges = Object.values(broken.def.states!), { aNormal: { array: normals }, position: { array: places } } = broken.source.attributes;
+        const ranges = Object.values(broken.def.states!) as Range[], { aNormal: { array: normals }, position: { array: places } } = broken.source.attributes;
         expect(ranges).toHaveLength(parts.length);
         ranges.forEach(([first, count], i) => {
             expect(first).toBe(i ? ranges[i - 1][0] + ranges[i - 1][1] : 0);

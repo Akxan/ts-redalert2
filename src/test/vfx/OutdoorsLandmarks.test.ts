@@ -6,7 +6,7 @@ import { getLandmarkKind, LandmarkKind } from '@/engine/vfx/outdoors/landmarks/L
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { EventType } from '@/game/event/EventType';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
-import { EffectsQuality } from '@/performance/quality/VisualQuality';
+import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 import { createPalette } from '../gfx/weatheringFixture';
 import { createThing, MIDDLE, PICTURES, startOutdoors } from './outdoorsFixture';
 import { createModel, FakeModels } from './pieceFixture';
@@ -158,7 +158,7 @@ describe('Wires', () => {
     test('old devices draw few of them, the weakest none', () => {
         const things = [-5, -2, 1, 4].flatMap((rx) => [2, 4, 6].map((ry) => createThing('POLE01', MIDDLE + rx, MIDDLE + ry)));
         const stage = begin({ things }), { run, outdoors } = stage;
-        const count = (tier: EffectsQuality) => {
+        const count = (tier: QualityTier) => {
             getVisualQuality().setDeviceTier(tier);
             const draw = spyOn(outdoors.wires as any, 'move');
             run(0.04);

@@ -32,7 +32,7 @@ export class UiAnimationLoop {
             }
             this.frameTiming.timestamp = timestamp;
             this.frameTiming.visualMs = performance.now() - frameStart;
-            if (!getGraphicsHealth().isBroken) {
+            if (!getGraphicsHealth().isBroken && !this.renderer.isRehearsing) {
                 getVisualQuality().recordFrame(this.frameTiming, false);
             }
             this.rafId = requestAnimationFrame(this.doFrame);

@@ -20,8 +20,8 @@ export class View3D {
     /** Buildings that go up or come down. */
     readonly sites: Sites;
     constructor(private readonly view: PipelineView, readonly library: ModelLibrary) {
-        this.pipeline = new ViewPipeline(view, library.fresh);
-        this.figures = new FigureField(library, this.palette, this.pipeline.uniforms);
+        this.pipeline = new ViewPipeline(view, library);
+        this.figures = new FigureField(this.palette, this.pipeline.uniforms);
         this.sites = new Sites(this.figures, this.palette, this.pipeline.uniforms);
         this.pipeline.solids.add(this.sites.pieces.mesh);
         this.pipeline.solids.add(this.figures.group);
@@ -33,7 +33,9 @@ export class View3D {
     /** @param shadowSize Edge of the shadow map that the player allows */
     setQuality(profile: QualityProfile, shadowSize: number): void {
         this.pipeline.setQuality(profile, shadowSize);
-        this.figures.simple = profile.tier <= EffectsQuality.Low;
+        const isWeak = profile.tier <= EffectsQuality.Low;
+        this.library.setQuality(profile);
+        this.figures.setFinest(isWeak ? 'core' : profile.tier >= EffectsQuality.High ? 'fine' : 'detail');
         this.sites.quality = profile;
     }
     /**
@@ -43,7 +45,7 @@ export class View3D {
     update(seconds: number): void {
         this.pipeline.uniforms.uTime.value = seconds % TIME_WRAP;
         this.pipeline.follow();
-        this.figures.update(this.pipeline.area, this.view.camera.zoom);
+        this.figures.update(this.pipeline.area, this.view.camera.zoom, this.pipeline.fineness);
         this.rotors.finish(seconds);
     }
     handleContextRestored(): void {

@@ -62,7 +62,8 @@ export class Aftermath {
             }
         }
         for (const [zero, left] of this.shining) {
-            if (zero.age > GLOW_SECONDS) {
+            // Only what is remembered gets older: a zero that later ones have pushed out would shine until the end of the match.
+            if (zero.age > GLOW_SECONDS || !this.ctx.zeros.all.includes(zero)) {
                 this.shining.delete(zero);
             }
             else {

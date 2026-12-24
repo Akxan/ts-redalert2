@@ -104,6 +104,7 @@ export class Model {
         this.rank = 0;
         this.until = FINE;
         this.bare = false;
+        this.inward = false;
         this.thin = false;
         this.made = null;
         this.laid = null;
@@ -161,6 +162,8 @@ export class Model {
     surface(name, fn) { return this.with('laid', surfaceOf(name), fn); }
     // Shapes whose back is never drawn, not even where one could look at it: wheels without an inner side.
     oneSided(fn) { return this.with('bare', true, fn); }
+    // Only the inner side of a hull: a lining, or with a material that has holes (`cut`) the far wall behind what stands in it.
+    hollow(fn) { return this.with('inward', true, fn); }
     // Leaves, blades of grass, cloth: light falls through them, their back is lit like their front.
     sheer(fn) { return this.with('thin', true, fn); }
     kind(name, fn) { return this.with('made', kindOf(name), fn); }
@@ -208,7 +211,7 @@ export class Model {
         const wind = this.wind, own = this.parts[this.now].kind;
         this.faces.push({
             line: this.trace && sourceLine(),
-            part: this.now, level: this.rank, until: this.until, small: this.small, single: this.bare, thin: this.thin, kind: this.made ?? (own ? kindOf(own) : null), surface: this.laid, density: this.density, pts: P, nrm: nrm.map((n) => normalBy(this.frame, n)), uv, tris, size, steps,
+            part: this.now, level: this.rank, until: this.until, small: this.small, single: this.bare || this.inward, thin: this.thin, kind: this.made ?? (own ? kindOf(own) : null), surface: this.laid, density: this.density, pts: P, nrm: nrm.map((n) => (this.inward ? scale(normalBy(this.frame, n), -1) : normalBy(this.frame, n))), uv, tris, size, steps,
             mats: tris.map((_, i) => (mats ? idOf(mats[i]) : one)),
             sway: P.map((p) => clamp(typeof wind === 'function' ? wind(...p) : wind)),
         });

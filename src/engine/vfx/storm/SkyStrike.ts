@@ -45,6 +45,8 @@ export class SkyStrike {
     private readonly seed: number;
     private readonly isSand: boolean;
     private readonly isWater: boolean;
+    /** One knows the land that it goes into. A bolt that stood above hidden land would tell where it is. */
+    isSeen = true;
     /** 0..1 and more, how bright it is right now. */
     light = 0;
     /** @param from In the clouds @param wait Seconds until it strikes, as far as one can tell */

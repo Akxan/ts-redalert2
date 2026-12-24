@@ -10,7 +10,7 @@
 // the gap between them is the same everywhere. Outlines are convex and lie in the present frame; what eased() has rounded is cut with plainer
 // corners where it only shows from afar.
 import { bore, cut } from './bore.mjs';
-import { G, M, S, lod, onto } from './gear.mjs';
+import { G, M, S, lod, onto, small } from './gear.mjs';
 import { IDENTITY, TAU, add, clamp, cross, dot, length, norm, normalBy, pointBy, scale, sub } from './math.mjs';
 import { hash } from './noise.mjs';
 
@@ -78,10 +78,10 @@ const planOf = (x0, x1, y, r, n) => {
     const [a, b] = Array.isArray(r) ? r : [r, r], corner = (cx, cy, R, q) => Array.from({ length: n + 1 }, (_, i) => { const t = ((q + i / n) * TAU) / 4; return [cx + R * Math.cos(t), cy + R * Math.sin(t)]; });
     return [...corner(x1 - b, y - b, b, 0), ...corner(x0 + a, y - a, a, 1), ...corner(x0 + a, a - y, a, 2), ...corner(x1 - b, b - y, b, 3)];
 };
-/** Cab, greenhouse, van: rings [z, rear x, front x, half width, radius of the corners or [rear, front]] from bottom to top, closed above. 8 per ring and corner step */
-export function housing(m, rings, mat, { top = mat, crease = 38, steps = [1, 2, 4], open = false } = {}) {
-    const draw = (n, list) => { const rows = list.map(([z, x0, x1, y, r]) => planOf(x0, x1, y, r, n).map(([a, b]) => [a, b, z])); m.skin(rows, mat, { crease }); if (!open) m.poly(last(rows), [0, 0, 1], top); };
-    return lod(m, () => draw(steps[0], rings), () => draw(steps[1], rings), () => draw(steps[2], rings));
+/** Cab, greenhouse, van: rings [z, rear x, front x, half width, radius of the corners or [rear, front]] from bottom to top, closed above and below; bands = paint per step between two rings, floor = paint of its underside or null. 8 per ring and corner step */
+export function housing(m, rings, mat, { top = mat, bands = [], floor = C.under, crease = 38, steps = [1, 2, 4], open = false } = {}) {
+    const draw = (n) => { const rows = rings.map(([z, x0, x1, y, r]) => planOf(x0, x1, y, r, n).map(([a, b]) => [a, b, z])); m.skin(rows, mat, { crease, mats: (r) => bands[r] ?? mat }); if (!open) m.poly(last(rows), [0, 0, 1], top); if (floor) m.poly(rows[0], [0, 0, -1], floor); };
+    return lod(m, ...steps.map((n) => () => draw(n)));
 }
 
 // Draws with the coordinates of the model at given levels, on a given part.
@@ -135,16 +135,16 @@ export function opening(m, outline, { low = -3, high = 3, t = SHEET, mat = C.jam
 }
 /**
  * Window in the skin: from near a pane one looks through in a seal, from afar a dark pane. seal = its colour or null, wide = its width; broken = 'cracked', 'gone' or
- * false; near = another pane. 1 per corner from afar, about 60 to 100 from near
+ * false; near, far = another pane or a sign that follows the skin, density = its texels per unit, clear = the level from which one looks through (what lies behind has to be drawn from there on). 1 per corner from afar, about 60 to 100 from near
  */
-export function glazed(m, outline, { low = -3, high = 3, seal = C.seal, wide = 0.2, up = 0.07, deep = 0.16, near = GLASS.near, far = GLASS.far, broken = m.state === 'wreck' ? 'gone' : false, parts } = {}) {
-    const taken = carve(m, outline, low, high, parts), see = m.damaged ? 1 : FINE;
+export function glazed(m, outline, { low = -3, high = 3, seal = C.seal, wide = 0.2, up = 0.07, deep = 0.16, near = GLASS.near, far = GLASS.far, density = 4, broken = m.state === 'wreck' ? 'gone' : false, clear = m.damaged ? 1 : FINE, parts } = {}) {
+    const taken = carve(m, outline, low, high, parts), see = clear;
     if (seal && broken !== 'gone') moulding(m, taken, [[wide, 0.01], [0, up], [0, -SHEET]], seal, { from: see });
     else moulding(m, taken, [[0, 0], [0, -SHEET]], C.jamb, { from: see });
     if (broken === 'gone') return m;
     for (const f of taken) {
         const [x0, y0] = [0, 1].map((k) => Math.min(...f.rim.map((p) => p[k]))), size = [0, 1].map((k) => Math.max(...f.rim.map((p) => p[k])) - [x0, y0][k]), uv = f.places.map(([x, y]) => [x - x0, y - y0]);
-        const pane = (level, until, mat, back) => { if (level <= until) raw(m, { level, until, part: f.part }, () => m.texels(4, () => m.face({ pts: f.pts.map((p, i) => add(p, scale(f.nrm[i], -back))), nrm: f.nrm, uv, tris: f.tris, mat, size }))); };
+        const pane = (level, until, mat, back) => { if (level <= until) raw(m, { level, until, part: f.part }, () => m.texels(density, () => m.face({ pts: f.pts.map((p, i) => add(p, scale(f.nrm[i], -back))), nrm: f.nrm, uv, tris: f.tris, mat, size }))); };
         pane(f.level, Math.min(f.until, see - 1), far, 0.02);
         pane(Math.max(f.level, see), f.until, broken ? GLASS.cracked : near, deep);
     }
@@ -219,7 +219,7 @@ export function inlaid(m, side, x, y, z, { r = 0.95, ring = C.chrome, lens = S.l
         const rows = (n, list, mat) => m.skin(list.map(([k, h]) => plan(k, n).map(([a, b]) => [a, b, h])), mat, { crease: 40 }), glass = (n, k, h) => m.texels(9, () => m.poly(plan(k, n).map(([a, b]) => [a, b, h]), [0, 0, 1], broken ? S.gloom : lens));
         m.oneSided(() => {
             m.core(() => glass(7, 0.1, out));
-            m.detail(() => m.level(() => { rows(9, [[0.2, -0.05], [0.16, out], [0, out]], ring); glass(9, 0, out - 0.04); }, () => {
+            m.detail(() => m.level(() => { rows(9, [[0.2, -0.05], [0.16, out], [0, out]], ring); glass(9, 0, out); }, () => {
                 const n = 14;
                 rows(n, [[0.26, -0.05], [0.24, out * 0.7], [0.14, out + 0.05], [0.02, out], [0, out - 0.14]], ring);
                 if (broken) { rows(n, [[0, out - 0.14], [-r * 0.4, -r * 0.4]], S.bright); glass(n, -r * 0.4, -r * 0.4); } else glass(n, 0, out - 0.08);
@@ -229,8 +229,46 @@ export function inlaid(m, side, x, y, z, { r = 0.95, ring = C.chrome, lens = S.l
     });
     return m;
 }
-/** Flat wheel house above a wheel, seen from below and from outside: line = [[x, z], ...] of its arch, from y0 (inside) to y1. 2 per piece of the line + its end */
-export function house(m, line, y0, y1, mat = C.under) {
+// Where a line across the outline begins and ends: at = its x (or y), axis = 0 for an upright line.
+function acrossAt(outline, at, axis) {
+    const hits = outline.flatMap((p, i) => { const q = outline[(i + 1) % outline.length], a = p[axis] - at, b = q[axis] - at; return a * b < 0 ? [p[1 - axis] + ((q[1 - axis] - p[1 - axis]) * a) / (a - b)] : []; });
+    return hits.length ? [Math.min(...hits), Math.max(...hits)] : null;
+}
+const TUBES = M.make((o, s, t) => M.set(o, mod(t, 0.5) < 0.16 ? 'gun:4' : mod(s, 0.24) < 0.1 ? 'gun:3' : 'ink:2.4'), { edge: 0, kind: 'metal', surface: 'none' });
+/**
+ * Grille in the wall of the present frame: an opening with the tubes of the radiator in its dark, bars before them. up, lie = number of bars that stand and that lie, bar = their
+ * width, frame = colour of the rim or null. 3 / 4 per corner / + 12 per bar
+ */
+export function grille(m, outline, { up = 0, lie = 0, bar = 0.18, mat = C.chrome, frame = mat, wide = 0.24, deep = 0.9, low = -1.5, high = 1 } = {}) {
+    const [x0, y0, x1, y1] = [Math.min, Math.max].flatMap((f) => [0, 1].map((k) => f(...outline.map((p) => p[k])))), flat = (z, d = 0) => grown(outline, d).map(([x, y]) => [x, y, z]), colour = mat === C.chrome ? 'steel:6' : 'steel:3.6';
+    const painted = M.make((o, s, t, w, h) => M.set(o, (up && mod(s / (w / up), 1) < Math.max(o.px * up / w, 0.4)) || (lie && mod(t / (h / lie), 1) < Math.max(o.px * lie / h, 0.4)) ? colour : 'ink:2.4'), { edge: 0.4, kind: 'metal', surface: 'none' });
+    m.core(() => m.poly(flat(0.1), [0, 0, 1], painted));
+    const taken = opening(m, outline, { low, high, t: deep, mat: S.gloom });
+    if (frame) moulding(m, taken, [[wide, 0], [wide * 0.8, 0.16], [0, 0.16], [0, 0]], frame);
+    return small(m, () => m.level(() => m.poly(flat(-0.24, 0.08), [0, 0, 1], painted), () => {
+        m.poly(flat(0.06 - deep, 0.08), [0, 0, 1], TUBES);
+        const at = (from, to, n) => Array.from({ length: n }, (_, i) => from + ((to - from) * (i + 0.5)) / n), b = bar / 2;
+        for (const x of at(x0, x1, up)) { const [a, c] = acrossAt(outline, x, 0); m.box(x - b, a - 0.1, -0.34, x + b, c + 0.1, -0.02, mat); }
+        for (const y of at(y0, y1, lie)) { const [a, c] = acrossAt(outline, y, 1); m.box(a - 0.1, y - b, -0.26, c + 0.1, y + b, 0.05, mat); }
+    }));
+}
+/** Small search lamp on a foot, r = its glass; it looks to +X. The point `lamp` is set if point is true. 0 / 26 / 80 */
+export function spot(m, x, y, z, r = 0.6, { point = true, mat = S.fitting, broken = false } = {}) {
+    small(m, () => {
+        m.push().move(x, y, z).rotY(TAU / 4);
+        const bowl = (n) => { m.lathe(0, 0, [[r * 0.4, -r * 1.1], [r * 1.05, -r * 0.2], [r * 1.08, 0.1], [r * 0.9, 0.12]], mat, { n, ...RING, bottom: mat }); m.texels(9, () => m.poly(Array.from({ length: n }, (_, i) => [r * 0.94 * Math.cos((i * TAU) / n), r * 0.94 * Math.sin((i * TAU) / n), 0.06]), [0, 0, 1], broken ? S.gloom : S.lens)); };
+        m.level(() => m.lathe(0, 0, [[r * 0.5, -r], [r, 0.08]], mat, { n: 6, top: broken ? S.gloom : S.lens }), () => bowl(12));
+        m.pop();
+        m.box(x - r * 0.8, y - r * 0.2, z - r * 1.8, x - r * 0.3, y + r * 0.2, z - r * 0.6, mat);
+    });
+    return point ? m.point('lamp', x + 0.12, y, z) : m;
+}
+/**
+ * Flat wheel house above a wheel, seen from below and from outside: line = [[x, z], ...] of its arch from its front to its rear or back, from y0 (inside) to y1. inner = paint of its
+ * upper side, for rooms with clear panes. 2 per piece of the line + its end
+ */
+export function house(m, line, y0, y1, mat = C.under, { inner } = {}) {
+    if (inner) m[m.damaged ? 'detail' : 'fine'](() => m.oneSided(() => line.slice(1).forEach((q, i) => { const p = line[i], n = norm([-(q[1] - p[1]), 0, q[0] - p[0]]), k = n[2] < 0 || (n[2] === 0 && n[0] < 0) ? -1 : 1, d = scale(n, k * 0.12), at = ([x, z], y) => add([x, y, z], d); m.poly([at(p, y0), at(q, y0), at(q, y1), at(p, y1)], scale(n, k), inner); })));
     return m.detail(() => m.oneSided(() => {
         const [cx, cz] = [0, 1].map((k) => line.reduce((sum, p) => sum + p[k], 0) / line.length);
         line.slice(1).forEach((q, i) => { const p = line[i], n = [-(q[1] - p[1]), 0, q[0] - p[0]], k = n[0] * (cx - p[0]) + n[2] * (cz - 2 - p[1]) < 0 ? -1 : 1; m.poly([[p[0], y0, p[1]], [q[0], y0, q[1]], [q[0], y1, q[1]], [p[0], y1, p[1]]], scale(n, k), mat); });
@@ -288,7 +326,7 @@ export function roadWheel(m, r, w, { look = r > 3 ? 'lorry' : 'steel', lugs = r 
     m.oneSided(() => {
         m.core(() => { m.lathe(0, 0, [[r, -a * 0.8], [r, a * 0.85], [q, a], [0, a * 0.8]], S.tyreFloor, { n: 7, ...RING, bands: [S.tyreFloor, S.tyreWall, disc] }); plate(m, 7, r, -a * 0.8, S.tyreFloor, -1); });
         m.detail(() => {
-            if (bare) { plainRim(12); m.lathe(0, 0, [[0, -a * 0.7], [q, -a * 0.8], [q * 0.94, a * 0.95]], C.matt, { n: 12, ...RING }); m.torus(0, 0, a * 0.5, q * 1.1, 0.13, S.cable, { n: 12, k: 3 }); return; }
+            if (bare) { plainRim(12); m.lathe(0, 0, [[0, -a * 0.7], [q, -a * 0.8], [q * 0.94, a * 0.95]], C.matt, { n: 12, ...RING }); m.torus(0, 0, a * 0.5, q + 0.15, 0.13, S.cable, { n: 12, k: 3 }); return; }
             m.level(() => {
                 m.lathe(0, 0, [[r, -a * 0.86], [r, a * 0.84], ...(wall ? [[r * 0.86, a]] : []), [q, a * 0.95]], S.tyreWall, { n: 12, ...RING, bands: [lugs ? LUGS : S.tread, ...(wall ? [S.tyreWall, wall] : [])] });
                 plainRim(10);
@@ -303,7 +341,7 @@ export function roadWheel(m, r, w, { look = r > 3 ? 'lorry' : 'steel', lugs = r 
             // Behind it a second tyre, or the drum of its brake
             if (twin) m.lathe(0, 0, [[r * 0.96, back], [r, back + w * 0.1], [r, back + w * 0.86], [r * 0.9, back + w], [r * 0.6, back + w]], S.tyreFloor, { n: 12, ...RING, bands: [S.tyreWall, lugs ? LUGS : S.tread, S.tyreWall, S.tyreFloor] });
             const brim = [r * (lugs ? 0.955 : 0.985), back + (twin ? 0 : a * 0.14)];
-            m.level(() => m.lathe(0, 0, [[0, back * 0.7], brim], S.tyreWall, { n: 8, ...RING }), () => {
+            m.level(() => m.lathe(0, 0, [[0, back * 0.7], [r * 0.985, brim[1]]], S.tyreWall, { n: 12, ...RING }), () => {
                 m.lathe(0, 0, [[0, back * 0.6], [q * 0.9, back * 0.7]], S.iron, { n: 10, ...RING });
                 m.lathe(0, 0, [[q * 0.86, back * 0.7], brim], S.tyreWall, { n: lugs ? lugs * 2 : 16, ...RING });
             });
@@ -324,7 +362,7 @@ function beamAxle(m, x, z, y, r, steer) {
 // Leaves over an axle, l = half their length, on shackles that reach up to z + 2.6. 20 / 90
 function leaves(m, x, y, z, l) {
     const arc = (u, k) => z + k * 0.26 + (u / l) ** 2 * 0.9, arch = (reach, k, t) => [-1, 0, 1].map((u) => [x + u * reach, arc(u * reach, k)]).concat([1, 0, -1].map((u) => [x + u * reach, arc(u * reach, k) + t]));
-    m.level(() => m.extrude('y', [[x - l, z + 2.6], [x - l, z + 1], [x, z], [x + l, z + 1], [x + l, z + 2.6], [x, z + 0.8]], y - 0.35, y + 0.35, S.fitting), () => {
+    m.level(() => m.extrude('y', [[x - l, z + 2.6], [x, z], [x + l, z + 2.6]], y - 0.35, y + 0.35, S.fitting), () => {
         for (const k of [0, 1]) m.extrude('y', arch(l * (0.6 + k * 0.4), k * 1.4, 0.26), y - 0.35, y + 0.35, k ? S.fitting : S.iron);
         for (const s of [-1, 1]) { m.box(x + s * l - 0.14, y - 0.45, z + 1.2, x + s * l + 0.14, y + 0.45, z + 2.6, S.fitting); m.box(x + s * 0.45 - 0.08, y - 0.45, z - 0.5, x + s * 0.45 + 0.08, y + 0.45, z + 0.9, S.bright); }
     });

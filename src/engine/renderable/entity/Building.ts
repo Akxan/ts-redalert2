@@ -31,6 +31,7 @@ import * as UnitRepairTrait from "@/game/gameobject/trait/UnitRepairTrait";
 import * as DeathType from "@/game/gameobject/common/DeathType";
 import * as InvulnerableAnimRunner from "@/engine/renderable/entity/InvulnerableAnimRunner";
 import * as BuildingShpHelper from "@/engine/renderable/entity/building/BuildingShpHelper";
+import { createLampMaterial } from "@/engine/renderable/entity/building/lampMaterial";
 import * as ExtraLightHelper from "@/engine/renderable/entity/unit/ExtraLightHelper";
 import * as AlphaRenderable from "@/engine/renderable/AlphaRenderable";
 import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
@@ -370,18 +371,7 @@ export class Building {
             o = this.createLampTexture(a);
             Building.lampTextures.set(a, o);
         }
-        (a = new THREE.MeshBasicMaterial({
-            map: o,
-            depthTest: false,
-            depthWrite: false,
-            transparent: true,
-            blending: THREE.CustomBlending,
-            blendEquation: 0 < t.lightIntensity
-                ? THREE.AddEquation
-                : THREE.ReverseSubtractEquation,
-            blendSrc: THREE.DstColorFactor,
-            blendDst: THREE.OneFactor,
-        }) as any),
+        (a = createLampMaterial(o, !(0 < t.lightIntensity)) as any),
             (t = t.lightVisibility),
             (t = new THREE.PlaneGeometry(2 * t, 2 * t));
         let l = new THREE.Mesh(t, a as any);

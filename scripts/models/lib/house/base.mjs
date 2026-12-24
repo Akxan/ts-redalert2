@@ -49,6 +49,17 @@ export const louvre = (c = 'steel:4', pitch = 0.8) => once(`louvre ${c} ${pitch}
 export const slats = (c = 'teal:3.4', pitch = 0.8) => once(`slats ${c} ${pitch}`, () => M.louvre(c, { pitch, frame: 0.6, kind: 'wood' }));
 // Bars with real gaps, both sides are drawn: gratings, guards, fences.
 export const mesh = (c = 'steel:4.6', pitch = 1, py = pitch) => once(`mesh ${c} ${pitch} ${py}`, () => M.mesh(c, { pitch, py, kind: 'metal' }));
+// Wire of a fence: diamonds one looks through.
+export const chain = (c = 'steel:4.8', pitch = 1.8) => once(`chain ${c} ${pitch}`, () => M.make((o, s, t) => { if (M.mod(s + t, pitch) < o.px || M.mod(s - t, pitch) < o.px) M.set(o, c); else o.index = 0; }, { cut: true, edge: 0, kind: 'metal', casts: false }));
+// Bars drawn on a sheet with holes, for things that are thinner than a pixel below the fine level: across every `up` units, upright every `side` units (0 = none).
+export const barred = (c = 'steel:5.4', up = 2.4, side = 0) => once(`barred ${c} ${up} ${side}`, () => M.make((o, s, t) => { if ((up && M.mod(t, up) < o.px) || (side && M.mod(s + side / 2, side) < o.px)) M.set(o, c); else o.index = 0; }, { cut: true, edge: 0, kind: 'metal', casts: false }));
+// A whole railing on one sheet in the colour of `mat`: handrail, middle rail, foot board, a post every `every` units, or bars.
+export const rails = (mat, every = 12, bars = 0, foot = true) => onceOf(mat, `rails ${every} ${bars} ${foot}`, () => M.make((o, s, t, w, h, ...at) => {
+    const n = Math.max(1, Math.ceil(w / every - 0.01)), p = w / n, q = Math.abs(s - Math.round(s / p) * p), b = bars && w / Math.max(2, Math.round(w / bars)), i = Math.floor(t / o.px), top = Math.round(h / o.px);
+    if (i >= top - 2 || q < 0.26 || (bars ? i === Math.round(0.8 / o.px) || (i > 3 && Math.abs(s - Math.round(s / b) * b) < o.px * 0.5) : i === Math.round((h * 0.52) / o.px) || (foot && t < 1.1))) mat.shade(o, s, t, w, h, ...at); else o.index = 0;
+}, { cut: true, edge: 0, casts: false, kind: mat.kind, surface: 'none' }));
+// The same material with a row of bolts, for the rim of a flange: `pitch` apart.
+export const bolted = (mat, pitch = 1.5) => onceOf(mat, `bolted ${pitch}`, () => ({ ...mat, shade: (o, s, t, w, ...at) => { mat.shade(o, s, t, w, ...at); const n = Math.max(3, Math.round(w / pitch)), q = Math.abs((s / w) * n - Math.floor((s / w) * n) - 0.5) * (w / n); if (q < 0.24 && t > 0.18 && t < 0.72) o.tone += t > 0.48 ? 1.1 : 0.5; else if (q < 0.5 && t < 0.72) o.tone -= 0.9; } }));
 export const lamp = (name = 'warm') => once(`lamp ${name}`, () => M.light(name));
 export const TEAM = plate('team:4.4'), TEAMDARK = plate('team:3'), TEAMCLOTH = canvas('team:4.2');
 export const MAT = {
@@ -56,7 +67,7 @@ export const MAT = {
     foot: concrete('stone:3.8'), slab: concrete('stone:4.6'), light: concrete('stone:5.6'), deep: concrete('stone:3'), kerb: stone('stone:5.2'),
     felt: felt('asphalt:4.4'), gravel: gravel('stone:4.4'), tiles: tile('terracotta:4.2'), slate: tile('cloth:3'),
     steel: plate('steel:4.6'), steelDark: plate('gun:4'), zinc: plate('steel:5.4', { gloss: 0.35 }), iron: cast('gun:2.8'), black: plate('ink:4', { kind: 'metal' }), galvanised: plate('steel:5.8'), rust: cast('brick:3'),
-    grating: mesh('steel:3.8', 0.8, 1.6), wire: mesh('steel:4.8', 0.8), rubber: rubber('ink:4'), copper: plate('copper:4.4'), brass: plate('gold:4.4'), chrome: plate('steel:6.2', { gloss: 0.6 }),
+    grating: mesh('steel:3.8', 0.8, 1.6), wire: chain('steel:5'), rubber: rubber('ink:4'), copper: plate('copper:4.4'), brass: plate('gold:4.4'), chrome: plate('steel:6.2', { gloss: 0.6 }),
     dark: M.dark('ink:3'), void: M.dark('ink:1'), board: planks('wood:4.6'), parquet: planks('timber:3.4'), lino: ceramic('stone:3.6'), plasterIn: plaster('cream:4.6'), ceramic: ceramic('white:6.4'), earth: earth('soot:4.4'),
 };
 
@@ -96,8 +107,8 @@ export const above = (m, p) => { const [x, y, z] = m.at3(p); return z - bookOf(m
 export const localOf = (m, p) => { const f = m.frame, d = [p[0] - f[3], p[1] - f[7], p[2] - f[11]]; return [0, 1, 2].map((c) => f[c] * d[0] + f[c + 4] * d[1] + f[c + 8] * d[2]); };
 
 // ---------------------------------------------------------------- bars, rings, plates
-// Round bar, 5 facets from afar and 6 from near: handrails, stays, rods.
-export const bar = (m, a, b, r, mat, opt) => m.level(() => m.rod(a, b, r, mat, { n: 4, ...opt }), () => m.rod(a, b, r, mat, { n: 6, ...opt }));
+// Round bar, 4 facets from afar and 5 from near: handrails, stays, rods.
+export const bar = (m, a, b, r, mat, opt) => m.level(() => m.rod(a, b, r, mat, { n: 4, ...opt }), () => m.rod(a, b, r, mat, { n: 5, ...opt }));
 // Bent round bar or pipe with few facets.
 export const tube = (m, points, r, mat, opt) => m.level(() => m.pipe(points, r, mat, { n: r > 0.5 ? 6 : 4, ...opt }), () => m.pipe(points, r, mat, { n: Math.max(6, seg(r)), ...opt }));
 // Upright cylinder with the facets that suit its radius.

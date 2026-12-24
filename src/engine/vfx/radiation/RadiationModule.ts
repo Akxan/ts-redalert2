@@ -4,6 +4,7 @@ import type { ModelPlaces } from "../core/ModelPlaces";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { FLOOR_RANGE, landPoison } from "../terrain/paint/LandPoison";
 import { Contamination } from "./Contamination";
+import { DeadSheet } from "./DeadSheet";
 import { Desolators } from "./Desolators";
 import { LeafFall } from "./LeafFall";
 import { PoisonAir } from "./PoisonAir";
@@ -23,6 +24,7 @@ export class RadiationModule implements VfxModule {
     private ctx!: VfxContext;
     private floor!: DataTexture;
     private fog!: PoisonFog;
+    private sheet!: DeadSheet;
     private air!: PoisonAir;
     private sufferers!: Sufferers;
     private xray!: XRay;
@@ -35,6 +37,7 @@ export class RadiationModule implements VfxModule {
         this.floor = createFloor(ctx);
         this.land = new Contamination(ctx.ground.width, ctx.ground.height, this.floor);
         this.fog = new PoisonFog(ctx, this.land);
+        this.sheet = new DeadSheet(ctx, this.land);
         const types = this.types = getPoisonParticles(ctx);
         this.air = new PoisonAir(ctx, this.land, types);
         this.sufferers = new Sufferers(ctx, types);
@@ -69,6 +72,7 @@ export class RadiationModule implements VfxModule {
         landPoison.update(dt);
         this.xray.update(dt);
         fog.update(dt, time);
+        this.sheet.update(time);
         air.update(dt, time);
         if (world) {
             sufferers.update(dt, world.scan, land.hot.length > 0);
@@ -89,6 +93,7 @@ export class RadiationModule implements VfxModule {
         this.xray.clear();
         this.air.dispose();
         this.fog.dispose();
+        this.sheet.dispose();
         this.land.dispose();
         this.floor.dispose();
     }

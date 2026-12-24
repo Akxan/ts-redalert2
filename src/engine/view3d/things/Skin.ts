@@ -5,7 +5,7 @@ import type { Lamps } from '../light/Lamps';
 import type { Figure } from '../model/Figure';
 import type { FigureField } from '../model/FigureField';
 import type { Surroundings } from './Surroundings';
-import type { ModelLibrary } from '../model/ModelLibrary';
+import type { LoadedModel, ModelLibrary } from '../model/ModelLibrary';
 import { createClimate, type Cover } from './Cover';
 import { Covers } from './Covers';
 import type { Rotors } from './Rotors';
@@ -71,19 +71,20 @@ export class Wardrobe {
     }
     /**
      * @param name Image name of the game in upper case
-     * @param color Colour of the owner, 0xRRGGBB
      * @returns undefined if there is no such model, or as long as it is on its way
      */
+    find(name: string): LoadedModel | undefined {
+        const { library, ordered } = this, model = library.get(name);
+        if (!model && library.has(name) && !ordered.has(name)) {
+            ordered.add(name);
+            library.need([name]).catch((error) => console.error(`No model for "${name}"`, error));
+        }
+        return model;
+    }
+    /** The same as a figure on the map. @param color Colour of the owner, 0xRRGGBB */
     make(name: string, color?: number): Figure | undefined {
-        if (!this.library.has(name)) {
-            return undefined;
-        }
-        const figure = this.figures.add(name, color);
-        if (!figure && !this.ordered.has(name)) {
-            this.ordered.add(name);
-            this.library.need([name]).catch((error) => console.error(`No model for "${name}"`, error));
-        }
-        return figure;
+        const model = this.find(name);
+        return model && this.figures.show(model, color);
     }
 }
 /** A skin with one figure. Which model that is can change at any time. */

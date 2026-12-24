@@ -280,24 +280,25 @@ export function chooseFright(closeness: number, isBlast: boolean, mode: Mode, bu
     const frights = build === Build.Beast ? mode === Mode.Swimming ? undefined : SHY : build === Build.Human ? isCivilian && mode === Mode.Upright ? AFRAID : FRIGHTS[mode] : undefined;
     return frights && draw(frights[isBlast ? closeness > 0.55 ? 2 : 1 : 0], random.sign(), ahead, right, last, random);
 }
-/** How somebody gets out of the way: there is time for a step, he has to leap, or there is no way out. */
+/** How somebody gets out of the way: there is time for a step, he has to leap, there is no way out, or he tries it right before the tracks. */
 export enum Escape {
     Step = 0,
     Leap = 1,
-    None = 2
+    None = 2,
+    Across = 3
 }
-const EVASIONS: Partial<Record<Mode, readonly [step: Choice, leap: Choice, none: Choice]>> = {
-    [Mode.Upright]: [{ stepAside: 1 }, { jumpAside: 1, dive: 0.4, stepAside: 0.25 }, { sitDown: 1.2, cower: 1, pressedDown: 0.7 }],
-    [Mode.Walking]: [{ walkDuck: 1 }, { walkHop: 0.6, walkReel: 0.8, walkDuck: 0.6 }, { walkReel: 1, walkDuck: 1 }],
-    [Mode.Lying]: [{ proneCover: 1 }, { proneRoll: 1, proneCover: 0.5 }, { proneCover: 1 }],
-    [Mode.Dug]: [NOTHING, { bagCover: 1 }, { bagCover: 1 }],
+const EVASIONS: Partial<Record<Mode, readonly [step: Choice, leap: Choice, none: Choice, across: Choice]>> = {
+    [Mode.Upright]: [{ stepAside: 1 }, { jumpAside: 1, dive: 0.4, stepAside: 0.25 }, { sitDown: 1.2, cower: 1, pressedDown: 0.7 }, { jumpAside: 1, dive: 0.8 }],
+    [Mode.Walking]: [{ walkDuck: 1 }, { walkHop: 0.6, walkReel: 0.8, walkDuck: 0.6 }, { walkReel: 1, walkDuck: 1 }, { walkReel: 1, walkHop: 0.5 }],
+    [Mode.Lying]: [{ proneCover: 1 }, { proneRoll: 1, proneCover: 0.5 }, { proneCover: 1 }, { proneRoll: 1 }],
+    [Mode.Dug]: [NOTHING, { bagCover: 1 }, { bagCover: 1 }, { bagCover: 1 }],
 };
 /** @param ahead, right Way that he has to go, seen by him */
 export function chooseEvasion(escape: Escape, mode: Mode, build: Build, ahead: number, right: number, last: readonly string[], random: VfxRandom): Chosen | undefined {
     const choices = build === Build.Beast ? mode === Mode.Swimming ? undefined : BEASTS_AWAY : build === Build.Human ? EVASIONS[mode] : undefined;
     return choices && draw(choices[escape], random.sign(), ahead, right, last, random);
 }
-const BEASTS_AWAY: readonly [Choice, Choice, Choice] = [{ beastHop: 1 }, { beastHop: 1, beastCower: 0.4 }, { beastCower: 1 }];
+const BEASTS_AWAY: readonly [Choice, Choice, Choice, Choice] = [{ beastHop: 1 }, { beastHop: 1, beastCower: 0.4 }, { beastCower: 1 }, { beastHop: 1 }];
 function getChoice(cause: Cause, spot: Spot, mode: Mode, build: Build, level: Force): Choice {
     if (build === Build.Sea) {
         return level === Force.Graze && cause === Cause.Bullet ? NOTHING : SEA[cause] ?? SEA.other;

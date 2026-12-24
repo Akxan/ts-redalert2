@@ -23,12 +23,19 @@ export class FigureBatch {
     private readonly fields: readonly string[];
     /** Of one figure. */
     private readonly floats: number;
-    /** @param hasIron Do shells of iron cover its figures? */
-    constructor(private readonly source: LoadedPack, private range: Range, material: SolidMaterial, castsShadow = true, private readonly hasIron = false) {
+    /**
+     * @param shadowRange What throws the shadow, undefined if it has none
+     * @param hasIron Do shells of iron cover its figures?
+     */
+    constructor(private readonly source: LoadedPack, private range: Range, material: SolidMaterial, shadowRange?: Range, private readonly hasIron = false) {
         this.isPiece = !!source.base;
         this.fields = hasIron ? [...FIELDS, ...IRON_FIELDS] : FIELDS;
         this.floats = this.fields.length * 4;
-        this.mesh = createSolidMesh(new THREE.BufferGeometry(), material, castsShadow);
+        this.mesh = createSolidMesh(new THREE.BufferGeometry(), material, !!shadowRange);
+        if (shadowRange) {
+            // The map of the shadows is too coarse for the small things.
+            this.mesh.onBeforeRender = (_renderer, _scene, _camera, geometry, half) => geometry.setDrawRange(...half === material.shadow ? shadowRange : this.range);
+        }
         this.reserve(FIRST_ROOM);
     }
     begin(): void {

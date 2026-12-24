@@ -9,8 +9,10 @@ import { rotateBy } from "./rotation";
 const VEHICLE = 4;
 /** What gives half of its speed to a wreck, 1 = a soldier. */
 const HALF_SPEED = 26;
-/** Slower than this, in world units per second, nothing is pushed. */
+/** Slower than this, in world units per second, a vehicle pushes nothing. It only makes room for itself: at this speed, and for so long. */
 const CREEP = 14;
+const EASE = 45;
+const EASE_SECONDS = 4;
 /** Lower things go under the wheels, and what is so much higher or lower than a vehicle is not in its way. In world units. */
 const UNDER = 13;
 const APART = 100;
@@ -29,30 +31,58 @@ const push = { x: 0, z: 0, atX: 0, atZ: 0 };
 export class Shoving implements Heavy {
     /** World units that a piece has been pushed since its last furrow and its last noise. */
     private readonly ways = new WeakMap<Piece, { furrow: number; noise: number }>();
-    /** @param pieces Those that lie on the ground */
-    constructor(private readonly ctx: VfxContext, private readonly debris: DebrisTypes, private readonly pieces: () => readonly Piece[]) { }
+    /** Seconds for which a piece has made room for vehicles that stand still. */
+    private readonly eased = new WeakMap<Piece, number>();
+    /** @param pieces Those that lie on the ground @param getStep Seconds of the last frame */
+    constructor(private readonly ctx: VfxContext, private readonly debris: DebrisTypes, private readonly pieces: () => readonly Piece[], private readonly getStep: () => number) { }
     meet(place: SolidPlace, size: SolidSize, mass: number): void {
-        if (mass < VEHICLE || Math.hypot(place.vx, place.vz) < CREEP) {
+        if (mass < VEHICLE) {
             return;
         }
+        const stands = Math.hypot(place.vx, place.vz) < CREEP;
         const reach = Math.hypot(Math.max(size.front, size.rear), size.side);
         for (const piece of this.pieces()) {
             const { body: { x, y, z, radius } } = piece;
             if (!piece.isFixed && piece.isSkinned && Math.abs(y - place.y) < APART && Math.hypot(x - place.x, z - place.z) < reach + radius && findPush(piece, place, size)) {
-                this.shove(piece, place, mass);
+                if (stands) {
+                    this.ease(piece);
+                }
+                else {
+                    this.eased.delete(piece);
+                    this.shove(piece, place, mass);
+                }
             }
         }
     }
-    private shove(piece: Piece, { vx, vz }: SolidPlace, mass: number): void {
-        const { ctx: { ground } } = this, { body, body: { x, y, z, radius } } = piece, way = Math.hypot(push.x, push.z);
-        const floor = floorBelow(ground, x, y, z);
-        if (piece.bottom + piece.tallness - floor < UNDER || hitsWall(ground, x + push.x, y, z + push.z)) {
-            return;
+    /** What fell on a standing vehicle, or beside it, slides off without a sound. Where it cannot, as in a narrow hole, it soon gives up. */
+    private ease(piece: Piece): void {
+        const seconds = this.getStep(), eased = this.eased.get(piece) ?? 0, way = Math.hypot(push.x, push.z), share = Math.min(1, EASE * seconds / way);
+        if (eased < EASE_SECONDS) {
+            this.eased.set(piece, eased + seconds);
+            push.x *= share;
+            push.z *= share;
+            if (this.move(piece) !== undefined) {
+                piece.body.wake();
+            }
         }
-        const nextX = x + push.x, nextZ = z + push.z, dirX = push.x / way, dirZ = push.z / way;
+    }
+    /** @returns The level of the ground where it was, undefined if it cannot move or is in nobody's way */
+    private move({ body, body: { x, y, z }, bottom, tallness }: Piece): number | undefined {
+        const { ground } = this.ctx, floor = floorBelow(ground, x, y, z), nextX = x + push.x, nextZ = z + push.z;
+        if (bottom + tallness - floor < UNDER || hitsWall(ground, nextX, y, nextZ)) {
+            return undefined;
+        }
         body.x = nextX;
         body.y += floorBelow(ground, nextX, y, nextZ) - floor;
         body.z = nextZ;
+        return floor;
+    }
+    private shove(piece: Piece, { vx, vz }: SolidPlace, mass: number): void {
+        const { body, body: { radius } } = piece, way = Math.hypot(push.x, push.z), floor = this.move(piece);
+        if (floor === undefined) {
+            return;
+        }
+        const dirX = push.x / way, dirZ = push.z / way;
         const turn = ((push.atZ * push.x - push.atX * push.z) / (radius * radius)) * 1.6;
         rotateBy(body.rotation, 0, Math.max(-MOST_TURN, Math.min(MOST_TURN, turn)), 0);
         // It slides on for a little when it is free.

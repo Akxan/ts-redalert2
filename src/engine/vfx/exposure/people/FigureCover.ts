@@ -91,7 +91,15 @@ void main() {
 /** Wet cloth, snow on helmets and on the side to the wind, ice and dust: drawn once more over the picture of a soldier. */
 export class FigureCover {
     private readonly layers = new Map<THREE.Texture, CoverLayer>();
+    private sample?: CoverLayer;
     constructor(private readonly ctx: VfxContext) { }
+    /** From now on the graphics card knows how to draw them: one without any soldier stays there unseen. */
+    rehearse(): void {
+        if (!this.sample) {
+            this.sample = new CoverLayer(new THREE.DataTexture(new Uint8Array(4), 1, 1));
+            this.ctx.root.add(this.sample.mesh);
+        }
+    }
     begin(): void {
         this.layers.forEach((layer) => layer.begin());
     }
@@ -123,8 +131,9 @@ export class FigureCover {
         this.layers.forEach((layer) => layer.end());
     }
     dispose(): void {
-        this.layers.forEach((layer) => layer.dispose());
+        [...this.layers.values(), this.sample].forEach((layer) => layer?.dispose());
         this.layers.clear();
+        this.sample = undefined;
     }
     private dropUnused(): void {
         for (const [picture, layer] of this.layers) {

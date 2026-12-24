@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { RenderableManager } from '@/engine/RenderableManager';
+import { setSpare } from '@/engine/gfx/rehearsal/cues';
 import type { WorldScene } from '@/engine/renderable/WorldScene';
 import { ShadowQuality } from '@/engine/renderable/entity/unit/ShadowQuality';
 import { viewFrame } from '@/engine/vfx/core/ViewFrame';
@@ -12,7 +13,9 @@ import { Ground3D } from './ground/Ground3D';
 import { Shore3D } from './ground/shore/Shore3D';
 import { ShroudPicture, type ShroudSource } from './ground/ShroudPicture';
 import { applyDayTime } from './light/dayTime';
+import type { MatchModels } from './MatchModels';
 import { getModelLibrary } from './model/ModelLibrary';
+import { prepareModels } from './prepareModels';
 import { Cover, readClimate } from './things/Cover';
 import { SkinKeeper, type MapLayers } from './things/SkinKeeper';
 import { Wardrobe, type Moment } from './things/Skin';
@@ -43,6 +46,8 @@ const SHADOW_SIZES: Record<ShadowQuality, number> = {
 const REPLACED = ['tileLayer', 'mapSurface', 'shroudLayer', 'smudgeLayer'] as const;
 const TICKS_PER_MINUTE = 900;
 const USUAL_BUILDUP = 0.06;
+/** Seconds between two looks at what is being built. */
+const LOOK_INTERVAL = 0.5;
 /** How grey the sky is at the full strength of a weather. */
 const OVERCAST: Partial<Record<WeatherKind, number>> = {
     [WeatherKind.Cloudy]: 0.2, [WeatherKind.Rain]: 0.75, [WeatherKind.Storm]: 0.92, [WeatherKind.Fog]: 0.7, [WeatherKind.Snow]: 0.6, [WeatherKind.Sand]: 0.4,
@@ -63,18 +68,27 @@ export class Battlefield3D {
     private readonly moment: Moment = { time: 0, dt: 0, tick: 0, progress: 1 };
     /** The weather on trees and everything else that has always stood there. */
     private readonly around: Cover;
+    /** What the match will need, as soon as everything is there that it needs now. */
+    private plan?: MatchModels;
+    private sinceLook = 0;
     private isDisposed = false;
     /** @returns undefined if the effects of the terrain are not there, on which the 3D ground is built */
     static create(parts: BattlefieldParts): Battlefield3D | undefined {
         const terrain = parts.vfx.find('terrain') as TerrainModule | undefined;
-        return terrain && new Battlefield3D(parts, terrain);
+        try {
+            return terrain && new Battlefield3D(parts, terrain);
+        }
+        catch (error) {
+            // The classic view needs the ground that the 3D view has taken over.
+            terrain!.isDrawnIn3D = false;
+            parts.vfx.ctx.covers = undefined;
+            throw error;
+        }
     }
     private constructor(private readonly parts: BattlefieldParts, private readonly terrain: TerrainModule) {
         const { worldScene, renderableManager, mapRenderable, vfx, game, shroud, shadows } = parts;
         const { ctx } = vfx, { ground } = ctx;
-        const library = getModelLibrary();
-        library.open().catch((error) => console.error('The match goes on with the classic pictures', error));
-        const view = this.view = new View3D(worldScene, library);
+        const view = this.view = new View3D(worldScene, getModelLibrary());
         const { pipeline } = view;
         // On slow devices the values of the water, on which the banks are built, are only there once somebody asks for them.
         terrain.isDrawnIn3D = true;
@@ -103,6 +117,7 @@ export class Battlefield3D {
         this.quality.profile.onChange.subscribe(this.applyQuality);
         shadows.onChange.subscribe(this.applyQuality);
         worldScene.onCameraUpdate.subscribe(this.handleFrame);
+        this.fetchModels().catch((error) => console.error('Some things keep their classic pictures', error));
     }
     /** @param shroud What the player has seen, undefined shows everything */
     setShroud(shroud: ShroudSource | undefined): void {
@@ -131,6 +146,25 @@ export class Battlefield3D {
         viewFrame.surfaces = undefined;
         viewFrame.stage = undefined;
         worldScene.rig.look(0);
+    }
+    /** Most of them are there already, unless the player has just turned to this view. The rest comes while the match is running. */
+    private async fetchModels(): Promise<void> {
+        const plan = await prepareModels(this.parts.game);
+        if (!this.isDisposed) {
+            this.plan = plan;
+            await this.view.library.foresee(plan.listLater());
+        }
+    }
+    /** The model of what somebody builds is there before the thing is ready. */
+    private followProduction(dt: number): void {
+        this.sinceLook += dt;
+        if (this.plan && this.sinceLook > LOOK_INTERVAL) {
+            this.sinceLook = 0;
+            const names = this.plan.listBegun();
+            if (names.size) {
+                this.view.library.need(names).catch((error) => console.error('Models are missing', error));
+            }
+        }
     }
     private readonly applyQuality = (): void => {
         const profile = this.quality.profile.value;
@@ -172,6 +206,7 @@ export class Battlefield3D {
         lamps.end();
         this.ground.update(view.pipeline.area, moment.dt);
         this.shroud.update(frame.realDt);
+        this.followProduction(frame.realDt);
         view.update(frame.time);
     }
     private updateSky(dt: number): void {
@@ -193,6 +228,7 @@ export class Battlefield3D {
             const picture = (this.parts.mapRenderable as any)[name]?.get3DObject();
             if (picture) {
                 picture.visible = !isHidden;
+                setSpare(picture, isHidden);
             }
         }
     }

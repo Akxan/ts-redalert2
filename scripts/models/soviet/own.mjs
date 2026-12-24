@@ -38,7 +38,7 @@ export function banner(m, x, z, { w = 6.4, h = 28, reach = 1.5, field = 'team:4.
         }
         m.wind = before;
     };
-    m.texels(5, () => m.level(() => cloth(4, 4), () => cloth(8, 8)));
+    m.texels(5, () => { m.core(() => cloth(2, 3)); m.detail(() => m.level(() => cloth(4, 4), () => cloth(8, 8))); });
     if (cords) m.fine(() => { for (const s of [-1, 1]) m.rod([x + s * (w / 2 + 0.7), reach, z - 0.1], [x + s * (w / 2 + 0.7), reach + 0.1, z - 5.4], 0.09, GILT, { n: 4, r1: 0.2 }); });
     return m;
 }
@@ -71,7 +71,7 @@ export function tent(m, [x0, y0, x1, y1], z, h, { over = 2.4, mat = H.sheet('tea
 // Horn loudspeaker at the origin of the frame, pointing along +y. 60 / 100
 export function horn(m, { s = 1, mat = H.plate('stone:4.4') } = {}) {
     m.push().rotX(-TAU / 4).scale(s);
-    m.detail(() => m.round(1.8, (n) => m.lathe(0, 0, [[0.4, -1.8], [0.62, -1.6], [0.62, -0.3], [0.32, 0], [0.5, 1.2], [1, 2.5], [1.9, 3.5], [1.78, 3.5], [0.85, 2.4]], mat, { n: Math.max(8, n - 2), top: MAT.void })));
+    m.detail(() => m.level(() => m.lathe(0, 0, [[0.6, -1.8], [0.5, 0], [0.9, 2.3], [1.9, 3.5]], mat, { n: 8, top: MAT.void }), () => m.lathe(0, 0, [[0.4, -1.8], [0.62, -1.6], [0.62, -0.3], [0.32, 0], [0.5, 1.2], [1, 2.5], [1.9, 3.5], [1.78, 3.5], [0.85, 2.4]], mat, { n: 16, top: MAT.void })));
     m.core(() => m.cyl(0, 0, -1.6, 3.5, 0.4, 1.9, mat, { n: 4, top: MAT.void }));
     return m.pop();
 }
@@ -427,8 +427,8 @@ export function spareTurret(m, x, y, z, { turn = 0, mat = H.cast('olive:4'), gun
         m.detail(() => {
             m.lathe(0, 0, [[7.4, -1.1], [7.4, 0.1]], MAT.steel, { n: 14, bottom: MAT.void }); m.push().move(8.6, 0, 3.4).rotY(TAU / 4);
             m.round(1.2, (n) => { m.lathe(0, 0, [[2.6, -2], [2.3, 0.8], [1.25, 2.2], [1.1, gun * 0.62], [1.45, gun * 0.62 + 0.3], [1.45, gun * 0.8], [0.98, gun * 0.8 + 0.3], [0.84, gun]], mat, { n: Math.max(8, n), top: MAT.void, bottom: null }); }); m.pop();
-            m.cyl(-2.6, 3.2, 6.2, 7.6, 2.3, 2.2, mat, { n: 10 }); m.box(-4.2, -4.6, 5.6, -0.6, -1.4, 7.1, mat, { bevel: 0.5 }); for (const s of [-1, 1]) m.rod([-1, s * 8.6, 4.2], [3.4, s * 8, 4.2], 0.18, MAT.steelDark, { n: 5 });
-            m.fine(() => { m.torus(-2.6, 3.2, 7.6, 1.6, 0.16, MAT.steelDark, { n: 16, k: 5 }); m.cyl(5, -3.4, 5.4, 6.9, 0.7, 0.7, mat, { n: 9 }); for (const [a, b] of [[-7, 0], [5, 5.4], [5, -5.4]]) m.torus(a, b, a < 0 ? 4.6 : 4.4, 0.5, 0.14, MAT.steelDark, { n: 10, k: 4 }); });
+            m.cyl(-2.6, 3.2, 6.2, 7.6, 2.3, 2.2, mat, { n: 10 }); m.box(-4.2, -4.6, 5.6, -0.6, -1.4, 7.1, mat, { bevel: 0.5 }); for (const s of [-1, 1]) m.rod([-1, s * 8.2, 4.2], [3.4, s * 7.6, 4.2], 0.18, MAT.steelDark, { n: 5 });
+            m.fine(() => { m.torus(-2.6, 3.2, 7.6, 1.6, 0.16, MAT.steelDark, { n: 16, k: 5 }); m.cyl(5, -3.4, 5.4, 6.9, 0.7, 0.7, mat, { n: 9 }); for (const [a, b, c] of [[-7, 0, 5.9], [5, 5.4, 5.5], [5, -5.4, 5.5]]) m.push().move(a, b, c).rotX(TAU / 4).torus(0, 0, 0, 0.5, 0.14, MAT.steelDark, { n: 10, k: 4 }).pop(); });
             if (star) for (const s of [-1, 1]) H.on(m, s > 0 ? 'S' : 'N', s * 8.5, -4, 1.4, () => H.star(m, 0, 1.4, 1.7, H.plate('white:5.8')));
         });
     });
@@ -459,7 +459,7 @@ export const honourBoard = (m, x, y, z, { turn = 0, n = 5, text = 'BEST SHIFT' }
 // Column with an arm that swings: hoist on a trolley, chain and hook. Part `name`, animation `name` when `swing` (radians) is given; a = angle of the arm. 60 / 260 / 420
 export function jibCrane(m, x, y, z, { name = 'jib', h = 40, reach = 26, a = 0, swing = 0.35, seconds = 14, mat = H.plate('gold:4.6'), at = 0.72, low = 12 } = {}) {
     const now = m.now;
-    m.box(x - 3, y - 3, z - 0.4, x + 3, y + 3, z + 1.6, COARSE); H.post(m, x, y, z + 1.5, z + h, 1.4, mat); m.detail(() => { for (let i = 0; i < 4; i++) { m.push().move(x, y, z + 1.6).rotZ((TAU * i) / 4); m.extrude('y', [[1.3, 0], [2.8, 0], [1.3, 4.4]], -0.15, 0.15, mat); m.pop(); } H.on(m, 'S', y + 1.4, x, z, () => H.switchbox(m, 0, 9, { w: 2.4, h: 3.4, d: 1 })); });
+    m.box(x - 3, y - 3, z - 0.4, x + 3, y + 3, z + 1.6, COARSE); H.post(m, x, y, z + 1.5, z + h, 1.4, mat); m.detail(() => { for (let i = 0; i < 4; i++) { m.push().move(x, y, z + 1.6).rotZ((TAU * i) / 4); m.extrude('y', [[1.3, 0], [2.8, 0], [1.3, 4.4]], -0.15, 0.15, mat); m.pop(); } H.on(m, 'S', y + 0.7, x, z, () => H.switchbox(m, 0, 9, { w: 2.4, h: 3.4, d: 1.7 })); });
     m.part(name, { parent: m.parts[now].name, pivot: [x, y, z + h] });
     m.push().move(x, y, z + h).rotZ(a);
     H.girder(m, [-2.4, 0, 2], [reach, 0, 2], { w: 1.6, h: 2.8, mat }); m.cyl(0, 0, -0.05, 0.7, 2, 2, MAT.steelDark, { n: 9 }); H.post(m, 0, 0, 0.6, 8, 0.8, mat); H.bar(m, [0, 0, 7.6], [reach * 0.7, 0, 3.2], 0.3, MAT.steelDark); H.bar(m, [0, 0, 7.6], [-2.2, 0, 3.2], 0.3, MAT.steelDark);
@@ -489,4 +489,44 @@ export const chess = (m, x, y, z, { turn = 0 } = {}) => H.stand(m, x, y, z, turn
     for (const s of [-1, 1]) m.box(-1.8, s * 5.6 - 1.7, 0, 1.8, s * 5.6 + 1.7, 3.4, MAT.oak);
     m.fine(() => { for (const [i, j, c] of [[0, 0, 0], [4, 0, 0], [6, 0, 0], [1, 1, 0], [3, 3, 0], [5, 2, 0], [6, 1, 0], [4, 7, 1], [7, 7, 1], [2, 6, 1], [4, 4, 1], [5, 5, 1], [0, 6, 1]]) { const [p, q] = [(i - 3.5) * 0.42, (j - 3.5) * 0.42], big = hash(i, j, 4) > 0.5; m.cyl(p, q, 5.6, 5.6 + (big ? 0.62 : 0.42), 0.15, big ? 0.07 : 0.1, c ? MAT.black : MAT.white, { n: 6 }); } m.cyl(2.2, 2.1, 5.4, 6.1, 0.24, 0.24, MAT.zinc, { n: 7 }); });
 }));
+// Hull of a tank on two trestles, before it gets turret and tracks: ring, open bay with the engine, road wheels on one side (+y) and bare arms on the other,
+// its track lies ready on the floor. Front = +x, z = floor, 44 long. 90 / 560 / 1150
+export function bareHull(m, x, y, z, { turn = 0, mat = H.plate('terracotta:3.6'), up = 2.4, laid = 17 } = {}) {
+    const dark = H.plate('gun:3.4'), wheel = H.cast('olive:4.2'), rubber = H.rubber('ink:4.2');
+    return H.stand(m, x, y, z, turn, () => {
+        for (const a of [-13, 11]) m.box(a - 1.3, -9.6, -0.1, a + 1.3, 9.6, up + 3.7, MAT.oak);
+        m.push().move(0, 0, up);
+        m.extrude('y', [[-19, 3.6], [15, 3.6], [20.6, 8.9], [-21, 8.9], [-21, 5.4]], -7.4, 7.4, mat);
+        m.extrude('y', [[-21.4, 8.8], [20.4, 8.8], [22, 9.7], [12.6, 13.4], [-17.6, 13.4], [-21.4, 11]], -12.4, 12.4, mat);
+        m.detail(() => {
+            m.round(7.6, (n) => m.lathe(2, 0, [[7.7, 13.3], [7.7, 14], [6.7, 14], [6.7, 13.5]], POLISHED, { n, open: true, bottom: null })); m.poly(circle(6.8, 16).map(([a, b]) => [2 + a, b, 13.52]), [0, 0, 1], MAT.void);
+            // Open bay: two rows of cylinders with their exhaust pipes.
+            m.poly([[-16.4, -5.6, 13.5], [-7.4, -5.6, 13.5], [-7.4, 5.6, 13.5], [-16.4, 5.6, 13.5]], [0, 0, 1], MAT.void); for (const s of [-1, 1]) { m.push().move(-12, s * 1.6, 13).rotX(-s * 0.5); m.box(-3.8, -1.2, -0.4, 3.8, 1.2, 1.8, H.cast('steel:4.2')); m.fine(() => { for (let i = 0; i < 6; i++) m.rod([-3.2 + i * 1.28, s * 1, 1], [-3.2 + i * 1.28, s * 2.3, 0.7], 0.3, MAT.rust, { n: 6 }); }); m.pop(); m.box(-16.6, s * 5.6 - 0.2, 13.3, -7.2, s * 5.6 + 0.2, 13.9, dark); }
+            m.push().move(17.4, -4.4, 11.55).rotY(Math.atan2(3.7, 9.4)).box(-2, -1.9, -0.2, 2, 1.9, 0.5, mat, { bevel: 0.2 }).pop(); for (const s of [-1, 1]) m.box(21, s * 5 - 0.6, 8, 23, s * 5 + 0.6, 9.4, dark);
+            const hub = (a, h, s, r, w, c, n) => { m.rod([a, s * 7, h], [a, s * (8.1 + w), h], 0.6, MAT.steel, { n: 5 }); m.push().move(a, s * 8.2, h).rotX(-s * TAU / 4); m.lathe(0, 0, [[r, 0], [r, w]], rubber, { n, bottom: null, top: rubber }); m.level(() => m.cyl(0, 0, w - 0.1, w + 0.16, r * 0.76, r * 0.76, c, { n: 7 }), () => m.lathe(0, 0, [[r * 0.8, w - 0.1], [r * 0.74, w + 0.14], [r * 0.34, w + 0.14], [r * 0.3, w + 0.7], [0, w + 0.8]], c, { n: Math.max(7, n - 4), open: true, bottom: null })); m.pop(); };
+            m.round(3.1, (n) => { for (const a of [-13.4, -6.7, 0, 6.7, 13.4]) hub(a, 3.2, 1, 3.05, 3.4, wheel, n); hub(-19.2, 7.2, 1, 2.6, 3, POLISHED, n); hub(19, 6.6, 1, 2.2, 3, wheel, n); });
+            for (const a of [-13.4, -6.7, 0, 6.7, 13.4]) { m.box(a - 0.6, -9.3, 2.8, a + 0.6, -7.2, 4.4, dark); m.rod([a, -8.4, 3.4], [a, -11, 3.4], 0.5, MAT.steel, { n: 6 }); }
+        });
+        m.pop();
+        if (laid) m.detail(() => m.box(-20, laid - 2.4, 0, 18, laid + 2.4, 0.7, dark, { top: H.tread('gun:4') }));
+    });
+}
+// Somebody welds here: for two fifths of `every` seconds a blue light flickers at (x, y, z) and sparks fall down to `floor`. Parts name, name0..2. 60 / 200
+export function weld(m, name, x, y, z, { floor = z - 6, seconds = 0.3, every = 6.4, on = 0.42, offset = 0, r = 1.3 } = {}) {
+    const now = m.now, parent = m.parts[now].name, [blue, hot] = [H.lamp('tesla'), H.lamp('hot')], parts = [`${name}Off`], tip = (part, up) => { m.now = now; m.part(part, { parent: up, casts: false }); };
+    tip(name, parent); m.ball(x, y, z, 0.42, hot, { n: 6, rows: 4 }); m.anim(`${name}Shift`, { kind: 'blink', part: name, seconds: every, on, offset });
+    tip(parts[0], name); m.ball(x, y, z + 0.5, 0.5, hot, { n: 6, rows: 4 });
+    for (let k = 0; k < 3; k++) {
+        tip(`${name}${k}`, name); parts.push(`${name}${k}`); m.ball(x, y, z, r * (0.62 + 0.2 * k), blue, { n: 7, rows: 5 });
+        m.detail(() => { for (let i = 0; i < 7; i++) { const a = TAU * hash(k, i, 3), q = 2 + 4 * hash(k, i, 5), h = (z - floor) * (0.3 + 0.7 * hash(k, i, 7)); m.pipe([[x, y, z], [x + Math.cos(a) * q * 0.5, y + Math.sin(a) * q * 0.5, z + 0.8 - h * 0.2], [x + Math.cos(a) * q, y + Math.sin(a) * q, z - h]], 0.1, hot, { n: 3, r1: 0.04 }); } });
+    }
+    m.now = now;
+    return m.anim(name, { kind: 'frames', parts, seconds });
+}
+// Drawing table with plans, lamp and stool; the draughtsman sits at -y and looks towards +y. 80 / 130
+export const drafting = (m, x, y, z, { turn = 0 } = {}) => H.stand(m, x, y, z, turn, () => {
+    m.push().move(0, 0, 7.2).rotX(0.55).box(-5.2, -3.4, -0.3, 5.2, 3.4, 0.2, MAT.oak).box(-4.4, -2.8, 0.2, 4, 2.8, 0.28, H.cloth('white:6.2')).box(-5, -0.7, 0.28, 5, -0.3, 0.5, MAT.brass).pop(); for (const s of [-4.4, 4]) { m.box(s, -0.4, 0, s + 0.4, 0.4, 7, MAT.oak); m.box(s, -2.6, 0, s + 0.4, 2.6, 0.4, MAT.oak); }
+    m.rod([4.6, 2.4, 8.4], [4.2, 1.4, 12.4], 0.12, MAT.black, { n: 4 }); m.rod([4.2, 1.4, 12.4], [1.6, 0.2, 13], 0.12, MAT.black, { n: 4 }); m.cyl(1.4, 0.1, 12, 13.1, 1.1, 0.4, H.plate('teal:3.6'), { n: 8, bottom: H.lamp('warm') });
+    m.cyl(-0.4, -6.4, 5, 5.5, 1.5, 1.5, MAT.oak, { n: 9 }); m.rod([-0.4, -6.4, 0], [-0.4, -6.4, 5], 0.24, MAT.steelDark, { n: 5 }); m.cyl(-0.4, -6.4, 0, 0.3, 1.5, 1.3, MAT.steelDark, { n: 8 });
+});
 export { H, M, MAT, TAU, TEAM, TEAMDARK, hash, noise3 };

@@ -1,9 +1,11 @@
 // Structures, defences and walls of the Allies.
 import { barracks } from '../allied/barracks.mjs';
-import { constructionYard, powerPlant } from '../allied/base.mjs';
+import { constructionYard } from '../allied/base.mjs';
 import { gapGenerator, grandCannon, lampPost, patriot, pillbox, prismTower } from '../allied/defence.mjs';
-import { orePurifier, refinery, serviceDepot, warFactory } from '../allied/industry.mjs';
+import { orePurifier, serviceDepot, warFactory } from '../allied/industry.mjs';
 import { airfield, navalYard, radarStation } from '../allied/ports.mjs';
+import { powerStation } from '../allied/power.mjs';
+import { refinery } from '../allied/refinery.mjs';
 import { battleLab, chronosphere, robotControl, uplink, weatherControl } from '../allied/science.mjs';
 import { gate, walls } from '../allied/walls.mjs';
 
@@ -11,9 +13,9 @@ const structure = (w, h, build) => ({ kind: 'building', foundation: [w, h], stat
 
 export const models = {
     GACNST: structure(4, 4, constructionYard),
-    GAPOWR: structure(2, 2, powerPlant),
+    GAPOWR: powerStation,
     GAPILE: barracks,
-    GAREFN: structure(4, 3, refinery),
+    GAREFN: refinery,
     GAWEAP: structure(5, 3, warFactory),
     GAOREP: structure(3, 3, orePurifier),
     GADEPT: structure(3, 3, serviceDepot),

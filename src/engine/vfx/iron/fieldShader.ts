@@ -127,10 +127,11 @@ void main() {
     // One looks through more of it in the middle: its outline is torn, and it goes in shreds.
     float body = whole * smoothstep(0.0, 0.75, vFacing);
     float dust = smoothstep(0.0, 0.34, heap - mix(0.96, 0.36, body)) * 0.88;
-    float light = ends * uWhirl.x * uWhirl.x * vFacing * vFacing * mix(1.35, 0.8, up) * (0.12 + 1.05 * smoothstep(0.60, 0.38, heap));
+    // The fire is a thin core that shines between the threads, by day it must not fill the whole pillar.
+    float light = ends * uWhirl.x * uWhirl.x * vFacing * vFacing * vFacing * mix(1.2, 0.75, up) * (0.04 + 1.05 * smoothstep(0.54, 0.32, heap));
     light = stepped(clamp(light, 0.0, 1.0), 8.0);
-    vec3 color = mix(vec3(0.045, 0.014, 0.020), vec3(0.400, 0.105, 0.088), smoothstep(0.44, 0.80, heap)) * daylight(0.5);
-    color = mix(color, mix(vec3(0.42, 0.026, 0.024), vec3(0.98, 0.25, 0.12), light * light), smoothstep(0.0, 0.5, light));
+    vec3 color = mix(vec3(0.014, 0.005, 0.008), vec3(0.150, 0.036, 0.032), smoothstep(0.44, 0.80, heap)) * daylight(0.5);
+    color = mix(color, mix(vec3(0.150, 0.007, 0.008), vec3(0.720, 0.090, 0.040), light * light * light), smoothstep(0.0, 0.5, light));
     float cover = max(dust, light * 0.85);
     if (cover < 0.02) {
         discard;
@@ -163,8 +164,10 @@ void main() {
     if (share > 1.0) {
         discard;
     }
-    float arms = 0.5 + 0.5 * sin(atan(way.y, way.x) * 3.0 + far * 0.017 + uTime * 7.0);
-    float shade = stepped(uGround.y * (1.0 - smoothstep(0.30, 1.0, share)) * (0.60 + 0.40 * arms), 7.0);
+    // Three arms of wisps that dissolve towards the edge: even steps of a round shade would be rings on snow.
+    float turn = atan(way.y, way.x) / 6.2831853 + far * 0.0009 + uTime * 0.371, arms = 0.5 + 0.5 * sin(turn * 18.849556);
+    float wisps = 0.6 * cloudy(vec2(turn * 9.0, far / 130.0), 9.0) + 0.4 * cloudy(vec2(turn * 31.0, far / 52.0 + 5.0), 31.0);
+    float shade = stepped(uGround.y * (0.45 + 0.55 * arms) * smoothstep(1.0, 1.65, wisps + 1.1 * (1.0 - smoothstep(0.15, 1.0, share))), 9.0);
     outColor = vec4(vec3(0.150, 0.014, 0.012) * shade, shade * 0.72);
     if (uGround.w > 0.0) {
         // The front throws up what lies on the ground, and leaves ragged clouds of it behind.

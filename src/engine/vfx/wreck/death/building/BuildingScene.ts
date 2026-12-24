@@ -13,7 +13,7 @@ import { separate, shatterSolid } from "../../solid/carve";
 import type { Part, Place } from "../../solid/Solid";
 import { VOXEL } from "../../units";
 import type { WreckTools } from "../../WreckTools";
-import { getRazing, type Blow } from "../blow";
+import { getRazing, getSinge, type Blow } from "../blow";
 import type { BuildingDeath } from "../BuildingCollapse";
 import { getDustRow, getFabricTypes, getMaterial } from "../fabric";
 import { Block, type Spot } from "./Block";
@@ -105,7 +105,9 @@ export class BuildingScene {
         // The model stands exactly where the match showed it.
         const figure = end.look?.figure, { x: left, y, z: top } = figure?.isVisible ? figure.place : end;
         const foot = { x: left + end.width / 2, y, z: top + end.depth / 2 };
-        const look: Look = figure ? { rust: figure.rust, mud: figure.mud, soot: figure.soot, cover: figure } : {};
+        // What lies flat gets its soot when it is torn apart.
+        const singe = getRazing(end) ? 0 : getSinge(end);
+        const look: Look = figure ? { rust: figure.rust, mud: figure.mud, soot: Math.max(figure.soot, singe), cover: figure } : singe ? { soot: singe } : {};
         const { solids } = tools, area = shell.whole.solid.size + (shell.inside?.solid.size ?? 0);
         const isRazed = !!getRazing(end), tiles = (end.width * end.depth) / (TILE * TILE);
         const most = isRazed ? BLASTED_CHUNKS + tiles : Infinity;
@@ -310,9 +312,9 @@ export class BuildingScene {
      */
     fling(count: number, getPlace: () => Place, reach: number, rise: number, middle: Pick<Place, "x" | "z"> = this.foot): void {
         const { ctx: { random, bodies, amount }, debris, art } = this.tools;
-        const { end: { look, color, fabric } } = this, isCharred = !!getRazing(this.end);
-        const types = getFabricTypes(debris, fabric, isCharred);
-        const own = look && !isCharred ? art.getFragments(look) : undefined;
+        const { end: { look, color, fabric } } = this, isRazed = !!getRazing(this.end), singe = getSinge(this.end);
+        const types = getFabricTypes(debris, fabric, isRazed), charred = singe ? getFabricTypes(debris, fabric, true) : types;
+        const own = look && !singe ? art.getFragments(look) : undefined;
         const row = look && art.getRow(look, color);
         const paint = art.getPaintRow(color);
         for (let n = amount(count); n > 0; n--) {
@@ -320,7 +322,7 @@ export class BuildingScene {
             const flat = Math.hypot(x - middle.x, z - middle.z) || 1;
             const speed = PACE * reach * random.range(0.2, 1);
             const isOwn = own && row !== undefined && random.chance(0.45);
-            bodies.spawn(isOwn ? own : random.pick(types), x, y, z, ((x - middle.x) / flat) * speed + random.spread(PACE * reach * 0.3), PACE * rise * random.range(0.3, 1),
+            bodies.spawn(isOwn ? own : random.pick(singe && random.chance(singe) ? charred : types), x, y, z, ((x - middle.x) / flat) * speed + random.spread(PACE * reach * 0.3), PACE * rise * random.range(0.3, 1),
                 ((z - middle.z) / flat) * speed + random.spread(PACE * reach * 0.3), -1, isOwn ? row : paint);
         }
     }
@@ -328,7 +330,7 @@ export class BuildingScene {
     spillGoods(count: number, isBurning = false): void {
         const { ctx: { random, bodies, particles, amount }, goods } = this.tools;
         const { purpose } = this.end;
-        const furniture = isBurning ? goods.burningFurniture : goods.furniture;
+        const furniture = isBurning || getSinge(this.end) ? goods.burningFurniture : goods.furniture;
         const types: BodyType[] = purpose === "house" ? [goods.tile, goods.tile, furniture] : purpose === "tanks" ? [goods.drum] : purpose === "hall" ? [furniture] : [];
         for (let n = types.length ? amount(count) : 0; n > 0; n--) {
             const { x, y, z, outX, outZ } = this.pickWall(random.range(0.3, 1));
@@ -497,7 +499,7 @@ export class BuildingScene {
             const heap = solids.add({
                 members: [{ solid, x: 0, y: 0, z: 0 }], row, rotation: fromDirection(random.chance(0.5) ? 0 : 180), isFixed: true, floor: foot.y,
                 ...toWorld(foot, center),
-                soot: random.range(0.25, 0.5), heat: Math.min(1, fires * 0.6), keep: HEAP_SECONDS + random.range(0, 24), material: getMaterial(end.fabric),
+                soot: Math.max(getSinge(end), random.range(0.25, 0.5)), heat: Math.min(1, fires * 0.6), keep: HEAP_SECONDS + random.range(0, 24), material: getMaterial(end.fabric),
             });
             if (heap) {
                 heap.isLined = true;

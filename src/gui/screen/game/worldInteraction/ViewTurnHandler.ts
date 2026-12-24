@@ -1,105 +1,105 @@
 import type { WorldScene } from '@/engine/renderable/WorldScene';
 import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
 import { GroundRay, type RayTile } from '@/engine/util/GroundRay';
-import { rectContainsPoint } from '@/util/geometry';
-import { isAppleKeyboard } from '@/util/keyboard';
 /** Radians per pixel that the mouse moves. */
 const YAW_PER_PIXEL = 0.0055;
 const PITCH_PER_PIXEL = 0.0035;
-/** A hand that presses the key moves the mouse a little. In pixels. */
+/** Pixels. The hand that clicks moves the mouse a little: a turn begins after a short way that takes a while, or after a long one. */
 const DEAD_ZONE = 5;
-const RESET_KEYS = new Set(['Backspace', 'Delete']);
+const LONG_WAY = 24;
+/** Milliseconds. */
+const CLICK_TIME = 120;
+/** Of the mouse events, which tell all buttons that are held. */
+const RIGHT_BUTTON = 2;
 interface GameMap {
     tiles: { getByMapCoords(rx: number, ry: number): RayTile | undefined };
 }
-interface Point {
-    x: number;
-    y: number;
-}
 /**
- * Turns the view while Alt is held and the mouse moves, on a Mac also with Command or fn. The land follows the mouse
- * and the pointer stays where it is. Backspace and Delete lead back to the direction and the height of the beginning.
+ * Turns the view while the right button is held and the mouse moves. The land follows the mouse and the pointer stays
+ * where it is. A click with the middle button leads back to the direction and the height of the beginning.
  */
 export class ViewTurnHandler {
     private readonly ray: GroundRay<RayTile>;
-    private readonly isApple = isAppleKeyboard();
-    /** Browsers do not say with a mouse event whether fn is held. */
-    private isFnHeld = false;
+    /** Time of the press. */
+    private pressedAt?: number;
     private way = 0;
+    private isActive = false;
     private window?: Window;
-    /** @param pointer Knows where the drawn pointer is */
-    constructor(private readonly worldScene: WorldScene, private readonly pointer: { getPosition(): Point }, map: GameMap) {
+    constructor(private readonly worldScene: WorldScene, map: GameMap) {
         this.ray = new GroundRay(map.tiles, worldScene);
     }
     init(window: Window): void {
         this.window = window;
         // Before everybody else, so that nobody moves the pointer.
         window.addEventListener('mousemove', this.handleMouseMove, true);
-        window.addEventListener('keydown', this.handleKey, true);
-        window.addEventListener('keyup', this.handleKey, true);
         window.addEventListener('blur', this.release);
     }
     dispose(): void {
         const { window } = this;
         window?.removeEventListener('mousemove', this.handleMouseMove, true);
-        window?.removeEventListener('keydown', this.handleKey, true);
-        window?.removeEventListener('keyup', this.handleKey, true);
         window?.removeEventListener('blur', this.release);
         this.window = undefined;
         this.release();
     }
-    /** @returns True if the view goes back because of this key */
-    resetWith(event: KeyboardEvent): boolean {
-        const { key, ctrlKey, altKey, metaKey, shiftKey } = event, { rig, cameraZoom } = this.worldScene;
-        if (!RESET_KEYS.has(key) || ctrlKey || altKey || metaKey || shiftKey) {
-            return false;
-        }
-        const isTurned = !rig.isClassic || rig.isTurning;
+    /** Only the 3D view can be seen from all sides. */
+    get canTurn(): boolean {
+        return !!this.worldScene.pipeline;
+    }
+    /** The button is down, and it is not decided yet whether this becomes a click. */
+    get isHeld(): boolean {
+        return this.pressedAt !== undefined;
+    }
+    get isTurning(): boolean {
+        return this.isActive;
+    }
+    /**
+     * The right button went down on the battlefield.
+     * @param time Of the event
+     */
+    begin(time: number): void {
+        this.pressedAt = time;
+        this.way = 0;
+        this.isActive = false;
+    }
+    /** @returns True if the view has been turned, so that this was no click */
+    finish(): boolean {
+        const { isActive } = this;
+        this.release();
+        return isActive;
+    }
+    /** @returns False if the view is the usual one already */
+    reset(): boolean {
+        const { rig, cameraZoom } = this.worldScene, isTurned = !rig.isClassic || rig.isTurning;
         if (isTurned) {
             this.focus();
             rig.reset();
         }
-        if (!cameraZoom.returnHome() && !isTurned) {
-            return false;
+        const isZoomed = cameraZoom.returnHome();
+        if (isTurned || isZoomed) {
+            controlLessons.learn(Lesson.Reset);
         }
-        event.preventDefault();
-        controlLessons.learn(Lesson.Reset);
-        return true;
+        return isTurned || isZoomed;
     }
-    /** Only the 3D view can be seen from all sides. */
-    private get canTurn(): boolean {
-        return !!this.worldScene.pipeline;
-    }
-    private readonly handleKey = (event: KeyboardEvent): void => {
-        if (event.key === 'Fn' || event.code === 'Fn') {
-            this.isFnHeld = event.type === 'keydown';
-        }
-        else if (event.key === 'Alt' && this.canTurn) {
-            // Windows would open the menu of the browser.
-            event.preventDefault();
-        }
-    };
-    private readonly release = (): void => {
-        this.isFnHeld = false;
-        this.way = 0;
+    readonly release = (): void => {
+        this.pressedAt = undefined;
+        this.isActive = false;
     };
     private readonly handleMouseMove = (event: MouseEvent): void => {
-        const isHeld = event.altKey || (this.isApple && event.metaKey) || this.isFnHeld || event.getModifierState('Fn');
-        // With Ctrl the player aims at an area to guard.
-        if (!isHeld || event.ctrlKey || event.buttons || !this.canTurn) {
-            this.way = 0;
+        if (this.pressedAt === undefined) {
+            return;
+        }
+        if (!(event.buttons & RIGHT_BUTTON)) {
+            // It was released where nobody told us.
+            this.release();
             return;
         }
         const { movementX, movementY } = event;
-        const isTurning = this.way > DEAD_ZONE;
-        if (!isTurning) {
-            if (!rectContainsPoint(this.worldScene.viewport, this.pointer.getPosition())) {
-                return;
-            }
+        if (!this.isActive) {
             this.way += Math.hypot(movementX, movementY);
-            if (this.way <= DEAD_ZONE) {
+            if (this.way <= DEAD_ZONE || (this.way <= LONG_WAY && event.timeStamp - this.pressedAt < CLICK_TIME)) {
                 return;
             }
+            this.isActive = true;
             this.focus();
             controlLessons.learn(Lesson.Turn);
         }

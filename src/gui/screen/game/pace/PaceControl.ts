@@ -36,7 +36,7 @@ export class PaceControl {
         this.awayWatch = new AwayWatch(page, {
             onLeave: () => pace.setPaused(PauseReason.Away, true),
             onReturn: () => pace.setPaused(PauseReason.Away, false),
-        }, () => !pace.isPausedBy(PauseReason.Menu) && parts.game.status === GameStatus.Started);
+        }, () => !pace.isPausedBy(PauseReason.Menu) && parts.game.status !== GameStatus.Ended);
     }
     init(): void {
         const { pace, parts: { worldInteraction, renderer } } = this;
@@ -45,6 +45,7 @@ export class PaceControl {
         renderer.onFrame.subscribe(this.handleFrame);
         const commands = [() => this.togglePause(), () => this.changeSpeed(-1), () => this.changeSpeed(1)];
         paceKeys.forEach((type, i) => worldInteraction.registerKeyCommand(type, commands[i]));
+        // The match begins right after this. Whoever has gone to another tab while it was loading finds it waiting.
         this.awayWatch.init();
     }
     dispose(): void {

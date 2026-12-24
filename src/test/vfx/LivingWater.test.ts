@@ -40,6 +40,9 @@ class FakeRenderer {
     steps: Push[][] = [];
     failure?: Error;
     extensions = { has: (_name: string) => true };
+    properties = { get: () => ({ currentProgram: { isReady: () => true } }) };
+    getContext = () => ({ isContextLost: () => false });
+    compile(): void { }
     getRenderTarget = () => null;
     setRenderTarget(): void { }
     render(scene: THREE.Scene): void {

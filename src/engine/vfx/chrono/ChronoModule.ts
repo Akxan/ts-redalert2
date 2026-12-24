@@ -156,6 +156,9 @@ export class ChronoModule implements VfxModule {
         rifts?.end();
         marks?.end();
     }
+    rehearse(): void {
+        this.follow(true);
+    }
     onQualityChange(): void {
         // Another number of cubes, and spheres that bend the light or do not.
         this.drop();
@@ -163,8 +166,12 @@ export class ChronoModule implements VfxModule {
     dispose(): void {
         this.drop();
     }
-    /** Everything of ours in the 3D view comes and goes with it. @returns False in the classic view */
-    private follow(): boolean {
+    /**
+     * Everything of ours in the 3D view comes and goes with it.
+     * @param isWanted It is needed, or will be
+     * @returns False in the classic view
+     */
+    private follow(isWanted = !!this.wanted): boolean {
         const { stage, surfaces } = viewFrame;
         if (stage !== this.stage) {
             this.drop();
@@ -181,7 +188,7 @@ export class ChronoModule implements VfxModule {
             }
             this.primed = undefined;
         }
-        if (!this.rifts && this.wanted) {
+        if (!this.rifts && isWanted) {
             const { quality: { tier }, models } = this.ctx, cubes = CUBES[tier];
             this.rifts = new Rifts(surfaces, stage.uniforms.uTime, tier >= EffectsQuality.Medium);
             stage.late.add(this.rifts.mesh);
@@ -191,7 +198,7 @@ export class ChronoModule implements VfxModule {
                 this.travellers.cubes = new Cubes(cubes);
                 stage.solids.add(this.travellers.cubes.mesh);
             }
-            const figure = models.find(this.wanted);
+            const figure = this.wanted && models.find(this.wanted);
             if (figure && !figure.phase) {
                 this.primed = { figure, phase: figure.phase = new Phase(figure.model.def, 0) };
             }
@@ -278,6 +285,8 @@ export class ChronoModule implements VfxModule {
         if (shift) {
             shift.leave?.jump();
             shift.arrive?.jump();
+            // What is set into water dies before the next frame, and its wreck begins where its model stands.
+            figure?.place.set(x, y, z);
             if (figure && isShown) {
                 travellers.begin(target, figure, Way.Arriving, shift.arrive, colorOf(target), target.id ?? 0);
             }

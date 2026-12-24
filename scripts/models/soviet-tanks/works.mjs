@@ -1,7 +1,6 @@
-// Machines that work: Burrower (mines ore with a drum, carries it, tips it out), Foreman and Chrysalis (carry a construction yard),
+// Machines that work: Burrower (mines ore with a drum, carries it, tips it out), Chrysalis (carries a construction yard),
 // Crucible (smelter on tracks that melts the ore where it lies, driving and set up).
 import { DECK, FINS, G, K, LOWER, M, NIGHT, PLASMA, RIGHT, RING, S, SHELL, TAU, TEAM, VIOLET, aerial, circle, crewHatch, loose, lost, places, slope, small, tools } from './common.mjs';
-import { lattice } from '../lib/parts.mjs';
 
 const EYES = M.paint('violet:2.4', { kind: 'none', gloss: 1, edge: 0.6 }), RIBS = M.ribbed('steel:2.6', { pitch: 3 }), PANEL = M.steel('cream:4.8', { px: 12, py: 12, seam: 0.6 }), PANE = M.glass('glass:3', { px: 4.6, py: 9, frame: 'ink:4' });
 const FIRE = M.light('fire'), FLAME = M.light('flame'), BRICKS = M.brick('brick:3.2', { bw: 3, bh: 1.6 }), INGOT = M.paint('gold:4.4', { kind: 'metal' });
@@ -108,66 +107,6 @@ function bin(m, tipping) {
     });
     m.now = home;
     m.anim('pour', { kind: 'frames', parts, seconds: 0.4 });
-}
-
-export function foreman(m) {
-    m.part('body');
-    m.box(-26, -6, 5, 24, 6, 9, LOWER);
-    G.wheels(m, [{ x: 19, steer: true }, { x: 9.2, steer: true }, -3, -12.4, -21.8], { y: 10.4, r: 4.5, w: 4 });
-    // Cab across the whole width, high above the road, with a big window and a step below it
-    m.extrude('y', [[13.6, 9], [25, 9], [26.4, 11.6], [25, 21], [13.6, 21]], -10.8, 10.8, PANEL, { bevel: 0.7 });
-    m.box(13, -11.4, 20.8, 25.8, 11.4, 22, TEAM, { bevel: 0.5 });
-    slope(m, [25, 21], [26.4, 11.6], (l) => { m.box(0.9, -9.8, 0, l * 0.58, 9.8, 0.12, S.steelDark, { top: PANE }); m.box(l * 0.62, -10.2, 0, l * 0.96, 10.2, 0.5, TEAM); m.detail(() => { for (const y of [-5, 0.4, 5.6]) m.box(l * 0.34, y - 0.12, 0.12, l * 0.56, y + 0.12, 0.45, S.black); m.box(l * 0.68, -3.4, 0.5, l * 0.92, 3.4, 0.8, S.louvre); }); });
-    m.box(24.8, -10.6, 4.6, 27.2, 10.6, 8.2, S.hazard, { bevel: 0.5, top: S.grate });
-    m.both((s) => {
-        G.visionBlock(m, '+y', 19.6, 10.8, 17.4, 5, 3.8);
-        m.detail(() => { m.box(15, 10.8, 9.6, 21.8, 11.2, 14.8, PANEL); m.box(15.6, 11.1, 13.2, 17.2, 11.6, 13.8, S.pipe); m.beam([24.6, 11, 19.4], [26.6, 13, 19.4], 0.4, 0.4, S.pipeDark); m.box(26.2, 12.4, 16.6, 26.8, 13.8, 20, S.steelDark, { back: S.chrome }); });
-        G.headlamp(m, 27.2, 8.4, 6.6, 1.2);
-        G.towHook(m, 27, 4, 5.4);
-        G.tailLamp(m, -26.2, 5, 7.4);
-        for (const x of [9.2, -3, -12.4, -21.8]) G.arch(m, x, 4.5, 5.4, 8, 12.6, TEAM, { from: 0.35, to: Math.PI - 0.35, n: 3 });
-        m.detail(() => G.stowage(m, 1.4, 6.2, 5, 4.6, 12, 10, { mat: DECK }));
-        // Legs that are swung out before the yard is set up
-        for (const x of [12.4, -25.4]) { m.box(x, 6, 9, x + 2, 12.6, 11, S.yellow); m.detail(() => { G.piston(m, [x + 1, 12.8, 13.4], [x + 1, 12.8, 4.4], 0.9); m.cyl(x + 1, 12.8, 3, 3.9, 2.1, 1.7, S.steelDark, { n: 8 }); }); }
-        m.detail(() => G.exhaust(m, [[12, 8.6, 9.6], [12, 8.6, 23], [11, 8.6, 24.6]], 0.9));
-        G.mudFlap(m, -27, 10.4, 7, 4.4, 4);
-    });
-    m.detail(() => { crewHatch(m, 20, -5, 22, 2); for (const y of [-7.6, -2.6, 2.6, 7.6]) G.headlamp(m, 26, y, 22.8, 0.8, { guard: false }); });
-    m.detail(() => { G.beacon(m, 15.4, 8.6, 22, 1.1); G.beacon(m, 15.4, -8.6, 22, 1.1, { name: 'beacon2', seconds: 1.3 }); });
-    aerial(m, 14.6, 4, 22, 12, { lean: 0.12 });
-    m.box(-26, -11.6, 9, 12, 11.6, 10.6, DECK, { top: M.steel('steel:4', { px: 7, py: 7 }) });
-    // Module of the yard: ribbed walls, window, door, folded roof plates, air conditioner
-    m.box(-7.6, -10, 10.6, 8.6, 10, 22, PANEL, { top: S.roof });
-    m.both((s) => { K.ribs(m, '+y', -7.4, 10, 11, 8, 10.4, TEAM, { pitch: 2.7, depth: 0.7, wide: 1.5 }); m.box(-8, 9.4, 21.6, 9, 10.8, 22.8, S.steelDark, { bevel: 0.3 }); if (s > 0) K.door(m, '+y', 2.6, 10, 11, 4.4, 8.4, S.steelDark, { step: false }); else G.visionBlock(m, '+y', 4.6, 10, 17, 4.6, 3.6); });
-    for (let i = 0; i < 3; i++) m.box(-6.6 + i * 0.6, -8.8, 22 + i * 0.9, 7.6 - i * 0.6, 1.4, 22.7 + i * 0.9, i === 2 ? TEAM : PANEL, { bevel: 0.2 });
-    m.detail(() => K.aircon(m, 0.6, 3, 22, 6.6, 5.4, 4));
-    G.numberPlate(m, '-x', -26.1, 0, 7.6, '1-B4', { h: 1.8 });
-    // Mixer behind the module: drum with a spiral, chute, water tank, ladder; the drum turns around its own axis
-    m.extrude('y', [[-25.6, 10.6], [-22.8, 10.6], [-23.6, 18.4], [-25, 18.4]], -4.4, 4.4, S.steelDark);
-    m.extrude('y', [[-11, 10.6], [-8, 10.6], [-8, 16], [-10.4, 16]], -4.4, 4.4, S.steelDark);
-    m.rod([-9.6, 8.6, 13], [-18, 8.6, 13], 1.9, S.steelLight, { n: 8 });
-    m.extrude('x', [[-2.6, 0], [2.6, 0], [3.4, 1.6], [2.8, 1.8], [2.2, 0.5], [-2.2, 0.5], [-2.8, 1.8], [-3.4, 1.6]].map(([y, z]) => [y, z + 13.4]), -29.4, -25, S.steel);
-    K.ladder(m, '-y', -21.6, -11.6, 4, 17, { w: 3, off: 0.4, cage: false, mat: S.yellow });
-    G.fuelDrum(m, [-22, -9.2, 12.4], [-14.6, -9.2, 12.4], 1.8, { mat: TEAM });
-    m.part('mixer', { parent: 'body', pivot: [-9.4, 0, 15.4] });
-    const axis = [-0.945, 0, 0.327];
-    m.along([-9.4, 0, 15.4], [-9.4 + axis[0] * 17, 0, 15.4 + axis[2] * 17], () => {
-        m.lathe(0, 0, [[2.4, 0], [5.6, 3], [6.4, 7], [6, 10], [3.4, 15.4], [3.4, 17]], S.white, { n: 11, smooth: true, bands: [S.steelDark, S.white, TEAM, S.white, S.steelDark], top: S.dark });
-        small(m, () => { for (let k = 0; k < 2; k++) for (let i = 0; i < 8; i++) { const at = (j) => { const t = j / 8, z = 3.4 + t * 11, r = z < 7 ? 5.7 + ((z - 3) / 4) * 0.8 : z < 10 ? 6.5 - ((z - 7) / 3) * 0.4 : 6.1 - ((z - 10) / 5.4) * 2.6, a = k * Math.PI + t * 5; return [Math.cos(a) * r, Math.sin(a) * r, z]; }; m.beam(at(i), at(i + 1), 0.6, 0.6, S.steelDark); } });
-    });
-    m.anim('mixer', { kind: 'spin', part: 'mixer', axis, turnsPerSecond: 0.3 });
-    m.part('body');
-    // Crane behind the cab, its lattice boom laid back over the load, hook tied down at the rear
-    m.cyl(10.2, 0, 10.6, 24, 2.4, 2.1, S.yellow, { n: 8 });
-    m.part('crane', { parent: 'body', pivot: [10.2, 0, 24] });
-    m.cyl(10.2, 0, 24, 25.2, 3.2, 3.2, S.steelDark, { n: 10 });
-    m.box(8, -2.8, 25.2, 13.4, 2.8, 29.4, S.yellow, { bevel: 0.6, side: S.glassDark });
-    m.box(13.2, -3.2, 25, 15.6, 3.2, 28.6, S.steelDark, { bevel: 0.6 });
-    lattice(m, [9, 0, 28], [-26, 0, 31.4], 2.8, S.yellow, { card: M.truss('gold:4') });
-    m.beam([10.6, 0, 29.2], [10.6, 0, 34.4], 1, 1, S.yellow);
-    m.detail(() => { m.beam([10.6, 0, 34.4], [-16, 0, 31.8], 0.35, 0.35, S.pipeDark); m.beam([10.6, 0, 34.4], [14.4, 0, 28.6], 0.35, 0.35, S.pipeDark); m.push().move(-26.4, -1.2, 31.4).rotX(-RIGHT).cyl(0, 0, 0, 2.4, 1.4, 1.4, S.steelDark, { n: 8 }).pop(); m.rod([-27.6, 0, 31], [-27.6, 0, 25], 0.28, S.black, { n: 4 }); m.box(-28.6, -0.9, 22.4, -26.6, 0.9, 25, S.hazard, { bevel: 0.3 }); m.pipe([[-27.6, 0, 22.4], [-27.6, 0, 21.4], [-26.6, 0, 20.8], [-27, 0, 20]], 0.35, S.steelDark, { n: 4 }); });
-    m.part('body');
-    places(m, { smoke: [[5, 5, 26]], fire: [[2, -4, 25], [-16, 8.6, 15], [19, 4, 22]], tow: [[28.6, 4, 5.4], [28.6, -4, 5.4], [-27, 0, 7]] });
 }
 
 // Crawler of the violet side, built like a caterpillar: a head with two eyes and grippers, a cocoon with the folded yard on its back

@@ -114,6 +114,8 @@ class FakeAnalyser extends FakeNode {
 }
 export interface FakeBuffer {
     file: string;
+    /** Longer than every recording. */
+    duration: number;
     length: number;
     numberOfChannels: number;
     sampleRate: number;
@@ -207,13 +209,13 @@ export class FakeContext {
         return source;
     };
     createBuffer = (numberOfChannels: number, length: number, sampleRate: number): FakeBuffer =>
-        (this.mix = { file: '', numberOfChannels, length, sampleRate, getChannelData: () => new Float32Array(length) });
+        (this.mix = { file: '', duration: 60, numberOfChannels, length, sampleRate, getChannelData: () => new Float32Array(length) });
     /** The bytes are the name of the file. */
     decodeAudioData = async (bytes: ArrayBuffer) => {
         const file = new TextDecoder().decode(bytes);
         this.decoded.push(file);
         return {
-            file, length: 48000, numberOfChannels: file in LOOPS ? 2 : 1, sampleRate: 48000,
+            file, duration: 60, length: 48000, numberOfChannels: file in LOOPS ? 2 : 1, sampleRate: 48000,
             getChannelData: () => {
                 // Somebody mixes it down.
                 this.mix.file = file;

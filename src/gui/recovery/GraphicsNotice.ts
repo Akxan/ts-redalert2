@@ -1,7 +1,10 @@
 import type { Strings } from '@/data/Strings';
+import { askForContext, type Answer } from '@/engine/gfx/recovery/askForContext';
 import { GraphicsState, type GraphicsHealth, type UnseenMatch } from '@/engine/gfx/recovery/GraphicsHealth';
 /** Milliseconds for which the note about the lower quality stays. */
 const NOTE_TIME = 14000;
+/** Seconds for which Chrome shuts out a page, and between two questions whether it still does. */
+const BLOCK_SECONDS = 120, ASK_SECONDS = 3;
 type Texts = Pick<Strings, 'get'>;
 /**
  * What the player can do when the browser gives no picture any more, the most promising first.
@@ -36,6 +39,7 @@ export function createBlockedBox(strings: Texts, ways: readonly string[], more?:
 export class GraphicsNotice {
     private element?: HTMLElement;
     private timer?: ReturnType<typeof setTimeout>;
+    private stopCounting?: () => void;
     constructor(private readonly parent: HTMLElement, private readonly strings: Texts, private readonly health: GraphicsHealth) {
         health.state.onChange.subscribe(this.handleChange);
         if (health.isBroken) {
@@ -57,7 +61,9 @@ export class GraphicsNotice {
                 if (passesByItself) {
                     ways.unshift(strings.get(match?.isHeld ? 'TS:GraphicsWaitMatch' : 'TS:GraphicsWait'));
                 }
-                this.show(createBlockedBox(strings, ways, match?.isSaved ? strings.get('TS:GraphicsMatchSaved') : undefined));
+                const box = createBlockedBox(strings, ways, match?.isSaved ? strings.get('TS:GraphicsMatchSaved') : undefined);
+                this.show(box);
+                this.stopCounting = passesByItself ? countDown(box, strings) : undefined;
                 break;
             }
             case GraphicsState.Careful:
@@ -70,6 +76,8 @@ export class GraphicsNotice {
     };
     private show(element: HTMLElement | undefined): void {
         clearTimeout(this.timer);
+        this.stopCounting?.();
+        this.stopCounting = undefined;
         this.element?.remove();
         this.element = element;
         if (element) {
@@ -77,6 +85,46 @@ export class GraphicsNotice {
             this.parent.appendChild(element);
         }
     }
+}
+/**
+ * For a page that got no picture when it was opened. If the browser has only shut it out for a while, it asks again and again,
+ * and opens the page anew as soon as it may draw.
+ */
+export function showBlockedPage(parent: HTMLElement, strings: Texts, isShutOut: boolean, ask: () => Answer = askForContext,
+    reload: () => void = () => window.location.reload()): () => void {
+    const ways = [...isShutOut ? [strings.get('TS:GraphicsWaitPage')] : [], ...listWaysOut(strings, isShutOut), strings.get('TS:GraphicsUpdate')];
+    const box = createBlockedBox(strings, ways);
+    parent.append(box);
+    return isShutOut ? countDown(box, strings, () => {
+        const { isGranted } = ask();
+        if (isGranted) {
+            reload();
+        }
+        return isGranted;
+    }) : () => { };
+}
+/**
+ * Tells how long it still takes, in the title of the box.
+ * @param isOver Is asked every few seconds
+ * @returns Ends it
+ */
+function countDown(box: HTMLElement, strings: Texts, isOver?: () => boolean): () => void {
+    const left = make('span', 'graphics-notice-left'), begin = performance.now();
+    let asked = 0;
+    const show = (): void => {
+        const seconds = Math.floor((performance.now() - begin) / 1000);
+        left.textContent = seconds < BLOCK_SECONDS ? strings.get('TS:GraphicsWaitLeft', BLOCK_SECONDS - seconds) : strings.get('TS:GraphicsWaitSoon');
+        if (isOver && seconds - asked >= ASK_SECONDS) {
+            asked = seconds;
+            if (isOver()) {
+                clearInterval(timer);
+            }
+        }
+    };
+    const timer = setInterval(show, 1000);
+    box.querySelector('.message-box-title')?.append(left);
+    show();
+    return () => clearInterval(timer);
 }
 function createLostCover(strings: Texts, match: UnseenMatch | undefined): HTMLElement {
     const panel = make('div', 'splash-panel', make('div', 'splash-emblem'), make('div', 'splash-text', strings.get('TS:GraphicsLost')));

@@ -65,6 +65,8 @@ interface Strings {
 interface Renderer {
     removeScene(scene: any): void;
     addScene(scene: any): void;
+    rehearse(scene: any, onProgress: (share: number) => void): Promise<void>;
+    stopRehearsal(): void;
 }
 interface UiScene {
     viewport: any;
@@ -346,6 +348,12 @@ export class ReplayScreen extends RootScreen {
         };
         gameTurnMgr.onReplayEvent.subscribe(handleReplayEvent);
         this.disposables.add(() => gameTurnMgr.onReplayEvent.unsubscribe(handleReplayEvent));
+        // Behind the loading screen: in the match the picture would stand still for it.
+        this.disposables.add(() => this.renderer.stopRehearsal());
+        await this.renderer.rehearse(worldScene, (share) => loadingScreenApi.onLoadProgress(95 + share * 5));
+        if (this.worldView !== worldView) {
+            return;
+        }
         this.onGameStart(game, minimap, messageList, worldScene, worldSound, renderableManager);
         DevToolsApi.registerCommand("reset", async () => {
             await this.onLeave();

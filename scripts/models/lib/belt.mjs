@@ -25,6 +25,7 @@ Object.assign(S, {
     grouser: M.paint('steel:4.7', { surface: 'cast', edge: 0.9 }),
     horn: M.paint('steel:4', { surface: 'cast', edge: 0.8 }),
     pin: M.paint('steel:5.8', { surface: 'none' }),
+    hole: M.make((o, s, t, w, h) => { const q = Math.hypot(s - w / 2, t - h / 2) / (w / 2); M.set(o, q < 0.76 ? 'ink:1.8' : 'steel:5.2'); }, { edge: 0, surface: 'none' }),
     // The fingers of two links that grip into each other, seen in the gap between them.
     knuckle: M.make((o, s) => M.set(o, mod(s, 1.2) < 0.62 ? 'gun:3' : 'ink:1.6'), { edge: 0, kind: 'metal', surface: 'none' }),
     // A whole link: the dark gap at both ends, the ridge of the grouser in its middle.
@@ -82,13 +83,13 @@ export function openWay(points) {
     return { long: run[run.length - 1], at(s) { let i = 0; while (i < points.length - 2 && run[i + 1] < s) i++; return lerp(points[i], points[i + 1], (s - run[i]) / (run[i + 1] - run[i])); } };
 }
 // A link lying from pin a to pin b: at(u, v) = u along it, v out of it.
-const lie = (a, b, p) => {
+export const lie = (a, b, p) => {
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]), d = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
     return { a, d, p, out: [-d[1], d[0]], turn: Math.atan2(d[1], d[0]), at: (u, v) => [a[0] + d[0] * u - d[1] * v, a[1] + d[1] * u + d[0] * v] };
 };
 const wrapped = (a) => mod(a + Math.PI, TAU) - Math.PI;
 // Links meet in the middle of the angle between them: miter = by how much a face that lies v further out is longer at both ends.
-const mitred = (links, closed) => links.map((c, i) => { const n = links.length, k = (q) => (closed || (q >= 0 && q < n) ? links[(q + n) % n] : c), bend = (p, q) => -Math.tan(wrapped(q.turn - p.turn) / 2); return Object.assign(c, { miter: [bend(k(i - 1), c), bend(c, k(i + 1))] }); });
+export const mitred = (links, closed) => links.map((c, i) => { const n = links.length, k = (q) => (closed || (q >= 0 && q < n) ? links[(q + n) % n] : c), bend = (p, q) => -Math.tan(wrapped(q.turn - p.turn) / 2); return Object.assign(c, { miter: [bend(k(i - 1), c), bend(c, k(i + 1))] }); });
 // The movement that carries a link into the place of the next one: a turn (counter-clockwise in x, z) around a point, or a shift.
 function movement(p, q) {
     const turn = wrapped(q.turn - p.turn), dx = q.a[0] - p.a[0], dz = q.a[1] - p.a[1];
@@ -97,7 +98,7 @@ function movement(p, q) {
     return { turn, cx, cz, go: ([x, z]) => [cx + (x - cx) * c - (z - cz) * s, cz + (x - cx) * s + (z - cz) * c] };
 }
 // Links in groups that move alike: [{ links, move }].
-function grouped(links, near = 0.06) {
+export function grouped(links, near = 0.06) {
     const n = links.length, next = (k) => links[(k + 1) % n], moves = links.map((l, k) => movement(l, next(k)));
     const misses = (T, k) => Math.max(...[[0, -IN], [0, OUT], [links[k].p, 0]].map(([u, v]) => { const p = T.go(links[k].at(u, v)), q = next(k).at(u, v); return Math.hypot(p[0] - q[0], p[1] - q[1]); }));
     const first = Math.max(0, links.findIndex((_, k) => misses(moves[(k + n - 1) % n], k) > near)), out = [];
@@ -116,7 +117,7 @@ function strip(m, c, [u0, v0], [u1, v1], a, b, mat, way = 1) {
     return m.poly([[x0, a, z0], [x0, b, z0], [x1, b, z1], [x1, a, z1]], [nu * c.d[0] + nv * c.out[0], 0, nu * c.d[1] + nv * c.out[1]], mat, [[0, 0], [w, 0], [w, l], [0, l]], [w, l]);
 }
 const side = (m, c, outline, y, to, mat) => m.poly(outline.map(([u, v]) => { const [x, z] = c.at(u, v); return [x, y, z]; }), [0, to, 0], mat, outline.map(([u, v]) => [u, v + IN]), [c.p, IN + OUT]);
-/** One link. a, b = its inner and outer end in y; seen: 'all', 'ground' (its face lies on the ground), 'under' (below a fender). */
+/** One link. a, b = its inner and outer end in y; seen: 'all', 'ground' (its face lies on the ground), 'under' (below a fender), 'behind' (below a deck and behind a skirt). */
 export function drawLink(m, c, a, b, seen = 'all', horns = 1) {
     const p = c.p, g = GAP, mid = (a + b) / 2, ends = b > a ? 1 : -1, bar = [0.3 * p, 0.42 * p, 0.62 * p, 0.74 * p], [m0, m1] = c.miter ?? [0, 0], from = (v) => [-v * m0, v], to = (v) => [p + v * m1, v], whole = [from(-IN), to(-IN), to(PLATE), from(PLATE)];
     const face = [[g, PLATE], [bar[0], PLATE], [bar[1], OUT], [bar[2], OUT], [bar[3], PLATE], [p - g, PLATE]];
@@ -129,6 +130,7 @@ export function drawLink(m, c, a, b, seen = 'all', horns = 1) {
             m.poly(tip, [-c.out[0], 0, -c.out[1]], S.pin);
         }
     };
+    if (seen === 'behind') return m.oneSided(() => { side(m, c, whole, b, ends, S.linkEnd); strip(m, c, from(-IN), to(-IN), a, b, S.linkInner, -1); });
     m.oneSided(() => m.level(() => {
         side(m, c, seen === 'under' ? whole : [from(-IN), to(-IN), to(PLATE), [p / 2, OUT + 0.04], from(PLATE)], b, ends, S.linkEnd);
         // Below a fender the hull stands in front of the inner end
@@ -168,19 +170,19 @@ const onDisc = (a, q, z) => [q * Math.cos(a), q * Math.sin(a), z];
 const back = (m, r, n, z, mat) => m.poly(Array.from({ length: n }, (_, i) => onDisc((i * TAU) / n, r, z)), [0, 0, -1], mat);
 /** Ring of n bolts of radius r around the axis. 5 each, large ones 16 */
 export const boltRing = (m, R, z, n, r = 0.14, mat = S.pin, first = 0) => spin(n, first, (a) => (r < 0.18 ? m.lathe(R * Math.cos(a), R * Math.sin(a), [[r, z], [0, z + r * 0.9]], mat, { n: 5, ...RING }) : m.lathe(R * Math.cos(a), R * Math.sin(a), [[r, z], [r * 0.84, z + r * 0.8]], mat, { n: 6, bottom: null })));
-/** Pair of road wheels seen as one: rubber tyre, dished disc, hub. half = half the width of the pair. 8 / 120 / 330 */
+/** Pair of road wheels seen as one: rubber tyre, dished disc, hub. half = half the width of the pair. 14 / 70 / 270 */
 export function roadWheel(m, r, half, disc = 'cream:4', dish = 'ribs', bolts = 6) {
     const paint = paintOf(disc), dark = paintOf(lighter(disc, -0.8)), light = paintOf(lighter(disc, 0.7)), rim = r - Math.max(0.3, r * 0.12), deep = half - Math.min(0.95, half * 0.5), hub = r * 0.3;
     m.oneSided(() => {
         m.core(() => { m.lathe(0, 0, [[r, half - 0.25], [0, half - 0.7]], cone(disc), { n: 8, ...RING }); back(m, r, 8, half - 0.25, dark); });
         m.detail(() => m.level(() => {
-            back(m, r, 10, -half, dark);
-            m.lathe(0, 0, [[r, -half], [r, half - 0.1], [rim, half - 0.02], [r * 0.4, deep], [0, half + 0.05]], paint, { n: 10, ...RING, bands: [S.solidTyre, S.solidTyre, paint, light] });
+            back(m, r, 9, -half, dark);
+            m.lathe(0, 0, [[r, -half], [r, half - 0.06], [rim, half - 0.02], [r * 0.4, deep], [0, half + 0.05]], paint, { n: 9, ...RING, bands: [S.solidTyre, S.solidTyre, paint, light] });
         }, () => {
             const n = Math.min(17, seg(r)), slope = dish === 'flat' ? [[rim - 0.34, half - 0.36], [r * 0.42, half - 0.42]] : [[r * 0.66, half - (half - deep) * 0.72], [r * 0.44, deep]];
-            m.lathe(0, 0, [[r, -half], [r, half - 0.14], [r - 0.13, half], [rim, half]], S.solidTyre, { n, ...RING });
+            m.lathe(0, 0, [[r, -half], [r, half - 0.04], [rim, half]], S.solidTyre, { n, ...RING });
             back(m, r, 12, -half, dark);
-            m.lathe(0, 0, [[rim, half - 0.03], ...slope, [hub + 0.08, half - 0.4], [r * 0.16, half - 0.26]], paint, { n: Math.min(13, n), ...RING, bands: [paint, paint, paint, light] });
+            m.lathe(0, 0, [[rim, half - 0.03], ...slope, [hub + 0.08, half - 0.4], [r * 0.16, half - 0.26]], paint, { n: Math.min(12, n), ...RING, bands: [paint, paint, paint, light] });
             m.lathe(0, 0, [[r * 0.17, half - 0.28], [r * 0.15, half + 0.08], [0, half + 0.14]], light, { n: 7, ...RING });
             boltRing(m, r * 0.225, half - 0.31, bolts, 0.12);
             // Ribs like the arms of a starfish, or holes that make the disc lighter
@@ -198,8 +200,8 @@ function rib(m, a, q0, q1, z0, z1, w0, w1, mat) {
     for (const s of [-1, 1]) m.poly([...top(s), [q1, s * w1, z1 - foot * 0.5], [q0, s * w0, z0 - foot]], [0, s, 0.35], mat);
     m.pop();
 }
-// Dark opening with a light rim. 12
-function hole(m, a, q, z, r) { m.push().rotZ(a).move(q, 0, z); m.lathe(0, 0, [[r * 1.25, -0.02], [r * 1.12, 0.07], [r, -0.05]], S.linkIn, { n: 6, ...RING }); m.poly(Array.from({ length: 6 }, (_, i) => onDisc((i * TAU) / 6, r, 0.02)), [0, 0, 1], S.dark); m.pop(); }
+// Dark opening with a light rim: seven points across, so the rim is paint. 6
+function hole(m, a, q, z, r) { const R = r * 1.3, ring = Array.from({ length: 8 }, (_, i) => onDisc((i * TAU) / 8, R, z)); m.push().rotZ(a).move(q, 0, 0); m.texels(9, () => m.poly(ring, [0, 0, 1], S.hole, ring.map(([x, y]) => [x + R, y + R]), [2 * R, 2 * R])); m.pop(); }
 /** Idler: steel rim with a groove for the horns, spokes with openings between them. 8 / 90 / 260 */
 export function idler(m, r, half, disc = 'cream:4', spokes = 6) {
     const paint = paintOf(disc), light = paintOf(lighter(disc, 0.7)), dark = paintOf(lighter(disc, -1.2));
@@ -247,6 +249,16 @@ export function sprocket(m, R, half, teeth, first, disc = 'cream:4') {
         }));
     });
 }
+/** Roller of a crawler, plain steel, half hidden by its girder; hidden = altogether, behind a skirt. 0 / 15 / 63 */
+export function crawlerRoller(m, r, half, disc = 'gun:4', hidden = false) {
+    const paint = paintOf(disc), light = paintOf(lighter(disc, 1)), face = half - 0.1, plain = (n) => m.lathe(0, 0, [[r, -half], [r, face], [0, face + 0.1]], paint, { n, ...RING, bands: [S.roller, light] });
+    return m.oneSided(() => {
+        m.detail(() => m.level(() => plain(5), () => {
+            if (hidden) return plain(8);
+            m.lathe(0, 0, [[r, -half], [r, face], [r * 0.5, face - 0.06], [r * 0.46, half + 0.16], [0, half + 0.2]], paint, { n: 9, ...RING, bands: [S.roller, light, paint, light] });
+        }));
+    });
+}
 /** Return roller. 0 / 60 / 150 */
 export function returnRoller(m, r, half, disc = 'cream:4') {
     const paint = paintOf(disc), dark = paintOf(lighter(disc, -0.8));
@@ -258,7 +270,9 @@ export function returnRoller(m, r, half, disc = 'cream:4') {
 }
 
 // ---------------------------------------------------------------- the whole running gear, both sides
-export function track(m, { x0, x1, y, w = 4.6, h = 9, wheels = 5, r, sprocket: end = 'rear', teeth, idle, returns = 0, carry = 1, pitch = 1.2, lift = [0, 0], sag = 0.3, disc = 'cream:4', dish = 'ribs', covered = true, horns = 1, arms = true, armTo = 1, lost = [], fallen = [], shed = [] } = {}) {
+/** Wheels smaller than this are the steel rollers of a crawler. */
+const CRAWLER = 1.8;
+export function track(m, { x0, x1, y, w = 4.6, h = 9, wheels = 5, r, sprocket: end = 'rear', teeth, idle, returns = 0, carry = 1, pitch = 1.2, lift = [0, 0], sag = 0.3, disc = 'cream:4', dish = 'ribs', covered = true, skirted = null, horns = 1, arms = true, armTo = 1, lost = [], fallen = [], shed = [] } = {}) {
     const home = m.now, own = m.real ? null : m.parts[home].name, listed = Array.isArray(wheels) ? wheels : null, count = listed?.length ?? wheels;
     const n = teeth ?? Math.max(7, Math.round((TAU * (h * 0.29)) / pitch)), size = r ?? Math.min((h - 2 * OUT - 2 * IN - (returns ? 2 * carry + 0.5 : 0.5)) / 2, ((x1 - x0) / (count + 1.6)) * 0.48);
     // The sprocket has room for whole links and the belt has whole links too: both settle after a few rounds.
@@ -277,7 +291,7 @@ export function track(m, { x0, x1, y, w = 4.6, h = 9, wheels = 5, r, sprocket: e
         p = way.long / links;
     }
     const pins = Array.from({ length: links }, (_, i) => way.at(i * p)), chain = mitred(pins.map((q, i) => lie(q, pins[(i + 1) % links], p)), true), groups = grouped(chain);
-    const a = y - w / 2, b = y + w / 2, half = w / 2 - 0.3, seen = (c) => (c.out[1] < -0.985 ? 'ground' : covered && c.out[1] > 0.8 ? 'under' : 'all');
+    const a = y - w / 2, b = y + w / 2, half = w / 2 - 0.3, seen = (c) => (c.out[1] < -0.985 ? 'ground' : covered && c.out[1] > 0.8 ? (skirted && c.a[0] < skirted[1] && c.a[0] - p > skirted[0] ? 'behind' : 'under') : 'all');
     const start = (name, x, z, open) => { m.now = home; m.part(name, { parent: own, pivot: [x, y, z], ...open }); return name; };
     const onAxle = (name, x, z, draw) => { start(name, x, z); m.push().move(x, y, z).rotX(-RIGHT); draw(); m.pop(); return name; };
     m.both((s) => {
@@ -311,7 +325,7 @@ export function track(m, { x0, x1, y, w = 4.6, h = 9, wheels = 5, r, sprocket: e
         // Wheels without rubber or without a belt below them stand lower; those that have come off lie on their side
         const lies = Array.isArray(fallen) ? Object.fromEntries(fallen.map((v) => [v, null])) : fallen, gone = (i) => `${L}${i}` in lies, bare = (i) => shed.includes(L) || shed.includes(`${L}${i}`);
         const axles = road.map(({ x, z }, i) => onAxle(`wheel${L}${i}`, x, z, () => {
-            const draw = () => roadWheel(m, bare(i) ? size - 0.36 : size, half, disc, dish), at = lies[`${L}${i}`];
+            const draw = () => (size < CRAWLER ? crawlerRoller(m, size, half) : roadWheel(m, bare(i) ? size - 0.36 : size, half, disc, dish)), at = lies[`${L}${i}`];
             if (!gone(i)) m.push().move(0, (bare(i) ? 0.36 : 0) + (off ? IN + OUT : 0), 0) && draw().pop();
             else if (at) m.push().rotX(RIGHT).move(at[0] - x, at[1] - y, half - z) && draw().pop();
         }));
@@ -321,12 +335,12 @@ export function track(m, { x0, x1, y, w = 4.6, h = 9, wheels = 5, r, sprocket: e
         const pin = pins.find((q) => Math.abs(Math.hypot(q[0] - drive.x, q[1] - drive.z) - drive.r) < 0.02 && Math.abs(q[1] - drive.z) < drive.r * 0.9) ?? [drive.x + drive.r, drive.z];
         onAxle(`sprocket${L}`, drive.x, drive.z, () => sprocket(m, drive.r, half, n, Math.atan2(drive.z - pin[1], pin[0] - drive.x), disc));
         m.anim(`drives${L}`, { kind: 'wheel', parts: [`idler${L}`, `sprocket${L}`], radius: drive.r });
-        if (returns) m.anim(`rollers${L}`, { kind: 'wheel', parts: up.map(({ x, z }, i) => onAxle(`roller${L}${i}`, x, z, () => returnRoller(m, carry, half, disc))), radius: carry });
+        if (returns) m.anim(`rollers${L}`, { kind: 'wheel', parts: up.map(({ x, z }, i) => onAxle(`roller${L}${i}`, x, z, () => (size < CRAWLER || skirted ? crawlerRoller(m, carry, half, disc, Boolean(skirted)) : returnRoller(m, carry, half, disc)))), radius: carry });
         if (arms) road.forEach(({ x, z }, i) => {
             // Swing arm from the torsion bar in the hull to the axle, trailing
             const to = [x + 2.3 * armTo, z + 1.1];
             start(`arm${L}${i}`, to[0], to[1]);
-            m.detail(() => m.oneSided(() => swingArm(m, [x, z], to, a - 0.55, a + 0.35, paintOf(lighter(disc, -0.6)))));
+            m[skirted ? 'fine' : 'detail'](() => m.oneSided(() => swingArm(m, [x, z], to, a - 0.55, a + 0.35, paintOf(lighter(disc, -0.6)))));
         });
     });
     m.now = home;
