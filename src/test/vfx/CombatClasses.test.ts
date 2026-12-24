@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { classifyBlast, estimateDamage, getCraterDepth, getCraterRadius, getScorchRadius } from '@/engine/vfx/combat/blastClass';
+import { isPainted } from '@/engine/vfx/combat/paintedAnims';
 import { WeaponClass, classifyWeapon, isEnergyWeapon, isMelee, type ShooterData, type WeaponData } from '@/engine/vfx/combat/weaponClass';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { WeaponType } from '@/game/WeaponType';
 import { createWeapon, loadRules } from './combatFixture';
@@ -153,5 +155,20 @@ describe('explosions with the rules of the game', () => {
         const [small, large] = ['A', 'D'].map((anim) => estimateDamage({ animList }, anim));
         expect(large).toBeGreaterThan(small);
         expect(estimateDamage({ animList: ['A'] }, 'A')).toBeGreaterThan(large);
+    });
+
+    test('no flat picture of an explosion lies on what an electric weapon hits in the 3D view', () => {
+        const names = ['CoilBolt', 'ElectricBolt', 'TankBolt'].map((name) => createWeapon(rules, name).warhead.rules.animList).flat().concat(rules.audioVisual['weatherConBoltExplosion']);
+        const { isSolid } = viewFrame;
+        try {
+            viewFrame.isSolid = true;
+            expect(names.length).toBeGreaterThan(0);
+            expect(names.filter((name) => !isPainted(name))).toEqual([]);
+            viewFrame.isSolid = false;
+            expect(names.some(isPainted)).toBe(false);
+        }
+        finally {
+            viewFrame.isSolid = isSolid;
+        }
     });
 });

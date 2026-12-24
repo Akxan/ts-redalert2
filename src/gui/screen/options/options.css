@@ -1,0 +1,64 @@
+/* Pages of the options: a column with the parts, beside it one plate with two halves. Sizes and colours come from theatre.css. */
+#ra2web-root .options { display: grid; grid-template-columns: 12.5rem minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0 1.2rem; width: 100%; max-width: 96rem; height: 100%; }
+#ra2web-root .options-sheet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 0 2.8rem; min-height: 0; padding: 1.1rem 1.6rem 1.2rem; }
+#ra2web-root .options-sheet.fit { align-self: start; max-height: 100%; }
+#ra2web-root .options-sheet.one { grid-template-columns: minmax(0, 1fr); }
+#ra2web-root .options-sheet > div { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#ra2web-root .options-sheet .th-heading { flex: none; }
+#ra2web-root .options-sheet > div > .th-scroll { flex: 1 1 0; min-height: 0; }
+/* The rows share the height, down to what a finger needs. Lower windows scroll. */
+#ra2web-root .options-rows > .th-scrolled > div { display: grid; grid-auto-rows: minmax(max(41px, calc(var(--row) + 1px)), 4.05rem); align-content: start; height: 100%; }
+#ra2web-root :where(.options-sheet) p { margin: 0; }
+/* Its words are longer than all others, too long for the narrow rows of an upright window. */
+@media (max-aspect-ratio: 3 / 2) {
+    #ra2web-root .options-long { grid-template-columns: minmax(0, 1fr) minmax(10rem, 62%); }
+}
+/* ------------------------------------------------------------------ picture */
+#ra2web-root .options-preview { flex: 0 1 auto; width: 100%; min-height: 0; aspect-ratio: 264 / 200; }
+#ra2web-root .options-preview.shaking { animation: options-shake 380ms steps(1); }
+@keyframes options-shake {
+    0%, 40% { transform: translate(calc(var(--px) * -2), var(--px)); }
+    20%, 60% { transform: translate(calc(var(--px) * 2), calc(var(--px) * -1)); }
+    80% { transform: translate(calc(var(--px) * -1), 0); }
+}
+#ra2web-root .options-told { flex: none; min-height: 6.4em; padding-top: 1rem; line-height: 1.55; }
+#ra2web-root .options-told b { display: block; color: var(--bright); font-size: 1.12rem; font-weight: 600; }
+/* ------------------------------------------------------------------ sound */
+#ra2web-root .options-pair { flex: none; display: flex; gap: .7rem; margin-top: .9rem; }
+#ra2web-root .options-pair > .th-button { flex: 1 1 0; }
+#ra2web-root .options-pair.lamps { gap: 2rem; margin-top: .4rem; }
+#ra2web-root .options-sheet .th-row > b i { display: inline-block; width: 2.2em; color: var(--dim); font-style: normal; }
+#ra2web-root .options-sheet .th-row[aria-selected="true"] > b i { color: var(--amber); }
+/* ------------------------------------------------------------------ keyboard */
+#ra2web-root .options-keys .options-about { min-height: 4.8em; }
+#ra2web-root .options-about { color: var(--bright); line-height: 1.6; }
+#ra2web-root .options-keys .options-ask { margin-top: 1.1rem; }
+#ra2web-root .options-key { display: flex; align-items: center; height: 2.8rem; }
+#ra2web-root :is(.options-key, .options-press) .th-key { font-size: 1.32rem; }
+#ra2web-root .options-press { display: flex; align-items: center; justify-content: center; flex: none; width: 100%; height: 3.6rem; min-height: 44px; margin: .4rem 0; padding: 0; border: 0; border-radius: 0; background: var(--well); box-shadow: inset 0 0 0 var(--px) var(--line); color: var(--dim); font: inherit; cursor: pointer; }
+#ra2web-root .options-press:hover { color: var(--bright); }
+#ra2web-root .options-press.waiting { box-shadow: inset 0 0 0 var(--px) var(--amber); color: var(--amber2); }
+#ra2web-root .options-owner { min-height: 2.7em; color: var(--dim); }
+#ra2web-root .options-owner b { color: var(--bright); font-weight: 600; }
+#ra2web-root .options-owner.refused { color: var(--red); }
+#ra2web-root .options-warning { margin-top: auto; padding-top: .8rem; color: var(--dim); }
+/* ------------------------------------------------------------------ storage */
+#ra2web-root .options-path { flex: none; display: flex; gap: 3px; height: var(--row); margin-bottom: .9rem; }
+#ra2web-root .options-path > * { flex: none; }
+#ra2web-root .options-path > .options-crumbs { flex: 1 1 0; min-width: 0; display: flex; align-items: center; padding: 0 .4rem; background: var(--well); overflow: hidden; }
+#ra2web-root .options-crumbs button { flex: 0 1 auto; min-width: 2rem; height: 100%; margin: 0; padding: 0 .55rem; border: 0; border-radius: 0; background: none; box-shadow: none; color: var(--text); font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+#ra2web-root .options-crumbs button + button { margin-left: .9rem; overflow: visible; }
+#ra2web-root .options-crumbs button + button::before { content: "/"; margin: 0 1.1rem 0 -1.4rem; color: var(--line); }
+#ra2web-root .options-crumbs button:is(:hover, .over) { color: var(--amber2); }
+#ra2web-root .options-crumbs button[aria-current] { color: var(--bright); }
+#ra2web-root .options-path > .options-jump { width: auto; min-width: 0; height: 100%; }
+#ra2web-root .options-files { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+#ra2web-root .options-files > .th-scroll { flex: 1 1 0; min-height: 0; }
+#ra2web-root .options-storage .dropping .th-list { box-shadow: inset 0 0 0 var(--px) var(--amber); }
+#ra2web-root .options-file.over .th-row { background: var(--chosen); }
+#ra2web-root .options-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; margin-top: .3rem; }
+#ra2web-root .options-actions > .th-lamp { margin-left: auto; }
+#ra2web-root .options-used { flex: none; display: flex; align-items: center; gap: 1rem; height: var(--row); margin-top: .8rem; }
+#ra2web-root .options-used s { flex: 1; height: calc(var(--px) * 3); background: var(--line2); }
+#ra2web-root .options-used s.unknown { visibility: hidden; }
+#ra2web-root .options-used i { display: block; min-width: calc(var(--px) * 2); height: 100%; background: var(--amber); }

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Figure } from "@/engine/view3d/model/Figure";
+import { GRAVITY } from "@/engine/view3d/things/proportions";
 import { LoosePiece } from "../../core/pieces/LoosePiece";
 import { PIXEL_RISE, type SpriteBatch } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
@@ -16,6 +17,8 @@ const MARK_SECONDS = 80;
 const SPRING = 0.16;
 /** From the foot to the place where the crown hits the ground, as a share of the length. */
 const CROWN = 0.7;
+/** Rise of the rubble on which a tree comes to lie that went over the edge of a cliff. */
+const RUBBLE = -0.4;
 export interface TreeFallOptions {
     art: TreeArt;
     row: number;
@@ -30,6 +33,8 @@ export interface TreeFallOptions {
     dirZ: number;
     /** Speed it starts to turn over with, radians per second. */
     push: number;
+    /** The ground below it breaks away. */
+    isTorn?: boolean;
     /** Called with the place where its crown hits the ground. */
     onLanded(x: number, y: number, z: number): void;
 }
@@ -42,6 +47,9 @@ interface Trunk {
 interface Fall extends TreeFallOptions {
     motion: Toppling;
     trunk?: Trunk;
+    /** World units by which its foot has gone down, and how fast it does. */
+    sunk: number;
+    sinking: number;
 }
 const place = new THREE.Vector3(), turn = new THREE.Quaternion();
 /** Trees and poles that tip over around their foot. */
@@ -56,15 +64,16 @@ export class FallingTrees implements PieceGroup {
     fell(options: TreeFallOptions): void {
         if (this.falls.length < MAX_TREES) {
             const { art, push, figure } = options, trunk = figure && this.saw(figure);
-            const motion = trunk ? new Toppling(trunk.tree.height * trunk.figure.scale, push, findRest(trunk.tree, this.findSlope(options, trunk)), SPRING)
+            const motion = trunk ? new Toppling(trunk.tree.height * trunk.figure.scale, push, findRest(trunk.tree, options.isTorn ? RUBBLE : this.findSlope(options, trunk)), SPRING)
                 : new Toppling(art.height * PIXEL_RISE, push);
-            this.falls.push({ ...options, motion, trunk });
+            this.falls.push({ ...options, motion, trunk, sunk: 0, sinking: 0 });
         }
     }
     update(dt: number): void {
         for (let i = this.falls.length - 1; i >= 0; i--) {
             const fall = this.falls[i], { motion, trunk } = fall;
             const isDown = motion.update(dt);
+            fall.isTorn && this.sink(fall, dt);
             if (trunk) {
                 this.move(fall, trunk);
             }
@@ -73,7 +82,7 @@ export class FallingTrees implements PieceGroup {
                 const x = fall.x + fall.dirX * reach, z = fall.z + fall.dirZ * reach;
                 fall.onLanded(x, trunk ? this.ctx.ground.floorY(x, z, fall.y) : fall.y, z);
             }
-            if (motion.isAtRest) {
+            if (motion.isAtRest && !fall.sinking) {
                 this.falls.splice(i, 1);
                 this.leave(fall);
             }
@@ -89,6 +98,14 @@ export class FallingTrees implements PieceGroup {
                 fall.art.image.h[0] * 0.5 * Math.cos(fall.motion.lean) + 3 + liftOverMap(this.ctx.ground, x, y, z), 0, 1, this.pose.squash);
         }
     }
+    /** Its foot falls with the ground that held it, but not faster than anything else. */
+    private sink(fall: Fall, dt: number): void {
+        const floor = this.ctx.ground.groundY(fall.x, fall.z);
+        fall.sinking = fall.y > floor + 1 ? fall.sinking + GRAVITY * dt : 0;
+        const down = Math.min(fall.sinking * dt, Math.max(0, fall.y - floor));
+        fall.y -= down;
+        fall.sunk += down;
+    }
     /** Cuts the model of a tree above its roots. */
     private saw(figure: Figure): Trunk | undefined {
         const { models, random } = this.ctx, tree = cutTree(figure.model), { scale, rust, soot } = figure;
@@ -100,8 +117,9 @@ export class FallingTrees implements PieceGroup {
         const reach = Math.max(1, crown.height * scale);
         return (this.ctx.ground.floorY(x + dirX * reach, z + dirZ * reach, y) - y) / reach;
     }
-    private move({ dirX, dirZ, motion: { lean } }: Fall, { piece, figure, tree }: Trunk): void {
+    private move({ dirX, dirZ, sunk, motion: { lean } }: Fall, { piece, figure, tree }: Trunk): void {
         tipOver(figure, tree, figure.scale, dirX, dirZ, lean, place, turn);
+        place.y -= sunk;
         piece.pose(place, turn);
     }
     /** It lies there for a while. */

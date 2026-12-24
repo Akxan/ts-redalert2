@@ -1,4 +1,3 @@
-import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { PrefetchProgress } from './screen/mainMenu/component/PrefetchProgress';
 /** Line at the lower edge of the menus: how much of the background download has arrived. */

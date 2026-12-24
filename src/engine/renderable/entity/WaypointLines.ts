@@ -3,6 +3,8 @@ import type { TargetLinesConfig } from "@/game/gameobject/task/system/TargetLine
 import { configHasTarget } from "@/game/gameobject/task/system/TargetLinesConfig";
 import { equals } from "@/util/array";
 import { WaypointLine } from "@/engine/renderable/entity/WaypointLine";
+import { getStepKind, type StepKind } from "@/engine/renderable/entity/orderRoutes";
+import type { OrderType } from "@/game/order/OrderType";
 import * as THREE from "three";
 enum VertexType {
     Source = 0,
@@ -25,6 +27,7 @@ interface Unit {
 interface Player {
 }
 interface Waypoint {
+    orderType: OrderType;
     original?: Waypoint;
     draft?: boolean;
     target: {
@@ -64,6 +67,8 @@ interface LineVertex {
     obj?: Unit;
     waypoint?: Waypoint;
     position: THREE.Vector3;
+    kind?: StepKind;
+    number?: number;
 }
 interface LinePath {
     vertices: LineVertex[];
@@ -266,12 +271,14 @@ export class WaypointLines {
     }
     private createWaypointLinePath(path: WaypointPath, isSelected: boolean): LinePath {
         return {
-            vertices: path.waypoints.map(waypoint => ({
+            vertices: path.waypoints.map((waypoint, index) => ({
                 type: VertexType.Waypoint,
                 enabled: true,
                 lineHead: true,
                 waypoint,
                 position: waypoint.target.getWorldCoords().clone(),
+                kind: getStepKind(waypoint.orderType),
+                number: index + 1,
             })),
             verticesNeedUpdate: false,
             color: 0xA5CF3F,

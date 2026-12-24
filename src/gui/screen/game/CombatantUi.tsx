@@ -3,10 +3,14 @@ import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { ActionType } from '@/game/action/ActionType';
 import { OrderType } from '@/game/order/OrderType';
-import { OrderUnitsAction } from '@/game/action/OrderUnitsAction';
+import { ORDER_UNIT_LIMIT, OrderUnitsAction } from '@/game/action/OrderUnitsAction';
 import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
 import { KeyCommandType } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommandType';
 import { MapPanningHelper } from '@/engine/util/MapPanningHelper';
+import { MapTileIntersectHelper } from '@/engine/util/MapTileIntersectHelper';
+import { RadarEventType } from '@/game/rules/general/RadarRules';
+import { FightWatch, type Fight } from '@/gui/screen/game/alarm/FightWatch';
+import { IdleMiners } from '@/gui/screen/game/idle/IdleMiners';
 import { SelectGroupCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectGroupCmd';
 import { CenterGroupCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterGroupCmd';
 import { SidebarItemTargetType, SidebarCategory } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
@@ -18,6 +22,7 @@ import { UpdateType } from '@/game/action/UpdateQueueAction';
 import { RepairMode } from '@/gui/screen/game/worldInteraction/RepairMode';
 import { TriggerMode } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommand';
 import { PlanningMode } from '@/gui/screen/game/worldInteraction/PlanningMode';
+import { OrderQueue } from '@/gui/screen/game/worldInteraction/OrderQueue';
 import { OrderFeedbackType } from '@/game/order/OrderFeedbackType';
 import { SelectNextUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectNextUnitCmd';
 import { SetCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SetCameraLocationCmd';
@@ -26,6 +31,9 @@ import { SpecialActionMode } from '@/gui/screen/game/worldInteraction/SpecialAct
 import { SuperWeaponStatus } from '@/game/SuperWeapon';
 import { CenterViewCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterViewCmd';
 import { FollowUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/FollowUnitCmd';
+import { resolveUiNameText } from '@/gui/screen/game/TooltipTextResolver';
+import { attackMoveOrder, forceMoveOrder, type ArmedOrder } from '@/gui/screen/game/worldInteraction/ArmedOrder';
+import { PackUpGuard } from '@/gui/screen/game/worldInteraction/PackUpGuard';
 import { PendingPlacementHandler } from '@/gui/screen/game/worldInteraction/PendingPlacementHandler';
 import { CommandBarButtonType } from '@/gui/screen/game/component/hud/commandBar/CommandBarButtonType';
 import { BeaconMode } from '@/gui/screen/game/worldInteraction/BeaconMode';
@@ -47,11 +55,16 @@ export class CombatantUi {
     private repairMode?: RepairMode;
     private beaconMode?: BeaconMode;
     private planningMode?: PlanningMode;
+    private orderQueue!: OrderQueue;
     private specialMode?: SpecialActionMode;
     private unitRoster?: UnitRoster;
     private rosterClicks?: RosterClicks;
+    private followUnitCmd?: FollowUnitCmd;
+    private readonly fightWatch: FightWatch;
     public worldInteraction?: any;
-    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: any, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any) { }
+    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: any, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any) {
+        this.fightWatch = new FightWatch(game, player);
+    }
     init(hud: any): void {
         const unitSelection = this.game.getUnitSelection();
         const placementMode = PlacementMode.factory(this.game, this.player, this.renderer, this.worldScene, this.eva);
@@ -95,12 +108,15 @@ export class CombatantUi {
         this.disposables.add(worldInteraction);
         const planningMode = new PlanningMode(this.player, this.messageList, this.sound, this.strings, this.worldScene, unitSelection, worldInteraction.unitSelectionHandler, this.renderer, worldInteraction.targetLines, this.game.rules.general.maxWaypointPathLength);
         this.planningMode = planningMode;
+        this.orderQueue = new OrderQueue(this.game.rules.general.maxWaypointPathLength);
         this.disposables.add(planningMode, () => this.specialMode?.dispose());
         placementMode.init();
         this.initKeyboardCommands(worldInteraction);
         this.initGameEventListeners();
         this.initGameMenuListeners();
         this.initUnitRoster(worldInteraction);
+        this.fightWatch.init();
+        this.disposables.add(this.fightWatch);
         this.initHudEventListeners(hud, sellMode, repairMode, beaconMode, worldInteraction);
         this.lastSelectionHash = unitSelection.getHash();
         worldInteraction.unitSelectionHandler.onUserSelectionChange.subscribe((event: any) => {
@@ -113,20 +129,26 @@ export class CombatantUi {
                 }
             }
             this.lastSelectionHash = unitSelection.getHash();
-            this.pushAction(ActionType.SelectUnits, (action: any) => {
-                action.unitIds = unitSelection.getSelectedUnits().map((unit: any) => unit.id);
-            });
+            this.pushSelection(unitSelection.getSelectedUnits());
         });
         worldInteraction.unitSelectionHandler.onUserSelectionUpdate.subscribe((event: any) => this.soundHandler.handleSelectionChangeEvent(event));
-        worldInteraction.defaultActionHandler.onOrder.subscribe(({ orderType, terminal, feedbackType, feedbackUnit, target }: any) => {
+        worldInteraction.defaultActionHandler.onOrder.subscribe(({ orderType, terminal, feedbackType, feedbackUnit, target, isQueued }: any) => {
+            if (orderType === OrderType.AttackMove) {
+                controlLessons.learn(Lesson.AttackMove);
+            }
             if (planningMode.isActive()) {
                 planningMode.pushOrder(orderType, target, terminal);
+            }
+            else if (isQueued) {
+                this.pushOrderAfterOthers(orderType, target, feedbackType, feedbackUnit);
             }
             else {
                 this.pushOrder(orderType, target, feedbackType, feedbackUnit);
             }
         });
-        this.disposables.add(() => this.hudDisposables.dispose());
+        const packUpGuard = new PackUpGuard(this.game, this.player, worldInteraction.unitSelectionHandler, () => this.messageList.addUiFeedbackMessage(this.strings.get('TS:YardPacksUp')));
+        packUpGuard.init();
+        this.disposables.add(packUpGuard, () => this.hudDisposables.dispose());
     }
     handleHudChange(hud: any): void {
         if (this.worldInteraction && this.sellMode && this.repairMode && this.beaconMode) {
@@ -210,8 +232,25 @@ export class CombatantUi {
         this.unitRoster = unitRoster;
         unitRoster.init();
         this.disposables.add(unitRoster);
+        this.initIdleMiners(unitRoster, worldInteraction);
         const camera = new RosterCamera(this.worldScene, this.game.map, (point) => worldInteraction.isCovered(point));
         this.rosterClicks = new RosterClicks(worldInteraction.unitSelectionHandler, camera);
+    }
+    private initIdleMiners(unitRoster: UnitRoster, worldInteraction: any): void {
+        const idleMiners = new IdleMiners(this.game, unitRoster), panning = new MapPanningHelper(this.game.map);
+        const update = (now: number) => idleMiners.update(now);
+        this.renderer.onFrame.subscribe(update);
+        this.disposables.add(() => this.renderer.onFrame.unsubscribe(update), idleMiners);
+        worldInteraction.registerKeyCommand(KeyCommandType.NextIdleMiner, () => {
+            const { unitSelectionHandler } = worldInteraction, miner = idleMiners.getNext(unitSelectionHandler.getSelectedUnits()[0]);
+            if (!miner) {
+                this.handleInvalidCommand(this.strings.get('TS:NoIdleMiner'));
+                return;
+            }
+            unitSelectionHandler.selectSingleUnit(miner);
+            this.worldScene.cameraPan.setPan(panning.computeCameraPanFromWorld(miner.position.worldPosition));
+            controlLessons.learn(Lesson.IdleMiner);
+        });
     }
     private initHudEventListeners(hud: any, sellMode: SellMode, repairMode: RepairMode, beaconMode: BeaconMode, worldInteraction: any): void {
         this.hudDisposables.dispose();
@@ -251,10 +290,11 @@ export class CombatantUi {
         const unitSelectionHandler = worldInteraction.unitSelectionHandler;
         const onCommandBarButtonClick = (buttonType: CommandBarButtonType) => {
             switch (buttonType) {
+                case CommandBarButtonType.AttackMove:
+                    this.toggleArmedOrder(attackMoveOrder);
+                    break;
                 case CommandBarButtonType.Beacon:
-                    if (worldInteraction.getMode() !== beaconMode) {
-                        worldInteraction.setMode(beaconMode);
-                    }
+                    this.startBeacon();
                     break;
                 case CommandBarButtonType.Cheer:
                     this.pushOrder(OrderType.Cheer, undefined);
@@ -306,13 +346,49 @@ export class CombatantUi {
                     console.warn(`[CombatantUi] Unhandled command bar button ${buttonType}`);
             }
         };
+        hud.getFollowedName = () => resolveUiNameText(this.followUnitCmd?.uiName, this.strings);
+        hud.isCommandActive = (type: CommandBarButtonType) => {
+            switch (type) {
+                case CommandBarButtonType.AttackMove:
+                    return worldInteraction.getArmedOrder() === attackMoveOrder;
+                case CommandBarButtonType.Beacon:
+                    return worldInteraction.getMode() === beaconMode;
+                case CommandBarButtonType.PlanningMode:
+                    return !!this.planningMode?.isActive();
+                default:
+                    return false;
+            }
+        };
         hud.onCommandBarButtonClick.subscribe(onCommandBarButtonClick);
         this.hudDisposables.add(() => hud.onCommandBarButtonClick.unsubscribe(onCommandBarButtonClick));
         const onUnitRosterClick = (event: RosterClickEvent) => this.handleUnitRosterClick(event);
         hud.setUnitRoster(this.unitRoster, this.rosterClicks);
         hud.onUnitRosterClick.subscribe(onUnitRosterClick);
         worldInteraction.isCovered = (point: { x: number; y: number }) => hud.coversBattlefield(point);
+        this.initAlarms(hud);
         this.hudDisposables.add(() => hud.onUnitRosterClick.unsubscribe(onUnitRosterClick), () => (worldInteraction.isCovered = () => false));
+    }
+    /** Signs at the edge of the view lead to units that are attacked somewhere else. */
+    private initAlarms(hud: any): void {
+        const screen = new MapTileIntersectHelper(this.game.map, this.worldScene), panning = new MapPanningHelper(this.game.map);
+        hud.setFightWatch(this.fightWatch, (tile: any) => screen.getTileCenterScreenPoint(tile), ({ name, type, rules }: any) => ({
+            name: resolveUiNameText(rules.uiName, this.strings) ?? name,
+            cameo: this.game.art.getObject(name, type).cameo,
+        }));
+        const onAlarm = ({ victim, tile }: Fight) => {
+            // The announcer and the radar of the game already know about the base and the miners.
+            if (!victim.isBuilding() && !victim.harvesterTrait) {
+                this.sound.play(SoundKey.GenericBeep, ChannelType.Ui);
+                hud.pingRadar(RadarEventType.GenericCombat, tile);
+            }
+        };
+        const onAlarmClick = ({ tile }: Fight) => {
+            this.worldScene.cameraPan.setPan(panning.computeCameraPanFromTile(tile.rx, tile.ry));
+            this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+        };
+        hud.onAlarm.subscribe(onAlarm);
+        hud.onAlarmClick.subscribe(onAlarmClick);
+        this.hudDisposables.add(() => hud.onAlarm.unsubscribe(onAlarm), () => hud.onAlarmClick.unsubscribe(onAlarmClick));
     }
     private handleUnitRosterClick({ kind, isAdding }: RosterClickEvent): void {
         if (!this.worldInteraction?.isEnabled()) {
@@ -420,12 +496,43 @@ export class CombatantUi {
             this.activateSpecialMode(event.target.rules);
         }
     }
-    private pushOrder(orderType: OrderType, target: any, feedbackType: OrderFeedbackType = OrderFeedbackType.None, feedbackUnit: any = undefined): void {
+    /** An order with Shift. Units without anything to do begin at once, like buildings, for which there is no other way. */
+    private pushOrderAfterOthers(orderType: OrderType, target: any, feedbackType: OrderFeedbackType, feedbackUnit: any): void {
+        const units = this.game.getUnitSelection().getSelectedUnits().filter((unit: any) => unit.isUnit()), now = performance.now();
+        const refusal = this.orderQueue.getRefusal(units, now);
+        if (refusal) {
+            this.handleInvalidCommand(this.strings.get(refusal, this.game.rules.general.maxWaypointPathLength));
+        }
+        else if (!this.orderQueue.isRepeated(units, orderType, target, now)) {
+            const hasToWait = this.orderQueue.add(units, orderType, target, now);
+            this.pushOrder(orderType, target, feedbackType, feedbackUnit, hasToWait);
+            if (hasToWait) {
+                controlLessons.learn(Lesson.Queue);
+            }
+        }
+    }
+    /** @param hasToWait Whether the units first do what they have been told before */
+    private pushOrder(orderType: OrderType, target: any, feedbackType: OrderFeedbackType = OrderFeedbackType.None, feedbackUnit: any = undefined, hasToWait = false): void {
         const unitSelection = this.game.getUnitSelection();
         const selectionHash = unitSelection.getHash();
         const selectedUnits = unitSelection.getSelectedUnits();
+        const answer = (): void => {
+            if (hasToWait) {
+                this.sound.play(SoundKey.AddPlanningModeCommandSound, ChannelType.Ui);
+            }
+            else {
+                this.soundHandler.handleOrderPushed(feedbackUnit || selectedUnits[0], orderType, feedbackType);
+            }
+        };
+        if (selectedUnits.length > ORDER_UNIT_LIMIT) {
+            this.pushOrderInParts(orderType, target, selectedUnits, hasToWait);
+            this.lastSelectionHash = selectionHash;
+            answer();
+            return;
+        }
         const lastAction = this.actionQueue.getLast() as any;
-        if (lastAction &&
+        if (!hasToWait &&
+            lastAction &&
             lastAction instanceof OrderUnitsAction &&
             lastAction.orderType === orderType &&
             !lastAction.queue &&
@@ -437,35 +544,42 @@ export class CombatantUi {
         }
         if (selectionHash !== this.lastSelectionHash) {
             this.lastSelectionHash = selectionHash;
-            this.pushAction(ActionType.SelectUnits, (action: any) => {
-                action.unitIds = selectedUnits.map((unit: any) => unit.id);
-            });
+            this.pushSelection(selectedUnits);
         }
+        this.pushOrderAction(orderType, target, hasToWait);
+        answer();
+    }
+    private pushOrderAction(orderType: OrderType, target: any, hasToWait: boolean): void {
         this.pushAction(ActionType.OrderUnits, (action: any) => {
             action.orderType = orderType;
             action.target = target;
+            action.queue = hasToWait;
         });
-        this.soundHandler.handleOrderPushed(feedbackUnit || selectedUnits[0], orderType, feedbackType);
+    }
+    /** The match takes no more units at once, the others would stay where they are. */
+    private pushOrderInParts(orderType: OrderType, target: any, units: any[], hasToWait: boolean): void {
+        for (let i = 0; i < units.length; i += ORDER_UNIT_LIMIT) {
+            this.pushSelection(units.slice(i, i + ORDER_UNIT_LIMIT));
+            this.pushOrderAction(orderType, target, hasToWait);
+        }
+        this.pushSelection(units);
+    }
+    private pushSelection(units: any[]): void {
+        this.pushAction(ActionType.SelectUnits, (action: any) => {
+            action.unitIds = units.map((unit) => unit.id);
+        });
     }
     private queueOrders(paths: any[]): void {
         if (!paths.length) {
             return;
         }
         for (const path of paths) {
-            this.pushAction(ActionType.SelectUnits, (action: any) => {
-                action.unitIds = [...path.units].map((unit: any) => unit.id);
-            });
+            this.pushSelection([...path.units]);
             for (const waypoint of path.waypoints) {
-                this.pushAction(ActionType.OrderUnits, (action: any) => {
-                    action.orderType = waypoint.orderType;
-                    action.target = waypoint.target;
-                    action.queue = true;
-                });
+                this.pushOrderAction(waypoint.orderType, waypoint.target, true);
             }
         }
-        this.pushAction(ActionType.SelectUnits, (action: any) => {
-            action.unitIds = this.worldInteraction.unitSelectionHandler.getSelectedUnits().map((unit: any) => unit.id);
-        });
+        this.pushSelection(this.worldInteraction.unitSelectionHandler.getSelectedUnits());
     }
     private pushAction(actionType: ActionType, configure?: (action: any) => void): void {
         const action = this.actionFactory.create(actionType);
@@ -494,7 +608,7 @@ export class CombatantUi {
         selectByTypeCmd.init();
         this.disposables.add(selectByTypeCmd);
         worldInteraction
-            .registerKeyCommand(KeyCommandType.Options, () => this.gameMenu.open())
+            .registerKeyCommand(KeyCommandType.Options, () => worldInteraction.cancelAim() || this.gameMenu.open())
             .registerKeyCommand(KeyCommandType.Scoreboard, () => this.gameMenu.openDiplo())
             .registerKeyCommand(KeyCommandType.ToggleControlHints, () => controlLessons.toggle())
             .registerKeyCommand(KeyCommandType.DeployObject, () => this.handleDeploy())
@@ -587,8 +701,12 @@ export class CombatantUi {
         worldInteraction.registerKeyCommand(KeyCommandType.ToggleRepair, () => {
             worldInteraction.setMode(this.sidebarModel.repairMode ? undefined : this.repairMode);
         });
-        const lastRadarEventCmd = new LastRadarEventCmd(this.player, mapPanningHelper, this.worldScene.cameraPan);
-        worldInteraction.registerKeyCommand(KeyCommandType.CenterOnRadarEvent, lastRadarEventCmd);
+        const lastRadarEventCmd = new LastRadarEventCmd(this.player, this.fightWatch, mapPanningHelper, this.worldScene.cameraPan);
+        worldInteraction.registerKeyCommand(KeyCommandType.CenterOnRadarEvent, () => {
+            if (lastRadarEventCmd.execute()) {
+                controlLessons.learn(Lesson.LastEvent);
+            }
+        });
         this.disposables.add(this.game.events.subscribe((event: any) => lastRadarEventCmd.handleGameEvent(event)));
         const syncCheatCommands = () => {
             if (this.runtimeVars.cheatsEnabled.value) {
@@ -611,15 +729,19 @@ export class CombatantUi {
         worldInteraction.registerKeyCommand(KeyCommandType.ToggleFps, () => {
             this.runtimeVars.perfTelemetry.value = !this.runtimeVars.perfTelemetry.value;
         });
+        worldInteraction.registerKeyCommand(KeyCommandType.ForceMove, () => this.armOrder(forceMoveOrder));
+        // The key that attacks in all other games of this kind belongs to alliances here, which only mean something with a unit of another player.
         worldInteraction.registerKeyCommand(KeyCommandType.ToggleAlliance, () => {
+            const targetPlayer = unitSelectionHandler.getSelectedUnits()[0]?.owner;
+            if (!targetPlayer || targetPlayer === this.player) {
+                this.armOrder(attackMoveOrder);
+                return;
+            }
             const settings = this.game.rules.mpDialogSettings;
             if (!settings.alliesAllowed || !settings.allyChangeAllowed) {
                 return;
             }
-            const targetPlayer = unitSelectionHandler.getSelectedUnits()[0]?.owner;
-            if (targetPlayer &&
-                targetPlayer !== this.player &&
-                this.game.alliances.canRequestAlliance(targetPlayer)) {
+            if (this.game.alliances.canRequestAlliance(targetPlayer)) {
                 this.pushAction(ActionType.ToggleAlliance, (action: any) => {
                     action.toPlayer = targetPlayer;
                     action.toggle = !this.game.alliances.areAllied(this.player, targetPlayer);
@@ -704,19 +826,33 @@ export class CombatantUi {
         ].forEach((commandType, index) => {
             worldInteraction.registerKeyCommand(commandType, () => this.tauntHandler?.sendTaunt(index + 1));
         });
-        worldInteraction.registerKeyCommand(KeyCommandType.PlaceBeacon, () => {
-            if (worldInteraction.getMode() !== this.beaconMode) {
-                worldInteraction.setMode(this.beaconMode);
-            }
-        });
+        worldInteraction.registerKeyCommand(KeyCommandType.PlaceBeacon, () => this.startBeacon());
         const centerViewCmd = new CenterViewCmd(unitSelectionHandler, mapPanningHelper, this.worldScene.cameraPan);
         worldInteraction.registerKeyCommand(KeyCommandType.CenterView, centerViewCmd);
-        const followUnitCmd = new FollowUnitCmd(unitSelectionHandler, this.renderableManager, worldInteraction, mapPanningHelper, this.worldScene.cameraPan, this.worldScene);
+        const followUnitCmd = this.followUnitCmd = new FollowUnitCmd(unitSelectionHandler, this.renderableManager, mapPanningHelper, this.worldScene);
         followUnitCmd.init();
         this.disposables.add(followUnitCmd);
-        worldInteraction.registerKeyCommand(KeyCommandType.Follow, followUnitCmd);
+        worldInteraction.registerKeyCommand(KeyCommandType.Follow, () => {
+            if (!followUnitCmd.execute()) {
+                this.sound.play(SoundKey.ScoldSound, ChannelType.Ui);
+            }
+        });
         const playErrorSound = () => this.sound.play(SoundKey.SystemError, ChannelType.Ui);
         [KeyCommandType.PageUser, KeyCommandType.ScreenCapture].forEach((commandType) => worldInteraction.registerKeyCommand(commandType, playErrorSound));
+    }
+    private armOrder(order: ArmedOrder): void {
+        if (!this.worldInteraction.armOrder(order)) {
+            this.sound.play(SoundKey.ScoldSound, ChannelType.Ui);
+        }
+    }
+    /** A second click on the button takes the order back. */
+    private toggleArmedOrder(order: ArmedOrder): void {
+        if (this.worldInteraction.getArmedOrder() === order) {
+            this.worldInteraction.armOrder(undefined);
+        }
+        else if (this.worldInteraction.isEnabled()) {
+            this.armOrder(order);
+        }
     }
     private handleDeploy(): void {
         if (this.planningMode?.isActive()) {
@@ -742,10 +878,16 @@ export class CombatantUi {
             this.pushOrder(OrderType.Guard, undefined);
         }
     }
-    private handleBeacon(tile: any): void {
+    private startBeacon(): void {
         if (this.isSinglePlayer) {
-            return;
+            // Nobody is there who could see it.
+            this.handleInvalidCommand(this.strings.get('TS:BeaconTogether'));
         }
+        else if (this.worldInteraction.isEnabled()) {
+            this.worldInteraction.setMode(this.beaconMode);
+        }
+    }
+    private handleBeacon(tile: any): void {
         if (this.beaconFxHandler.canPingLocation(this.player, tile)) {
             this.pushAction(ActionType.PingLocation, (action: any) => {
                 action.tile = { x: tile.rx, y: tile.ry };

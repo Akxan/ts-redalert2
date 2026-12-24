@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { UiObject } from "@/gui/UiObject";
 import type { UiComponentProps } from "@/gui/jsx/UiComponent";
+import type { Rect } from "@/gui/screen/game/alarm/alarmPlaces";
 import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { GameSpeed } from "@/game/GameSpeed";
@@ -103,6 +104,12 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
             this.rows[i].object.setVisible(false);
             this.rows[i].shownAt = undefined;
         }
+    }
+    /** On the screen. */
+    getBounds(): Rect | undefined {
+        const { x, y } = this.getUiObject().getPosition(), { width, height } = this.props;
+        const used = BOTTOM_MARGIN + this.shownRows * (TIMER_HEIGHT + ROW_SPACING);
+        return this.shownRows ? { x: x + width - TIMER_WIDTH, y: y + height - used, width: TIMER_WIDTH, height: used } : undefined;
     }
     private showPlayer(player: Player): void {
         const { localPlayer, strings } = this.props;

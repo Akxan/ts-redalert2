@@ -3,6 +3,7 @@ import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { HarvesterStatus } from '@/game/gameobject/trait/HarvesterTrait';
 import { LocomotorType } from '@/game/type/LocomotorType';
 import { SpeedType } from '@/game/type/SpeedType';
+import type { VfxWorld } from '@/engine/vfx/core/VfxContext';
 import { MatchUnit, Work } from '@/engine/vfx/traffic/TrafficUnit';
 import { Drive, UnitProfiles, createProfile, type UnitType } from '@/engine/vfx/traffic/UnitProfile';
 
@@ -82,7 +83,7 @@ describe('UnitProfile', () => {
 });
 
 describe('MatchUnit', () => {
-    const look = (parts: object) => new MatchUnit({ id: 1, isSpawned: true, position: {}, ...parts }, createProfile(createType({})));
+    const look = (parts: object) => new MatchUnit({ id: 1, isSpawned: true, position: {}, ...parts }, createProfile(createType({})), {} as VfxWorld);
 
     test('sees what a unit does', () => {
         expect(look({ stance: StanceType.Paradrop }).parachuting).toBe(true);
@@ -96,7 +97,7 @@ describe('MatchUnit', () => {
     test('is silent when the player must not notice it', () => {
         expect(look({}).silent).toBe(false);
         const hidden = [
-            { isSpawned: false }, { isDestroyed: true }, { cloakableTrait: { isCloaked: () => true } },
+            { isSpawned: false }, { isDestroyed: true }, { isCrashing: true }, { cloakableTrait: { isCloaked: () => true } },
             { submergibleTrait: { isSubmerged: () => true } }, { warpedOutTrait: { isActive: () => true } },
         ];
         hidden.forEach((parts) => expect(look(parts).silent).toBe(true));

@@ -1,9 +1,24 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><meta charset="utf-8"><title>试玩</title>
-<body style="background:#0b0e14;color:#cfd8e3;font:16px sans-serif;display:grid;place-items:center;height:100vh;margin:0">
-<p>正在进入试玩版…</p>
+<html lang="en-US"><meta charset="utf-8"><title data-zh="试玩" data-en="Trial" data-es="Prueba">ts-redalert2</title>
+<style>
+html { background: #050a18; }
+body { margin: 0; height: 100vh; display: flex; align-items: flex-end; box-sizing: border-box; padding: 0 clamp(1.75rem, 3.6vw, 3.4rem) 5.5rem; border: 0; background: radial-gradient(120% 90% at 70% 30%, #0d1f3d, #050a18 70%); color: #fff; font: 600 clamp(20px, 2.8vh, 60px)/1.4 "Fira Sans Condensed", "PingFang SC", "Microsoft YaHei", sans-serif; }
+p { margin: 0; padding-left: .8rem; box-shadow: inset 4px 0 #f5b548; }
+</style>
+<body>
+<p lang="zh-CN">正在进入试玩版……</p>
+<p lang="en-US">Opening the trial version...</p>
+<p lang="es-ES">Abriendo la versión de prueba…</p>
+<script src="/language.js"></script>
 <script>
 // Uses the self-made artwork instead of the player's own game files.
-localStorage.setItem('_r_gameRes', '1');
-location.replace('/');
+var game = '/' + location.search;
+try {
+    localStorage.setItem('_r_gameRes', '1');
+}
+catch (error) {
+    // The browser keeps nothing for this page, so the address has to say it.
+    game += (location.search ? '&' : '?') + 'play';
+}
+location.replace(game);
 </script></body></html>

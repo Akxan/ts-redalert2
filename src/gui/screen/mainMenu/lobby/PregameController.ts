@@ -17,6 +17,7 @@ import {
     aiUiNames,
 } from '@/game/gameopts/constants';
 import { LobbyType, SlotOccupation, PlayerStatus, SlotType as UiSlotType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
+import type { LobbyFormModel } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobbyForm';
 import { SlotType as NetSlotType, SlotInfo } from '@/network/gameopt/SlotInfo';
 import { MapDigest } from '@/engine/MapDigest';
 import { findIndexReverse } from '@/util/array';
@@ -24,6 +25,7 @@ import { PreferredHostOpts } from '@/gui/screen/mainMenu/lobby/PreferredHostOpts
 import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
+import type { WeatherMode } from '@/game/weather/WeatherMode';
 
 interface Rules {
     getMultiplayerCountries(): any[];
@@ -58,6 +60,9 @@ interface MapList {
 interface MapFileLoader {
     load(mapName: string): Promise<any>;
 }
+
+/** More would keep somebody without a network waiting for nothing. */
+const MAX_FIRST_MAPS = 3;
 
 interface LocalPrefs {
     getItem(key: string): string | undefined;
@@ -129,6 +134,9 @@ function cloneGameOpts(gameOpts: GameOpts): GameOpts {
         multiEngineer: gameOpts.multiEngineer,
         noDogEngiKills: gameOpts.noDogEngiKills,
         burningTrees: gameOpts.burningTrees,
+        breakableTerrain: gameOpts.breakableTerrain,
+        conduction: gameOpts.conduction,
+        weather: gameOpts.weather,
         instantCapture: gameOpts.instantCapture,
         delayedOils: gameOpts.delayedOils,
         balanceChanges: gameOpts.balanceChanges,
@@ -311,9 +319,8 @@ export class PregameController {
         return names;
     }
 
-    createLobbyFormProps(options: PregameLobbyFormOptions): any {
+    createLobbyFormProps(options: PregameLobbyFormOptions): LobbyFormModel & Pick<PregameLobbyFormOptions, 'selectedGameServer' | 'messages' | 'localUsername' | 'channels' | 'chatHistory' | 'onSendMessage'> {
         const gameOpts = this.requireGameOpts();
-        const slotsInfo = this.requireSlotsInfo();
         const mpDialogSettings = this.getEffectiveMpDialogSettings(gameOpts.gameMode);
         const onStateChange = () => options.onStateChange?.();
         const playerSlots = this.buildPlayerSlots(options.decoratePlayerSlot);
@@ -334,9 +341,12 @@ export class PregameController {
             ]),
             availablePlayerCountries: [RANDOM_COUNTRY_NAME, OBS_COUNTRY_NAME].concat(this.getAvailablePlayerCountries()),
             availablePlayerColors: this.getSelectablePlayerColors(playerSlots),
+            playerColors: [...this.rules.getMultiplayerColors()].map(([name, color]) => ({ name, code: color.asHexString() })),
             availableAiNames: this.buildAvailableAiNames(),
             availableStartPositions: this.getSelectableStartPositions(playerSlots, gameOpts.maxSlots),
             maxTeams: 4,
+            mapTitle: gameOpts.mapTitle,
+            maxSlots: gameOpts.maxSlots,
             lobbyType: options.lobbyType,
             mpDialogSettings,
             selectedGameServer: options.selectedGameServer,
@@ -356,6 +366,9 @@ export class PregameController {
                 ((this.rules as any).general?.engineerDamage || 0.25)) + 1,
             noDogEngiKills: gameOpts.noDogEngiKills,
             burningTrees: gameOpts.burningTrees ?? false,
+            breakableTerrain: gameOpts.breakableTerrain ?? false,
+            conduction: gameOpts.conduction ?? false,
+            weather: gameOpts.weather,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
             unitCount: gameOpts.unitCount,
@@ -422,6 +435,18 @@ export class PregameController {
             },
             onToggleBurningTrees: (value: boolean) => {
                 this.applyGameOption((opts) => (opts.burningTrees = value));
+                onStateChange();
+            },
+            onToggleBreakableTerrain: (value: boolean) => {
+                this.applyGameOption((opts) => (opts.breakableTerrain = value));
+                onStateChange();
+            },
+            onToggleConduction: (value: boolean) => {
+                this.applyGameOption((opts) => (opts.conduction = value));
+                onStateChange();
+            },
+            onSelectWeather: (value: WeatherMode) => {
+                this.applyGameOption((opts) => (opts.weather = value));
                 onStateChange();
             },
             onChangeGameSpeed: (value: number) => {
@@ -497,25 +522,8 @@ export class PregameController {
         const savedMode = this.localPrefs.getItem(StorageKey.LastMode);
         const savedBots = this.localPrefs.getItem(StorageKey.LastBots);
 
-        let selectedMap = savedMap ? this.mapList.getByName(savedMap) : undefined;
-        let selectedModeId = selectedMap && savedMode && this.gameModes.getAll().find((mode) => mode.id === Number(savedMode))
-            ? Number(savedMode)
-            : 1;
-        let selectedMode = this.gameModes.getById(selectedModeId);
-
-        if (!selectedMap || !(selectedMap as any)?.gameModes?.find((mode: any) => mode.mapFilter === (selectedMode as any).mapFilter)) {
-            selectedModeId = 1;
-            selectedMode = this.gameModes.getById(selectedModeId);
-            selectedMap = this.mapList
-                .getAll()
-                .find((map) => (map as any).gameModes?.find((mode: any) => (selectedMode as any).mapFilter === mode.mapFilter));
-        }
-
-        if (!selectedMap) {
-            throw new Error('Unable to resolve an initial map for pregame setup');
-        }
-
-        this.currentMapFile = await this.mapFileLoader.load(selectedMap.fileName);
+        const selectedModeId = [Number(savedMode), 1].find((id) => this.listFirstMaps(id, savedMap).length) ?? 1;
+        const selectedMap = await this.loadFirstMap(this.listFirstMaps(selectedModeId, savedMap));
         const preferredOpts = (this.preferredHostOpts = new PreferredHostOpts());
         const mpDialogSettings = this.getEffectiveMpDialogSettings(selectedModeId);
         if (savedOpts) {
@@ -557,6 +565,9 @@ export class PregameController {
             multiEngineer: preferredOpts.multiEngineer,
             noDogEngiKills: preferredOpts.noDogEngiKills,
             burningTrees: preferredOpts.burningTrees,
+            breakableTerrain: preferredOpts.breakableTerrain,
+            conduction: preferredOpts.conduction,
+            weather: preferredOpts.weather,
             humanPlayers: [
                 {
                     name: this.playerName,
@@ -609,6 +620,28 @@ export class PregameController {
         }
     }
 
+    /** Maps of a mode, that of the last time in front. */
+    private listFirstMaps(modeId: number, savedMap: string | undefined): MapListEntry[] {
+        const maps = this.mapList.getAll().filter((map) => (map as any).gameModes?.some((mode: any) => mode.id === modeId));
+        const last = savedMap ? this.mapList.getByName(savedMap) : undefined;
+        return last && maps.includes(last) ? [last, ...maps.filter((map) => map !== last)] : maps;
+    }
+
+    /** The map of the last time may be gone from the server: another one is better than no lobby at all. */
+    private async loadFirstMap(maps: MapListEntry[]): Promise<MapListEntry> {
+        let failure: unknown = new Error('Unable to resolve an initial map for pregame setup');
+        for (const map of maps.slice(0, MAX_FIRST_MAPS)) {
+            try {
+                this.currentMapFile = await this.mapFileLoader.load(map.fileName);
+                return map;
+            }
+            catch (error) {
+                failure = error;
+            }
+        }
+        throw failure;
+    }
+
     private sanitizeLastBotSettings(aiPlayers: (any | undefined)[], savedColor: string | undefined, savedStartPos: string | undefined, maxSlots: number, mpDialogSettings: any, humanIsObserver: boolean = false): void {
         const maxAi = humanIsObserver ? maxSlots : maxSlots - 1;
         let aiCount = 0;
@@ -631,7 +664,8 @@ export class PregameController {
             if (ai.difficulty !== AiDifficulty.Easy && ai.difficulty !== AiDifficulty.Normal && ai.difficulty !== AiDifficulty.Custom) {
                 ai.difficulty = AiDifficulty.Easy;
             }
-            if (ai.countryId !== undefined && ai.countryId >= this.getAvailablePlayerCountries().length) {
+            // A computer player that only watches is no opponent, the match would be over at once.
+            if (ai.countryId === OBS_COUNTRY_ID || ai.countryId >= this.getAvailablePlayerCountries().length) {
                 ai.countryId = RANDOM_COUNTRY_ID;
             }
             if (ai.colorId !== undefined && ai.colorId !== RANDOM_COLOR_ID) {

@@ -1,20 +1,24 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import type * as THREE from 'three';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { TheaterType } from '@/engine/TheaterType';
 import { createBattlefieldVfx } from '@/engine/vfx/createBattlefieldVfx';
 import type { VfxWorld } from '@/engine/vfx/core/VfxContext';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
+import type { WeatherStage } from '@/engine/vfx/weather/WeatherStage';
 import { DustDevils } from '@/engine/vfx/weather/DustDevils';
 import { BoltLayer } from '@/engine/vfx/weather/layers/BoltLayer';
 import { Lightning } from '@/engine/vfx/weather/Lightning';
+import type { MatchWeather } from '@/engine/vfx/weather/WeatherDirector';
 import { WeatherModule } from '@/engine/vfx/weather/WeatherModule';
 import { currentWeather, WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { GameEventBus } from '@/game/GameEventBus';
+import { WeatherPlan } from '@/game/weather/WeatherPlan';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality, PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
-import { createBuilding, createLighting, createMap, createScene } from './fixture';
+import { createBuilding, createLighting, createMap, createScene, createSurface, createWeather } from './fixture';
 
 const SIZE = 64;
 const TILE = 256;
@@ -29,14 +33,14 @@ afterEach(() => {
 function createUnit(rx: number, ry: number, isSpawned = true) {
     return { isSpawned, position: { worldPosition: { x: rx * TILE, y: 0, z: ry * TILE } } };
 }
-function setUp({ mode = WeatherMode.Random, theater = TheaterType.Temperate } = {}) {
+function setUp({ mode = WeatherMode.Random, theater = TheaterType.Temperate, weather = undefined as MatchWeather | undefined } = {}) {
     const world = createMap(SIZE, (rx, ry) => ({ terrainType: rx < 10 ? TerrainType.Water : TerrainType.Clear, z: ry < 8 ? 3 : 0 }));
     const lighting = createLighting();
     const speed = { value: 2 };
     const settings = { weather: new BoxedVar(mode), gore: new BoxedVar(true), screenShake: new BoxedVar(true), pixelFilter: new BoxedVar(PixelFilter.Off) };
     const scene = createScene();
     scene.camera.position.set((SIZE / 2) * TILE, 0, (SIZE / 2) * TILE);
-    const system = new VfxSystem({ map: world.map, theater, lighting: lighting.source, scene, speed, settings });
+    const system = new VfxSystem({ map: world.map, theater, lighting: lighting.source, scene, speed, settings, weather });
     system.ctx.view.update();
     let now = 1000;
     const run = (seconds: number, fps = 30) => {
@@ -120,6 +124,40 @@ describe('WeatherModule', () => {
         place.system.dispose();
     });
 
+    test('in the weather of a match the setting only takes away what falls', () => {
+        const plan = new WeatherPlan(5, TheaterType.Temperate, WeatherMode.Storm);
+        const match = { plan, tick: 0 };
+        const place = setUp({ weather: match });
+        const { ctx, settings, run } = place;
+        const module = addWeather(place) as any;
+        const pass = (seconds: number) => {
+            for (let i = 0; i < seconds * 30; i++) {
+                plan.advance(++match.tick);
+                run(1 / 30);
+            }
+        };
+        const countDrops = () => module.view.rain.count;
+        pass(60);
+        expect(countDrops()).toBeGreaterThan(0);
+        settings.weather.value = WeatherMode.Off;
+        pass(1);
+        expect(ctx.weather.falling).toBeCloseTo(0.5, 1);
+        pass(1.5);
+        expect(ctx.weather.falling).toBe(0);
+        expect(countDrops()).toBe(0);
+        expect(ctx.weather.kind).toBe(WeatherKind.Storm);
+        expect(currentWeather.value?.kind).toBe(WeatherKind.Storm);
+        expect(ctx.weather.rain).toBeGreaterThan(0.7);
+        expect(ctx.weather.wetness).toBeCloseTo(plan.ground.wetness, 2);
+        expect(ctx.weather.soil!.mud).toBeCloseTo(plan.soil.mud, 2);
+        expect(plan.wetness).toBeGreaterThan(80);
+        settings.weather.value = WeatherMode.Rain;
+        pass(3);
+        expect(countDrops()).toBeGreaterThan(0);
+        expect(ctx.weather.kind).toBe(WeatherKind.Storm);
+        place.system.dispose();
+    });
+
     test('leaves nothing behind', () => {
         const place = setUp({ mode: WeatherMode.Storm });
         const { ctx, run, settings, system } = place;
@@ -128,7 +166,8 @@ describe('WeatherModule', () => {
         system.dispose();
         expect(currentWeather.value).toBeUndefined();
         expect(ctx.wind).toEqual({ x: 0, z: 0 });
-        expect(ctx.weather).toEqual({ kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0 });
+        expect(ctx.weather).toMatchObject({ kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0 });
+        expect(Object.values(ctx.weather).filter((value) => value)).toEqual([]);
         settings.weather.value = WeatherMode.Snow;
         expect(currentWeather.value).toBeUndefined();
     });
@@ -143,7 +182,7 @@ describe('WeatherModule', () => {
             place.scan.aircraft.push(createUnit(34, 32));
             for (const tier of [EffectsQuality.Minimal, EffectsQuality.Low, EffectsQuality.Medium, EffectsQuality.High] as const) {
                 getVisualQuality().setDeviceTier(tier);
-                for (let kind = WeatherKind.Clear; kind <= WeatherKind.Sand; kind++) {
+                for (let kind = WeatherKind.Clear; kind <= WeatherKind.Aurora; kind++) {
                     module.set(kind, 1);
                     module.blow({ x: 32 * TILE, z: 32 * TILE, power: 12 });
                     module.strike(32 * TILE, 32 * TILE);
@@ -152,9 +191,40 @@ describe('WeatherModule', () => {
                     expect(place.ctx.weather.kind).toBe(kind);
                 }
             }
-            expect(Object.values(place.ctx.weather).every(Number.isFinite)).toBe(true);
+            const { weather } = place.ctx;
+            expect(Object.values(weather).filter((value) => typeof value === 'number' && !Number.isFinite(value))).toEqual([]);
+            expect(weather.gustAt!(32 * TILE, 32 * TILE)).toBeWithin(0, 1.001);
             place.system.dispose();
         }
+    });
+
+    test('stays within the limits of the device, whatever the sky does', () => {
+        const place = setUp();
+        const module = addWeather(place);
+        const { Minimal, Low, High, Ultra } = EffectsQuality;
+        for (const [tier, maxQuads, maxLayers] of [[Minimal, 3800, 9], [Low, 10500, 15], [High, 33000, 17], [Ultra, 44000, 18]] as const) {
+            getVisualQuality().setDeviceTier(tier);
+            let quads = 0;
+            let layers = 0;
+            for (let kind = WeatherKind.Clear; kind <= WeatherKind.Aurora; kind++) {
+                module.set(kind, 1, 0.01);
+                for (let i = 0; i < 12; i++) {
+                    place.run(1);
+                    const counts: number[] = [];
+                    place.ctx.root.traverse((mesh) => {
+                        const count = mesh.visible ? (mesh as THREE.Mesh<THREE.InstancedBufferGeometry>).geometry?.instanceCount : 0;
+                        if (count > 0 && Number.isFinite(count)) {
+                            counts.push(count);
+                        }
+                    });
+                    quads = Math.max(quads, counts.reduce((sum, count) => sum + count, 0));
+                    layers = Math.max(layers, counts.length);
+                }
+            }
+            expect(quads).toBeWithin(1, maxQuads);
+            expect(layers).toBeWithin(1, maxLayers);
+        }
+        place.system.dispose();
     });
 
     test('nothing gives away a tank that poses as a tree', () => {
@@ -189,37 +259,70 @@ describe('WeatherModule', () => {
         place.system.dispose();
     });
 
-    test('gives way while a superweapon lights the map', () => {
+    /** A match in which something changes the light of the whole map. */
+    function setUpLight() {
         const place = setUp({ mode: WeatherMode.Storm });
-        const { ctx, run, view } = place;
         const usual = { ambient: 1, ground: 0, level: 0, red: 1, green: 1, blue: 1 };
         let now = usual;
         const listeners = new Set<() => void>();
         const cleanups: (() => void)[] = [];
-        Object.assign(view, {
+        Object.assign(place.view, {
             onDispose: (cleanup: () => void) => cleanups.push(cleanup),
             lighting: {
                 getAmbient: () => now, getBaseAmbient: () => ({ ...usual }),
                 onChange: { subscribe: (listener: () => void) => listeners.add(listener), unsubscribe: (listener: () => void) => listeners.delete(listener) },
             },
         });
-        addWeather(place);
+        const module = addWeather(place);
+        const change = (light: Partial<typeof usual>) => {
+            now = { ...usual, ...light };
+            listeners.forEach((listener) => listener());
+        };
+        return { ...place, module, change, listeners, cleanups };
+    }
+
+    test('gives way while a superweapon lights the map', () => {
+        const { ctx, run, change, listeners, cleanups, system } = setUpLight();
         let flashes = 0;
         ctx.signals.lightning.on(() => flashes++);
         run(120);
         expect(flashes).toBeGreaterThan(5);
-        now = { ...usual, ambient: 0.4 };
-        listeners.forEach((listener) => listener());
+        change({ ambient: 0.4 });
         flashes = 0;
         run(120);
         expect(flashes).toBe(0);
-        now = usual;
-        listeners.forEach((listener) => listener());
+        change({});
         run(120);
         expect(flashes).toBeGreaterThan(5);
         cleanups.forEach((cleanup) => cleanup());
         expect(listeners.size).toBe(0);
-        place.system.dispose();
+        system.dispose();
+    });
+
+    test('the storm of a weapon makes a gloomy day neither bright nor twice as dark', () => {
+        const { module, run, change, system } = setUpLight();
+        const { shade } = (module as any).view.sky;
+        // A bolt may light up the sky at any moment, the darkest one of two seconds is that of the clouds.
+        const read = () => Math.min(...Array.from({ length: 40 }, () => (run(0.05), shade.x)));
+        // Every weather begins weak.
+        run(60);
+        const alone = read();
+        expect(alone).toBeLessThan(0.75);
+        for (const ambient of [0.97, 0.9, 0.8, 0.7, 0.6, 0.5]) {
+            change({ ambient });
+            run(3);
+            const together = read() * ambient;
+            expect(together).toBeLessThan(alone * 1.15);
+            expect(together).toBeGreaterThan(Math.min(alone, ambient) * 0.9);
+        }
+        change({ ambient: 0.8, red: 0.65, green: 0.65, blue: 0.9 });
+        run(3);
+        expect(shade.x).toBe(1);
+        change({});
+        run(3);
+        // The clouds have moved on in the meantime.
+        expect(read()).toBeLessThan(0.95);
+        system.dispose();
     });
 
     test('is part of the effects of a match', () => {
@@ -248,7 +351,7 @@ describe('WeatherModule', () => {
 describe('DustDevils', () => {
     function createDevils() {
         const place = setUp({ theater: TheaterType.Desert });
-        const devils = new DustDevils(place.ctx);
+        const devils = new DustDevils(place.ctx, { shared: {} } as WeatherStage);
         devils.connect(place.view);
         const alive = () => (devils as any).devils as { x: number; z: number }[];
         const run = (seconds: number, isDry: boolean, each = () => { }) => {
@@ -385,15 +488,15 @@ describe('Lightning', () => {
     test('burns the ground it hits, but not water', () => {
         const { lightning, ctx, strikes, system } = createStorm();
         const burnt: number[] = [];
-        ctx.terrain.install({
-            dig: () => { }, spill: () => { }, press: () => { }, scorch: (x) => burnt.push(x),
-            reliefAt: () => 0, waterAt: (x) => (x > 40 * TILE ? 9 : 0), snowAt: () => 0, bloodAt: () => 0,
-        });
+        const fires: number[] = [];
+        ctx.signals.fire.on(({ x }) => fires.push(x));
+        ctx.terrain.install(createSurface({ scorch: (x) => burnt.push(x), waterAt: (x) => (x > 40 * TILE ? 9 : 0) }));
         for (const rx of [30, 5, 45]) {
             lightning.strike(rx * TILE, 32 * TILE, 1);
             lightning.update(0.016, 0.2, 0);
         }
         expect(burnt).toEqual([30 * TILE]);
+        expect(fires).toEqual([30 * TILE]);
         expect(strikes).toHaveLength(3);
         system.dispose();
     });

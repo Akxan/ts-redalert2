@@ -30,7 +30,7 @@ export function getRotation({ elements: e }: THREE.Matrix4): Float32Array {
 }
 /** A ship of the 3D view or half of it: its own model, into which explosions tear holes. */
 export class HulkSkin {
-    private readonly place = { x: 0, y: 0, z: 0, rotation: new Float32Array(9) as ArrayLike<number>, rust: 0, mud: 0, soot: 0, heat: 0, eaten: 0, hasPower: false };
+    private readonly place = { x: 0, y: 0, z: 0, rotation: new Float32Array(9) as ArrayLike<number>, rust: 0, mud: 0, soot: 0, heat: 0, eaten: 0, hasPower: false, isAfloat: true };
     constructor(private readonly skin: HullSkin, private part: Part) { }
     /** Returns what was torn off. Lengths are world units in the space of the ship. */
     tear(x: number, y: number, z: number, radius: number, random: VfxRandom): Part[] {

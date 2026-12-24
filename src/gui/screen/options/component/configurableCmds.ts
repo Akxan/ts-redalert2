@@ -16,8 +16,16 @@ export const configurableCmds = new Map<KeyCommandType, CommandConfig>([
         { label: "ts:hinttitle", desc: "ts:hintdesc" },
     ],
     [
-        KeyCommandType.ToggleAlliance,
-        { label: "txt_alliance", desc: "txt_alliance_desc" },
+        KeyCommandType.TogglePause,
+        { label: "ts:pause", desc: "ts:pausedesc" },
+    ],
+    [
+        KeyCommandType.SlowDown,
+        { label: "ts:slowdown", desc: "ts:slowdowndesc" },
+    ],
+    [
+        KeyCommandType.SpeedUp,
+        { label: "ts:speedup", desc: "ts:speedupdesc" },
     ],
     [
         KeyCommandType.PlaceBeacon,
@@ -34,6 +42,14 @@ export const configurableCmds = new Map<KeyCommandType, CommandConfig>([
     [
         KeyCommandType.Follow,
         { label: "txt_follow", desc: "txt_follow_desc" },
+    ],
+    [
+        KeyCommandType.ToggleAlliance,
+        { label: "ts:attackmoveoralliance", desc: "ts:attackmoveoralliancedesc" },
+    ],
+    [
+        KeyCommandType.ForceMove,
+        { label: "ts:forcemove", desc: "ts:forcemovedesc" },
     ],
     [
         KeyCommandType.GuardObject,
@@ -101,6 +117,10 @@ export const configurableCmds = new Map<KeyCommandType, CommandConfig>([
     [
         KeyCommandType.CenterOnRadarEvent,
         { label: "txt_radar_event", desc: "txt_radar_event_desc" },
+    ],
+    [
+        KeyCommandType.NextIdleMiner,
+        { label: "ts:idleminer", desc: "ts:idleminerdesc" },
     ],
     [
         KeyCommandType.HealthNav,

@@ -1,5 +1,6 @@
 import { fallSeconds, PACE } from "@/engine/view3d/things/proportions";
 import type { BodyType } from "../../../core/BodyPool";
+import { Ring, type GroundZero } from "../../../core/GroundZeros";
 import type { LightColor } from "../../../core/VfxKit";
 import type { BlastKind } from "../../../core/VfxSignals";
 import type { ShellArt } from "../../art/shellArt";
@@ -7,12 +8,12 @@ import type { Piece, PieceOptions } from "../../solid/Piece";
 import { directions } from "../../solid/directions";
 import { createFrame } from "../../solid/frame";
 import { createFloor, createRooms, type RoomPlane } from "../../solid/rooms";
-import { fromDirection, turnVector, yaw, type Rotation } from "../../solid/rotation";
+import { fromDirection, rotateBy, turnVector, yaw, type Rotation } from "../../solid/rotation";
 import { separate, shatterSolid } from "../../solid/carve";
 import type { Part, Place } from "../../solid/Solid";
 import { VOXEL } from "../../units";
 import type { WreckTools } from "../../WreckTools";
-import type { Blow } from "../blow";
+import { getRazing, getSinge, type Blow } from "../blow";
 import type { BuildingDeath } from "../BuildingCollapse";
 import { getDustRow, getFabricTypes, getMaterial } from "../fabric";
 import { Block, type Spot } from "./Block";
@@ -38,6 +39,13 @@ const CHUNK = 950;
 const LEAST_CHUNKS = 5;
 /** Share of the room for pieces that one building may take. */
 const MOST_CHUNKS = 0.42;
+/** The strongest explosions take many at once, so each gets this many at most, and as many more for its size. */
+const BLASTED_CHUNKS = 9;
+/** Its foundation breaks into so many slabs, which tilt by this angle in radians and go so many world units with the pressure. */
+const SLABS = 3;
+const TILT = [0.1, 0.42] as const;
+const PUSHED = [20, 170] as const;
+const SLAB_SOOT = 0.8;
 /** How often a large piece breaks again when it hits the ground. */
 const BREAKING = 0.6;
 /** Rubble grows no longer than this, in seconds. The walls still hide it then. */
@@ -97,9 +105,13 @@ export class BuildingScene {
         // The model stands exactly where the match showed it.
         const figure = end.look?.figure, { x: left, y, z: top } = figure?.isVisible ? figure.place : end;
         const foot = { x: left + end.width / 2, y, z: top + end.depth / 2 };
-        const look: Look = figure ? { rust: figure.rust, mud: figure.mud, soot: figure.soot, cover: figure } : {};
+        // What lies flat gets its soot when it is torn apart.
+        const singe = getRazing(end) ? 0 : getSinge(end);
+        const look: Look = figure ? { rust: figure.rust, mud: figure.mud, soot: Math.max(figure.soot, singe), cover: figure } : singe ? { soot: singe } : {};
         const { solids } = tools, area = shell.whole.solid.size + (shell.inside?.solid.size ?? 0);
-        const chunks = Math.max(LEAST_CHUNKS, Math.round(Math.min(area / CHUNK, solids.space * MOST_CHUNKS)));
+        const isRazed = !!getRazing(end), tiles = (end.width * end.depth) / (TILE * TILE);
+        const most = isRazed ? BLASTED_CHUNKS + tiles : Infinity;
+        const chunks = Math.max(LEAST_CHUNKS, Math.round(Math.min(area / CHUNK, solids.space * MOST_CHUNKS, most)));
         solids.makeRoom(shell.whole.solid.skin ? chunks : 0);
         const whole = raise(tools, end, foot, row, shell.whole, shell.height, look);
         if (!whole) {
@@ -125,7 +137,9 @@ export class BuildingScene {
         inside && whole.join(inside);
         spires.forEach(({ block }) => whole.join(block));
         const scene = new BuildingScene(tools, shell, row, end, whole, spires, look, inside);
-        scene.leaveYard();
+        if (!isRazed) {
+            end.load ? scene.dropYard() : scene.leaveYard();
+        }
         return scene;
     }
     /** @param collapse One of the ways in which it can come down */
@@ -292,28 +306,31 @@ export class BuildingScene {
     flash(place: Place, radius: number, color: LightColor, seconds: number, strength = 1): void {
         this.tools.ctx.kit.flash(place.x, place.y, place.z, radius, color, seconds, strength);
     }
-    /** Small pieces of what it was made of, some of them from its picture. */
-    fling(count: number, getPlace: () => Place, reach: number, rise: number): void {
+    /**
+     * Small pieces of what it was made of, some of them from its picture.
+     * @param middle They fly away from there
+     */
+    fling(count: number, getPlace: () => Place, reach: number, rise: number, middle: Pick<Place, "x" | "z"> = this.foot): void {
         const { ctx: { random, bodies, amount }, debris, art } = this.tools;
-        const { end: { look, color, fabric }, foot } = this;
-        const types = getFabricTypes(debris, fabric);
-        const own = look && art.getFragments(look);
+        const { end: { look, color, fabric } } = this, isRazed = !!getRazing(this.end), singe = getSinge(this.end);
+        const types = getFabricTypes(debris, fabric, isRazed), charred = singe ? getFabricTypes(debris, fabric, true) : types;
+        const own = look && !singe ? art.getFragments(look) : undefined;
         const row = look && art.getRow(look, color);
         const paint = art.getPaintRow(color);
         for (let n = amount(count); n > 0; n--) {
             const { x, y, z } = getPlace();
-            const flat = Math.hypot(x - foot.x, z - foot.z) || 1;
+            const flat = Math.hypot(x - middle.x, z - middle.z) || 1;
             const speed = PACE * reach * random.range(0.2, 1);
             const isOwn = own && row !== undefined && random.chance(0.45);
-            bodies.spawn(isOwn ? own : random.pick(types), x, y, z, ((x - foot.x) / flat) * speed + random.spread(PACE * reach * 0.3), PACE * rise * random.range(0.3, 1),
-                ((z - foot.z) / flat) * speed + random.spread(PACE * reach * 0.3), -1, isOwn ? row : paint);
+            bodies.spawn(isOwn ? own : random.pick(singe && random.chance(singe) ? charred : types), x, y, z, ((x - middle.x) / flat) * speed + random.spread(PACE * reach * 0.3), PACE * rise * random.range(0.3, 1),
+                ((z - middle.z) / flat) * speed + random.spread(PACE * reach * 0.3), -1, isOwn ? row : paint);
         }
     }
     /** Things from inside. */
     spillGoods(count: number, isBurning = false): void {
         const { ctx: { random, bodies, particles, amount }, goods } = this.tools;
         const { purpose } = this.end;
-        const furniture = isBurning ? goods.burningFurniture : goods.furniture;
+        const furniture = isBurning || getSinge(this.end) ? goods.burningFurniture : goods.furniture;
         const types: BodyType[] = purpose === "house" ? [goods.tile, goods.tile, furniture] : purpose === "tanks" ? [goods.drum] : purpose === "hall" ? [furniture] : [];
         for (let n = types.length ? amount(count) : 0; n > 0; n--) {
             const { x, y, z, outX, outZ } = this.pickWall(random.range(0.3, 1));
@@ -419,7 +436,7 @@ export class BuildingScene {
     }
     /** The floor inside, for whoever loses its roof. Not in the first frame, that has enough to do. A model has left its own one with its yard. */
     layFloor(): void {
-        if (this.isSkinned) {
+        if (this.isSkinned || this.end.load) {
             return;
         }
         this.after(0.1, () => {
@@ -472,17 +489,17 @@ export class BuildingScene {
      * @param fires How much burns on it, 1 = as after most ways
      */
     settle(seconds = 0.4, fires = 1): void {
-        const { random, tools: { ctx: { terrain, ground }, fires: burning, solids }, foot, tiles, row, shell, end } = this;
+        const { random, tools: { ctx: { terrain, ground, zeros }, fires: burning, solids }, foot, tiles, row, shell, end } = this;
         if (!shell.heap && !ground.isWater(foot.x, foot.z)) {
             pileUp(this.tools, end, shell.height, Math.min(seconds, PILING));
         }
-        else if (shell.heap && !end.leavesRuin && !ground.isWater(foot.x, foot.z)) {
+        else if (shell.heap && !end.leavesRuin && !end.load && !ground.isWater(foot.x, foot.z)) {
             const { solid, center } = shell.heap;
             solids.palette.share(row);
             const heap = solids.add({
                 members: [{ solid, x: 0, y: 0, z: 0 }], row, rotation: fromDirection(random.chance(0.5) ? 0 : 180), isFixed: true, floor: foot.y,
                 ...toWorld(foot, center),
-                soot: random.range(0.25, 0.5), heat: Math.min(1, fires * 0.6), keep: HEAP_SECONDS + random.range(0, 24), material: getMaterial(end.fabric),
+                soot: Math.max(getSinge(end), random.range(0.25, 0.5)), heat: Math.min(1, fires * 0.6), keep: HEAP_SECONDS + random.range(0, 24), material: getMaterial(end.fabric),
             });
             if (heap) {
                 heap.isLined = true;
@@ -495,6 +512,11 @@ export class BuildingScene {
         }
         this.after(seconds, () => {
             terrain.scorch(foot.x, foot.z, 90 + 60 * Math.sqrt(tiles), 0.6);
+            if (end.load) {
+                // All of it lies there now and goes down with the earth.
+                zeros.relieve(end.load);
+                return;
+            }
             for (let n = Math.min(4, Math.round((0.6 + tiles / 3) * fires)); n > 0; n--) {
                 const { x, z } = this.pickGround(0.7);
                 if (!ground.isWater(x, z)) {
@@ -519,6 +541,42 @@ export class BuildingScene {
                     members: [{ solid: part.solid, x: 0, y: 0, z: 0 }], row, rotation: fromDirection(0), isFixed: true, floor: foot.y, ...look,
                     ...toWorld(foot, part.center),
                     soot: Math.max(soot, 0.3), keep, material: getMaterial(end.fabric),
+                });
+            }
+        }
+    }
+    /** The same on earth that will not hold: it breaks, and its slabs lie loose. */
+    private dropYard(): void {
+        const { shell: { ground, floor }, tools: { solids }, foot, row, end, random, look: { soot = 0, ...look } } = this;
+        for (const part of [ground, floor]) {
+            for (const { solid, center: { x, y, z } } of part ? shatterSolid(part.solid, SLABS, random, 0) : []) {
+                solids.palette.share(row);
+                solids.add({
+                    members: [{ solid, x: 0, y: 0, z: 0 }], row, rotation: fromDirection(0), ...look,
+                    ...toWorld(foot, { x: part!.center.x + x, y: part!.center.y + y, z: part!.center.z + z }),
+                    soot: Math.max(soot, 0.3), keep: (KEEP_SECONDS + random.range(-6, 14)) * SKIN_KEEP, material: getMaterial(end.fabric), friction: 0.75, bounce: 0.05,
+                });
+            }
+        }
+    }
+    /** The pressure gets below the foundation: its slabs break, tilt and are pushed away from the centre. */
+    breakYard(zero: GroundZero): void {
+        const { shell: { ground, floor }, tools: { solids, ctx: { ground: land } }, foot, row, end, random, look } = this;
+        for (const part of [ground, floor]) {
+            const count = part ? Math.min(SLABS, solids.yardRoom) : 0;
+            for (const { solid, center: { x, y, z } } of count ? shatterSolid(part!.solid, count, random, 0) : []) {
+                const place = toWorld(foot, { x: part!.center.x + x, y: part!.center.y + y, z: part!.center.z + z }), way = random.range(...PUSHED);
+                const { dirX, dirZ } = zero.pushAt(place.x, place.z, 0), turn = random.range(...TILT), aside = random.spread(turn);
+                const atX = place.x + dirX * way, atZ = place.z + dirZ * way, rotation = fromDirection(0);
+                if (zero.ringAt(atX, atZ) === Ring.Core || land.isWater(atX, atZ)) {
+                    continue;
+                }
+                // The end that faces the centre is lifted, the other one digs in.
+                rotateBy(rotation, dirZ * turn + dirX * aside, random.spread(0.2), -dirX * turn + dirZ * aside);
+                solids.palette.share(row);
+                solids.add({
+                    members: [{ solid, x: 0, y: 0, z: 0 }], row, rotation, isFixed: true, ...look, x: atX, y: place.y + Math.sin(turn) * solid.radius * VOXEL * 0.2, z: atZ,
+                    soot: SLAB_SOOT, keep: YARD_SECONDS + random.spread(20), material: getMaterial(end.fabric),
                 });
             }
         }

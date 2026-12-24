@@ -21,6 +21,8 @@ export class CdnResourceLoader extends ResourceLoader {
     private cdnManifest: CdnManifest;
     private cacheDir?: RealFileSystemDir;
     private rfsForCache?: RealFileSystem;
+    /** Digests by file name, for files that change without a checksum in the manifest. */
+    private versions: Readonly<Record<string, string>> = {};
     static async clearCache(cacheDir: RealFileSystemDir): Promise<void> {
         try {
             for await (const entryName of cacheDir.getEntries()) {
@@ -44,6 +46,10 @@ export class CdnResourceLoader extends ResourceLoader {
     private getFileNameFromUrl(url: string): string {
         const pathPart = url.split("?")[0];
         return pathPart.substring(pathPart.lastIndexOf('/') + 1);
+    }
+    /** With these in the address an older file never comes out of the cache of the browser. */
+    setVersions(versions: Readonly<Record<string, string>>): void {
+        this.versions = versions;
     }
     protected async fetchResource(url: string, cancellationToken?: CancellationToken, options?: CdnFetchOptions): Promise<ArrayBuffer> {
         const fileName = this.getFileNameFromUrl(url);
@@ -74,6 +80,9 @@ export class CdnResourceLoader extends ResourceLoader {
         let urlToFetch = url;
         if (expectedChecksum !== undefined) {
             urlToFetch += (urlToFetch.includes("?") ? "&" : "?") + "h=" + expectedChecksum.toString(16);
+        }
+        else if (this.versions[fileName]) {
+            urlToFetch += (urlToFetch.includes("?") ? "&" : "?") + "v=" + this.versions[fileName];
         }
         const networkDataBuffer = await super.fetchResource(urlToFetch, cancellationToken, options);
         const networkDataUint8 = new Uint8Array(networkDataBuffer);

@@ -79,7 +79,17 @@ export class Relics {
     }
     update(dt: number): void {
         this.clock += dt;
-        const { ctx, stage, sprites } = this;
+        const { ctx, stage, sprites } = this, { ground } = ctx;
+        if (ground.motion.touched.length || ground.motion.turned.length) {
+            this.take((thing) => {
+                ground.carry(thing);
+                const isLoose = ground.breaksAt(thing.x, thing.z);
+                if (isLoose) {
+                    this.launch(thing, 0, 0, 0);
+                }
+                return isLoose;
+            });
+        }
         if (this.clock >= LOOK_SECONDS) {
             this.clock = 0;
             this.crush();

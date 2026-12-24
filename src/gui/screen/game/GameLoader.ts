@@ -28,13 +28,15 @@ import { DebugRenderable } from '@/engine/renderable/DebugRenderable';
 import { MixinRules } from '@/game/ini/MixinRules';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
 import * as GameApi from '@/game/api';
+import type { Strings } from '@/data/Strings';
+import { getMapTitle } from '@/gui/mapTitle';
 /** Milliseconds for which the match waits for the models of the 3D view. */
 const MOST_WAITING = 45000, WAITING_STEP = 50;
 export class GameLoader {
-    constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean, private prepareModels?: (game: any, onProgress: (share: number) => void) => Promise<void>) { }
+    constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean, private strings: Strings, private prepareModels?: (game: any, onProgress: (share: number) => void) => Promise<void>) { }
     async load(gameId: string, timestamp: number, gameOptions: any, mapFile: any, playerName: string, isSinglePlayer: boolean, loadingScreenApi: any, cancellationToken?: any): Promise<any> {
         const loadingPlayerInfos = this.resolveLoadingPlayerInfos(gameId, timestamp, gameOptions);
-        const started = loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
+        const started = loadingScreenApi.start(loadingPlayerInfos, getMapTitle(gameOptions, this.strings), playerName);
         this.announceLoading(loadingPlayerInfos.find((player) => player.name === playerName)?.countryId);
         try {
             this.workerHostApi?.warmUpPool?.();

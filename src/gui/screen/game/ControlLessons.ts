@@ -1,4 +1,5 @@
-/** Controls of this game that nobody would guess. */
+import { StorageKey, type LocalPrefs } from "@/LocalPrefs";
+/** Controls of this game that nobody would guess. The browser keeps the numbers of what a player knows, so they stay as they are. */
 export enum Lesson {
     /** The wheel brings the battlefield closer. */
     Zoom = 0,
@@ -7,10 +8,34 @@ export enum Lesson {
     /** A click with the middle button leads back to the usual view. */
     Reset = 2,
     /** The tiles in the corner select units, one or all of a kind. */
-    Roster = 3
+    Roster = 3,
+    /** A double click selects all units of a kind on the screen. */
+    SameKind = 4,
+    /** A key and a click: the units fight whatever they meet. */
+    AttackMove = 5,
+    /** The view goes along with the pointer on the minimap. */
+    Minimap = 6,
+    /** The match stands still, but the player can look around and give orders. */
+    Pause = 7,
+    /** Two keys make a match slower and faster. */
+    Speed = 8,
+    /** A key leads to the place where something has happened. */
+    LastEvent = 9,
+    /** A key finds the miners that do nothing. */
+    IdleMiner = 10,
+    /** With Shift an order waits until the others are done. */
+    Queue = 11,
+    /** Ctrl and a click fire at rocks and cliffs until they break. */
+    Breach = 12
+}
+/** Lessons that belong together. */
+export interface LessonPage {
+    /** Name of the text. */
+    readonly title: string;
+    readonly lessons: readonly Lesson[];
 }
 /** Which special controls the player can use in the match on the screen, and which of them they have tried. */
-class ControlLessons {
+export class ControlLessons {
     /** Changes with everything that is to be seen. */
     version = 0;
     /** Counts the matches. */
@@ -18,34 +43,45 @@ class ControlLessons {
     isOpen = false;
     /** Opened or closed by the player, who then decides alone. */
     isPinned = false;
-    private offered: readonly Lesson[] = [];
+    pages: readonly LessonPage[] = [];
+    /** Index of the page on the screen. */
+    page = 0;
     private readonly learned = new Set<Lesson>();
+    private prefs?: Pick<LocalPrefs, "getItem" | "setItem">;
     get lessons(): readonly Lesson[] {
-        return this.offered;
+        return this.pages[this.page]?.lessons ?? [];
     }
-    get isFinished(): boolean {
-        return this.offered.every((lesson) => this.learned.has(lesson));
+    /** Whether the player knows all lessons of this page. */
+    get isPageFinished(): boolean {
+        return this.lessons.every((lesson) => this.learned.has(lesson));
+    }
+    /** What the player has learned in one match is known in all others. */
+    remember(prefs: Pick<LocalPrefs, "getItem" | "setItem">): void {
+        this.prefs = prefs;
+        prefs.getItem(StorageKey.KnownControls)?.split(",").forEach((lesson) => this.learned.add(Number(lesson)));
     }
     /** A match begins. */
-    begin(lessons: readonly Lesson[]): void {
-        this.learned.clear();
+    begin(pages: readonly LessonPage[]): void {
         this.isPinned = false;
-        this.isOpen = true;
         this.match++;
-        this.offer(lessons);
+        this.offer(pages);
+        this.page = 0;
+        this.isOpen = !this.isPageFinished || this.goOn();
     }
-    /** @param lessons What works from now on, from the first to the last */
-    offer(lessons: readonly Lesson[]): void {
-        this.offered = lessons;
+    /** @param pages What works from now on */
+    offer(pages: readonly LessonPage[]): void {
+        this.pages = pages;
+        this.page = Math.max(0, Math.min(this.page, pages.length - 1));
         this.version++;
     }
     end(): void {
         this.offer([]);
     }
     learn(lesson: Lesson): void {
-        if (!this.learned.has(lesson) && this.offered.includes(lesson)) {
+        if (!this.learned.has(lesson) && this.pages.some(({ lessons }) => lessons.includes(lesson))) {
             this.learned.add(lesson);
             this.version++;
+            this.prefs?.setItem(StorageKey.KnownControls, [...this.learned].join());
         }
     }
     knows(lesson: Lesson): boolean {
@@ -55,6 +91,23 @@ class ControlLessons {
         this.isPinned = true;
         this.isOpen = !this.isOpen;
         this.version++;
+    }
+    /** @param step 1 or -1. After the last page comes the first one. */
+    turnPage(step: number): void {
+        const { length } = this.pages;
+        this.isPinned = true;
+        this.page = (this.page + step + length) % length;
+        this.version++;
+    }
+    /** Turns to a later page with something new on it, if there is one. */
+    goOn(): boolean {
+        const next = this.pages.findIndex(({ lessons }, i) => i > this.page && !lessons.every((lesson) => this.learned.has(lesson)));
+        if (next < 0) {
+            return false;
+        }
+        this.page = next;
+        this.version++;
+        return true;
     }
     /** Folds up after a while unless the player has opened it. */
     close(): void {

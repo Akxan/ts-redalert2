@@ -1,0 +1,56 @@
+/* The menu of a match: the frame of all menus, with the battle behind it instead of the map. */
+
+/* Over the display of the match, under questions and under what the game says about a lost graphics card. */
+#ra2web-root .shell-root.in-match { z-index: 95; }
+
+/* The battle can still be seen, a third as bright. At the left, where the words stand, and below, where the foot lies over the orders of the display, a little less of it. */
+#ra2web-root .in-match .shell { background: linear-gradient(0deg, rgba(4, 8, 20, .8) 2rem, transparent 6.5rem), linear-gradient(90deg, rgba(4, 8, 20, .82), rgba(4, 8, 20, .66) 46%); }
+
+/* ------------------------------------------------------------------ players */
+#ra2web-root .match-players { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+#ra2web-root .match-players .th-slot { height: clamp(2.7rem, calc((100vh - 33rem) / var(--count, 4)), 3.7rem); }
+#ra2web-root .match-players .th-table.lines :is(.th-names, .th-slot) { gap: 0 1.1rem; }
+/* Whoever has been beaten can still talk, and be left unheard. */
+#ra2web-root .match-players .th-slot.shut > div { pointer-events: auto; }
+#ra2web-root .match-who > i { flex: none; width: calc(var(--px) * 3); height: 1.7rem; }
+#ra2web-root .match-eye { flex: none; width: 2.2rem; color: var(--dim); text-align: center; }
+#ra2web-root .match-ally { justify-self: start; max-width: 100%; }
+#ra2web-root .match-ally > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Asked for, and not answered yet: the lamp glows but is not lit. */
+#ra2web-root .match-ally:is(.asked, .offered):not([aria-disabled="true"]) i { box-shadow: inset 0 0 0 var(--px) var(--amber); }
+#ra2web-root .match-ally.offered:not([aria-disabled="true"]) > span { color: var(--amber2); }
+/* The delay, as number and as small ruler. */
+#ra2web-root .match-line { display: grid; align-content: center; gap: .25rem; color: var(--text); white-space: nowrap; }
+#ra2web-root .match-line b { font-weight: 500; }
+#ra2web-root .match-line s { height: calc(var(--px) * 2); background: var(--line2); text-decoration: none; }
+#ra2web-root .match-line i { display: block; height: 100%; background: var(--green); transform: scaleX(var(--v)); transform-origin: 0 0; }
+#ra2web-root .match-line.fair i { background: var(--amber); }
+#ra2web-root .match-line.bad i { background: var(--red); }
+#ra2web-root .match-line.away { color: #ff8f7c; }
+
+/* ------------------------------------------------------------------ rules */
+#ra2web-root .match-rules { flex: none; margin-top: 1rem; }
+#ra2web-root .match-rules h2 { display: flex; align-items: baseline; gap: 1rem; margin: 0 0 .6rem; color: var(--bright); font-size: 1.12rem; font-weight: 600; line-height: 1.3; }
+#ra2web-root .match-rules h2 small { color: var(--dim); font-size: 1rem; font-weight: 500; }
+#ra2web-root .match-rules ul { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem 1.2rem; margin: 0; padding: 0; list-style: none; }
+#ra2web-root .match-rules li { display: flex; align-items: center; gap: .6rem; min-width: 0; color: var(--dim); }
+#ra2web-root .match-rules li.on { color: var(--text); }
+#ra2web-root .match-rules li .th-icon { flex: none; width: 1.1rem; color: #56698c; }
+#ra2web-root .match-rules li.on .th-icon { color: var(--green); }
+#ra2web-root .match-rules li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ------------------------------------------------------------------ chat: all of the right column above the button */
+#ra2web-root .shell-side:has(.match-chat) > .shell-open { flex: 0 0 0; margin-bottom: -1rem; }
+#ra2web-root .shell-side:has(.match-chat) > .shell-aside { flex: 1 1 0; }
+#ra2web-root .match-chat { flex: 1 1 0; min-height: 0; display: flex; }
+#ra2web-root .match-chat > div { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; gap: .7rem; }
+#ra2web-root .match-chat .th-chat { width: 100%; }
+/* With chat and delay a square window has no room for the words of the countries: the flag is enough, the foot tells its name. */
+@media (max-aspect-ratio: 3 / 2) {
+    #ra2web-root .match-players.full { --land: 2.3rem; }
+    #ra2web-root .match-players.full :is(.th-names > span:nth-child(2), .match-land > span:not(.match-eye)) { display: none; }
+    #ra2web-root .match-players.full .th-names > span:nth-child(3) { grid-column: 3; }
+}
+@media (max-height: 712px) {
+    #ra2web-root .match-players .th-slot { height: 2.7rem; }
+}

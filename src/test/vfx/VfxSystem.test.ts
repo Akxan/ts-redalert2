@@ -6,6 +6,9 @@ import { GameEventBus } from '@/game/GameEventBus';
 import { TheaterType } from '@/engine/TheaterType';
 import { PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
+import { EventDispatcher } from '@/util/event';
+import { ViewRig } from '@/engine/view3d/camera/ViewRig';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import type { VfxModule } from '@/engine/vfx/core/VfxContext';
 import { createLighting, createMap, createScene } from './fixture';
@@ -13,13 +16,13 @@ import { createLighting, createMap, createScene } from './fixture';
 const errors = spyOn(console, 'error').mockImplementation(() => { });
 afterEach(() => errors.mockClear());
 
-function createSystem() {
+function createSystem(scene: ReturnType<typeof createScene> = createScene()) {
     const world = createMap(4);
     const lighting = createLighting();
     const speed = { value: 2 };
     const events = new GameEventBus();
     const system = new VfxSystem({
-        map: world.map, theater: TheaterType.Temperate, lighting: lighting.source, scene: createScene(), speed,
+        map: world.map, theater: TheaterType.Temperate, lighting: lighting.source, scene, speed,
         settings: { weather: new BoxedVar(WeatherMode.Random), gore: new BoxedVar(true), screenShake: new BoxedVar(true), pixelFilter: new BoxedVar(PixelFilter.Off) },
     });
     const match = { game: { events, getWorld: () => ({ getAllObjects: () => [] }) } } as unknown as MatchView;
@@ -52,6 +55,24 @@ describe('VfxSystem', () => {
         expect(calls.filter((call) => call === 'broken disposed')).toHaveLength(1);
     });
 
+    test('whoever asks a module gets its answer, and none after an error', () => {
+        const { system, match } = createSystem();
+        let ask: ((question: number) => number | undefined) | undefined;
+        system.add({
+            name: 'oracle', init: () => { }, connect: ({ guard }) => {
+                ask = guard((question: number) => {
+                    if (question < 0) {
+                        throw new Error('boom');
+                    }
+                    return question * 2;
+                });
+            },
+        });
+        system.connect(match);
+        expect([21, -1, 21].map((question) => ask!(question))).toEqual([42, undefined, undefined]);
+        expect(errors).toHaveBeenCalledTimes(1);
+    });
+
     test('an error in the core hides the effects and never reaches the match', () => {
         const { system } = createSystem();
         system.update(1000);
@@ -78,6 +99,44 @@ describe('VfxSystem', () => {
         expect(steps[2]).toBe(0);
         expect(steps[3]).toBeGreaterThan(0.02);
         expect(steps[4]).toBeLessThan(0.1);
+    });
+
+    test('every module hears of a restored GL context until the match ends, an error of one is not that of the others', () => {
+        const { system, match } = createSystem();
+        const canvas = new EventTarget();
+        const calls: string[] = [];
+        system.add({ name: 'broken', init: () => { }, onContextRestored: () => { throw new Error('boom'); } });
+        system.add({ name: 'deaf', init: () => { } });
+        system.add({ name: 'healthy', init: () => { }, onContextRestored: () => calls.push('healthy') });
+        system.connect({ ...match, renderer: { getCanvas: () => canvas } } as MatchView);
+        canvas.dispatchEvent(new Event('webglcontextrestored'));
+        expect(calls).toEqual(['healthy']);
+        expect(errors).toHaveBeenCalledTimes(1);
+        system.dispose();
+        canvas.dispatchEvent(new Event('webglcontextrestored'));
+        expect(calls).toEqual(['healthy']);
+    });
+
+    test('works with the camera of the picture that is about to be drawn', () => {
+        const camera = new EventDispatcher<object, number>(), rig = new ViewRig(), scene = { ...createScene(), rig, onCameraUpdate: camera.asEvent() };
+        const { system, match } = createSystem(scene);
+        const seen: number[] = [];
+        system.add({ name: 'witness', init: () => { }, update: () => seen.push(viewFrame.uniforms.uGround.value.x) });
+        system.connect(match);
+        for (const yaw of [0.1, 0.25, 0.4]) {
+            // In the order of the scene: first what is in it, then the camera.
+            system.update(1000 + yaw * 100);
+            rig.look(yaw);
+            camera.dispatch(scene, 0);
+        }
+        expect(seen).toEqual([0.1, 0.25, 0.4]);
+        // Without a new frame there is nothing to do, and after the end nobody listens.
+        camera.dispatch(scene, 0);
+        system.dispose();
+        system.update(2000);
+        camera.dispatch(scene, 0);
+        expect(seen).toHaveLength(3);
+        viewFrame.follow(undefined);
     });
 
     test('leaves no listeners behind', () => {

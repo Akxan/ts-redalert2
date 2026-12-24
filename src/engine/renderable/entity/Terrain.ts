@@ -6,13 +6,15 @@ import { DebugUtils } from "@/engine/gfx/DebugUtils";
 import { MapSpriteTranslation } from "@/engine/renderable/MapSpriteTranslation";
 import { ShpRenderable } from "@/engine/renderable/ShpRenderable";
 import { isManMade } from "@/engine/renderable/entity/map/manMade";
-import { TiberiumTreeTrait, SpawnStatus } from "@/game/gameobject/trait/TiberiumTreeTrait";
+import { TiberiumTreeTrait } from "@/game/gameobject/trait/TiberiumTreeTrait";
 import { SimpleRunner } from "@/engine/animation/SimpleRunner";
 import { AnimProps } from "@/engine/AnimProps";
-import { Animation, AnimationState } from "@/engine/Animation";
+import { Animation } from "@/engine/Animation";
 import { IniSection } from "@/data/IniSection";
 import { AlphaRenderable } from "@/engine/renderable/AlphaRenderable";
 import * as THREE from "three";
+/** Seconds for one round of an ore drill's work, which has as many pictures as the file holds. */
+const DRILL_SECONDS = 7.2;
 export class Terrain {
     private gameObject: any;
     private terrainLayer: any;
@@ -31,7 +33,6 @@ export class Terrain {
     private target?: THREE.Object3D;
     private mainObj?: ShpRenderable;
     private animationRunner?: SimpleRunner;
-    private lastTiberiumSpawnStatus?: any;
     constructor(gameObject: any, terrainLayer: any, imageFinder: ImageFinder, palette: any, camera: any, lighting: any, debugFrame: any, gameSpeed: any, useSpriteBatching: boolean) {
         this.gameObject = gameObject;
         this.terrainLayer = terrainLayer;
@@ -79,21 +80,9 @@ export class Terrain {
         return this.withPosition.getPosition();
     }
     public update(delta: number): void {
-        if (this.tiberiumTreeTrait) {
-            const status = this.tiberiumTreeTrait.status;
-            if (status !== this.lastTiberiumSpawnStatus && status === SpawnStatus.Spawning) {
-                this.lastTiberiumSpawnStatus = status;
-                this.animationRunner?.animation.reset();
-            }
-            if (this.animationRunner) {
-                this.animationRunner.tick(delta);
-                if (this.animationRunner.animation.getState() !== AnimationState.STOPPED) {
-                    this.mainObj?.setFrame(this.animationRunner.getCurrentFrame());
-                }
-                else {
-                    this.mainObj?.setFrame(0);
-                }
-            }
+        if (this.animationRunner) {
+            this.animationRunner.tick(delta);
+            this.mainObj?.setFrame(this.animationRunner.getCurrentFrame());
         }
     }
     private createObjects(parent: THREE.Object3D): void {
@@ -150,16 +139,13 @@ export class Terrain {
             obj.add(shpRenderable.get3DObject());
             this.mainObj = shpRenderable;
             if (this.tiberiumTreeTrait) {
+                // An ore drill never stands still. Ore comes up more seldom, and dust and stones tell when.
                 const iniSection = new IniSection("dummy");
-                if (this.gameObject.rules.animationRate) {
-                    iniSection.set("Rate", "" + 60 * this.gameObject.rules.animationRate);
-                    iniSection.set("Shadow", "yes");
-                }
-                const animProps = new AnimProps(iniSection, image);
-                const animation = new Animation(animProps, this.gameSpeed);
+                iniSection.set("Shadow", "yes");
+                iniSection.set("Rate", "" + 60 * (image.numImages / 2) / DRILL_SECONDS);
+                iniSection.set("LoopCount", "-1");
                 this.animationRunner = new SimpleRunner();
-                this.animationRunner.animation = animation;
-                animation.stop();
+                this.animationRunner.animation = new Animation(new AnimProps(iniSection, image), this.gameSpeed);
             }
             parent.add(obj);
         }

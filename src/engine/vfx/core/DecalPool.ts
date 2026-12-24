@@ -112,6 +112,8 @@ const DROP_SPEED = 260;
 /** Fresh snow covers this share of the height of a thing at most, and no more than so many world units. */
 const SNOWED = 0.7;
 const SNOW_DEPTH = 22;
+/** While something sinks in, the earth comes up around it so many times faster than it sticks to what only lies there. */
+const SQUELCHING = 12;
 /** World units of water in which something gets wet. */
 const SHALLOW = 3;
 const IN_WATER = { isInWater: true };
@@ -246,6 +248,23 @@ export class DecalPool {
             }
         }
     }
+    /**
+     * Nothing lies within a radius any more but what is there for ever.
+     * @param isAtOnce Nobody sees it. Otherwise it goes like everything whose time is over
+     */
+    sweep(x: number, z: number, radius: number, isAtOnce: boolean): void {
+        this.decals.forEach((decal, index) => {
+            if (!decal.alive || decal.expires === Infinity || (decal.x - x) ** 2 + (decal.z - z) ** 2 > radius * radius) {
+                return;
+            }
+            if (isAtOnce) {
+                this.remove(index);
+            }
+            else {
+                decal.expires = Math.min(decal.expires, this.time + (decal.lying ? LEAVE_SECONDS : FADE_SECONDS));
+            }
+        });
+    }
     /** Takes away all loose pieces of some kinds. */
     clear(isUnwanted: (type: BodyType) => boolean): void {
         this.decals.forEach(({ loose }, index) => {
@@ -263,6 +282,10 @@ export class DecalPool {
         this.fallen += (this.weather.snowfall * dt) / SNOW_SECONDS;
         if (this.weather.snow < 0.02) {
             this.melted = this.fallen;
+        }
+        const { touched, turned } = this.ground.motion;
+        if (touched.length || turned.length) {
+            this.ride();
         }
         this.refresh(Math.ceil((this.decals.length * dt) / REFRESH_SECONDS));
         if (this.fadeClock > FADE_SECONDS * FADE_STEP) {
@@ -401,7 +424,11 @@ export class DecalPool {
             const floor = ground.groundY(x, z) + above, depth = loose?.floats ? ground.poolDepth(x, z, floor) : 0;
             const swims = depth > lift;
             goal = swims ? floor + depth : floor + lift;
-            soft = swims || turn !== undefined ? 0 : this.footing.read(x, z, decal.y).give;
+            if (!swims && turn === undefined) {
+                const { give, mud } = this.footing.read(x, z, decal.y);
+                soft = give;
+                piece.lieIn(mud, dt * SQUELCHING);
+            }
         }
         const sunk = Math.max(soft * tall, decal.deep * tall, decal.buried * Math.min(SNOWED * tall, SNOW_DEPTH)), speed = (lying.rise ?? SINK_SPEED) * dt;
         lying.sunk += Math.max(-speed, Math.min(speed, sunk - lying.sunk));
@@ -413,7 +440,6 @@ export class DecalPool {
                 this.moving.delete(index);
             }
         }
-        piece.mud = soft > 0.12 ? soft * 0.35 : 0;
         this.show(decal, lying, decal.y - lying.sunk - gone * gone * (tall + 3));
     }
     private hasSupport({ x, y, z, above, lying }: Decal): boolean {
@@ -436,6 +462,31 @@ export class DecalPool {
             this.batch.setCoverage(index, decal.coverage * decal.shown * left);
             this.batch.upload(index, 1);
         }
+    }
+    /** Breaking ground takes along what lies on it. Its marks go with its surface, and loose things tumble over the rubble. */
+    private ride(): void {
+        const { ground, batch } = this;
+        this.decals.forEach((decal, index) => {
+            const { x, z, lying } = decal;
+            if (!decal.alive || decal.above === undefined) {
+                return;
+            }
+            const step = ground.motion.stepAt(x, z);
+            decal.y += step;
+            if (ground.breaksAt(x, z)) {
+                this.launch(index, this.onFall);
+                return;
+            }
+            if (step) {
+                if (lying) {
+                    this.settle(index, lying);
+                }
+                else {
+                    batch.lift(index, step, decal.nearer + ground.depthBelow(x, decal.y, z) * NEARER_PER_DEPTH);
+                    batch.upload(index, 1);
+                }
+            }
+        });
     }
     /** Lets marks sink into new craters, swim up with the water and disappear below snow. */
     private refresh(count: number): void {
@@ -482,7 +533,11 @@ export class DecalPool {
     }
     /** Snow, ice, water and dust on a model since it was last looked at. */
     private expose({ x, y, z, above }: Decal, lying: Lying): void {
-        lying.piece.expose(this.time - lying.seen, above !== undefined && this.ground.poolDepth(x, z, y) > SHALLOW ? IN_WATER : undefined);
+        const dt = this.time - lying.seen, isInWater = above !== undefined && this.ground.poolDepth(x, z, y) > SHALLOW;
+        if (above !== undefined && !isInWater) {
+            lying.piece.lieIn(this.footing.read(x, z, y).mud, dt);
+        }
+        lying.piece.expose(dt, isInWater ? IN_WATER : undefined);
         lying.seen = this.time;
     }
     /** The ground below a model may have changed. */

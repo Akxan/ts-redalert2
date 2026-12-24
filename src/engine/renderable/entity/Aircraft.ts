@@ -133,6 +133,8 @@ export class Aircraft {
     private baseExtraLight: THREE.Vector3;
     private extraLight: THREE.Vector3;
     private target?: THREE.Object3D;
+    /** What the mouse can meet of its model in the 3D view. */
+    modelTarget?: THREE.Object3D;
     private lastVeteranLevel?: VeteranLevel;
     private lastInvulnerable: boolean = false;
     private lastWarpedOut: boolean = false;
@@ -186,8 +188,8 @@ export class Aircraft {
     get3DObject(): THREE.Object3D | undefined {
         return this.target;
     }
-    getIntersectTarget(): THREE.Object3D | undefined {
-        return this.target;
+    getIntersectTarget(): THREE.Object3D | THREE.Object3D[] | undefined {
+        return this.modelTarget && this.target ? [this.target, this.modelTarget] : this.target;
     }
     getUiName(): string {
         const override = this.plugins.reduce((result, plugin) => plugin.getUiNameOverride?.() ?? result, undefined as string | undefined);

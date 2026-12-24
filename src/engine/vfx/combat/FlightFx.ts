@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { blowRocket } from "../air/rockets";
 import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
+import { ONE_FRAME } from "../core/VfxKit";
 import { viewFrame } from "../core/ViewFrame";
 import { TRACE_PIXELS, type CombatTypes } from "./CombatTypes";
 import type { GroundMatter } from "./GroundMatter";
@@ -50,11 +52,11 @@ interface Track extends Point {
 /** World units between two of them, and how many are kept: enough to cross the largest building. */
 const WAY_STEP = 40;
 const WAY_LENGTH = 24;
-/** Life of what is there anew with every frame, in shares of this frame. */
-const ONE_FRAME = 1.02;
 const TRACE_LENGTH = TRACE_PIXELS * PIXEL_IN_WORLD;
 /** A jump further than this is no flight. */
 const MAX_JUMP = 1200;
+/** World units that the rear end of a great rocket is drawn away from its place in the match at most. */
+const MAX_ASIDE = 200;
 /** Where the nose points, and where the tail is. */
 const nose = new THREE.Vector3();
 const tail = new THREE.Vector3();
@@ -123,6 +125,7 @@ export class FlightFx {
         }
         this.findTail(track, at, nose.set(dx, dy, dz));
         const { x, y, z } = tail;
+        blowRocket(ctx, track, tail, nose, distance / Math.max(dt, 0.001), look.fire);
         if (viewFrame.isSolid) {
             this.shine(track, x, y, z, dx * distance, dy * distance, dz * distance, dt);
         }
@@ -138,12 +141,17 @@ export class FlightFx {
         track.gone %= look.step;
     }
     /** The model of a rocket turns into its way more slowly than the match does, and its fire comes out of the model. */
-    private findTail({ trail, owner }: Track, at: Point, way: THREE.Vector3): void {
+    private findTail({ trail, owner, x, y, z }: Track, at: Point, way: THREE.Vector3): void {
         const figure = owner && this.ctx.models.find(owner);
         const point = figure && (figure.locate("exhaust", tail) ?? figure.locate("trail", tail));
         const length = point && figure ? point.sub(figure.place).length() : 0;
         if (length > 1) {
             way.copy(tail).multiplyScalar(-1 / length);
+            if (trail === Trail.BigRocket && figure) {
+                // The match means its rear end, and it leaves its launcher a little beside that. The model is still where the last picture had it.
+                tail.add(figure.place);
+                tail.set(tail.x - x, tail.y - y, tail.z - z).clampLength(0, MAX_ASIDE);
+            }
         }
         else {
             tail.copy(way).multiplyScalar(-LOOKS[trail].tail);
@@ -160,7 +168,7 @@ export class FlightFx {
         if (!light || dt <= 0) {
             return;
         }
-        kit.flash(x, y, z, light[0], "fire", dt * ONE_FRAME, light[1], true);
+        kit.glow(x, y, z, light[0], "fire", dt, light[1]);
         // It grows out of the barrel.
         const size = Math.min(1, Math.hypot(x - start.x, y - start.y, z - start.z) / TRACE_LENGTH), half = TRACE_LENGTH * size / 2;
         // Particles move on once before they are drawn.

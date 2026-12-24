@@ -61,6 +61,18 @@ bool paintBush(vec2 q, vec4 chance, inout vec3 color) {
     color = inkPlant(LEAF, best * 6.4 + (grain - 0.5) * 2.8 - 0.4 + near * 0.12);
     return true;
 }
+/** What is left of a bush: some broken sticks. */
+bool paintStump(vec2 q, vec4 chance, inout vec3 color) {
+    float stick = floor(q.x / 2.2 + 0.5);
+    vec4 r = dice(ivec2(int(stick) + 9, int(chance.x * 255.0)));
+    // They lean apart.
+    float off = q.x - stick * (1.5 + 0.2 * q.y);
+    if (abs(stick) > 2.0 || r.w < 0.25 || q.y < 0.0 || q.y > 2.0 + 3.5 * r.x || abs(off) > 0.55) {
+        return false;
+    }
+    color = ink(EARTH, 2.0 + 2.4 * r.y + (off < 0.0 ? 0.8 : 0.0));
+    return true;
+}
 /** Two or three mushrooms, red with white dots or brown. */
 bool paintMushrooms(vec2 q, vec4 chance, inout vec3 color) {
     for (int i = 0; i < 3; i++) {

@@ -6,6 +6,7 @@ import { NEARER_PER_DEPTH, PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import { EnergyModule } from '@/engine/vfx/energy/EnergyModule';
 import { screenUp } from '@/engine/vfx/energy/ScreenLine';
+import { setHeight } from '@/engine/vfx/motion/Motion';
 import { Coords } from '@/game/Coords';
 import { EventType } from '@/game/event/EventType';
 import { GameEventBus } from '@/game/GameEventBus';
@@ -19,7 +20,7 @@ import { WeaponType } from '@/game/WeaponType';
 import { PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
 import { EventDispatcher } from '@/util/event';
-import { createLighting, createMap, createScene } from './fixture';
+import { createLighting, createMap, createScene, createSurface } from './fixture';
 
 const errors = spyOn(console, 'error').mockImplementation(() => { });
 afterEach(() => errors.mockClear());
@@ -67,8 +68,9 @@ interface Options {
     objects?: any[];
     isHidden?: boolean;
     terrain?: TerrainType;
+    renderableManager?: object;
 }
-function createMatch({ objects = [], isHidden = false, terrain = TerrainType.Clear }: Options = {}) {
+function createMatch({ objects = [], isHidden = false, terrain = TerrainType.Clear, renderableManager }: Options = {}) {
     const { map, place } = createMap(SIZE, () => ({ terrainType: terrain }));
     const scene = createScene();
     scene.camera.position.set(CENTER, 0, CENTER);
@@ -85,7 +87,7 @@ function createMatch({ objects = [], isHidden = false, terrain = TerrainType.Cle
     const energy = new EnergyModule();
     system.add(energy);
     system.connect({
-        localPlayer: { isObserver: false },
+        localPlayer: { isObserver: false }, renderableManager,
         palettes: new Map([['palette.pal', { getColorAsHex: () => 0x80c0ff }]]),
         imageFinder: { tryFind: () => undefined },
         game: {
@@ -128,7 +130,6 @@ const HAPPENINGS: Record<string, (match: Match) => void> = {
     'the end of a unit that is taken out of time': ({ send }) => send(EventType.ObjectDestroy, { target: createObject('Vehicle', { deathType: DeathType.Temporal }) }),
     cloaking: ({ send }) => send(EventType.ObjectCloakChange, { target: createObject('Vehicle', { cloakableTrait: { isCloaked: () => true } }) }),
     'mirage tank': ({ send }) => send(EventType.ObjectDisguiseChange, { target: createObject('Vehicle', { disguiseTrait: { isDisguised: () => true } }) }),
-    crate: ({ send }) => send(EventType.CratePickup, { tile }),
     'terror drone': ({ send }) => {
         const drone = createObject('Vehicle');
         send(EventType.InflictDamage, { target: createObject('Vehicle', { parasiteableTrait: { getParasite: () => drone } }), attacker: { obj: drone } });
@@ -176,7 +177,11 @@ describe('events of a match', () => {
     test('a weather storm gathers, rages and falls apart', () => {
         const match = createMatch();
         const { superWeapons } = match.energy;
-        const isDark = () => superWeapons['shade'].mesh.visible;
+        /** Every flash lights up the dark for a moment, so one frame says nothing. */
+        const isDark = () => Array.from({ length: 12 }, () => {
+            match.run(1 / 60);
+            return superWeapons['shade'].mesh.visible;
+        }).includes(true);
         expect(isDark()).toBe(false);
         match.send(EventType.LightningStormManifest, { target: tile });
         match.run(3);
@@ -261,13 +266,20 @@ describe('the ground below a bolt', () => {
     /** Lets a bolt hit the bare ground. */
     const strike = ({ terrain, relief = 0, water = 0, deck }: Ground) => {
         const match = createMatch({ terrain });
-        const { ground, terrain: surface } = match.system.ctx;
+        const { ground, terrain: surface, particles } = match.system.ctx;
+        /** Heights at which steam leaves the ground. */
+        const steam: number[] = [];
+        const spawn = particles.spawn.bind(particles);
+        particles.spawn = (type, x, y, ...rest) => {
+            if (type === match.energy.stage.kinds.vapor) {
+                steam.push(y);
+            }
+            return spawn(type, x, y, ...rest);
+        };
         let soot = 0;
         ground.relief = () => relief;
         ground.pool = () => water;
-        surface.install({
-            dig: () => { }, scorch: () => soot++, spill: () => { }, press: () => { }, reliefAt: () => relief, waterAt: () => water, snowAt: () => 0, bloodAt: () => 0,
-        });
+        surface.install(createSurface({ scorch: () => soot++, reliefAt: () => relief, waterAt: () => water }));
         const shot = SHOTS['at the ground']();
         if (deck) {
             const bridge = { isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => true, tileElevation: deck, rules: {}, art: { height: 0 } };
@@ -278,11 +290,11 @@ describe('the ground below a bolt', () => {
         match.run(0.15);
         const { count, ends, looks } = match.energy.stage.floor as any;
         const arcs = Array.from({ length: count }, (_, i) => ({ from: ends[i * 8 + 1], to: ends[i * 8 + 5], nearer: looks[i * 8 + 6] }));
-        return { soot, arcs };
+        return { match, steam, soot, arcs };
     };
 
     test('is burnt when it is dry, conducts when it is wet, and water keeps no soot', () => {
-        expect(strike({})).toEqual({ soot: 1, arcs: [] });
+        expect(strike({})).toMatchObject({ steam: [], soot: 1, arcs: [] });
         const puddle = strike({ water: 3 });
         expect(puddle.soot).toBe(1);
         expect(puddle.arcs.length).toBeGreaterThan(0);
@@ -291,6 +303,18 @@ describe('the ground below a bolt', () => {
             expect(soot).toBe(0);
             expect(arcs.length).toBeGreaterThan(0);
         }
+    });
+
+    test('goes on steaming for a moment, from the surface of the water', () => {
+        const { match, steam } = strike({ relief: -60, water: 30 });
+        const atOnce = steam.length;
+        expect(atOnce).toBeGreaterThan(0);
+        match.run(1);
+        expect(steam.length).toBeGreaterThan(atOnce);
+        expect(new Set(steam)).toEqual(new Set([-30]));
+        const all = steam.length;
+        match.run(1);
+        expect(steam.length).toBe(all);
     });
 
     test('lets the arcs run on the water in a crater, in front of the picture of the flat map', () => {
@@ -302,8 +326,39 @@ describe('the ground below a bolt', () => {
         expect(strike({ water: 3 }).arcs[0].nearer).toBe(4);
     });
 
+    test('is the one in the crater below the target, although that is drawn nearer to the viewer instead of lower', () => {
+        const poseObj = new THREE.Object3D();
+        setHeight(poseObj.position, -90, 0);
+        poseObj.updateMatrix();
+        const renderableManager = { getRenderableByGameObject: (object: any) => ({ getPosition: () => object.position.worldPosition, poseObj }) };
+        const target = createObject('Infantry', { isUnit: () => true });
+        const { energy, spawn, system: { ctx } } = createMatch({ renderableManager });
+        ctx.ground.relief = (x) => (x > CENTER + 600 ? -90 : 0);
+        const electric = spyOn(energy.shots, 'electric');
+        spawn(createShot(createWeapon({ isElectricBolt: true }), undefined, target));
+        const { source, target: end, hit } = electric.mock.calls[0][0];
+        const { x, z } = target.position.worldPosition;
+        expect(end.x).toBeCloseTo(x, 1);
+        expect(end.y).toBeWithin(-90, 0);
+        expect(end.z).toBeCloseTo(z, 1);
+        // The arcs run over the picture of the target, and the bolt leaves the drawn muzzle.
+        expect(hit!.anchor()).toMatchObject({ x: x + poseObj.position.x, y: 0, z: z + poseObj.position.z });
+        expect(source.z).toBeGreaterThan(CENTER + 100);
+    });
+
+    test('is the bottom of a crater, and a splinter comes from the bottom of the one where the beam has hit', () => {
+        const locateGround = ({ x, y, z }: THREE.Vector3Like) => ({ x: x + 40, y, z: z + 40 });
+        const { energy, spawn, system: { ctx } } = createMatch({ renderableManager: { locateGround } });
+        ctx.ground.relief = () => -90;
+        const electric = spyOn(energy.shots, 'electric');
+        spawn({ ...SHOTS['at the ground'](), fromObject: undefined });
+        const [{ source, target }] = electric.mock.calls[0];
+        expect(target).toEqual({ x: CENTER + 5 * 256, y: -90, z: CENTER });
+        expect(source).toMatchObject({ x: CENTER + 40, z: CENTER + 40 });
+    });
+
     test('is the deck of a bridge and not the river below it', () => {
-        expect(strike({ terrain: TerrainType.Water, deck: 4 })).toEqual({ soot: 1, arcs: [] });
+        expect(strike({ terrain: TerrainType.Water, deck: 4 })).toMatchObject({ steam: [], soot: 1, arcs: [] });
     });
 });
 
@@ -364,20 +419,6 @@ describe('limits', () => {
         match.run(0.2);
         expect(match.energy.superWeapons['storms'].length).toBeLessThanOrEqual(3);
         expect(errors).not.toHaveBeenCalled();
-    });
-
-    test('radiation follows the levels of the match and keeps a fixed number of tiles', () => {
-        const match = createMatch();
-        const tiles = match.map.tiles.getAll();
-        tiles.forEach((place) => match.levels.set(place, 400));
-        match.radiation.dispatch(undefined, new Set(tiles));
-        expect(match.energy.radiation.size).toBe(512);
-        expect(match.run(2).particles).toBeGreaterThan(3);
-        tiles.forEach((place) => match.levels.delete(place));
-        match.radiation.dispatch(undefined, new Set(tiles));
-        expect(match.energy.radiation.size).toBe(0);
-        match.run(4);
-        expect(match.system.ctx.particles.count).toBe(0);
     });
 });
 

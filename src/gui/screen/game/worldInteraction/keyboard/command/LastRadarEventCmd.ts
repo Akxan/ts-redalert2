@@ -1,91 +1,82 @@
 import { EventType } from '@/game/event/EventType';
 import { SuperWeaponType } from '@/game/type/SuperWeaponType';
+import { isNear, type FightWatch } from '@/gui/screen/game/alarm/FightWatch';
+/** Pressed again within so many milliseconds the key goes on to the next place. */
+const REPEAT_TIME = 3000;
+/** How many places it remembers, of each sort. */
+const MEMORY = 8;
+/** Two places within so many tiles are on the same screen. */
+const SAME_VIEW = 6;
+interface Place {
+    readonly rx: number;
+    readonly ry: number;
+}
+/** Leads to where something has happened: first to fights, then to losses and other news, and in the end to finished units. */
 export class LastRadarEventCmd {
-    private player: any;
-    private mapPanningHelper: any;
-    private cameraPan: any;
-    private eventHistory: any[];
-    private eventPointer: number;
-    private lastRun?: number;
-    constructor(player: any, mapPanningHelper: any, cameraPan: any) {
-        this.player = player;
-        this.mapPanningHelper = mapPanningHelper;
-        this.cameraPan = cameraPan;
-        this.eventHistory = [];
-        this.eventPointer = -1;
-    }
-    execute(): void {
-        if (this.eventHistory.length) {
-            if (this.lastRun) {
-                const now = Date.now();
-                const timeDiff = now - this.lastRun;
-                this.lastRun = now;
-                if (timeDiff > 400) {
-                    this.eventPointer = this.eventHistory.length - 1;
-                }
-                else {
-                    this.eventPointer--;
-                    if (this.eventPointer < 0) {
-                        this.eventPointer = this.eventHistory.length - 1;
-                    }
-                }
-            }
-            else {
-                this.lastRun = Date.now();
-            }
-            const event = this.eventHistory[this.eventPointer];
-            if (event) {
-                const cameraPan = this.mapPanningHelper.computeCameraPanFromTile(event.rx, event.ry);
-                this.cameraPan.setPan(cameraPan);
-            }
+    /** The newest ones first. */
+    private news: Place[] = [];
+    private finished: Place[] = [];
+    private readonly visited: Place[] = [];
+    private lastRun = -Infinity;
+    constructor(private readonly player: any, private readonly fights: Pick<FightWatch, 'fights'>, private readonly mapPanningHelper: any, private readonly cameraPan: any) { }
+    /** @returns False if nothing has happened yet */
+    execute(): boolean {
+        const now = performance.now(), places = this.getPlaces(), { visited } = this;
+        if (now - this.lastRun >= REPEAT_TIME || !places.some((place) => !this.hasSeen(place))) {
+            visited.length = 0;
         }
+        this.lastRun = now;
+        const next = places.find((place) => !this.hasSeen(place));
+        if (!next) {
+            return false;
+        }
+        visited.push({ rx: next.rx, ry: next.ry });
+        this.cameraPan.setPan(this.mapPanningHelper.computeCameraPanFromTile(next.rx, next.ry));
+        return true;
     }
-    recordEvent(tile: any): void {
-        this.eventHistory.push(tile);
-        this.eventHistory = this.eventHistory.slice(-8);
-        this.eventPointer = this.eventHistory.length - 1;
+    private hasSeen(place: Place): boolean {
+        return this.visited.some((other) => isNear(place, other, SAME_VIEW));
     }
-    handleGameEvent(gameEvent: any): void {
-        switch (gameEvent.type) {
+    /** The most important one first. */
+    private getPlaces(): Place[] {
+        const fights = [...this.fights.fights].sort((a, b) => b.hitAt - a.hitAt).map(({ tile }) => tile);
+        return [...fights, ...this.news, ...this.finished];
+    }
+    private add(list: 'news' | 'finished', { rx, ry }: Place): void {
+        this[list] = [{ rx, ry }, ...this[list]].slice(0, MEMORY);
+    }
+    handleGameEvent(event: any): void {
+        const { type, target } = event;
+        switch (type) {
             case EventType.RadarEvent:
-                if (gameEvent.target === this.player) {
-                    this.recordEvent(gameEvent.tile);
+                if (target === this.player) {
+                    this.add('news', event.tile);
                 }
                 break;
             case EventType.BridgeRepair:
-                if (gameEvent.source === this.player) {
-                    this.recordEvent(gameEvent.tile);
+                if (event.source === this.player) {
+                    this.add('news', event.tile);
                 }
                 break;
             case EventType.ObjectDestroy:
-                {
-                    const target = gameEvent.target;
-                    if (target.isUnit() &&
-                        target.owner === this.player) {
-                        this.recordEvent(target.tile);
-                    }
-                    if (target.isProjectile() && target.isNuke) {
-                        this.recordEvent(target.tile);
-                    }
+                if ((target.isUnit() && target.owner === this.player) || (target.isProjectile() && target.isNuke)) {
+                    this.add('news', target.tile);
                 }
                 break;
             case EventType.FactoryProduceUnit:
-                const target = gameEvent.target;
                 if (target.owner === this.player) {
-                    this.recordEvent(target.tile);
+                    this.add('finished', target.tile);
                 }
                 break;
             case EventType.SuperWeaponActivate:
-                const superWeaponEvent = gameEvent;
-                if ([
-                    SuperWeaponType.IronCurtain,
-                    SuperWeaponType.ChronoSphere,
-                ].includes(superWeaponEvent.target)) {
-                    this.recordEvent(superWeaponEvent.atTile2 ?? superWeaponEvent.atTile);
+                if ([SuperWeaponType.IronCurtain, SuperWeaponType.ChronoSphere].includes(target)) {
+                    this.add('news', event.atTile2 ?? event.atTile);
                 }
                 break;
             case EventType.LightningStormManifest:
-                this.recordEvent(gameEvent.target);
+                this.add('news', target);
+                break;
+            default:
         }
     }
 }

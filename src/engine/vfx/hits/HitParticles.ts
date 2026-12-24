@@ -35,8 +35,8 @@ export class HitParticles {
     private earthRow: number;
     constructor(private ctx: VfxContext) {
         const { kit, palette, sprites: bank } = ctx;
-        const { earth, smoke, olive } = RAMPS;
-        this.sickRow = palette.addRamp("hits.sick", [olive[1], olive[2], olive[3], olive[3], olive[4], olive[4], olive[5], smoke[6]]) ?? palette.row("toxic");
+        const { earth, smoke } = RAMPS;
+        this.sickRow = palette.row("acid-fume");
         this.earthRow = palette.addRamp("hits.dust", [earth[1], earth[2], earth[2], earth[3], smoke[4], smoke[5], smoke[5], earth[5]]) ?? palette.row("sand");
         const sprites = defineHitSprites(bank);
         const row = (name: string) => palette.row(name);

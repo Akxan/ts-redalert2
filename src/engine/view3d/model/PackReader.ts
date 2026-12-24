@@ -1,82 +1,102 @@
-import { readPack, type PackData } from './readPack';
+import { readPack, type PackData, type PackOrder } from './readPack';
 export interface PackRequest {
-    /** Absolute address. */
-    folder: string;
-    name: string;
+    id: number;
+    order: PackOrder;
 }
 export interface PackResponse {
-    name: string;
+    id: number;
     pack?: PackData;
     error?: string;
 }
-/** A pack takes up to half a second of a processor. More at a time need much memory. */
 const MOST_WORKERS = 3;
+/** Files that are on their way at the same time: most of the time a small one is waiting for the network. */
+const MOST_FILES = 8;
+/** Bytes of them all together. An opened pack needs up to ten times as much. */
+const MOST_BYTES = 10e6;
 /** Milliseconds without work after which the workers go. */
 const LINGER = 15000;
 interface Job extends PackRequest {
+    bytes: number;
     resolve(pack: PackData): void;
     reject(error: Error): void;
 }
 interface Helper {
     worker: Worker;
-    job?: Job;
+    readonly jobs: Map<number, Job>;
 }
-/** Reads and unpacks packs away from the main thread, so that the picture does not stop meanwhile. */
+/** Fetches and opens packs away from the main thread, so that the picture does not stop meanwhile. */
 export class PackReader {
     private readonly queue: Job[] = [];
     private helpers: Helper[] = [];
     private canWork = typeof Worker !== 'undefined';
     private rest?: ReturnType<typeof setTimeout>;
-    read(folder: string, name: string): Promise<PackData> {
-        if (!this.canWork) {
-            return readPack(folder, name);
-        }
+    private nextId = 0;
+    private files = 0;
+    private bytes = 0;
+    /** @param bytes Size of the file, as far as it is known */
+    read(order: PackOrder, bytes = 0): Promise<PackData> {
         clearTimeout(this.rest);
         return new Promise((resolve, reject) => {
-            this.queue.push({ folder: new URL(folder, document.baseURI).href, name, resolve, reject });
+            this.queue.push({ id: this.nextId++, order, bytes, resolve, reject });
             this.next();
         });
     }
     private next(): void {
-        const { queue, helpers } = this;
-        while (queue.length) {
-            const helper = helpers.find(({ job }) => !job) ?? (helpers.length < this.findRoom() ? this.hire() : undefined);
-            if (!helper) {
-                return;
-            }
-            const { folder, name } = helper.job = queue.shift()!;
-            helper.worker.postMessage({ folder, name } satisfies PackRequest);
+        const { queue } = this;
+        while (queue.length && this.files < MOST_FILES && (!this.files || this.bytes + queue[0].bytes <= MOST_BYTES)) {
+            const job = queue.shift()!;
+            this.files++;
+            this.bytes += job.bytes;
+            this.start(job);
         }
-        if (helpers.every(({ job }) => !job)) {
+        if (!this.files) {
             this.rest = setTimeout(() => this.dismiss(), LINGER);
         }
     }
-    private findRoom(): number {
-        return Math.max(1, Math.min(MOST_WORKERS, (navigator.hardwareConcurrency || 2) - 1));
+    private start(job: Job): void {
+        if (!this.canWork) {
+            readPack(job.order).then(job.resolve, job.reject).finally(() => this.finish(job));
+            return;
+        }
+        const helper = this.findHelper();
+        helper.jobs.set(job.id, job);
+        helper.worker.postMessage({ id: job.id, order: job.order } satisfies PackRequest);
+    }
+    private finish({ bytes }: Job): void {
+        this.files--;
+        this.bytes -= bytes;
+        this.next();
+    }
+    /** Whoever has the least to do. */
+    private findHelper(): Helper {
+        const { helpers } = this, room = Math.max(1, Math.min(MOST_WORKERS, (navigator.hardwareConcurrency || 2) - 1));
+        const idle = helpers.find(({ jobs }) => !jobs.size);
+        return idle ?? (helpers.length < room ? this.hire() : helpers.reduce((best, helper) => helper.jobs.size < best.jobs.size ? helper : best));
     }
     private hire(): Helper {
         const worker = new Worker(new URL('./packWorker.ts', import.meta.url), { type: 'module' });
-        const helper: Helper = { worker };
-        worker.onmessage = ({ data: { pack, error } }: MessageEvent<PackResponse>) => {
-            const { job } = helper;
-            helper.job = undefined;
+        const helper: Helper = { worker, jobs: new Map() };
+        worker.onmessage = ({ data: { id, pack, error } }: MessageEvent<PackResponse>) => {
+            const job = helper.jobs.get(id);
+            if (!job) {
+                return;
+            }
+            helper.jobs.delete(id);
             if (pack) {
-                job?.resolve(pack);
+                job.resolve(pack);
             }
             else {
-                job?.reject(new Error(error));
+                job.reject(new Error(error));
             }
-            this.next();
+            this.finish(job);
         };
         // Old browsers have workers, but not of this kind: the main thread does their work.
         worker.onerror = (event) => {
             event.preventDefault();
             this.canWork = false;
-            const jobs = [...this.helpers.map(({ job }) => job).filter((job) => !!job), ...this.queue.splice(0)];
+            const jobs = this.helpers.flatMap((one) => [...one.jobs.values()]);
             this.dismiss();
-            for (const { folder, name, resolve, reject } of jobs) {
-                readPack(folder, name).then(resolve, reject);
-            }
+            jobs.forEach((job) => this.start(job));
         };
         this.helpers.push(helper);
         return helper;

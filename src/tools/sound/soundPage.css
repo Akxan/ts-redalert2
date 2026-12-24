@@ -1,0 +1,320 @@
+/* All sounds in cards, below them the one that is heard. */
+#ra2web-root .sound-page {
+    display: flex;
+    flex-direction: column;
+}
+
+#ra2web-root .sound-page [hidden] {
+    display: none;
+}
+
+#ra2web-root .sound-page .tool-tabs small {
+    margin-left: 2px;
+    color: var(--fc-hint);
+    font-size: 12px;
+}
+
+#ra2web-root#ra2web-root .sound-page .tool-search {
+    width: 210px;
+}
+
+#ra2web-root .sound-list {
+    flex: 1;
+    min-height: 0;
+    padding: 0 10px 14px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+}
+
+#ra2web-root .sound-summary {
+    margin: 0;
+    padding: 9px 2px 8px;
+    color: var(--fc-label);
+    line-height: 20px;
+}
+
+#ra2web-root .sound-nothing {
+    margin: 0;
+    padding: 60px 0;
+    color: var(--fc-hint);
+    font-size: 15px;
+    text-align: center;
+}
+
+/* ----------------------------------------------------------------- Cards */
+
+#ra2web-root .sound-group > h3 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    gap: 10px;
+    margin: 0 -10px 8px;
+    padding: 3px 20px;
+    color: var(--fc-title);
+    font: 600 14px/20px var(--fc-font-ui);
+    background: linear-gradient(var(--fc-accent) 0 0) 10px 0 / 4px 100% no-repeat var(--fc-strip);
+}
+
+#ra2web-root .sound-group > h3 > small {
+    color: var(--fc-hint);
+    font-size: 13px;
+}
+
+#ra2web-root .sound-group:not(:last-child) {
+    margin-bottom: 16px;
+}
+
+#ra2web-root .sound-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+    gap: 8px;
+}
+
+#ra2web-root .sound-card {
+    padding: 7px 10px 9px;
+    background: var(--fc-ink1);
+    border: 1px solid var(--fc-ink3);
+}
+
+#ra2web-root .sound-card > h4 {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 0 0 5px;
+    color: var(--fc-value-hi);
+    font: 600 15px/20px var(--fc-font-ui);
+}
+
+#ra2web-root .sound-card > h4 > small {
+    flex: none;
+    color: var(--fc-green4);
+    font-size: 12px;
+}
+
+/* Many lines stand in columns, so that the card is not taller than all others. */
+#ra2web-root .sound-card.is-wide {
+    grid-column: 1 / -1;
+}
+
+#ra2web-root .is-wide > .sound-lines {
+    columns: 380px;
+    column-gap: 28px;
+}
+
+#ra2web-root .sound-line {
+    display: grid;
+    grid-template-columns: minmax(80px, 24%) 1fr auto;
+    gap: 2px 8px;
+    padding: 2px 0;
+    break-inside: avoid;
+}
+
+#ra2web-root .sound-use {
+    padding: 4px 0;
+    line-height: 17px;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .sound-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 3px;
+    min-width: 0;
+}
+
+#ra2web-root .sound-line > em {
+    padding: 4px 0;
+    color: var(--fc-amber2);
+    font: 500 12px/17px var(--fc-font-ui);
+    white-space: nowrap;
+}
+
+/* ----------------------------------------------------------------- Chips */
+
+#ra2web-root .sound-chip {
+    --share: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    height: 25px;
+    margin: 0;
+    padding: 0 7px;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    color: var(--fc-ice3);
+    font: 600 13px/23px var(--fc-font-ui);
+    background: linear-gradient(var(--fc-accent) 0 0) 0 100% / calc(var(--share) * 100%) 2px no-repeat, linear-gradient(var(--fc-olive3) 0 0) 0 100% / 100% 2px no-repeat var(--fc-olive1);
+    cursor: pointer;
+}
+
+#ra2web-root .sound-chip > small {
+    color: var(--fc-steel2);
+    font: 500 11px/23px var(--fc-font-ui);
+}
+
+@media (hover: hover) {
+    #ra2web-root .sound-chip:hover {
+        color: var(--fc-value-hi);
+        background-color: var(--fc-olive2);
+    }
+}
+
+#ra2web-root .sound-chip:active {
+    background-color: var(--fc-olive0);
+}
+
+#ra2web-root .sound-chip:focus-visible {
+    outline: 2px solid var(--fc-focus);
+    outline-offset: -2px;
+}
+
+#ra2web-root .sound-chip.is-current {
+    color: var(--fc-value-hi);
+    background-color: var(--fc-olive2);
+    outline: 2px solid var(--fc-accent);
+}
+
+#ra2web-root .sound-chip.is-silent {
+    color: var(--fc-steel1);
+    background: var(--fc-ink2);
+}
+
+#ra2web-root .sound-chip.is-silent > small {
+    display: none;
+}
+
+#ra2web-root .hides-silent .sound-chip.is-silent,
+#ra2web-root .hides-silent .sound-line > em {
+    display: none;
+}
+
+/* ---------------------------------------------------------------- Player */
+
+#ra2web-root .sound-player {
+    display: grid;
+    flex: none;
+    grid-template-columns: auto minmax(200px, 330px) 1fr auto;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 8px 12px;
+    background: var(--fc-plate);
+    border-top: 2px solid var(--fc-rim-lo);
+}
+
+#ra2web-root .tool-page .sound-play {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-width: 82px;
+    height: 36px;
+    padding: 0 12px;
+    font-size: 14px;
+}
+
+#ra2web-root .sound-play::before {
+    width: 11px;
+    height: 12px;
+    background: currentColor;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+    content: "";
+}
+
+#ra2web-root .sound-play.is-playing::before {
+    clip-path: none;
+}
+
+#ra2web-root .sound-now {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+#ra2web-root .sound-now > b {
+    color: var(--fc-value-hi);
+    font: 600 15px/20px var(--fc-font-ui);
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .sound-now > small {
+    color: var(--fc-hint);
+    font: 500 12px/17px var(--fc-font-ui);
+}
+
+#ra2web-root .sound-wave {
+    position: relative;
+    min-width: 0;
+    height: 52px;
+    background: var(--fc-ink0);
+    cursor: pointer;
+    touch-action: none;
+}
+
+#ra2web-root .sound-wave > canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+#ra2web-root .sound-explanation {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 0 12px;
+    color: var(--fc-amber3);
+    line-height: 19px;
+    pointer-events: none;
+}
+
+#ra2web-root .sound-explanation:empty {
+    display: none;
+}
+
+#ra2web-root .sound-volume {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--fc-label);
+    white-space: nowrap;
+}
+
+#ra2web-root .sound-volume > input {
+    width: 110px;
+    margin: 0;
+}
+
+@media (max-width: 900px) {
+    #ra2web-root .sound-player {
+        grid-template-columns: auto 1fr auto;
+    }
+
+    #ra2web-root .sound-wave {
+        grid-column: 1 / -1;
+        order: 1;
+        height: 40px;
+    }
+}
+
+@media (max-width: 560px) {
+    #ra2web-root .sound-volume {
+        display: none;
+    }
+
+    #ra2web-root .sound-line {
+        grid-template-columns: minmax(80px, 24%) 1fr;
+    }
+
+    #ra2web-root .sound-line > em {
+        grid-column: 2;
+        padding: 0;
+    }
+}

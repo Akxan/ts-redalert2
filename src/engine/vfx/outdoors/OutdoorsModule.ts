@@ -88,10 +88,10 @@ export class OutdoorsModule implements VfxModule {
         this.lamps = new StreetLamps(ctx, air, stage, types, motion);
         this.straps = new Straps(ctx, air, stage, types);
         this.smoulder = new Smoulder(ctx);
-        ctx.signals.blast.on((blast) => {
+        [ctx.signals.blast, ctx.signals.gust].forEach((signal) => signal.on((blast) => {
             this.shocks.spread(blast, this.houses.list);
             wires.kick(blast);
-        });
+        }));
         this.shocks.felt.on((shock) => {
             snow.shake(shock);
             ice.shake(shock);

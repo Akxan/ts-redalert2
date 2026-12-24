@@ -13,5 +13,6 @@ export enum CommandBarButtonType {
     ReplayRewind = 12,
     ReplayPlay = 13,
     ReplayPause = 14,
-    ReplaySpeed = 15
+    ReplaySpeed = 15,
+    AttackMove = 16
 }

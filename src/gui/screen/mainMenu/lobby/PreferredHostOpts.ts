@@ -1,4 +1,5 @@
 import { GameOpts } from '@/game/gameopts/GameOpts';
+import { isWeatherMode, WeatherMode } from '@/game/weather/WeatherMode';
 export class PreferredHostOpts {
     gameSpeed: number = 6;
     credits: number = 10000;
@@ -13,6 +14,9 @@ export class PreferredHostOpts {
     multiEngineer: boolean = false;
     noDogEngiKills: boolean = false;
     burningTrees: boolean = true;
+    breakableTerrain: boolean = true;
+    conduction: boolean = true;
+    weather: WeatherMode = WeatherMode.Random;
     slotsClosed: Set<number> = new Set();
     serialize(): string {
         return [
@@ -30,10 +34,13 @@ export class PreferredHostOpts {
             Number(this.multiEngineer),
             Number(this.noDogEngiKills),
             Number(this.burningTrees),
+            Number(this.breakableTerrain),
+            Number(this.conduction),
+            this.weather,
         ].join(';');
     }
     unserialize(data: string): this {
-        const [gameSpeed, credits, unitCount, shortGame, superWeapons, buildOffAlly, mcvRepacks, cratesAppear, slotsClosed, hostTeams = '0', destroyableBridges = '1', multiEngineer, noDogEngiKills, burningTrees = '1'] = data.split(';');
+        const [gameSpeed, credits, unitCount, shortGame, superWeapons, buildOffAlly, mcvRepacks, cratesAppear, slotsClosed, hostTeams = '0', destroyableBridges = '1', multiEngineer, noDogEngiKills, burningTrees = '1', breakableTerrain = '1', conduction = '1', weather] = data.split(';');
         this.gameSpeed = Number(gameSpeed);
         this.credits = Number(credits);
         this.unitCount = Number(unitCount);
@@ -47,6 +54,9 @@ export class PreferredHostOpts {
         this.multiEngineer = Boolean(Number(multiEngineer));
         this.noDogEngiKills = Boolean(Number(noDogEngiKills));
         this.burningTrees = Boolean(Number(burningTrees));
+        this.breakableTerrain = Boolean(Number(breakableTerrain));
+        this.conduction = Boolean(Number(conduction));
+        this.weather = isWeatherMode(Number(weather)) ? Number(weather) : WeatherMode.Random;
         this.slotsClosed = new Set(slotsClosed && slotsClosed.length > 0
             ? slotsClosed.split(',').map(Number)
             : []);
@@ -80,6 +90,9 @@ export class PreferredHostOpts {
         this.multiEngineer = gameOpts.multiEngineer;
         this.noDogEngiKills = gameOpts.noDogEngiKills;
         this.burningTrees = gameOpts.burningTrees ?? false;
+        this.breakableTerrain = gameOpts.breakableTerrain ?? false;
+        this.conduction = gameOpts.conduction ?? false;
+        this.weather = gameOpts.weather ?? WeatherMode.Random;
         return this;
     }
 }

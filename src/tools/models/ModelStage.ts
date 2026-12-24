@@ -1,101 +1,118 @@
 import * as THREE from 'three';
-import { Surface } from '@/engine/vfx/core/GroundModel';
 import { Renderer } from '@/engine/gfx/Renderer';
-import { EffectsQuality, getQualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
+import { Surface } from '@/engine/vfx/core/GroundModel';
 import { CLASSIC_PITCH, PIXEL_IN_WORLD, ViewRig } from '@/engine/view3d/camera/ViewRig';
-import type { Figure } from '@/engine/view3d/model/Figure';
-import type { ModelLibrary } from '@/engine/view3d/model/ModelLibrary';
-import type { ModelDef } from '@/engine/view3d/model/ModelPack';
+import type { LoadedModel, ModelLibrary } from '@/engine/view3d/model/ModelLibrary';
+import { METER } from '@/engine/view3d/things/proportions';
 import { View3D } from '@/engine/view3d/View3D';
+import type { QualityProfile } from '@/performance/quality/VisualQuality';
+import type { Exhibit } from './exhibits';
+import { coverFootprint, findTop } from './footprint';
+import { isMachine, WATER_CLIP } from './movements';
+import { placeBehind } from './placeBehind';
 import { PlainGround } from './PlainGround';
-export type DayTime = 'day' | 'dusk' | 'night';
-export interface StageSettings {
-    color: number;
-    state: string;
-    clip: string;
-    rust: number;
-    soot: number;
-    mud: number;
+import { Puffs } from './Puffs';
+import { Stand, type Course, type StageMoment, type StandSettings } from './Stand';
+import { setLight } from './stageLight';
+export interface StageSettings extends StandSettings {
+    /** All 0..1. */
     snow: number;
     wet: number;
-    dayTime: DayTime;
-    ground: Surface;
-    /** The view walks around the model by itself. */
+    /** 0 = noon, 0.5 = sunset, 1 = night. */
+    hour: number;
+    /** What the visitor wants below the exhibits, undefined = what fits them. */
+    ground?: Surface;
+    /** The view walks around the exhibit by itself. */
     circles: boolean;
-    moves: boolean;
+    /** Somebody stands beside it. */
+    hasCompanion: boolean;
     drives: boolean;
-    works: boolean;
-    turretTurns: boolean;
+    aims: boolean;
+    opens: boolean;
 }
-const LIGHTS: Record<DayTime, { sun: number[]; shade: number[]; tint: number[]; sky: number }> = {
-    day: { sun: [1.12, 1.07, 0.96], shade: [0.5, 0.52, 0.72], tint: [1, 1, 1], sky: 0.07 },
-    dusk: { sun: [1.2, 0.86, 0.58], shade: [0.42, 0.37, 0.6], tint: [1, 0.96, 0.94], sky: 0.05 },
-    night: { sun: [0.4, 0.5, 0.76], shade: [0.17, 0.21, 0.42], tint: [0.92, 0.96, 1.06], sky: 0.03 },
+export const DEFAULT_SETTINGS: Readonly<StageSettings> = {
+    color: 0xc22018, state: '', clip: 'Ready', rust: 0, soot: 0, mud: 0, snow: 0, wet: 0, hour: 0, ground: undefined,
+    circles: true, hasCompanion: true, drives: false, aims: false, opens: false, works: false, fires: false,
 };
-const LOWEST_ZOOM = 0.25;
-const HIGHEST_ZOOM = 8;
-const BEST_ZOOM = 5;
+const LOWEST_ZOOM = 0.12, HIGHEST_ZOOM = 60;
+/** Closer than that nobody wants to begin: the pixels of the models get as large as those of a wall. */
+const BEST_ZOOM = 13;
+/** Things below this size, in world units, are looked at from close by. Whoever stands beside them is only partly seen then. */
+const SMALL = 0.7 * METER, BEST_ZOOM_OF_SMALL = 40;
+/** Up to this size, in world units, somebody who gets between the viewer and the exhibit covers all of it. */
+const LOW = 1.5 * METER;
+/** Radians that the view swings to both sides of a low exhibit. It walks around all others. */
+const SWING = 1;
 const CAMERA_DISTANCE = 20000;
-/** World units per second. */
-const DRIVE_SPEED = 330;
-const CIRCLE = 1700;
-const BUILD_TIME = 4.5;
-/** How fast people get along, world units per second. */
-const WALKING: Record<string, number> = { Walk: 170, Panic: 300, Crawl: 70, Swim: 110 };
-const WORK = /^(cutter|conveyor|pour|spark|field|mixer|saw)/;
-const FLYING_HEIGHT = 330;
-/** Doors and lids. The game opens them, they do not swing by the clock. */
-const DOORS = /^(G|N)A(WEAP|GATE|MISL)|^NAWEAP|^lift|^ramp/;
-interface Stand {
-    figure: Figure;
-    def: ModelDef;
-    home: THREE.Vector3;
-    /** Time it has been standing here, for movements that begin with a click. */
-    phase: number;
-}
+const CELL = 256;
+const SHADOW_SIZE = 4096;
+/** Radians per second of the walk around an exhibit. */
+const WALK_AROUND = 0.26;
+const BUILD_TIME = 5;
+const DOOR_TIME = 1.7;
+/** Circle in which people and animals walk. */
+const WALK_RADIUS = 620;
+/** What hangs higher lets the grass below it live. */
+const GRASS_HEIGHT = 40;
+/** Width of the ring of flat grass around everything, and of the one in which it rises again, in world units. */
+const FLAT_RING = 34, RISING_RING = 90;
+/** World units between two footprints of a machine on legs. */
+const STRIDE = 58;
+/** Who swims beside what lives in the water. */
+const SWIMMER = 'SEAL';
+/** Where the companion looks: at the visitor. */
+const TO_VISITOR = -Math.PI / 4;
 /** Shows models in the light, on the ground and with the weather of the battlefield. */
 export class ModelStage {
-    readonly settings: StageSettings = {
-        color: 0xc22018, state: '', clip: 'Ready', rust: 0, soot: 0, mud: 0, snow: 0, wet: 0, dayTime: 'day', ground: Surface.Grass,
-        circles: true, moves: true, drives: false, works: false, turretTurns: false,
-    };
+    readonly settings: StageSettings = { ...DEFAULT_SETTINGS };
     readonly rig = new ViewRig();
+    /** Length, width and height of the exhibit in metres. */
+    readonly measures = new THREE.Vector3();
     private readonly renderer: Renderer;
     private readonly camera = new THREE.OrthographicCamera();
     private readonly viewport = { x: 0, y: 0, width: 1, height: 1 };
     private readonly view: View3D;
     private readonly ground: PlainGround;
+    private readonly puffs: Puffs;
     private readonly centre = new THREE.Vector3();
-    /** By how much the player has moved the view. */
+    private isLow = false;
+    /** How far the view would have walked around the exhibit, in radians. */
+    private walked = 0;
+    /** By how much the visitor has moved the view. */
     private readonly shift = new THREE.Vector3();
+    private readonly goal = new THREE.Vector3();
+    private readonly box = new THREE.Box3();
+    private readonly wind = { x: 0, z: 0 };
     private stands: Stand[] = [];
+    private companions: Stand[] = [];
+    private exhibit?: Exhibit;
+    private companion?: string;
     private zoom = 2;
     private targetZoom = 2;
-    private clock = 0;
-    private way = 0;
-    private walked = 0;
-    /** How far aircraft have taken off, 0..1. */
-    private lift = 0;
-    private clipTime = 0;
-    private built = 1;
-    private door = 0;
-    private wantsDoor = false;
+    private readonly moment: StageMoment = {
+        dt: 0, clock: 0, spin: 0, way: 0, speed: 0, thrust: 0, lift: 0, door: 0, aim: 0, built: 1, lamps: 0,
+    };
+    private stride = 0;
     private lastTime?: number;
     private request = 0;
-    private isNew = true;
-    private readonly side = new THREE.Vector3();
-    constructor(container: HTMLElement, readonly library: ModelLibrary, tier: QualityTier = EffectsQuality.Ultra) {
-        this.renderer = new Renderer(1, 1);
+    /** Footprints have to be drawn anew. */
+    private isMoved = true;
+    private pressed = '';
+    constructor(container: HTMLElement, readonly library: ModelLibrary, private readonly getOutputScale: () => number) {
+        this.renderer = new Renderer(1, 1, getOutputScale());
         this.renderer.init(container);
         this.view = new View3D({ scene: new THREE.Scene(), camera: this.camera, rig: this.rig }, library);
-        this.view.setQuality(getQualityProfile(tier), 4096);
-        this.ground = new PlainGround(this.view.pipeline.uniforms);
-        this.view.pipeline.land.add(this.ground.group);
+        const { pipeline } = this.view;
+        this.ground = new PlainGround(pipeline.uniforms);
+        pipeline.land.add(this.ground.group);
+        this.puffs = new Puffs(this.rig);
+        pipeline.late.add(this.puffs.mesh);
         this.renderer.addScene({
-            scene: new THREE.Scene(), camera: this.camera, viewport: this.viewport, pipeline: this.view.pipeline,
-            create3DObject: () => { }, update: () => { }, handleContextRestored: () => this.view.handleContextRestored(),
+            scene: new THREE.Scene(), camera: this.camera, viewport: this.viewport, pipeline,
+            create3DObject: () => { }, update: () => { }, handleContextRestored: () => this.view.pipeline.handleContextRestored(),
         });
-        this.rig.look(0.5);
+        this.camera.near = 0;
+        this.camera.far = CAMERA_DISTANCE * 2;
     }
     get canvas(): HTMLCanvasElement {
         return this.renderer.getCanvas();
@@ -103,273 +120,339 @@ export class ModelStage {
     get currentZoom(): number {
         return this.zoom;
     }
-    get triangles(): number {
-        return this.renderer.getWebGLRenderer().info.render.triangles;
+    get models(): LoadedModel[] {
+        return this.stands.map(({ figure }) => figure.model);
     }
-    get hasDoor(): boolean {
-        return this.stands.some(({ def }) => Object.entries(def.anims ?? {}).some(([name, { kind }]) => kind === 'slide' && DOORS.test(name)));
+    /** What is below the exhibits right now. */
+    get shownGround(): Surface {
+        const { settings, exhibit, stands: [first] } = this;
+        return this.isFloating || first?.isBody && WATER_CLIP.test(settings.clip) ? Surface.Water : settings.ground ?? exhibit?.ground ?? Surface.Grass;
+    }
+    /** Does the exhibit belong in the water? */
+    get isFloating(): boolean {
+        return this.exhibit?.ground === Surface.Water;
+    }
+    setQuality(profile: QualityProfile): void {
+        this.view.setQuality(profile, SHADOW_SIZE);
+        this.ground.setQuality(profile.tier);
     }
     setSize(width: number, height: number): void {
-        this.viewport.width = width;
-        this.viewport.height = height;
-        this.renderer.setSize(width, height);
-        const { camera } = this;
+        const { viewport, camera } = this, isFirst = viewport.width === 1;
+        viewport.width = width;
+        viewport.height = height;
+        this.renderer.setSize(width, height, this.getOutputScale());
         camera.left = -(camera.right = width / 2 * PIXEL_IN_WORLD);
         camera.bottom = -(camera.top = height / 2 * PIXEL_IN_WORLD);
-        camera.near = 0;
-        camera.far = CAMERA_DISTANCE * 2;
+        if (isFirst || !this.shift.lengthSq()) {
+            this.fit();
+        }
     }
-    /** Shows one model in the middle, or several in rows. */
-    async show(names: readonly string[]): Promise<boolean> {
+    /**
+     * @param companion Model of somebody who shows how large the exhibit is
+     * @returns False if something else has been asked for in the meantime
+     */
+    async show(exhibit: Exhibit, companion?: string): Promise<boolean> {
         const request = ++this.request;
-        await this.library.need(names);
+        await this.library.need([...exhibit.pieces.map(({ id }) => id), ...companion ? [companion, SWIMMER] : []]);
         if (request !== this.request) {
             return false;
         }
-        const { figures } = this.view;
-        this.stands.forEach(({ figure }) => figures.remove(figure));
-        this.stands = names.flatMap((name) => {
-            const figure = figures.add(name, this.settings.color);
-            return figure ? [{ figure, def: figure.model.def, home: new THREE.Vector3(), phase: Math.random() }] : [];
+        const { figures } = this.view, { settings, moment } = this;
+        [...this.stands, ...this.companions].forEach(({ figure }) => figures.remove(figure));
+        this.puffs.clear();
+        this.exhibit = exhibit;
+        this.companion = companion;
+        const isWater = exhibit.ground === Surface.Water;
+        this.stands = exhibit.pieces.flatMap((piece) => {
+            const model = this.library.get(piece.id);
+            return model ? [new Stand(figures.show(model, settings.color), piece, exhibit.pieces.length > 1 ? Math.random() : 0, false, isWater)] : [];
         });
+        this.companions = [];
         this.arrange();
-        this.clipTime = this.walked = 0;
-        this.built = 1;
-        this.door = 0;
-        this.wantsDoor = false;
+        this.measure();
+        this.boundAll(this.stands);
+        this.isLow = !this.stands[0]?.def.rig && Math.max(...this.box.getSize(this.goal).toArray()) < LOW;
+        this.walked = 0;
+        this.addCompanion(isWater);
+        Object.assign(moment, { way: 0, speed: 0, thrust: 0, lift: 0, door: 0, aim: 0, built: 1 });
+        this.isMoved = true;
         return true;
     }
-    /** Fits the zoom to what is there. */
+    /** Fits the zoom to what is there, and goes back to the middle. */
     fit(): void {
-        const box = new THREE.Box3();
-        for (const { def: { bounds: [x0, y0, z0, x1, y1, z1] }, home } of this.stands) {
-            box.expandByPoint(new THREE.Vector3(x0, Math.max(-100, y0), z0).add(home)).expandByPoint(new THREE.Vector3(x1, y1, z1).add(home));
-        }
+        const { box, viewport: { width, height }, rig, stands, companions } = this;
+        this.boundAll(stands);
         if (box.isEmpty()) {
             return;
         }
-        const size = box.getSize(new THREE.Vector3());
+        const isSmall = Math.max(...box.getSize(this.goal).toArray()) < SMALL;
+        if (!isSmall) {
+            this.boundAll([...stands, ...companions.filter(({ carrier }) => !carrier)]);
+        }
+        const size = box.getSize(this.goal), wide = Math.hypot(size.x, size.z), high = size.y;
         box.getCenter(this.centre);
         this.shift.set(0, 0, 0);
-        const wide = Math.hypot(size.x, size.z), high = size.y * 0.87 + wide * 0.5, { width, height } = this.viewport;
-        const room = this.stands.length > 1 ? 1.12 : 0.76;
-        const zoom = Math.min(width * room / wide, height * room / high) * PIXEL_IN_WORLD;
-        // Whole numbers show the pixels of the models one to one.
-        this.zoomTo(zoom >= 2 ? Math.min(BEST_ZOOM, Math.floor(zoom)) : zoom);
-        this.zoom = this.targetZoom;
-        this.isNew = true;
-    }
-    zoomTo(zoom: number): void {
-        this.targetZoom = THREE.MathUtils.clamp(zoom, LOWEST_ZOOM, HIGHEST_ZOOM);
+        const room = stands.length > 6 ? 0.96 : isSmall ? 0.2 : 0.74, tall = high * Math.cos(rig.pitch) + wide * Math.sin(rig.pitch);
+        // Room for the name above it and the line with the hints below.
+        const zoom = Math.min(width * room / wide, Math.max(120, height - 90) * (room + 0.08) / tall) * PIXEL_IN_WORLD;
+        this.targetZoom = this.zoom = THREE.MathUtils.clamp(zoom, LOWEST_ZOOM, isSmall ? BEST_ZOOM_OF_SMALL : BEST_ZOOM);
+        this.ground.setCloseness(PIXEL_IN_WORLD / this.zoom);
     }
     zoomBy(factor: number): void {
-        this.zoomTo(this.targetZoom * factor);
+        this.targetZoom = THREE.MathUtils.clamp(this.targetZoom * factor, LOWEST_ZOOM, HIGHEST_ZOOM);
     }
-    /** Pixels of the screen. */
+    /** Pixels of the page. */
     moveBy(dx: number, dy: number): void {
         const { right, pitch, yaw } = this.rig, unit = PIXEL_IN_WORLD / this.zoom, turn = Math.PI / 4 + yaw;
         this.shift.addScaledVector(right, -dx * unit);
         this.shift.x -= Math.sin(turn) * dy * unit / Math.sin(pitch);
         this.shift.z -= Math.cos(turn) * dy * unit / Math.sin(pitch);
     }
+    turnBy(yaw: number, pitch: number): void {
+        this.rig.turnBy(yaw, pitch);
+    }
     resetView(): void {
         this.rig.reset();
-        this.shift.set(0, 0, 0);
+        const { zoom } = this;
+        this.fit();
+        // The way back is a flight, not a jump.
+        this.zoom = zoom;
     }
     look(yaw: number, pitch: number = CLASSIC_PITCH): void {
         this.rig.look(yaw, pitch);
     }
     /** Plays the construction once. */
     build(): void {
-        this.built = 0;
-    }
-    toggleDoor(): void {
-        this.wantsDoor = !this.wantsDoor;
-    }
-    restartClip(): void {
-        this.clipTime = 0;
+        this.moment.built = 0;
     }
     /** @param time Milliseconds */
     update(time: number): void {
         const dt = Math.min(0.1, Math.max(0, (time - (this.lastTime ?? time)) / 1000));
         this.lastTime = time;
-        const { settings, rig, view } = this;
-        this.clock += settings.moves ? dt : 0;
-        this.clipTime += settings.moves ? dt : 0;
-        this.built = Math.min(1, this.built + dt / BUILD_TIME);
-        this.door += Math.sign((this.wantsDoor ? 1 : 0) - this.door) * Math.min(Math.abs((this.wantsDoor ? 1 : 0) - this.door), dt / 1.6);
-        this.way += settings.drives ? dt * DRIVE_SPEED : 0;
-        this.lift += ((settings.drives ? 1 : 0) - this.lift) * (1 - Math.exp(-dt * 1.5));
-        this.walked += settings.moves && this.stands[0]?.def.rig ? dt * (WALKING[settings.clip] ?? 0) : 0;
+        const { settings, rig, view, moment, stands, companions, puffs } = this, { pipeline } = view;
+        const course = this.advance(dt);
         if (settings.circles) {
-            rig.look(rig.yaw + dt * 0.35, rig.pitch);
+            const way = dt * WALK_AROUND;
+            this.walked += way;
+            rig.look(rig.yaw + way * (this.isLow ? Math.cos(this.walked / SWING) : 1), rig.pitch);
         }
-        else {
-            rig.update(time);
-        }
-        this.zoom += (this.targetZoom - this.zoom) * (1 - Math.exp(-dt * 12));
-        if (Math.abs(this.zoom / this.targetZoom - 1) < 0.0008) {
+        rig.update(time);
+        this.zoom += (this.targetZoom - this.zoom) * (1 - Math.exp(-dt * 13));
+        if (Math.abs(this.zoom / this.targetZoom - 1) < 0.0006) {
             this.zoom = this.targetZoom;
         }
-        const { lightState, uniforms, lamps } = view.pipeline, light = LIGHTS[settings.dayTime];
-        lightState.sun.fromArray(light.sun);
-        lightState.shade.fromArray(light.shade);
-        lightState.tint.fromArray(light.tint);
-        lightState.sky = light.sky;
+        const { lightState, uniforms, lamps } = pipeline;
+        moment.lamps = setLight(lightState, settings.hour);
         lightState.overcast = Math.max(settings.wet * 0.75, settings.snow * 0.35);
+        puffs.light.copy(lightState.sun).multiplyScalar(0.6).addScaledVector(lightState.shade, 0.55).multiply(lightState.tint);
         uniforms.uClimate.value.set(settings.snow, settings.wet, settings.wet, settings.snow);
-        const gust = 60 + 45 * Math.sin(this.clock * 0.5) + 25 * Math.sin(this.clock * 1.7);
-        this.ground.update(dt, this.centre, { x: gust, z: gust * 0.4 }, settings.wet);
-        this.ground.show(settings.ground);
+        const { wind } = this;
+        wind.x = 60 + 45 * Math.sin(moment.clock * 0.5) + 25 * Math.sin(moment.clock * 1.7);
+        wind.z = wind.x * 0.4;
         lamps.begin();
-        this.stands.forEach((stand) => this.pose(stand));
+        const color = view.palette.team(settings.color), isWater = this.shownGround === Surface.Water;
+        for (const stand of stands) {
+            stand.figure.team = color;
+            stand.update(moment, settings, course, puffs, lamps, view.rotors);
+        }
+        for (const stand of companions) {
+            stand.figure.isVisible = settings.hasCompanion;
+            stand.figure.team = color;
+            stand.update(moment, settings, course, puffs, lamps, view.rotors);
+        }
         lamps.end();
-        this.pressGround(this.isNew);
-        this.isNew = false;
+        puffs.update(dt, { x: wind.x * 0.35, z: wind.z * 0.35 });
+        this.pressGround(course, isWater);
         this.placeCamera();
-        view.update(this.clock);
+        this.ground.show(isWater ? Surface.Water : this.shownGround);
+        this.ground.update(dt, this.goal, wind, settings.wet);
+        view.update(moment.clock);
         this.renderer.render();
     }
     dispose(): void {
+        this.puffs.dispose();
+        this.ground.dispose();
         this.view.dispose();
         this.renderer.dispose();
     }
-    /** Grass lies flat below what stands there and behind what drives there. Water foams. */
-    private pressGround(isNew: boolean): void {
-        const { press } = this.ground, { settings } = this;
-        if (isNew) {
-            press.clear(this.centre.x, this.centre.z);
+    /** Lets time go by: how far everything has moved, opened and risen. */
+    private advance(dt: number): Course {
+        const { moment, settings, stands: [first] } = this;
+        const follow = (from: number, to: number, haste: number) => {
+            const next = from + (to - from) * (1 - Math.exp(-dt * haste));
+            return Math.abs(next - to) < 0.0005 ? to : next;
+        };
+        const glide = (from: number, to: number, seconds: number) => from + Math.sign(to - from) * Math.min(Math.abs(to - from), dt / seconds);
+        moment.dt = dt;
+        moment.clock += dt;
+        moment.built = Math.min(1, moment.built + dt / BUILD_TIME);
+        moment.door = glide(moment.door, settings.opens ? 1 : 0, DOOR_TIME);
+        moment.aim = follow(moment.aim, settings.aims ? 1 : 0, 2.6);
+        let course: Course = { radius: WALK_RADIUS, speed: 0, height: 0 };
+        if (first && isMachine(first.def) && !first.def.clips) {
+            course = first.course;
+            const isPlane = first.def.kind === 'aircraft', goal = settings.drives ? 1 : 0;
+            moment.lift = isPlane ? glide(moment.lift, goal, 2.6) : 0;
+            // Nobody stops in the air: first down, then slower.
+            moment.thrust = follow(moment.thrust, isPlane ? moment.lift : goal, 1.7);
+            moment.speed = moment.thrust * course.speed;
+            moment.spin = goal || moment.lift > 0.02 ? 1 : 0;
         }
-        for (const { figure: { place, turn }, def: { kind, bounds: [x0, y0, z0, x1, , z1] } } of this.stands) {
-            const isMachine = kind === 'vehicle' || kind === 'ship';
-            if (kind === 'building' || kind === 'wall' || kind === 'bridge') {
-                if (isNew) {
-                    press.cover(place.x + x0 - 20, place.z + z0 - 20, place.x + x1 + 20, place.z + z1 + 20, 0.22);
-                    press.cover(place.x + x0 + 14, place.z + z0 + 14, place.x + x1 - 14, place.z + z1 - 14, 1);
-                }
-            }
-            else if (isMachine && y0 < 20 && place.y < 20) {
-                if (isNew && !settings.drives) {
-                    press.step(place.x, place.z, Math.min(x1 - x0, z1 - z0) * 0.42, 0.24);
-                }
-                else if (settings.drives) {
-                    const side = this.side.set(0, 0, (z1 - z0) / 2 - 22).applyQuaternion(turn);
-                    press.step(place.x + side.x, place.z + side.z, 20, 0.5);
-                    press.step(place.x - side.x, place.z - side.z, 20, 0.5);
-                }
-            }
-            else if (this.walked && (kind === 'person' || kind === 'animal')) {
-                press.step(place.x, place.z, 12, 0.16);
-            }
+        else {
+            moment.speed = first ? follow(moment.speed, first.paceOf(settings.clip), 9) : 0;
+            moment.thrust = moment.speed > 1 ? 1 : 0;
+            moment.lift = moment.spin = 0;
         }
+        moment.way += moment.speed * dt;
+        return course;
     }
+    /** Sets up what has no place of its own in rows, as square as they get. */
     private arrange(): void {
         const { stands } = this;
-        if (stands.length < 2) {
+        const loose = stands.filter(({ piece }) => !piece.at);
+        for (const { piece: { at }, home, def, scale } of stands) {
+            if (at) {
+                const middle = def.foundation ? 0 : CELL / 2;
+                home.set(at[0] * CELL + middle, 0, at[1] * CELL + middle);
+            }
+            else if (loose.length === 1) {
+                const [x0, , z0, x1, , z1] = def.bounds;
+                home.set(def.foundation ? -(x0 + x1) / 2 * scale : 0, 0, def.foundation ? -(z0 + z1) / 2 * scale : 0);
+            }
+        }
+        if (loose.length < 2) {
             return;
         }
-        const sizes = stands.map(({ def: { bounds: b } }) => Math.max(b[3] - b[0], b[5] - b[2]) + 70);
-        const total = sizes.reduce((sum, size) => sum + size * size, 0), wide = Math.sqrt(total) * 1.15;
+        const sizes = loose.map(({ def: { bounds: b }, scale }) => Math.max(b[3] - b[0], b[5] - b[2]) * scale * 1.06 + 50);
+        const total = sizes.reduce((sum, size) => sum + size * size, 0), wide = Math.sqrt(total) * 1.12;
         let x = 0, z = 0, row = 0;
-        stands.forEach(({ home, def: { bounds: b } }, i) => {
+        loose.forEach(({ home, scale, def: { bounds: b } }, i) => {
             if (x > 0 && x + sizes[i] > wide) {
                 x = 0;
                 z += row;
                 row = 0;
             }
-            home.set(x + sizes[i] / 2 - (b[0] + b[3]) / 2, 0, z + sizes[i] / 2 - (b[2] + b[5]) / 2);
+            home.set(x + sizes[i] / 2 - (b[0] + b[3]) / 2 * scale, 0, z + sizes[i] / 2 - (b[2] + b[5]) / 2 * scale);
             x += sizes[i];
             row = Math.max(row, sizes[i]);
         });
     }
-    private pose({ figure, def, home, phase }: Stand): void {
-        const { settings, clock, view: { palette } } = this;
-        const isPerson = def.kind === 'person' || def.kind === 'animal', isMachine = def.kind === 'vehicle' || def.kind === 'ship' || def.kind === 'aircraft';
-        figure.team = palette.team(settings.color);
-        figure.state = settings.state;
-        figure.rust = settings.rust;
-        figure.soot = settings.soot;
-        figure.mud = isMachine || isPerson ? settings.mud : settings.mud * 0.5;
-        figure.built = this.built;
-        figure.place.copy(home);
-        figure.face(0);
-        const clip = isPerson || def.clips ? figure.model.clip(settings.clip) ?? figure.model.clip('Ready') : undefined;
-        if (!clip && !def.anims && this.built === 1 && !settings.turretTurns) {
+    /** Beside the exhibit, on the deck of a ship, or in the water next to a dolphin. */
+    private addCompanion(isWater: boolean): void {
+        const { box, view: { figures }, settings, stands: [first] } = this;
+        const hasDeck = first?.def.kind === 'ship' && this.stands.length === 1 && first.figure.count('hatch') > 0, isBridge = isWater && first?.def.kind === 'bridge';
+        const id = isWater && !hasDeck && !isBridge ? SWIMMER : this.companion;
+        const model = this.companion && first ? this.library.get(id!) : undefined;
+        if (!model) {
             return;
         }
-        const { pose } = figure;
-        pose.reset();
-        if (clip) {
-            figure.place.x += this.walked;
-            const at = this.clipTime / clip.seconds + (clip.loop && this.stands.length > 1 ? phase : 0);
-            // What ends lies still for a while before it begins again.
-            const share = clip.loop ? at : Math.min(1, (this.clipTime % (clip.seconds + 1.6)) / clip.seconds);
-            pose.playClip(clip, share * (clip.loop ? clip.frames.length : clip.frames.length - 1));
+        const figure = figures.show(model, settings.color);
+        this.boundAll(this.stands);
+        const { min, max } = box, stand = new Stand(figure, { id: id! }, 0.35, true, isWater), { home } = stand;
+        home.set(min.x + Math.min(60, (max.x - min.x) * 0.2), 0, max.z + 75);
+        stand.look = TO_VISITOR;
+        if (this.isLow) {
+            const { x, z } = placeBehind(box.getCenter(this.goal), Math.hypot(max.x - min.x, max.z - min.z) / 2, this.rig.yaw);
+            home.set(x, 0, z);
+            stand.look += this.rig.yaw;
         }
-        let left = this.way, right = this.way;
-        if (settings.drives && isMachine) {
-            const turn = this.way / CIRCLE;
-            figure.place.y += def.kind === 'aircraft' ? FLYING_HEIGHT * this.lift : 0;
-            figure.place.x += Math.sin(turn) * CIRCLE;
-            figure.place.z += (Math.cos(turn) - 1) * CIRCLE;
-            figure.face(turn);
-            left *= 1 - 58 / CIRCLE;
-            right *= 1 + 58 / CIRCLE;
+        if (hasDeck) {
+            stand.carrier = first;
         }
-        pose.animate({ time: clock + phase * 3, way: this.way, wayLeft: left, wayRight: right }, (name) => this.runs(name, def));
-        for (const [name, anim] of Object.entries(def.anims ?? {})) {
-            if (anim.kind === 'slide') {
-                pose.slide(name, name === 'gear' ? ease(this.lift) : DOORS.test(name) ? ease(this.door) : name === 'load' ? 0 : 0.5 - 0.5 * Math.cos(clock));
-            }
-            else if (name.endsWith('Speed')) {
-                pose.choose(name, settings.moves ? 1 : 0);
-            }
-            else if (name === 'turretNo') {
-                pose.choose(name, Math.floor(clock / 2.5));
-            }
+        else if (isBridge) {
+            home.set((min.x + max.x) / 2, 0, (min.z + max.z) / 2);
+            home.y = this.stands.reduce((top, { figure: { model, scale }, home: place }) => Math.max(top, findTop({ model, scale, place }, home.x, home.z) ?? 0), 0);
         }
-        const turret = settings.turretTurns ? pose.part('turret') : -1;
-        if (turret >= 0) {
-            pose.turn(turret, 0, 1, 0, Math.sin(clock * 0.7) * 2.6);
+        else if (isWater) {
+            stand.pastime = 'Tread';
         }
-        if (this.built < 1) {
-            pose.raise(figure.model.tops, this.built);
-        }
-        pose.compute();
-        if (settings.dayTime !== 'day') {
-            this.light(figure, settings.dayTime === 'night' ? 1 : 0.55);
+        this.companions.push(stand);
+    }
+    private boundAll(stands: readonly Stand[]): void {
+        const { box, goal } = this;
+        box.makeEmpty();
+        for (const { home, scale, rise, def: { bounds: [x0, y0, z0, x1, y1, z1] } } of stands) {
+            box.expandByPoint(goal.set(x0, Math.max(-60 / scale, y0), z0).multiplyScalar(scale).add(home).setY(Math.max(0, y0 * scale + rise + home.y)));
+            box.expandByPoint(goal.set(x1, y1, z1).multiplyScalar(scale).add(home).setY(y1 * scale + rise + home.y));
         }
     }
-    private runs(name: string, { kind }: ModelDef): boolean {
-        const { settings } = this;
-        return WORK.test(name) ? settings.works || kind === 'person' : !name.startsWith('screw') || settings.drives;
+    private measure(): void {
+        const { measures, stands } = this;
+        this.boundAll(stands);
+        if (stands.length === 1) {
+            const [{ scale, def: { bounds: b } }] = stands;
+            measures.set(b[3] - b[0], b[4] - Math.min(0, b[1]), b[5] - b[2]).multiplyScalar(scale / METER);
+        }
+        else {
+            this.box.getSize(measures).divideScalar(METER);
+        }
     }
-    private light(figure: Figure, strength: number): void {
-        const { points } = figure.model.def, { lamps } = this.view.pipeline, place = new THREE.Vector3();
-        for (const [name, reach, color] of [['lamp', 420, 0xffc070], ['beacon', 300, 0xff5030], ['light', 420, 0xffd090]] as const) {
-            points?.[name]?.at.slice(0, 6).forEach((_, i) => {
-                if (figure.locate(name, place, i)) {
-                    lamps.add(place.x, place.y + 6, place.z, reach, color, 0.8 * strength);
+    /** Grass lies flat below what stands there and behind what drives there. Water foams. */
+    private pressGround({ radius }: Course, isWater: boolean): void {
+        const { press } = this.ground, { moment, stands, companions, settings } = this, [first] = stands;
+        if (!first) {
+            return;
+        }
+        // Wrecks and ruins cover other ground than the thing did before.
+        const key = `${isWater} ${settings.hasCompanion} ${first.figure.state}`;
+        if (key !== this.pressed && moment.way === 0) {
+            this.isMoved = true;
+        }
+        if (this.isMoved) {
+            this.isMoved = false;
+            this.pressed = key;
+            this.boundAll(stands);
+            const { min, max } = this.box, wide = Math.max(max.x - min.x, max.z - min.z) + 500;
+            const isGoing = isMachine(first.def) || !!first.def.rig;
+            press.clear((min.x + max.x) / 2, (min.z + max.z) / 2 - (isGoing ? radius : 0), wide + (isGoing ? radius * 2 : 0));
+            const all = [...stands, ...settings.hasCompanion ? companions.filter(({ carrier, home }) => !carrier && !home.y) : []];
+            all.filter((stand) => !stand.isBody && stand.lowest < GRASS_HEIGHT).forEach(({ figure }) => coverFootprint(press, figure, figure.state));
+            press.settle(isWater ? 8 : FLAT_RING, isWater ? 60 : RISING_RING);
+            all.filter((stand) => stand.isBody).forEach(({ figure: { place }, reach }) => press.tread(place.x, place.z, reach + (isWater ? 20 : 74)));
+        }
+        if (moment.way > 0) {
+            const angle = moment.way / radius, stride = Math.floor(moment.way / STRIDE), isStep = stride !== this.stride;
+            this.stride = stride;
+            for (const { figure: { place }, def: { kind, clips, bounds: [x0, , z0, x1, , z1] }, scale } of stands) {
+                if (kind === 'vehicle' && clips) {
+                    // On legs: single holes in place of ruts.
+                    for (const way of isStep ? [0.36, -0.36] : []) {
+                        const aside = (z1 - z0) * scale * way;
+                        press.step(place.x + Math.sin(angle) * aside, place.z + Math.cos(angle) * aside, 15, 0.62);
+                    }
                 }
-            });
+                else if (kind === 'vehicle') {
+                    const wide = (z1 - z0) / 2 * scale, long = (x1 - x0) / 2 * scale, side = wide - 24;
+                    press.drive(place.x, place.z, angle, long * 0.92, wide + 6, 0.36);
+                    for (const way of [side, -side]) {
+                        press.drive(place.x + Math.sin(angle) * way, place.z + Math.cos(angle) * way, angle, long * 0.8, 17, 0.62);
+                    }
+                }
+                else if (kind === 'ship') {
+                    const wide = (z1 - z0) / 2 * scale, long = (x1 - x0) / 2 * scale;
+                    // Foam along the hull, and more of it behind the screws.
+                    press.drive(place.x, place.z, angle, long, wide + 7, 0.3);
+                    press.drive(place.x - Math.cos(angle) * long * 0.96, place.z + Math.sin(angle) * long * 0.96, angle, 26, wide * 0.62, 0.42);
+                }
+                else if (kind === 'person' || kind === 'animal') {
+                    press.step(place.x, place.z, kind === 'person' ? 13 : 22, isWater ? 0.3 : 0.2);
+                }
+            }
         }
     }
     private placeCamera(): void {
-        const { camera, rig, zoom, stands: [first] } = this, goal = this.centre.clone().add(this.shift);
-        if (first && (this.walked || this.settings.drives)) {
+        const { camera, rig, zoom, goal, stands: [first], moment } = this;
+        goal.copy(this.centre).add(this.shift);
+        if (first && (moment.way > 0 || first.figure.place.y > first.home.y + first.rise)) {
             goal.add(first.figure.place).sub(first.home);
+            goal.y -= first.rise;
         }
-        const unit = PIXEL_IN_WORLD / zoom;
-        const x = Math.round(goal.dot(rig.right) / unit) * unit, y = Math.round(goal.dot(rig.up) / unit) * unit;
-        camera.position.copy(rig.back).multiplyScalar(CAMERA_DISTANCE + goal.dot(rig.back)).addScaledVector(rig.right, x).addScaledVector(rig.up, y);
+        camera.position.copy(rig.back).multiplyScalar(CAMERA_DISTANCE).add(goal);
         camera.rotation.set(-rig.pitch, Math.PI / 4 + rig.yaw, 0, 'YXZ');
         camera.zoom = zoom;
         camera.updateProjectionMatrix();
         camera.updateMatrix();
         camera.updateMatrixWorld(true);
-        rig.focusHeight = 0;
+        rig.focusHeight = goal.y;
     }
-}
-function ease(t: number): number {
-    return t * t * (3 - 2 * t);
 }

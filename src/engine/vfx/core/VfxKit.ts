@@ -3,9 +3,14 @@ import { defineKitSprites, type KitSprites } from "./kitSprites";
 import { Animation, GroundRule, ParticleType, type ParticlePool } from "./ParticlePool";
 import { BatchMode, SpriteFlag } from "./SpriteBatch";
 import type { SpriteBank, SpriteRef } from "./SpriteBank";
+import type { TerrainSurface } from "./Terrain";
 import type { VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
-export type LightColor = "fire" | "gold" | "electric" | "toxic" | "blood" | "steam";
+/** Blood in the water of a crater from which on it splashes red. */
+const BLOODY = 0.5;
+export type LightColor = "fire" | "gold" | "electric" | "toxic" | "acid" | "blood" | "steam";
+/** Life of what is there anew with every frame, in shares of this frame. */
+export const ONE_FRAME = 1.02;
 /** Sprites and particle types that more than one effect needs. */
 export class VfxKit {
     readonly sprites: KitSprites;
@@ -27,8 +32,9 @@ export class VfxKit {
     readonly ripple: ParticleType;
     readonly wideRipple: ParticleType;
     private lightTypes = new Map<string, ParticleType>();
-    constructor(bank: SpriteBank, private palette: VfxPalette, private particles: ParticlePool,
-        private random: VfxRandom) {
+    /** @param gore Whether the player wants to see blood */
+    constructor(bank: SpriteBank, private palette: VfxPalette, private particles: ParticlePool, private random: VfxRandom,
+        private terrain: Pick<TerrainSurface, "waterAt" | "bloodAt">, private gore: { readonly value: boolean }) {
         const sprites = (this.sprites = defineKitSprites(bank));
         const row = (name: string) => palette.row(name);
         this.shadow = sprites.shadow;
@@ -95,6 +101,11 @@ export class VfxKit {
                 return this.palette.row("dust");
         }
     }
+    /** Colour table of the water at a place: that of a crater has earth in it, or blood. -1 = as clear as in a lake. */
+    waterRow(x: number, z: number): number {
+        const { palette, terrain, gore } = this;
+        return terrain.waterAt(x, z) > 0 ? palette.row(gore.value && terrain.bloodAt(x, z) > BLOODY ? "bloody" : "murky") : -1;
+    }
     /** Throws `count` particles outwards and up from one place. */
     burst(type: ParticleType, count: number, x: number, y: number, z: number, speed: number, rise: number,
         size: number = 1, palette: number = -1): void {
@@ -107,23 +118,24 @@ export class VfxKit {
             this.particles.spawn(type, x + dx * 6, y, z + dz * 6, dx * out, rise * random.range(0.35, 1), dz * out, size, palette);
         }
     }
-    /**
-     * Something of the given size (1 = a big splinter) drops into water.
-     * @param palette Colours of the water if they are not those of a lake
-     */
-    splash(x: number, y: number, z: number, size: number, palette: number = -1): void {
-        const heavy = size > 1.6;
-        this.particles.spawn(heavy ? this.wideCrown : this.splashCrown, x, y, z, 0, 0, 0, 1, palette);
-        this.particles.spawn(heavy ? this.wideRipple : this.ripple, x, y, z, 0, 0, 0, 1, palette);
-        this.burst(this.droplet, this.random.round(3 * size), x, y + 4, z, 90 * size, 320 * Math.min(1.6, size), 1, palette);
+    /** Something of the given size (1 = a big splinter) drops into water. */
+    splash(x: number, y: number, z: number, size: number): void {
+        const heavy = size > 1.6, row = this.waterRow(x, z);
+        this.particles.spawn(heavy ? this.wideCrown : this.splashCrown, x, y, z, 0, 0, 0, 1, row);
+        this.particles.spawn(heavy ? this.wideRipple : this.ripple, x, y, z, 0, 0, 0, 1, row);
+        this.burst(this.droplet, this.random.round(3 * size), x, y + 4, z, 90 * size, 320 * Math.min(1.6, size), 1, row);
     }
-    /** Lights up the ground and everything on it for a moment. */
-    /** @param isSteady Does not fade: for what glows on its way and is lit anew with every frame */
+    /**
+     * Lights up the ground and everything on it for a moment.
+     * @param isSteady Does not fade: for what glows on its way and is lit anew with every frame
+     */
     flash(x: number, y: number, z: number, radius: number, color: LightColor, seconds: number, strength: number = 1, isSteady = false): void {
         const { pool } = this.sprites;
         const pixels = radius * 2 * (60 / 256);
         const index = pixels <= 80 ? 0 : pixels <= 160 ? 1 : 2;
-        const key = `${color}:${index}:${Math.round(strength * 4)}:${isSteady}`;
+        // Steps of a steady light would be seen.
+        const steps = isSteady ? 64 : 4;
+        const key = `${color}:${index}:${Math.round(strength * steps)}:${isSteady}`;
         let type = this.lightTypes.get(key);
         if (!type) {
             type = new ParticleType({
@@ -134,5 +146,11 @@ export class VfxKit {
         }
         const size = Math.max(1, Math.round(pixels / pool[index].w[0]));
         this.particles.spawn(type, x, y, z, 0, 0, 0, size, -1, seconds);
+    }
+    /** Light that stays as long as it is asked for with every frame. @param dt Of this frame. Nothing new is needed while the match is paused */
+    glow(x: number, y: number, z: number, radius: number, color: LightColor, dt: number, strength: number): void {
+        if (dt > 0 && strength > 0.02) {
+            this.flash(x, y, z, radius, color, dt * ONE_FRAME, strength, true);
+        }
     }
 }

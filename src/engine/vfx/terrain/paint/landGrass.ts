@@ -19,6 +19,7 @@ struct Meadow {
     float dry;
     float gaps;   // share of the blades that are missing
 #ifdef FINE_MEADOW
+    float rush;   // 1 where it is rushes, not grass
     float laid;   // 0 upright to 1 flat on the ground
     vec2 lie;     // direction in which it lies, length 1
     float straw;  // 0 as usual to 1 withered in a drought
@@ -33,19 +34,40 @@ vec2 landLie = vec2(0.0);
 bool landTrodden = false;
 /** Where a rush of air presses it at the moment: a direction, as long as it is strong. */
 vec2 landBlown = vec2(0.0);
+/** Whether a wave of it passes right here, or lets go: -1..1. */
+float landWave = 0.0;
 /** How much of the light the standing grass beside it takes away, 0..1. */
 float landTrench = 0.0;
+/** How damp the bottom of an old crater is, 0..1. Set by the painter: this is the ear of a rush. */
+float landMarsh = 0.0;
+bool landEar = false;
+#endif
+#ifdef FINE_MEADOW
+/** Poison takes the green first, then it eats rust into every blade, and at last they are black. Some hold out for a little longer. */
+vec3 withered(vec3 color, float tone, float chance) {
+    float way = clamp(max(landKilled * 1.5 - 0.5 * chance, landSick * 0.66 - 0.34 * chance), 0.0, 1.0);
+    color = mix(color, blend(STRAW, tone + 0.6), smoothstep(0.0, 0.22, way));
+    vec3 rust = blend(RUST, tone + 0.5);
+    color = mix(color, rust, smoothstep(0.24, 0.5, way));
+    return mix(color, mix(blend(CINDER, tone + 0.2), rust * 0.62, step(0.84, fract(chance * 7.0))), smoothstep(0.55, 0.92, way));
+}
 #endif
 vec3 grassColor(Meadow m, float tone, float chance) {
 #ifdef FINE_MEADOW
     vec3 soft = mix(blend(MEADOW_SHADE, tone), blend(MEADOW_SUN, tone), clamp(m.sun + (chance - 0.5) * 0.5, 0.0, 1.0));
     soft = mix(soft, blend(GRASS_DRY, tone), clamp(m.dry * 0.8 + (chance - 0.6) * 0.4, 0.0, 0.9));
-    soft = m.straw > 0.0 ? mix(soft, blend(STRAW, tone + 0.5), clamp(m.straw * 1.25 + (chance - 0.7) * 0.7, 0.0, 0.96)) : soft;
-    return mix(soft, vec3(1.0, 0.9, 0.7) * (0.25 + 0.1 * clamp(tone, 0.0, 7.0)), 0.55 * landFrost);
+    float straw = max(m.straw, landDead);
+    soft = straw > 0.0 ? mix(soft, blend(STRAW, tone + 0.5), clamp(straw * 1.25 + (chance - 0.7) * 0.7, 0.0, 0.96)) : soft;
+    // Whatever has come up after a fire keeps its colour for long.
+    float fresh = max(landYoung, 0.55 * smoothstep(0.02, 0.25, landAsh) * (1.0 - landDead));
+    soft = fresh > 0.0 ? mix(soft, inkShoot(tone + 0.4 * landYoung), fresh) : soft;
+    soft = mix(soft, vec3(1.0, 0.9, 0.7) * (0.25 + 0.1 * clamp(tone, 0.0, 7.0)), 0.55 * landFrost);
+    return landSick > 0.0 ? withered(soft, tone, chance) : soft;
 #endif
     int at = tone8(tone);
     vec3 color = mix(ink(GRASS_SHADE, at), ink(GRASS_SUN, at), clamp(floor(m.sun * 5.0 + chance), 0.0, 5.0) / 5.0);
-    color = mix(color, ink(GRASS_DRY, at), clamp(floor(m.dry * 4.0 + chance), 0.0, 4.0) / 4.0);
+    color = mix(color, ink(GRASS_DRY, at), clamp(floor(max(m.dry, landDead) * 4.0 + chance), 0.0, 4.0) / 4.0);
+    color = landYoung > 0.0 ? mix(color, (landWintry ? ink(GRASS_DRY, tone8(tone - 0.6)) : ink(landAsh > 0.12 ? FRESH : SPROUT, tone8(tone - 1.3))), clamp(floor(landYoung * 3.0 + chance), 0.0, 3.0) / 3.0) : color;
     // Straw in the frost.
     return mix(color, vec3(1.0, 0.9, 0.7) * (0.25 + 0.1 * float(at)), 0.55 * landFrost);
 }
@@ -92,23 +114,30 @@ Meadow meadowAt(vec2 p, float soil, float mud) {
     m.straw = landParched > 0.0 ? smoothstep(0.0, 0.6, landParched * 1.6 - landFine.r * 0.65 - landBroad.b * 0.45) : 0.0;
     m.tall *= 1.0 - 0.2 * m.straw;
     m.gaps += 0.16 * m.straw;
+    // Dead stalks break and leave the crust below them bare. The first new ones are short.
+    float broken = smoothstep(0.5, 1.0, landKilled);
+    m.tall *= (1.0 - 0.52 * broken) * (1.0 - 0.6 * landHealing);
+    m.gaps += 0.08 * landKilled + 0.6 * broken + 0.25 * landHealing;
     m.laid = min(1.0, length(landLie));
     m.lie = m.laid > 0.001 ? landLie / m.laid : vec2(0.0);
+    // Rain weighs it down and makes it darker.
+    m.tone -= 0.5 * landWet;
+    m.rush = landMarsh * smoothstep(0.3, 0.5, landFine.g);
+    m.tall *= 1.0 + 0.9 * m.rush;
     // Lying blades show their light undersides.
     m.tone += 0.55 * smoothstep(0.3, 0.9, m.laid) - 1.5 * landTrench;
     // So do those that the wash of a rotor turns over, wave by wave.
     float blown = length(landBlown);
-    m.tone += (2.2 * blown - 0.75 * smoothstep(0.0, 0.3, blown)) * (1.0 - m.laid);
+    m.tone += (1.9 * landWave + 0.35 * blown) * (1.0 - m.laid);
     lean *= 1.5 * (1.0 - 0.8 * m.laid) * (1.0 - 0.6 * blown);
 #else
-    // Feet and wheels press it flat, then the earth shows. Mud lets only single tufts stand.
+    // Feet and wheels press it flat. What they kill is known by the turf.
     float pressed = smoothstep(0.015, 0.11, soil);
     m.tall *= 1.0 - 0.6 * pressed;
     m.tone += 1.5 * pressed - 2.4 * pressed * (1.0 - pressed);
     // Always to the same side of the map: it must not swing round with the camera.
     lean += vec2(0.92, -0.92) * pressed;
 #endif
-    m.gaps = max(m.gaps, max(smoothstep(0.3, 0.85, soil), mix(0.62, 0.96, smoothstep(0.25, 0.75, landFine.g)) * smoothstep(0.25, 0.85, mud)));
     m.dry = min(1.0, m.dry + 0.5 * mud + 0.3 * pressed + landFrost);
     m.tone += landShade * 0.8 - 0.8 * mud;
     m.shade = mix(m.tone - 0.7, 0.55, smoothstep(0.3, 0.75, (1.0 - m.sun) * 0.55 + landFine.r * 0.45));
@@ -198,10 +227,36 @@ float findBlade(vec2 p, Meadow m, vec3 roots, float floorAt, out vec4 chance, ou
             q = vec2(q.x * axis.y - q.y * axis.x, dot(q, axis) / seen);
             // Low tufts and high ones.
             float up = q.y * share / (0.74 + 0.26 * tuft.w);
+            if (q.y * rise < floorAt || q.y < 0.0 || up > 1.0) {
+                continue;
+            }
+            float full = 1.0;
+            if (landHurt) {
+                // Every tuft dies and sprouts at its own time.
+                vec4 turf = turfAt((root - vec2(shift, 0.0)) * size * TURNED);
+                float grown = grownTo(sproutsAt(cell, tuft.w), turf.g);
+                landYoung = 1.0 - smoothstep(0.15, 1.0, grown);
+                landDead = deadAt(turf, tuft.y);
+                landYoung *= 1.0 - landDead;
+                full = mix(0.2, 1.0, smoothstep(0.0, 1.0, grown)) * (1.0 - 0.4 * landDead);
+                if (grown <= 0.0) {
+                    // Fire leaves stubble that falls to ash.
+                    if (tuft.y > 1.6 * (turf.b - 0.35)) {
+                        continue;
+                    }
+                    full = 0.16 + 0.14 * tuft.x;
+                    landYoung = 0.0;
+                    landDead = 1.0;
+                }
+                up /= full;
+                if (up > 1.0) {
+                    continue;
+                }
+            }
             // Every tuft leans a little its own way.
-            float off = q.x - (m.bend * axis.y + (tuft.z - 0.5) * 0.5 * room) * up * up;
-            float wide = (0.2 + 0.28 * up) * room;
-            if (q.y * rise < floorAt || q.y < 0.0 || up > 1.0 || abs(off) > wide + 0.5) {
+            float off = q.x - (m.bend * axis.y + (tuft.z - 0.5) * 0.5 * room) * up * up * full;
+            float wide = (0.2 + 0.28 * up) * room * (0.45 + 0.55 * full);
+            if (abs(off) > wide + 0.5) {
                 continue;
             }
             // Where few are left they stand in clumps.
@@ -212,11 +267,17 @@ float findBlade(vec2 p, Meadow m, vec3 roots, float floorAt, out vec4 chance, ou
             float place = (off / wide * 0.5 + 0.5) * (TUFT_BLADES - 1.0);
             float number = clamp(floor(place + 0.5), 0.0, TUFT_BLADES - 1.0);
             chance = fract(tuft * vec4(1.0, 5.0, 11.0, 23.0) + number * vec4(0.618, 0.382, 0.757, 0.236));
+            if (landYoung > 0.2 && chance.y > 1.45 - landYoung) {
+                // A shoot has few blades.
+                continue;
+            }
             // Short ones and long ones, now and then a stalk above all others.
             part = up / (chance.w > 0.93 ? 1.0 : 0.42 + 0.5 * chance.z);
             float beside = abs(place - number - (chance.x - 0.5) * 0.4) * wide * 2.0 / (TUFT_BLADES - 1.0);
+            // Rushes carry a brown ear below their tip.
+            landEar = m.rush > 0.4 && chance.z > 0.78 && part > 0.74 && part < 0.93;
             // Their roots do not stand in line: on snow and sand the foot of a tuft is seen.
-            if (part <= 1.0 && q.y >= 3.2 * fract(chance.x * 5.0 + chance.y * 3.0) && beside < max(least, TUFT_WIDTH * (1.0 - 0.8 * part * part))) {
+            if (part <= 1.0 && q.y >= 3.2 * full * fract(chance.x * 5.0 + chance.y * 3.0) && beside < max(least, TUFT_WIDTH * (landEar ? 1.5 : 1.0 - 0.8 * part * part))) {
                 // Whole tufts lie or stand, so the edge of a track is as ragged as they are.
                 if (layer > 0 && (length(pressAt((root - vec2(shift, 0.0)) * size * TURNED)) > LAID * (0.7 + 0.6 * tuft.z)) != (layer == 2)) {
                     continue;
@@ -225,6 +286,8 @@ float findBlade(vec2 p, Meadow m, vec3 roots, float floorAt, out vec4 chance, ou
             }
         }
     }
+    landYoung = landDead = 0.0;
+    landEar = false;
     return -1.0;
 }
 #else
@@ -247,6 +310,14 @@ float findBlade(vec2 p, Meadow m, vec3 roots, float floorAt, out vec4 chance, ou
         vec2 q = vec2(dot(way, toRight), dot(way, toDepth));
         part = q.y / (m.tall * (0.5 + 0.5 * chance.z));
         float up = q.y * share;
+        if (landHurt && q.y >= floorAt && part <= 1.0) {
+            vec4 turf = turfAt((vec2(cell) + 0.5) * BLADE_CELL);
+            float grown = grownTo(sproutsAt(cell, chance.w), bareIn(turf));
+            landYoung = 1.0 - smoothstep(0.15, 1.0, grown);
+            landDead = deadAt(turf, chance.x);
+            landYoung *= 1.0 - landDead;
+            part = grown > 0.0 ? part / mix(0.25, 1.0, grown) : 2.0;
+        }
         if (q.y < floorAt || part > 1.0 || abs(q.x - m.bend * up * up) >= (BLADE_WIDTH - 0.4 * part) * (1.0 + abs(m.bend) * share * up)) {
             continue;
         }
@@ -256,6 +327,7 @@ float findBlade(vec2 p, Meadow m, vec3 roots, float floorAt, out vec4 chance, ou
             return q.y;
         }
     }
+    landYoung = landDead = 0.0;
     return -1.0;
 }
 #endif
@@ -265,8 +337,15 @@ vec3 paintLawn(vec2 p, Meadow m, out float luck) {
     float at = q.y / 9.0 + dice(ivec2(int(floor(q.x * 0.5)), 31)).x;
     float up = fract(at);
     vec4 chance = dice(ivec2(floor(vec2((q.x - m.bend / m.tall * 9.0 * (up - 0.5)) * 0.62, at))));
-    luck = chance.w;
+    landDead = landHurt ? deadAt(vec4(0.0, landBare, landAsh, landWithered), chance.x) : 0.0;
+    landYoung = landBare > 0.0 ? (1.0 - landDead) * (1.0 - smoothstep(0.15, 1.0, grownTo(sproutsAt(ivec2(floor(p / 22.0)), chance.w), landBare))) : 0.0;
+    // Shoots are short.
+    luck = up > 1.0 - 0.55 * landYoung ? 0.0 : chance.w;
     float tone = max(m.tone, 0.8) + up * 1.3 + (chance.y - 0.5) * 1.5;
+#ifdef FINE_MEADOW
+    // As broad as the strokes are, the pale tones of thin shoots look like straw.
+    tone -= 1.5 * landYoung;
+#endif
     // Some strokes are the dark between the blades, more of them in the shade.
     return grassColor(m, chance.z < 0.1 + 0.25 * (1.0 - m.sun) ? min(tone - 1.0, m.shade + 0.6) : tone, chance.x);
 }

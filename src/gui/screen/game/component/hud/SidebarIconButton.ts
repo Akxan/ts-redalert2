@@ -19,6 +19,8 @@ export type SidebarIconButtonProps = UiComponentProps & {
     /** Drawn on `sheet` instead of `image` while our own icons are switched on. */
     symbol?: HudSymbolName;
     sheet?: PictureSheet;
+    /** There is no picture of the game, so the symbol is always shown. */
+    isOwnIdea?: boolean;
     x?: number;
     y?: number;
     /** Size of the picture when it is part of a bigger file. */
@@ -109,7 +111,7 @@ export class SidebarIconButton extends HudPart<SidebarIconButtonProps> {
     }
     protected decorate(): void {
         const isMarked = !this.disabled && (this.hovered || !!this.toggle);
-        const hasKey = !!this.key && getSidebarIcons().enabled;
+        const hasKey = !!this.key && (this.props.isOwnIdea || getSidebarIcons().enabled);
         this.sprite.setVisible(!hasKey);
         if (this.key) {
             this.key.mesh.visible = hasKey;
@@ -170,7 +172,7 @@ export class SidebarIconButton extends HudPart<SidebarIconButtonProps> {
         if (this.disabled) {
             return KeyState.Disabled;
         }
-        return this.toggle ?? this.pressed ? KeyState.Active : KeyState.Normal;
+        return this.toggle || this.pressed ? KeyState.Active : KeyState.Normal;
     }
     /** The pictures of the game are in the order of KeyState. */
     private getFrameNo(): number {

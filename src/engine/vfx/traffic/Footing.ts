@@ -15,8 +15,8 @@ const SNOWY = 0.24;
 const DECK = 60;
 /** Ground that lies this deep is a crater, not a track. */
 const DUG = -8;
-/** Ground that is this much lower or higher than on the map has lost its grass or lies under thrown earth. */
-const TORN = 1;
+/** Where less than this is left of the grass one walks on earth. */
+const TURF = 0.5;
 /** World units to the places around that tell whether a puddle belongs to a crater. */
 const NEAR = 70;
 /** Blood of this strength colours water and binds dust. */
@@ -125,7 +125,7 @@ export class Footing {
         const cover = inside ? Surface.Hard : this.look.surfaceAt(x, z, y);
         const relief = terrain.reliefAt(x, z);
         const inCrater = relief < DUG;
-        const surface = cover === Surface.Grass && Math.abs(relief) > TORN ? Surface.Soil : cover;
+        const surface = cover === Surface.Grass && terrain.turfAt(x, z) < TURF ? Surface.Soil : cover;
         this.onDeck = floor - ground.mapY(x, z) > DECK;
         const open = !this.onDeck && !inside && surface !== Surface.Water;
         const water = open ? terrain.waterAt(x, z) : 0;

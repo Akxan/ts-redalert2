@@ -6,6 +6,9 @@ const BESIDE = 28;
 const FIRM = 1.6;
 const SOAKED = 4;
 const LOOSE = 0.3;
+/** Broken rock is loose far down, but its pieces lie on each other and hold: what a track presses them together by, and how damp the dust is that comes up. */
+const CRUSHED = 2;
+const DUSTY = 0.3;
 /** How much deeper it gets when many follow each other. Between the walls of a hollow the first one needs some of it. */
 const WORN = 8;
 /** How smooth it gets, so that the bars of the tracks are darker than the ground between them. */
@@ -24,9 +27,11 @@ export function packDown(grid: TerrainGrid, page: TerrainPage, i: number, x: num
     const right = levelAt(reach);
     const left = levelAt(-reach);
     const beside = (left + right) / 2 + ((right - left) * aside) / (2 * reach);
-    const give = (FIRM + SOAKED * grid.mudOf(page, i) + LOOSE * Math.max(0, relief[i] - firm[i])) * pressure;
+    const isRock = !!page.rubble && page.rubble[i] > 0;
+    const yields = LOOSE * Math.max(0, relief[i] - firm[i]);
+    const give = (FIRM + SOAKED * grid.mudOf(page, i) + (isRock ? Math.min(CRUSHED, yields) : yields)) * pressure;
     relief[i] = Math.min(relief[i], Math.max(relief[i], beside - WORN) - give);
     // What was below the surface is still dark.
-    damp[i] = Math.max(damp[i], Math.min(1, pressure));
+    damp[i] = Math.max(damp[i], Math.min(1, pressure) * (isRock ? DUSTY : 1));
     packed[i] = Math.max(packed[i], Math.min(1, SMOOTH * pressure));
 }

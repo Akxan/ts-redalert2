@@ -19,6 +19,7 @@ import { RallyPointFx } from '../fx/RallyPointFx';
 import { FlyerHelperMode } from './unit/FlyerHelperMode';
 import { DebugLabel } from './unit/DebugLabel';
 import { HealthChip } from './pip/HealthChip';
+import { idleUnits } from './pip/idleUnits';
 import { PipMarks, type PipMarkSource } from './pip/PipMarks';
 import { BUILDING_PIP_SPACING, CargoFrame, PipFrame, PipSprites } from './pip/PipSprites';
 import { GROUP_BOX } from './pip/pipTextures';
@@ -44,6 +45,10 @@ const INVITATION_PACE = 190;
 const EMPTY_HOUSE = 1000;
 const PROMOTION_STEP = 90;
 const PROMOTION_TIME = PROMOTION_RISE.length * PROMOTION_STEP;
+/** Of the sign above a unit that does nothing, over its bar: pixels, how far it floats up and down, and how long that takes. */
+const IDLE_RISE = 20;
+const IDLE_FLOAT = 1.5;
+const IDLE_TIME = 1800;
 const ROOF_CORNERS = [[0, 0], [0, 1], [1, 1], [1, 0]];
 const { amber, blue, ink, red, steel } = PixelRamps;
 const colors = {
@@ -174,6 +179,7 @@ export class PipOverlay implements PipMarkSource {
     private veteranIndicator?: THREE.Mesh;
     private rallyLine?: RallyPointFx;
     private repairWrench?: any;
+    private idleSign?: THREE.Mesh;
     private flyHelper?: any;
     private behindAnim?: any;
     private debugLabel?: DebugLabel;
@@ -193,6 +199,8 @@ export class PipOverlay implements PipMarkSource {
     private lastPrimaryFactoryKey = -1;
     private lastRallyPoint?: RallyPoint;
     private lastRallyKey = -1;
+    /** Its level: rock can break away below a rally point. */
+    private lastRallyLevel?: number;
     private lastRepairState = false;
     private lastVeteranLevel?: number;
     private lastDebugLabel?: string;
@@ -395,6 +403,7 @@ export class PipOverlay implements PipMarkSource {
         }
         else {
             this.updateVeteranIndicator(now);
+            this.updateIdleSign(now);
         }
         this.updateFlyerHelper(selectionLevel, now);
         this.updateBehindAnim(now);
@@ -630,13 +639,14 @@ export class PipOverlay implements PipMarkSource {
         }
         const rallyPoint = this.isHiddenFromViewer() ? undefined : gameObject.rallyTrait?.getRallyPoint() ?? undefined;
         rallyLine.visible = !!rallyPoint;
-        if (rallyPoint && (rallyPoint !== this.lastRallyPoint || colorHex !== this.lastRallyKey)) {
+        if (rallyPoint && (rallyPoint !== this.lastRallyPoint || rallyPoint.z !== this.lastRallyLevel || colorHex !== this.lastRallyKey)) {
             rallyLine.sourcePos = gameObject.position.worldPosition;
             rallyLine.targetPos = Coords.tile3dToWorld(rallyPoint.rx + 0.5, rallyPoint.ry + 0.5, rallyPoint.z);
             rallyLine.color = new THREE.Color(colorHex);
             rallyLine.needsUpdate = true;
         }
         this.lastRallyPoint = rallyPoint;
+        this.lastRallyLevel = rallyPoint?.z;
         this.lastRallyKey = colorHex;
     }
     private updateRepairWrench(now: number): void {
@@ -679,6 +689,19 @@ export class PipOverlay implements PipMarkSource {
             this.veteranIndicator.position.set(offset.x, 0, offset.y);
             this.veteranIndicator.updateMatrix();
             this.rootObj!.add(this.veteranIndicator);
+        }
+    }
+    private updateIdleSign(now: number): void {
+        const isIdle = idleUnits.has(this.gameObject);
+        if (isIdle !== !!this.idleSign) {
+            const material = this.sprites.getIdleMaterial();
+            this.idleSign = this.replaceSprite(this.idleSign, isIdle ? this.createSprite(this.sprites.createLabelGeometry(material.map!), material, 999999) : undefined);
+        }
+        if (this.idleSign) {
+            const float = isUiMotionOn() ? IDLE_FLOAT * Math.sin((now / IDLE_TIME) * 2 * Math.PI) : 0;
+            const offset = Coords.screenDistanceToWorld(UNIT_BAR_SHIFT, -IDLE_RISE - float);
+            this.idleSign.position.set(offset.x, this.healthBar!.position.y, offset.y);
+            this.idleSign.updateMatrix();
         }
     }
     private updateFlyerHelper(selectionLevel: SelectionLevel, now: number): void {

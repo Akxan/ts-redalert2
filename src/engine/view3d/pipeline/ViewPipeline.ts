@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectsQuality, type QualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
 import { getFlightRecorder } from '@/engine/gfx/recovery/FlightRecorder';
 import type { ScenePipeline } from '@/engine/gfx/Renderer';
+import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import { ViewArea } from '../camera/ViewArea';
 import type { ViewRig } from '../camera/ViewRig';
 import { Lamps } from '../light/Lamps';
@@ -26,8 +27,19 @@ export interface PipelineView {
     readonly camera: THREE.OrthographicCamera;
     readonly rig: ViewRig;
 }
+/** Large pictures that will be needed soon. */
+export interface PictureSource {
+    /** The pipeline hands them over to the graphics card, and takes them from the list. */
+    readonly fresh: THREE.Texture[];
+    /** The card has forgotten pictures, and they are not all there yet. */
+    readonly isRefreshing?: boolean;
+}
 /** Share of the size that the player allows for the shadow map. It covers only what is seen, so that this is enough. */
 const SHADOW_SHARE = 0.75;
+/** Bytes of pictures that the graphics card gets per frame while a match is running. A larger one has a frame for itself. */
+const BYTES_PER_FRAME = 4e6;
+/** Of a texel, with its smaller sizes. */
+const TEXEL_BYTES = 2 * 4 / 3;
 /** Moves the picture on the canvas so little that no edge of an art pixel runs through a pixel of the canvas: they would differ in size. */
 function alignShift(shift: number, pixel: number, artPixels: number, canvasPixels: number): number {
     const overhang = (artPixels * pixel - canvasPixels) / 2;
@@ -53,6 +65,7 @@ export class ViewPipeline implements ScenePipeline {
     readonly lamps: Lamps;
     readonly sun = new Sun();
     readonly area = new ViewArea();
+    readonly scenes: readonly THREE.Scene[];
     private readonly targets = new Targets();
     private readonly camera = new THREE.OrthographicCamera();
     private readonly landCamera = new THREE.OrthographicCamera();
@@ -76,8 +89,11 @@ export class ViewPipeline implements ScenePipeline {
     private isEmpty = true;
     /** Nor has it been asked for the shaders. */
     private hasNewShaders = true;
-    /** @param pictures Large ones that will be needed soon. The pipeline hands them over to the graphics card, and takes them from the list */
-    constructor(private readonly view: PipelineView, private readonly pictures: THREE.Texture[] = []) {
+    /** Pixels of the picture per pixel of the game at zoom 1, as in the last frame. */
+    fineness = 1;
+    /** Whoever else has pictures there that three.js does not send again as a whole. The renderer tells only the pipeline. */
+    onContextRestored?: () => void;
+    constructor(private readonly view: PipelineView, private readonly pictures: PictureSource = { fresh: [] }) {
         for (const scene of [this.land, this.solids, this.water, this.late]) {
             scene.matrixWorldAutoUpdate = false;
         }
@@ -97,9 +113,10 @@ export class ViewPipeline implements ScenePipeline {
             uFrame: { value: new THREE.Vector3() },
         };
         this.lamps = new Lamps(this.surfaceUniforms);
+        this.scenes = [this.land, this.solids, this.lamps.scene, this.water, this.late];
         const { lightState } = this;
         this.light = new FullScreen(LIGHT_SHADER, {
-            ...this.surfaceUniforms, uTime: this.uniforms.uTime, uClimate: this.uniforms.uClimate,
+            ...this.surfaceUniforms, ...landPoison.uniforms, uTime: this.uniforms.uTime, uClimate: this.uniforms.uClimate,
             uSunDepth: texture(), uSunMatrix: { value: this.sun.matrix }, uSunTexel: { value: 1 }, uSunDirection: { value: SUN_DIRECTION },
             uSunLight: { value: lightState.sun }, uShade: { value: lightState.shade }, uSky: { value: 0 }, uTint: { value: lightState.tint },
             uOvercast: { value: 0 }, uFlash: { value: 0 },
@@ -135,6 +152,10 @@ export class ViewPipeline implements ScenePipeline {
     private definePresent(): void {
         this.present.defines = { ...this.hasShroud && { SHROUD: '' }, ...this.tier > EffectsQuality.Low && { SMOOTH: '' } };
     }
+    /** Somebody has put things here whose shaders are new, and shows them later: the card gets the time to build them. */
+    prepareShaders(): void {
+        this.hasNewShaders = true;
+    }
     /** Once per frame before the things are updated: where the camera looks. */
     follow(): void {
         const { camera } = this.view;
@@ -149,7 +170,10 @@ export class ViewPipeline implements ScenePipeline {
             return;
         }
         const { things: pixel, land: landPixel } = this.pixels = this.sharpness.find(this.tier, pixelScale, gpuTime, performance.now(), this.isCareful);
+        this.fineness = pixelScale / pixel;
         this.frame(viewport, pixel);
+        // For shaders that count in game pixels, like the lines that show where units go.
+        this.camera.userData.pixelScale = this.fineness;
         this.updateUniforms();
         this.sun.fit(view.rig, this.focus, this.area.halfWidth, this.area.halfHeight);
         this.recorder.enter('sun');
@@ -161,9 +185,7 @@ export class ViewPipeline implements ScenePipeline {
         this.recorder.enter('light, water, effects');
         beginTarget(renderer, targets.picture);
         this.light.render(renderer, targets.picture);
-        if (!this.lamps.isEmpty) {
-            renderer.render(this.lamps.scene, this.camera);
-        }
+        renderer.render(this.lamps.scene, this.camera);
         renderer.render(this.water, this.camera);
         renderer.render(view.scene, this.camera);
         renderer.render(this.late, this.camera);
@@ -179,28 +201,29 @@ export class ViewPipeline implements ScenePipeline {
      * Asks for all shaders before the first one is needed, so that the card builds them side by side. Each at its first use,
      * one after the other, they take twice as long. A card that has given up once is not burdened with that.
      */
-    private requestShaders(renderer: THREE.WebGLRenderer): void {
+    requestShaders(renderer: THREE.WebGLRenderer): void {
         if (!this.hasNewShaders || this.isCareful) {
             return;
         }
         this.hasNewShaders = false;
-        const { land, solids, water, late, lamps, camera } = this;
-        this.sun.requestShaders(renderer, land, solids);
-        [land, solids, water, late, lamps.scene].forEach((scene) => renderer.compile(scene, camera));
-        [this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].forEach((pass) => pass.requestShader(renderer));
+        this.sun.requestShaders(renderer, this.land, this.solids);
+        this.scenes.forEach((scene) => renderer.compile(scene, this.camera));
+        [this.lay, this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].forEach((pass) => pass.requestShader(renderer));
     }
     /**
-     * All of them behind the loading screen, later one per frame so that nobody notices. A card that has given up once
-     * gets them one by one from the start, and the battlefield is not drawn before it has them all.
+     * All of them behind the loading screen, later a few per frame so that nobody notices. A card that has given up once
+     * gets them bit by bit from the start, and the battlefield is not drawn before it has them all.
      */
     private uploadPictures(renderer: THREE.WebGLRenderer): void {
-        const { pictures } = this, isPatient = !this.isEmpty || this.isCareful;
-        for (const picture of pictures.splice(0, isPatient ? 1 : pictures.length)) {
+        const { fresh, isRefreshing } = this.pictures;
+        for (let room = this.isEmpty && !this.isCareful ? Infinity : BYTES_PER_FRAME; fresh.length && room > 0;) {
+            const picture = fresh.shift()!, { width, height } = picture.image as { width: number; height: number };
             renderer.initTexture(picture);
             // Without this the driver gets them all in one piece.
             renderer.getContext().flush();
+            room -= width * height * TEXEL_BYTES;
         }
-        this.isEmpty &&= pictures.length > 0;
+        this.isEmpty &&= fresh.length > 0 || !!isRefreshing;
     }
     handleContextRestored(): void {
         this.isEmpty = this.hasNewShaders = true;
@@ -208,6 +231,7 @@ export class ViewPipeline implements ScenePipeline {
         const { width, height } = this.targets;
         this.targets.dispose();
         this.targets.setSize(width, height);
+        this.onContextRestored?.();
     }
     dispose(): void {
         this.targets.dispose();

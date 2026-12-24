@@ -1,3 +1,5 @@
+import { ROAD_MARKS } from "../breach/road/roadPainter";
+import { PACKED_SCALE, WAVE_ZERO } from "./crater/PitLayer";
 import { PIT_SHADER } from "./crater/pitShader";
 import { LEAST_GRIT } from "./crater/strata";
 import { PUDDLE_DEPTH } from "./TerrainFlow";
@@ -7,6 +9,8 @@ import { BREAK_BITS, LAND_KINDS, PLAIN_BIT } from "./paint/landKinds";
 import { LAND_PAINTER } from "./paint/landPainter";
 import { RAIN_RINGS } from "./paint/rainRings";
 import { CELL, PAGE, PAGE_SIZE, STRIDE } from "./TerrainPage";
+import { ROOTS, STAGES } from "./turf/turfRules";
+import { TURF_MAP } from "./turf/turfShader";
 /** How values of a page are stored in one byte each. */
 export const RELIEF_ZERO = 200;
 export const WATER_SCALE = 1.4;
@@ -88,6 +92,7 @@ uniform float uParched;
 uniform float uWaves;
 ${LAND_KINDS}
 #if PAINTED > 0
+${TURF_MAP}
 ${LAND_PAINTER}
 #else
 uniform highp sampler2D uNoise;
@@ -135,10 +140,10 @@ vec4 marks(vec2 p) {
     enter(p);
     return slot < 0.5 ? UNTOUCHED_MARKS : textureLod(uMarks, locate(p), 0.0);
 }
-/** Extra water in churned earth, crust of dried mud. */
-vec2 muds(vec2 p) {
+/** Extra water in churned earth, crust of dried mud, broken stones, their dust. */
+vec4 muds(vec2 p) {
     enter(p);
-    return slot < 0.5 ? vec2(0.0) : textureLod(uMuds, locate(p), 0.0).rg;
+    return slot < 0.5 ? vec4(0.0) : textureLod(uMuds, locate(p), 0.0);
 }
 /** Height of the ground or of the water on it. */
 float heightOf(vec4 g) {
@@ -187,6 +192,7 @@ int groundAt(vec2 p) {
 #endif
 }
 ${PIT_SHADER}
+${ROAD_MARKS}
 void main() {
     vec2 cell = floor((gl_FragCoord.xy - uOrigin.zw) / uPixel);
     vec2 shift = (cell + 0.5) * uPixel - (gl_FragCoord.xy - uOrigin.xy);
@@ -231,6 +237,17 @@ void main() {
     vec3 known = floor(texelFetch(uPages, ivec2(at.x * 2, at.y), 0).rgb * 255.0 + 0.5);
     page = vec2(at);
     slot = known.r;
+    float roots = 0.0;
+#if PAINTED > 0
+    vec4 turf = turfAt(place);
+    landBare = bareIn(turf);
+    landAsh = turf.b;
+    landWintry = surface == ${Surface.Snow};
+    landWithered = turf.a;
+    landHurt = landBare + landAsh + landWithered + dot(turfAt(place - uView * 60.0), vec4(0.0, 1.0, 1.0, 1.0)) > 0.0;
+    // Living turf holds the earth: under grass it only gets wet.
+    roots = surface == ${Surface.Grass} ? ${ROOTS.toFixed(2)} * (1.0 - landBare) : 0.0;
+#endif
     // Dry and untouched, like most of the map most of the time.
     bool isIdle = slot < 0.5 && uWeather.x + uWeather.y + uWeather.z + uMud < 0.004;
     vec2 p = place;
@@ -304,9 +321,9 @@ void main() {
     // The painter shows how sand gets dark and firm.
     bool soaks = surface != ${Surface.Hard} && surface != ${Surface.Rock} && (PAINTED > 0 || surface != ${Surface.Sand});
     // Hollows get soft first, churned earth long before firm grass, slopes late.
-    vec2 churned = muds(p);
+    vec4 churned = muds(p);
     float dip = uMud + churned.r + uWeather.z > 0.0 ? hollow(p) : 1.0;
-    float mud = soaks ? clamp(uMud * (1.5 + 0.6 * g.b) - 0.8 * dip - 0.45 * steep + churned.r, 0.0, 1.0) : 0.0;
+    float mud = soaks ? clamp(uMud * (1.5 + 0.6 * g.b) - 0.8 * dip - 0.45 * steep - roots + churned.r, 0.0, 1.0) : 0.0;
     float crust = churned.g * (1.0 - mud);
     if (uWeather.z > 0.0 && steep < 1.0 && surface <= ${Surface.Hard}) {
         float share = surface == ${Surface.Grass} ? 0.7 : 1.0;
@@ -359,7 +376,16 @@ void main() {
     survey(p);
     isPainted = isSoft(surface) && !isBare;
     bool isWorn = surface != ${Surface.Snow} || cover < 0.98;
-    if (!isBare) {
+    landDug = pitted;
+    Ground grown;
+    if (isBare && surface == ${Surface.Grass} && landBare < ${STAGES.sprouts} && paintStanding(p, surface, 0.0, mud, grown)) {
+        // Holes grow over too, from the rim down.
+        isBare = false;
+        isPainted = true;
+        base = vec4(grown.color, 1.0);
+        lift = grown.lift;
+    }
+    else if (!isBare) {
         base = coverLand(p, isWorn && surface == ${Surface.Snow} ? ${Surface.Soil} : surface, isWorn ? g.b : 0.0,
             isPainted && water > 0.0 ? max(mud, min(1.0, 0.35 + water * 0.12)) : mud, wet, isWorn ? lies : -1.0, lift);
     }
@@ -385,6 +411,9 @@ void main() {
     vec4 film = vec4(0.0, 0.0, 0.0, wet * (surface == ${Surface.Grass} ? (isPainted ? 0.12 : 0.17) : isPainted || surface == ${Surface.Snow} ? 0.0 : 0.3));
     if (isBare) {
         tone = drawEarth(p, cell, dug, surface, relief, light, length(slope - vSlope), max(wet, mud), row);
+        if (churned.b > 0.06) {
+            tone = drawRubble(cell, tone, light, churned.b, max(0.0, dug.a * 255.0 - ${WAVE_ZERO}.0) / ${PACKED_SCALE}.0, row);
+        }
 #if STEPS > 0
         tone += edgeOf(place, height);
 #endif
@@ -410,11 +439,15 @@ void main() {
             film.rgb = vec3(clamp(change * 0.2 - 0.02, 0.0, 0.14));
         }
     }
+    if (churned.a > 0.02) {
+        vec4 dusty = dustFilm(churned.a, clump, max(wet, mud));
+        film = film * (1.0 - dusty.a) + dusty;
+    }
     // Blades that stand in it stay visible.
     bool stands = lift > 24.0;
     if (deep) {
-        // Soot on the walls lets the layers shine through.
-        film = layOver(film, vec3(0.05, 0.043, 0.045), min(0.62, g.a * (g.a > 0.1 + 0.6 * clump ? 1.1 : 0.45)));
+        // Soot on the walls lets the layers shine through, and every shell throws clean pieces of broken rock over it.
+        film = layOver(film, vec3(0.05, 0.043, 0.045), min(churned.b > 0.06 ? 0.32 : 0.62, g.a * (g.a > 0.1 + 0.6 * clump ? 1.1 : 0.45)));
     }
     else if (g.a > 0.12 + 0.78 * clump + 0.1 * threshold && !isPainted) {
         row = ${Tone.Soot};
@@ -422,7 +455,15 @@ void main() {
     }
     else if (isPainted) {
         // Charred, with some ash on it.
-        film = layOver(film, grain > 0.96 ? vec3(0.3, 0.28, 0.27) : vec3(0.045, 0.035, 0.03), min(0.86, floor(g.a * (0.7 + clump) * 6.0) / 6.0));
+        float burnt = g.a * (0.7 + clump);
+#if PAINTED > 0
+        if (surface == ${Surface.Grass}) {
+            // What has come up since the fire is clean, and the earth below it takes the soot in.
+            burnt = max(g.a, landAsh) * (0.7 + clump) * smoothstep(0.0, 0.4, landAsh) * (1.0 - landYoung) * landSooted;
+        }
+#endif
+        burnt = min(0.86, floor(burnt * 6.0) / 6.0);
+        film = layOver(film, grain > 0.96 ? vec3(0.3, 0.28, 0.27) : vec3(0.045, 0.035, 0.03), burnt);
     }
     else {
         film.a = max(film.a, g.a * 0.55);

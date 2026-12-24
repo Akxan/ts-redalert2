@@ -7,9 +7,9 @@ import type { Figure } from '../model/Figure';
 import { MASTER_COLORS, RAMP_START } from '../model/MasterPalette';
 import type { AnimDef, BladesDef, ModelDef } from '../model/ModelPack';
 import type { Pose } from '../model/Pose';
+import { ease, WorkClock } from './WorkClock';
 type SpinDef = Extract<AnimDef, { kind: 'spin' }>;
 interface Rotor {
-    name: string;
     spin: SpinDef;
     blades: BladesDef;
     /** Share of a full turn. */
@@ -20,12 +20,21 @@ const GATHERING = 0.5;
 const RUNNING_DOWN = 1.9;
 /** Turns per second from which on the eye does not see single blades any more. */
 const BLUR_FROM = 1;
+/**
+ * Share of the way to the next blade that is shown between two pictures. With a quarter of a turn from picture to picture four blades would
+ * seem to stand still, and a little less would turn them backwards. The smear of a blade is as wide as its real speed makes it.
+ */
+const LARGEST_STEP = 1 / 3;
+/** Speed of the rotor at which it begins to lift the machine, and at which it carries it. */
+const LIFTS_FROM = 0.5;
+const CARRIES_FROM = 0.92;
 /** The blades of a flying helicopter rise towards their tips by this share of their length. */
 const CONE = 0.07;
 const MOST_ROTORS = 160;
 const FLOATS = 20;
 const SEGMENTS = 30;
-const LONGEST_EXPOSURE = 1 / 40;
+/** Seconds. With more of them the blades of a fast rotor smear until nothing is left of them, and a helicopter seems to have none. */
+const LONGEST_EXPOSURE = 1 / 90;
 /** Towards the viewer in the classic view, the same for all highlights. */
 const VIEWER = new THREE.Vector3(0.6124, 0.5, 0.6124);
 const GOLDEN = 0.618034;
@@ -46,40 +55,44 @@ function toWorld(matrices: Float32Array, part: number, figure: Figure, target: T
 /** Rotors and propellers of one figure: they gather speed, turn and run down. */
 export class RotorDrive {
     private readonly rotors: Rotor[] = [];
-    /** Share of the full speed, undefined until the first frame. */
-    private speed?: number;
+    private readonly clock = new WorkClock(0, GATHERING, RUNNING_DOWN);
     constructor(readonly def: ModelDef) {
-        for (const [name, spin] of Object.entries(def.anims ?? {})) {
+        for (const spin of Object.values(def.anims ?? {})) {
             if (spin.kind === 'spin' && spin.blades) {
-                this.rotors.push({ name, spin, blades: spin.blades, phase: ++made * GOLDEN % 1 });
+                this.rotors.push({ spin, blades: spin.blades, phase: ++made * GOLDEN % 1 });
             }
         }
     }
-    /** Does it turn the part of this animation? */
-    drives(name: string): boolean {
-        return this.rotors.some((rotor) => rotor.name === name);
+    /** Share of its weight that the rotor carries: the blades have to be fast before anything leaves the ground. 1 without a rotor. */
+    get lift(): number {
+        return this.rotors.length ? ease((this.clock.speed - LIFTS_FROM) / (CARRIES_FROM - LIFTS_FROM)) : 1;
     }
     /**
-     * Sets the parts. Call it after `pose.animate()`.
+     * Lets them turn on. In every frame, even if nobody sees it: a machine that comes into the picture has its speed already.
      * @param goal Share of the full speed that the engine asks for
      * @param dt Seconds since the last frame
      */
-    turn(pose: Pose, goal: number, dt: number): void {
-        const speed = this.speed ?? goal;
-        this.speed = speed + (goal - speed) * (1 - Math.exp(-dt / (goal > speed ? GATHERING : RUNNING_DOWN)));
-        if (Math.abs(goal - this.speed) < 0.004) {
-            this.speed = goal;
+    run(goal: number, dt: number): void {
+        const { clock } = this, before = clock.time;
+        if (!this.rotors.length) {
+            return;
         }
+        clock.run(goal, dt);
         for (const rotor of this.rotors) {
-            const { spin, blades } = rotor, turns = spin.turnsPerSecond * this.speed;
-            rotor.phase = (rotor.phase + turns * dt) % 1;
-            pose.turn(spin.part, spin.axis[0], spin.axis[1], spin.axis[2], rotor.phase * Math.PI * 2);
-            pose.show(blades.part, Math.abs(turns) < BLUR_FROM);
+            const most = LARGEST_STEP / rotor.blades.count, step = rotor.spin.turnsPerSecond * (clock.time - before);
+            rotor.phase = (rotor.phase + Math.min(most, Math.max(-most, step))) % 1;
+        }
+    }
+    /** Sets the parts. Call it after `pose.animate()`. */
+    turn(pose: Pose): void {
+        for (const { spin, blades, phase } of this.rotors) {
+            pose.turn(spin.part, spin.axis[0], spin.axis[1], spin.axis[2], phase * Math.PI * 2);
+            pose.show(blades.part, Math.abs(spin.turnsPerSecond * this.clock.speed) < BLUR_FROM);
         }
     }
     /** Shows blades that are too fast for the model. Call it after `pose.compute()`, with the figure at its place. */
     show(figure: Figure, field: Rotors, groundAt: (x: number, z: number) => number): void {
-        const speed = this.speed ?? 0;
+        const { speed } = this.clock;
         for (const { spin, blades } of this.rotors) {
             const turns = spin.turnsPerSecond * speed;
             if (Math.abs(turns) >= BLUR_FROM) {
@@ -161,8 +174,8 @@ ${SWEEP}
 void main() {
     float cover = sweep(vDisc, vShape.x, vAlong.w, vAcross.w);
     float away = length(vDisc);
-    // What the eye keeps of the blades that were here before.
-    cover = max(cover, away < 1.0 ? 0.05 : 0.0);
+    // Bright grass would shine through too much. The rest is what the eye keeps of the blades that were here before.
+    cover = max(1.0 - pow(1.0 - cover, 1.5), away < 1.0 ? 0.08 : 0.0);
     if (cover < 0.01) {
         discard;
     }
@@ -261,7 +274,7 @@ export class Rotors {
     private readonly materials: THREE.Material[];
     private count = 0;
     /** Seconds of the match that one picture stays on the screen, evened out. */
-    private exposure = 1 / 60;
+    private exposure = LONGEST_EXPOSURE;
     private lastTime?: number;
     /** @param surfaces Uniforms of the solid picture, for the shadow */
     constructor(private readonly light: LightState, surfaces: Record<string, THREE.IUniform>) {
@@ -343,7 +356,7 @@ export class Rotors {
             buffer.addUpdateRange(0, this.count * FLOATS);
             buffer.needsUpdate = true;
             const sunny = 1 - light.overcast * 0.85, dark = uniforms.uDark.value;
-            uniforms.uGlint.value = 0.55 * sunny * Math.min(1, light.tint.y);
+            uniforms.uGlint.value = 0.35 * sunny * Math.min(1, light.tint.y);
             dark.copy(light.shade).addScalar(light.sky).divide(light.sun).multiplyScalar(sunny).addScalar(1 - sunny).clampScalar(0, 1);
         }
         this.count = 0;

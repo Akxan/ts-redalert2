@@ -1,0 +1,23 @@
+/* Online play: list of the rooms and what it asks for. The room itself: ../../room/room.css */
+#ra2web-root .online-rooms { padding-bottom: 0; }
+#ra2web-root .online-find { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 3px; }
+#ra2web-root .online-line { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: .7rem 0; }
+#ra2web-root .online-line > .th-button { flex: 0 1 auto; }
+#ra2web-root .online-rooms .th-row > b { display: flex; align-items: center; gap: .7rem; }
+#ra2web-root .online-rooms .th-row > b > span { overflow: hidden; text-overflow: ellipsis; }
+#ra2web-root .online-rooms .th-row > b .th-icon { flex: none; color: var(--amber); }
+#ra2web-root .online-shut:not([aria-selected="true"]) :is(b, em) { color: var(--dim); }
+#ra2web-root .online-ping { font-style: normal; color: var(--green); }
+#ra2web-root .online-ping.warn { color: var(--amber2); }
+#ra2web-root .online-ping.bad { color: #ff8f7c; }
+#ra2web-root .online-card { display: grid; gap: .3rem; }
+#ra2web-root .online-card > b { display: flex; align-items: center; gap: .7rem; color: var(--bright); font-size: 1.32rem; font-weight: 600; overflow-wrap: anywhere; }
+#ra2web-root .online-card > b .th-icon { flex: none; color: var(--amber); }
+#ra2web-root .online-card > p { margin: 0; color: var(--dim); overflow-wrap: anywhere; }
+#ra2web-root .th-saying .online-hint { margin: 1rem 0 0; color: var(--dim); }
+#ra2web-root .th-saying .online-second { margin-top: 1.2rem; }
+#ra2web-root .online-draft { display: flex; flex-direction: column; gap: 1rem; }
+#ra2web-root .online-map { display: flex; align-items: flex-end; gap: 1rem; }
+#ra2web-root .online-map > p { flex: 1; min-width: 0; margin: 0; }
+#ra2web-root .online-map > p > span { display: block; margin-bottom: .2rem; }
+#ra2web-root .online-map > p > b { display: block; overflow: hidden; color: var(--bright); font-size: 1.12rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }

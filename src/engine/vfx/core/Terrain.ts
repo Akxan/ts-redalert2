@@ -1,7 +1,17 @@
+import type { Texture } from "three";
 export enum Fluid {
     Blood = 0,
     Oil = 1,
     Water = 2
+}
+/** How the grass of a place dies. */
+export enum Demise {
+    /** Torn out, buried or trampled: bare earth at once. */
+    Torn = 0,
+    /** Black stubble, then grey ash, then the freshest green of all. */
+    Burnt = 1,
+    /** Poison, radiation, salt: it turns to straw and crumbles within a minute. Small strengths add up, so a source that lasts can call again and again. */
+    Withered = 2
 }
 /**
  * The ground as the fight changes it: craters, tracks, puddles, snow, blood. It exists only
@@ -40,6 +50,17 @@ export interface TerrainSurface {
     wade(x: number, z: number, radius: number, depth: number): void;
     /** Removes all blood at once, for players who switch it off. */
     wipeBlood(): void;
+    /**
+     * Destroys the grass around a place and leaves everything else. It comes back by itself, stage by stage and from the edge
+     * inward, some eight to ten minutes after the last time. `strength` 0 to 1.
+     */
+    killTurf(x: number, z: number, radius: number, strength: number, demise?: Demise): void;
+    /** Something small goes over the grass and takes a little of it away, `cost` 0 to 1. What `press` marks is counted already. */
+    wearTurf(x: number, z: number, dirX: number, dirZ: number, halfLength: number, halfWidth: number, cost: number): void;
+    /** How much of the grass is left at a place: 1 = a meadow as it has always been, in between short and thin, 0 = bare earth. */
+    turfAt(x: number, z: number): number;
+    /** The same as a picture of the whole map, for everything that draws on the ground: green = what is missing, see `TurfLayer`. */
+    readonly turfPicture?: Texture;
     /** How much the ground was lowered (negative, in a crater) or raised (its rim). */
     reliefAt(x: number, z: number): number;
     /** Depth of standing water in craters, tracks and puddles. 0 = none. Rivers and lakes of the map do not count. */
@@ -63,6 +84,9 @@ const UNTOUCHED: TerrainSurface = {
     burden: () => { },
     wade: () => { },
     wipeBlood: () => { },
+    killTurf: () => { },
+    wearTurf: () => { },
+    turfAt: () => 1,
     reliefAt: () => 0,
     waterAt: () => 0,
     iceAt: () => 0,
@@ -98,6 +122,18 @@ export class Terrain implements TerrainSurface {
     }
     wipeBlood(): void {
         this.surface.wipeBlood();
+    }
+    killTurf(x: number, z: number, radius: number, strength: number, demise?: Demise): void {
+        this.surface.killTurf(x, z, radius, strength, demise);
+    }
+    wearTurf(x: number, z: number, dirX: number, dirZ: number, halfLength: number, halfWidth: number, cost: number): void {
+        this.surface.wearTurf(x, z, dirX, dirZ, halfLength, halfWidth, cost);
+    }
+    turfAt(x: number, z: number): number {
+        return this.surface.turfAt(x, z);
+    }
+    get turfPicture(): Texture | undefined {
+        return this.surface.turfPicture;
     }
     reliefAt(x: number, z: number): number {
         return this.surface.reliefAt(x, z);

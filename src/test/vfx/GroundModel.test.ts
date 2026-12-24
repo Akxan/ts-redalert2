@@ -51,6 +51,18 @@ describe('GroundModel', () => {
         expect(ground.hasRoof(300, 300)).toBe(false);
     });
 
+    test('rubble of a building is as high as the ground around it', () => {
+        const world = createMap(4);
+        const ground = new GroundModel(world.map, TheaterType.Temperate);
+        const building: GroundObject = { ...createBuilding(3), tile: { z: 0 } };
+        world.place(building, [[1, 1], [2, 1]], true);
+        building.isDestroyed = true;
+        ground.flatten(building);
+        expect([ground.roofY(300, 300), ground.roofY(600, 300)]).toEqual([0, 0]);
+        expect(ground.hasRoof(300, 300)).toBe(true);
+        expect(ground.version).toBe(2);
+    });
+
     test('ignores units moving around', () => {
         const world = createMap(2);
         const ground = new GroundModel(world.map, TheaterType.Temperate);
@@ -72,6 +84,18 @@ describe('GroundModel', () => {
         expect(ground.surfaceAt(10, 10, 4.5 * level)).toBe(Surface.Hard);
         expect(ground.floorY(10, 10, level)).toBe(0);
         expect(ground.isWater(10, 10, level)).toBe(true);
+    });
+
+    test('knows where things on the flat map of the match are seen: down in a crater, up on its rim', () => {
+        const world = createMap(2);
+        const ground = new GroundModel(world.map, TheaterType.Temperate);
+        expect(ground.shownY(100, 100, 5)).toBe(5);
+        ground.relief = (x) => (x < 256 ? -90 : 12);
+        expect(ground.shownY(100, 100, 0)).toBe(-90);
+        expect(ground.shownY(100, 100, 5)).toBe(-85);
+        expect(ground.shownY(300, 100, 0)).toBe(12);
+        expect(ground.shownY(100, 100, 300)).toBe(300);
+        expect(ground.shownY(100, 100, 4 * level)).toBe(4 * level);
     });
 
     test('is safe outside the map and stops listening when disposed', () => {

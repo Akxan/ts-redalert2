@@ -124,7 +124,7 @@ export class WeatherView {
      * @returns True if whatever moves should stir the fog now
      */
     update(seconds: number, air: Air, wind: WindModel, looseSnow: number): boolean {
-        const { quality } = this.ctx;
+        const { quality, weather: { falling = 1 } } = this.ctx;
         this.time += seconds;
         const steady = toGroundPixels(wind.steadyX, wind.steadyZ);
         const windX = steady.x * PACE;
@@ -135,7 +135,7 @@ export class WeatherView {
         this.rush.y += windY * wind.force * seconds;
         this.updateBanks(air, quality);
         const seen = toViewPixels(wind.steadyX, wind.steadyZ);
-        this.rain.update(seconds, air.rain * DROPS * quality.weatherDensity, 700 + 240 * air.rain, seen.x * PACE, seen.y * PACE, wind.gusts, air.rainbow);
+        this.rain.update(seconds, air.rain * falling * DROPS * quality.weatherDensity, 700 + 240 * air.rain, seen.x * PACE, seen.y * PACE, wind.gusts, air.rainbow);
         this.updateLoose(seconds, air, windX * wind.force, windY * wind.force, wind, looseSnow, quality);
         if (!air.fog && !air.sand) {
             return false;
@@ -197,7 +197,7 @@ export class WeatherView {
         { weatherDensity, fogLayers }: QualityProfile): void {
         const blownX = steadyX * PACE * force, blownZ = steadyZ * PACE * force;
         const blown = getShare(BLOWING_WIND, Math.hypot(steadyX, steadyZ));
-        this.flakes.update(seconds, snowfall * FLAKES * weatherDensity * (1 + (BLOWN_FLAKES - 1) * blown), 58 + 34 * snowfall,
+        this.flakes.update(seconds, snowfall * (this.ctx.weather.falling ?? 1) * FLAKES * weatherDensity * (1 + (BLOWN_FLAKES - 1) * blown), 58 + 34 * snowfall,
             blownX, blownZ, blown * SNOW_STROKE, blown * SNOW_GAPS);
         this.grains.update(seconds, sand * GRAINS * weatherDensity, 10, blownX, blownZ, 1 + Math.min(2, strength / 300));
         this.sand.update(seconds, fogLayers && sand ? 0.25 + sand * 0.65 : 0, windX, windY);

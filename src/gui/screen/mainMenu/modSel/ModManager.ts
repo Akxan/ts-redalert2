@@ -1,7 +1,8 @@
-import { IniFile } from "data/IniFile";
-import { RouteHelper } from "RouteHelper";
+import { IniFile } from "@/data/IniFile";
+import { RouteHelper } from "@/RouteHelper";
 import { Mod } from "@/gui/screen/mainMenu/modSel/Mod";
 import { ModMeta } from "@/gui/screen/mainMenu/modSel/ModMeta";
+import { compareTexts } from '@/language/formats';
 interface Directory {
     getEntries(): AsyncIterable<string>;
     containsEntry(name: string): Promise<boolean>;
@@ -24,8 +25,8 @@ export class ModManager {
     public static readonly modIdRegex = /^[a-z0-9-_]+$/i;
     private location: Location;
     private modDir: Directory;
-    private appResourceLoader: AppResourceLoader;
-    constructor(location: Location, modDir: Directory, appResourceLoader: AppResourceLoader) {
+    private appResourceLoader?: AppResourceLoader;
+    constructor(location: Location, modDir: Directory, appResourceLoader?: AppResourceLoader) {
         this.location = location;
         this.modDir = modDir;
         this.appResourceLoader = appResourceLoader;
@@ -46,7 +47,11 @@ export class ModManager {
         }
         return mods;
     }
+    /** What the server offers. Not every server has mods. */
     async listRemote(): Promise<ModMeta[]> {
+        if (!this.appResourceLoader) {
+            return [];
+        }
         const iniText = await this.appResourceLoader.loadText(ModManager.remoteListFileName);
         const iniFile = new IniFile(iniText);
         const generalSection = iniFile.getSection("General");
@@ -54,7 +59,7 @@ export class ModManager {
             throw new Error(ModManager.remoteListFileName + " is missing the [General] section");
         }
         const mods: ModMeta[] = [];
-        for (const modId of generalSection.entries.values()) {
+        for (const modId of [...generalSection.entries.values()].flat()) {
             const modSection = iniFile.getSection(modId);
             if (modSection) {
                 const modMeta = new ModMeta().fromIniSection(modSection);
@@ -74,7 +79,7 @@ export class ModManager {
                 mods.push(modMeta);
             }
         }
-        mods.sort((a, b) => a.name!.localeCompare(b.name!));
+        mods.sort((a, b) => compareTexts(a.name!, b.name!));
         return mods;
     }
     async loadModMeta(modId: string): Promise<ModMeta> {

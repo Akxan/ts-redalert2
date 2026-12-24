@@ -27,9 +27,7 @@ export class PlanningMode {
             return;
         }
         this.active = true;
-        if (this.targetLines.get3DObject()) {
-            this.targetLines.get3DObject().visible = false;
-        }
+        this.targetLines.isSuspended = true;
         this.renderer.onFrame.subscribe(this.onFrame);
         const waypointPaths = new Set([
             ...this.player.getOwnedObjectsByType(ObjectType.Infantry),
@@ -128,9 +126,7 @@ export class PlanningMode {
     exit(): any[] {
         const paths = this.paths;
         if (this.active) {
-            if (this.targetLines.get3DObject()) {
-                this.targetLines.get3DObject().visible = true;
-            }
+            this.targetLines.isSuspended = false;
             this.renderer.onFrame.unsubscribe(this.onFrame);
             this.active = false;
             this.paths = [];

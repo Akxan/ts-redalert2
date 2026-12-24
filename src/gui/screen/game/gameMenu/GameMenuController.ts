@@ -1,81 +1,75 @@
 import { Controller } from '@/gui/screen/Controller';
-interface SidebarButton {
-    label: string;
-    isBottom?: boolean;
-    onClick: () => void;
+import type { MenuPage } from '@/gui/shell/MenuPage';
+import type { MenuShell } from '@/gui/shell/MenuShell';
+import type { MatchStage } from './MatchMenuKit';
+/** What of the display of a match lies in the way of the menu. */
+export interface CoveredHud {
+    setCovered(isCovered: boolean): void;
 }
-interface Hud {
-    showSidebarMenu(buttons: SidebarButton[]): void;
-    hideSidebarMenu(): void;
-    setMenuContentComponent(component?: any): void;
-    toggleMenuContentVisibility(visible: boolean): void;
-}
+/** Leads through the pages of the menu in a match. Their frame is there only as long as one of them is open. */
 export class GameMenuController extends Controller {
-    private hud: Hud;
-    private contentAreaVisible = false;
-    private sidebarButtons?: SidebarButton[];
-    private mainContentComponent?: any;
-    constructor(hud: Hud) {
+    private shell?: MenuShell;
+    constructor(private hud: CoveredHud, private readonly stage: MatchStage, private readonly createShell: () => MenuShell) {
         super();
-        this.hud = hud;
-        this.contentAreaVisible = false;
     }
-    async goToScreenBlocking(screenType: any, params?: any): Promise<any> {
-        return super.goToScreenBlocking(screenType, params);
+    get isOpen(): boolean {
+        return !!this.currentScreen;
     }
-    goToScreen(screenType: any, params?: any): void {
-        super.goToScreen(screenType, params);
+    setPage(page: MenuPage): void {
+        this.shell?.showPage(page);
     }
-    async pushScreen(screenType: any, params?: any): Promise<void> {
-        this.setMainComponent();
+    /** The foot says it for a while. */
+    say(text: string): void {
+        this.shell?.say(text);
+    }
+    async pushScreen(screenType: number, params?: any): Promise<void> {
+        this.openFrame();
+        this.shell!.beginVisit('in');
         await super.pushScreen(screenType, params);
     }
-    async popScreen(result?: any): Promise<any> {
-        this.setMainComponent();
-        return await super.popScreen(result);
-    }
-    async close(): Promise<void> {
-        while (this.getCurrentScreen() || this.screenStack.length) {
-            await this.popScreen();
+    async popScreen(params?: any): Promise<void> {
+        if (!this.hasPreviousScreen) {
+            return this.close();
         }
+        this.shell?.beginVisit('back');
+        await super.popScreen(params);
     }
-    setHud(hud: Hud): void {
+    /** Leaves all pages at once, without showing those that lie below. */
+    close(): void {
+        const left = [this.currentScreen, ...this.screenStack.map(({ screen }) => screen).reverse()];
+        this.currentScreen = undefined;
+        this.screenStack = [];
+        left.forEach((screen) => void screen?.onLeave());
+        this.closeFrame();
+    }
+    /** The display is made anew when the window has got another size. */
+    setHud(hud: CoveredHud): void {
         this.hud = hud;
-    }
-    setSidebarButtons(buttons: SidebarButton[]): void {
-        this.sidebarButtons = buttons;
-    }
-    showSidebarButtons(): void {
-        if (this.sidebarButtons === undefined) {
-            throw new Error("Sidebar buttons should be set first");
+        if (this.shell) {
+            hud.setCovered(true);
         }
-        this.hud.showSidebarMenu(this.sidebarButtons);
     }
-    hideSidebarButtons(): void {
-        this.sidebarButtons = undefined;
-        this.hud.hideSidebarMenu();
-    }
-    /** Presses the button at the bottom: "back" on a page of the options, "back to the mission" in the menu. */
-    goBack(): void {
-        this.sidebarButtons?.find((button) => button.isBottom)?.onClick();
-    }
-    setMainComponent(component?: any): void {
-        this.mainContentComponent = component;
-        this.hud.setMenuContentComponent(this.mainContentComponent);
-    }
-    toggleContentAreaVisibility(visible: boolean): void {
-        this.contentAreaVisible = visible;
-        this.hud.toggleMenuContentVisibility(visible);
-    }
-    rerenderCurrentScreen(): void {
-        if (this.sidebarButtons) {
-            this.hud.showSidebarMenu(this.sidebarButtons);
-        }
-        this.hud.setMenuContentComponent(this.mainContentComponent);
-        this.hud.toggleMenuContentVisibility(this.contentAreaVisible);
-    }
+    rerenderCurrentScreen(): void { }
     destroy(): void {
+        // The match may end under an open menu.
+        this.close();
         super.destroy();
-        this.setMainComponent(undefined);
+    }
+    private openFrame(): void {
+        if (!this.shell) {
+            this.shell = this.createShell();
+            this.stage.add(this.shell);
+            this.shell.open();
+            this.hud.setCovered(true);
+        }
+    }
+    private closeFrame(): void {
+        const { shell } = this;
+        if (shell) {
+            this.shell = undefined;
+            this.stage.remove(shell);
+            shell.destroy();
+            this.hud.setCovered(false);
+        }
     }
 }

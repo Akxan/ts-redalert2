@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { COUNT_STEPS, countShare, countSteps, summarizeScore, type ScoreGame, type ScorePlayer } from '@/gui/screen/mainMenu/score/scoreSummary';
+import { summarizeScore, type ScoreGame, type ScorePlayer } from '@/gui/screen/mainMenu/score/scoreSummary';
 import { type WolGameReport, WolGameReportResult } from '@/network/WolGameReport';
 
 function player(name: string, score: number, options: Partial<ScorePlayer> = {}, kills = 0, losses = 0): ScorePlayer {
@@ -34,7 +34,13 @@ describe('result', () => {
         const game = match([me, friend, fallen, foe], {}, [[me, friend, fallen]]);
         expect(summarizeScore(game, me).result).toBe(WolGameReportResult.Win);
         expect(summarizeScore(game, me).rows.filter(row => row.winner).map(row => row.player.name)).toEqual(['Me', 'Friend']);
-        expect(summarizeScore(game, fallen).result).toBeUndefined();
+        expect(summarizeScore(game, fallen).result).toBe(WolGameReportResult.Win);
+    });
+
+    test('nothing is decided for somebody who fell while his ally goes on fighting', () => {
+        const fallen = player('Fallen', 7, { defeated: true, isObserver: true });
+        const friend = player('Friend', 5);
+        expect(summarizeScore(match([fallen, friend, player('Foe', 1)], {}, [[fallen, friend]]), fallen).result).toBeUndefined();
     });
 
     test('loss: nobody wins as long as enemies are left who fight each other', () => {
@@ -56,6 +62,13 @@ describe('result', () => {
         expect(summarizeScore(match([me, player('Foe', 3, { defeated: true })], { stalemateDetectTrait }), me).result).toBe(WolGameReportResult.Draw);
     });
 
+    test('a recording has no own player: it only tells who has won', () => {
+        const summary = summarizeScore(match([player('A', 10), player('B', 3, { defeated: true })]), undefined);
+        expect(summary.result).toBeUndefined();
+        expect(summary.points).toBe(0);
+        expect(summary.rows.map(row => row.winner)).toEqual([true, false]);
+    });
+
     test('the report of the server has the last word', () => {
         const me = player('Me', 10, { defeated: true });
         const report = { gameId: 'game', duration: 1, players: [{ name: 'ME', resultType: WolGameReportResult.Win, points: 12, rank: 3 }] } as WolGameReport;
@@ -73,11 +86,19 @@ describe('table', () => {
         expect(rows.map(row => row.player.name)).toEqual(['Foe', 'Me']);
     });
 
-    test('bars are shares of the best value in their column', () => {
+    test('knows the best value of every column', () => {
         const me = player('Me', 50, {}, 10, 0);
-        const { rows } = summarizeScore(match([me, player('Foe', 100, {}, 5, 0)]), me);
+        const { rows, best } = summarizeScore(match([me, player('Foe', 100, {}, 5, 0)]), me);
         expect(rows.map(row => row.values)).toEqual([[100, 5, 0], [50, 10, 0]]);
-        expect(rows.map(row => row.shares)).toEqual([[1, 0.5, 0], [0.5, 1, 0]]);
+        expect(best).toEqual([100, 10, 0]);
+        expect(summarizeScore(match([]), undefined).best).toEqual([0, 0, 0]);
+    });
+
+    test('knows the names of the countries from the rules', () => {
+        const players = [player('A', 3, { country: { name: 'French' } }), player('B', 2, { country: { name: 'Martians' } }), player('C', 1)];
+        const rules = { getMultiplayerCountries: () => [{ name: 'French', uiName: 'Name:French' }] };
+        expect(summarizeScore(match(players, { rules }), players[0]).rows.map(row => row.country)).toEqual(['Name:French', undefined, undefined]);
+        expect(summarizeScore(match(players), players[0]).rows[0].country).toBeUndefined();
     });
 
     test('colours may be texts, objects or missing', () => {
@@ -90,25 +111,6 @@ describe('table', () => {
         expect(summarizeScore(match([me]), me).seconds).toBe(300);
         expect(summarizeScore(match([me], { speed: { value: Number.EPSILON } }), me).seconds).toBe(300);
         expect(summarizeScore(match([me], { speed: undefined }), me).seconds).toBe(600);
-    });
-});
-
-describe('count-up', () => {
-    test('begins with nothing, begins at the last place and ends with everything', () => {
-        for (const rows of [1, 2, 8]) {
-            const end = countSteps(rows);
-            for (let row = 0; row < rows; row++) {
-                expect(countShare(0, row, rows)).toBe(0);
-                expect(countShare(end, row, rows)).toBe(1);
-            }
-        }
-        expect(countShare(2, 7, 8)).toBeGreaterThan(0);
-        expect(countShare(2, 0, 8)).toBe(0);
-    });
-
-    test('never runs backwards', () => {
-        for (let step = 1; step <= COUNT_STEPS; step++) {
-            expect(countShare(step, 0, 1)).toBeGreaterThan(countShare(step - 1, 0, 1));
-        }
+        expect(summarizeScore(match([me]), me, undefined, 754.6).seconds).toBe(754);
     });
 });

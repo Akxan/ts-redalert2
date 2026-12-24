@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import { setCue } from "@/engine/gfx/rehearsal/cues";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { Blast } from "../../core/VfxSignals";
 import type { VfxContext, VfxWorld } from "../../core/VfxContext";
@@ -6,6 +7,7 @@ import { UnitProfiles } from "../../traffic/UnitProfile";
 import type { TileParts } from "../TileParts";
 import { Coast } from "./Coast";
 import { RippleSources } from "./RippleSources";
+import { RiverFlow } from "./RiverFlow";
 import { createShoreField, shoreAt } from "./ShoreField";
 import { WaterLayer } from "./WaterLayer";
 /** Detail of the painter per quality level, 0 leaves the pictures of the map as they are. */
@@ -27,14 +29,18 @@ const MAX_POWER = 4;
 export class LivingWater {
     /** Missing on a map without water. */
     layer?: WaterLayer;
-    /** The 3D view draws the water with the values of the layer. It needs them on every device. */
-    isDrawnIn3D = false;
+    private isIn3D = false;
     private sources?: RippleSources;
     private world?: VfxWorld;
     /** Kept until the layer is made of them. */
     private parts?: TileParts;
     /** @param ground Parent of the meshes */
     constructor(private ctx: VfxContext, private ground: THREE.Object3D) { }
+    /** The 3D view draws the water with the values of the layer. It needs them on every device, and asks for them right after this. */
+    set isDrawnIn3D(isDrawnIn3D: boolean) {
+        this.isIn3D = isDrawnIn3D;
+        this.run(() => this.prepare());
+    }
     /** Whether the water is painted, so that nobody else needs to draw on it. */
     get isShown(): boolean {
         return !!this.layer && this.detail > 0;
@@ -55,7 +61,7 @@ export class LivingWater {
             if (!layer) {
                 return;
             }
-            layer.root.visible = detail > 0 && !this.isDrawnIn3D;
+            layer.root.visible = detail > 0 && !this.isIn3D;
             if (detail > 0) {
                 layer.setDetail(detail);
                 layer.update(dt, time);
@@ -65,15 +71,19 @@ export class LivingWater {
             }
         });
     }
+    /** Another ground lies in some cells from now on. */
+    turn(cells: readonly number[]): void {
+        this.run(() => this.layer?.reshape(cells));
+    }
     dispose(): void {
         if (this.layer) {
             this.ground.remove(this.layer.root);
             this.layer.dispose();
-            this.layer = this.sources = this.ctx.water.shore = undefined;
+            this.layer = this.sources = this.ctx.water.shore = this.ctx.water.current = undefined;
         }
     }
     private get detail(): number {
-        return Math.max(this.isDrawnIn3D ? 1 : 0, DETAILS[this.ctx.quality.tier]);
+        return Math.max(this.isIn3D ? 1 : 0, DETAILS[this.ctx.quality.tier]);
     }
     /** Slow devices are spared the work as long as nobody sees the result. */
     private prepare(): void {
@@ -88,8 +98,10 @@ export class LivingWater {
             this.layer = new WaterLayer(ctx, coast, field);
             this.sources = new RippleSources(ctx, this.layer.ripples, world.scan, new UnitProfiles(world.voxels), (x, z) => shoreAt(field, x, z) > 0);
             this.ground.add(this.layer.root);
+            setCue(this.layer.root, (renderer) => this.run(() => this.detail >= RIPPLE_DETAIL && this.layer?.ripples.rehearse(renderer, ctx.view)));
             const { uShore, uField } = this.layer.uniforms;
-            ctx.water.shore = { texture: uShore.value, area: uField.value };
+            ctx.water.shore = { texture: uShore.value, area: uField.value, distanceAt: (x, z) => shoreAt(field, x, z) };
+            ctx.water.current = new RiverFlow(field);
         }
     }
     private blow({ x, z, power }: Blast): void {

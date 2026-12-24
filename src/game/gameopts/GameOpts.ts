@@ -1,3 +1,4 @@
+import type { WeatherMode } from '../weather/WeatherMode';
 export function isHumanPlayerInfo(info: any): boolean {
     return "name" in info;
 }
@@ -44,6 +45,12 @@ export interface GameOpts {
     balanceChanges?: boolean;
     /** Trees catch fire and burn down. The original game cannot do that, so matches recorded without this option play without it. */
     burningTrees?: boolean;
+    /** Explosions break cliffs and rocks down for good. Not in the original game either, the same goes for its matches. */
+    breakableTerrain?: boolean;
+    /** Electric shots and lightning run on through water and wet ground. Not in the original game either, the same goes for its matches. */
+    conduction?: boolean;
+    /** The weather of the match, the same for everybody. Without it every display makes its own, and no puddle carries electric current. */
+    weather?: WeatherMode;
     mapName: string;
     mapTitle: string;
     mapDigest: string;

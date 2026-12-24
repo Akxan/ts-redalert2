@@ -1,0 +1,35 @@
+/* Recordings: the list at the left, the chosen one with its battlefield at the right. */
+#ra2web-root .replays { padding: 0 1rem; }
+#ra2web-root .replays-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#ra2web-root .replays .th-list { border-top: 0; }
+#ra2web-root .replays .th-row > b .th-icon { display: inline-block; margin-right: .5rem; color: var(--amber); vertical-align: -.18em; }
+#ra2web-root .replays .th-row > em { font-size: 1rem; font-weight: 500; }
+#ra2web-root .replays-warning { flex: none; margin: 0 0 .8rem; color: var(--red); }
+#ra2web-root .replay-card { flex: none; display: flex; flex-direction: column; gap: .7rem; padding: .8rem 1rem 1rem; }
+#ra2web-root .replay-card :is(.replay-name b, .replay-name span, dd, li span) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ra2web-root .replay-name > :is(b, span) { display: block; }
+#ra2web-root .replay-name > b { color: var(--bright); font-size: 1.32rem; font-weight: 600; line-height: 1.25; }
+#ra2web-root .replay-card dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .15rem 1.2rem; margin: 0; }
+#ra2web-root .replay-card dl > div { display: flex; gap: .7em; min-width: 0; }
+#ra2web-root .replay-card dt { flex: none; color: var(--dim); }
+#ra2web-root .replay-card dd { min-width: 0; margin: 0; color: var(--bright); }
+#ra2web-root .replay-card dd.wrong { color: var(--red); }
+#ra2web-root .replay-card ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem 1.2rem; margin: 0; padding: .7rem 0 0; border-top: 1px solid var(--line2); list-style: none; }
+#ra2web-root .replay-card ul:empty { display: none; }
+#ra2web-root .replay-card ul.many { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#ra2web-root .replay-card li { display: flex; align-items: center; gap: .6rem; min-width: 0; color: var(--bright); }
+#ra2web-root .replay-card li > :is(canvas, i) { flex: none; }
+/* So small they would lose the stripes that fall between two pixels. */
+#ra2web-root .replay-card ul.many .th-flag { image-rendering: auto; }
+#ra2web-root .replay-acts { display: flex; gap: 3px; }
+#ra2web-root .replay-acts > .th-button { flex: 1 1 auto; }
+/* A phone held across: the players stand two by two, so that the photo keeps its room. */
+@media (max-height: 30rem) {
+    #ra2web-root .replay-card { gap: .4rem; padding: .6rem .8rem .8rem; }
+    #ra2web-root .replay-card ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* No room for two columns of facts there. */
+@media (max-aspect-ratio: 3 / 2) {
+    #ra2web-root .replay-card { gap: .5rem; padding: .7rem; }
+    #ra2web-root .replay-card dl { grid-template-columns: minmax(0, 1fr); }
+}

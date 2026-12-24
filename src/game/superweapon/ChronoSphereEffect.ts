@@ -2,6 +2,7 @@ import { DeathType } from "@/game/gameobject/common/DeathType";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
+import { LandType } from "@/game/type/LandType";
 import { MovementZone } from "@/game/type/MovementZone";
 import { SpeedType } from "@/game/type/SpeedType";
 import { SuperWeaponEffect } from "@/game/superweapon/SuperWeaponEffect";
@@ -76,7 +77,9 @@ export class ChronoSphereEffect extends SuperWeaponEffect {
                     if (!c &&
                         (0 <
                             l.map.terrain.getPassableSpeed(g, n, o, !!r, undefined, true) ||
-                            !u)) {
+                            !u ||
+                            // Coarse rubble breaks no wheels, they only have to stand beside it.
+                            g.landType === LandType.Rubble)) {
                         if (a) {
                             i = true;
                         }

@@ -1,19 +1,22 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { Object3D, Vector3 } from 'three';
 import { EventType } from '@/game/event/EventType';
 import { DeathType } from '@/game/gameobject/common/DeathType';
-import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
 import { ArmorType } from '@/game/type/ArmorType';
 import { SpeedType } from '@/game/type/SpeedType';
 import { TerrainType } from '@/engine/type/TerrainType';
 import type { Blast } from '@/engine/vfx/core/VfxSignals';
+import { setHeight } from '@/engine/vfx/motion/Motion';
 import { pickRoofPlaces, readFirePlaces } from '@/engine/vfx/wreck/match/DamageWatch';
 import { blowsItselfUp, classifyDeath, DeathKind } from '@/engine/vfx/wreck/match/deathKind';
 import {
     describeBridge, describeBuilding, describeFootprint, describeSmallThing, describeTree, describeVehicle, getFabric, getPlace, getPush, getVehicleSize,
 } from '@/engine/vfx/wreck/match/describe';
 import type { MatchBridge, MatchObject } from '@/engine/vfx/wreck/match/matchTypes';
-import { createHouse, createObject, createWreckScene, expectNoErrors, restoreQuality, TILE } from './wreckFixture';
+import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
+import { boxCorners, createModel, FakeModels } from './pieceFixture';
+import { createHouse, createImageFile, createObject, createWreckScene, expectNoErrors, restoreQuality, TILE } from './wreckFixture';
 
 afterEach(() => {
     restoreQuality();
@@ -82,7 +85,7 @@ describe('reading the match', () => {
         expect(vehicle.look).toBeUndefined();
         expect(describeBuilding(bare('Building'))).toMatchObject({ width: TILE, depth: TILE, levels: 1, fabric: 'concrete', isPowered: false, hasBlast: true });
         expect(describeSmallThing(bare('Overlay')).look).toBeUndefined();
-        expect(describeTree(bare('Terrain'), undefined, 0)).toMatchObject({ dirX: 1, dirZ: 0, kind: 'sign', burns: false });
+        expect(describeTree(bare('Terrain'), { dirX: 1, dirZ: 0 })).toMatchObject({ x: 5.5 * TILE, dirX: 1, dirZ: 0, kind: 'sign' });
         for (const kind of ['Vehicle', 'Aircraft', 'Building', 'Overlay', 'Terrain'] as const) {
             expect(() => classifyDeath({ ...bare(kind), isBridge: () => false } as MatchObject)).not.toThrow();
         }
@@ -96,13 +99,17 @@ describe('reading the match', () => {
     });
 
     test('tells wheels from tracks and does not throw what the match throws', () => {
-        const under = (rules: MatchObject['rules'], extra = {}) => describeVehicle(createObject('Vehicle', 1, 1, { rules, ...extra })).undercarriage;
-        expect(under({ speedType: SpeedType.Track })).toBe('tracks');
-        expect(under({ speedType: SpeedType.Wheel })).toBe('wheels');
-        expect(under({ debrisTypes: ['TIRE'] })).toBe('wheels');
-        expect(under({ debrisTypes: ['TIRE'], maxDebris: 3, speedType: SpeedType.Wheel })).toBe('none');
-        expect(under({ speedType: SpeedType.Hover })).toBe('none');
-        expect(under({ speedType: SpeedType.Track }, { art: { imageName: 'x', isVoxel: false } })).toBe('none');
+        const describeUnder = (rules: MatchObject['rules'], extra = {}) => {
+            const { undercarriage, hasOwnWheels, build } = describeVehicle(createObject('Vehicle', 1, 1, { rules, ...extra }));
+            return [undercarriage, hasOwnWheels, build];
+        };
+        expect(describeUnder({ speedType: SpeedType.Track })).toEqual(['tracks', false, 'tank']);
+        expect(describeUnder({ speedType: SpeedType.Wheel })).toEqual(['wheels', false, 'truck']);
+        expect(describeUnder({ speedType: SpeedType.Wheel, strength: 100 })).toEqual(['wheels', false, 'car']);
+        expect(describeUnder({ debrisTypes: ['TIRE'] })).toEqual(['wheels', false, 'truck']);
+        expect(describeUnder({ debrisTypes: ['TIRE'], maxDebris: 3, speedType: SpeedType.Wheel })).toEqual(['wheels', true, 'truck']);
+        expect(describeUnder({ speedType: SpeedType.Hover })).toEqual(['none', false, 'hover']);
+        expect(describeUnder({ speedType: SpeedType.Track }, { art: { imageName: 'x', isVoxel: false } })).toEqual(['none', false, 'hover']);
     });
 
     test('knows the turret, the load and the size of a vehicle', () => {
@@ -111,7 +118,7 @@ describe('reading the match', () => {
             moveTrait: { velocity: { x: 2, y: 0, z: -4 } },
         });
         expect(describeVehicle(tank)).toMatchObject({
-            turretDirection: 90, ore: 1, size: 1, vx: 60, vz: -120, look: { turretName: 'tanktur2', barrelName: 'tankbarl' },
+            turretDirection: 90, ore: 1, gems: 0.75, size: 1, vx: 60, vz: -120, look: { turretName: 'tanktur2', barrelName: 'tankbarl' },
         });
         expect(getVehicleSize(createObject('Vehicle', 1, 1, { rules: { strength: 5 } }))).toBe(0.6);
         expect(getVehicleSize(createObject('Vehicle', 1, 1, { rules: { strength: 99999 } }))).toBe(2);
@@ -126,13 +133,16 @@ describe('reading the match', () => {
     });
 
     test('things fall away from the attacker', () => {
-        const tree = createObject('Terrain', 5, 5, { name: 'TREE05' });
-        const attacker = { obj: createObject('Vehicle', 5.5, 9.5), weapon: { warhead: { rules: { infDeath: InfDeathType.Fire } } } };
-        const { dirX, dirZ, kind, burns } = describeTree(tree, attacker, 0);
-        expect([dirX, dirZ, kind, burns]).toEqual([0, -1, 'tree', true]);
-        const { dirX: x, dirZ: z } = getPush(tree, undefined, Math.PI / 2);
-        expect(x).toBeCloseTo(0);
-        expect(z).toBeCloseTo(1);
+        const fence = createObject('Overlay', 5, 5);
+        expect(getPush(fence, { obj: createObject('Vehicle', 5.5, 9.5) }, 0)).toEqual({ dirX: 0, dirZ: -1 });
+        const { dirX, dirZ } = getPush(fence, undefined, Math.PI / 2);
+        expect(dirX).toBeCloseTo(0);
+        expect(dirZ).toBeCloseTo(1);
+    });
+
+    test('tells trees from poles and signs', () => {
+        const kindOf = (name: string) => describeTree(createObject('Terrain', 5, 5, { name }), { dirX: 1, dirZ: 0 }).kind;
+        expect(['TREE05', 'TIBTRE01', 'POLE02', 'BOXES01', 'SIGN03'].map(kindOf)).toEqual(['tree', 'tree', 'pole', 'pole', 'sign']);
     });
 
     test('takes the places of fires from the art file or picks steady ones', () => {
@@ -155,12 +165,36 @@ describe('events of the match', () => {
         const blasts = listen<Blast>(ctx.signals.blast);
         const tank = createObject('Vehicle', 12.5, 12.5, { turretTrait: { facing: 10 }, rules: { strength: 300, speedType: SpeedType.Track } });
         kill(tank);
-        expect(blasts).toEqual([expect.objectContaining({ x: 12.5 * TILE, z: 12.5 * TILE, power: 1, kind: 'shell' })]);
-        expect(count().bodies).toBeGreaterThan(8);
-        run(12);
+        // The wreck takes the place of the vehicle in the same moment.
+        expect(tools.solids.count).toBeGreaterThan(0);
+        run(3.5);
+        expect(blasts.length).toBeGreaterThan(0);
+        // Single shells may burst a little further away.
+        expect(blasts.every(({ x, z, power }) => Math.hypot(x - 12.5 * TILE, z - 12.5 * TILE) < (power > 0.3 ? 1 : 1.5) * TILE)).toBe(true);
+        expect(Math.max(...blasts.map(({ power }) => power))).toBeGreaterThan(0.3);
+        run(8.5);
         expect(count().bodies).toBe(0);
-        expect(count().decals).toBeGreaterThan(6);
+        expect(tools.solids.count).toBeGreaterThan(0);
         expect(tools.fires.count).toBeGreaterThan(0);
+    });
+
+    test('let a vehicle in a crater end at the bottom, where it was seen', () => {
+        const tank = createObject('Vehicle', 12.5, 12.5);
+        const { worldPosition } = tank.position;
+        const poseObj = new Object3D();
+        const drawn = { getPosition: () => worldPosition, poseObj };
+        const { kill, listen, ctx } = createWreckScene({ match: { renderableManager: { getRenderableByGameObject: () => drawn } } });
+        ctx.ground.relief = () => -90;
+        setHeight(poseObj.position, -90, 6);
+        poseObj.position.x += 40;
+        poseObj.updateMatrix();
+        const blasts = listen<Blast>(ctx.signals.blast);
+        kill(tank);
+        expect(blasts.length).toBeGreaterThan(0);
+        for (const { x, y, z } of blasts) {
+            expect(Math.hypot(x - worldPosition.x - 40, z - worldPosition.z)).toBeLessThan(60);
+            expect(y).toBeWithin(-91, -10);
+        }
     });
 
     test('leave no trace of what vanished, was carried or belongs to others', () => {
@@ -192,9 +226,11 @@ describe('events of the match', () => {
     });
 
     test('collapse a building, but not one that only leaves the map', () => {
-        const { kill, listen, ctx, run, count, tools } = createWreckScene();
+        const { kill, listen, ctx, run, count, tools } = createWreckScene({ tier: EffectsQuality.Low });
         const blasts = listen<Blast>(ctx.signals.blast);
         const house = createHouse(12, 12);
+        tools.art.prepareBuilding(house.art, false);
+        run(1);
         kill(house);
         expect(blasts).toHaveLength(1);
         expect(blasts[0].kind).toBe('building');
@@ -205,6 +241,26 @@ describe('events of the match', () => {
         const before = count().decals;
         kill(createHouse(8, 12, { isSpawned: false }));
         expect(count().decals).toBe(before);
+    });
+
+    test('find every building in sight ready to fall, even if one bomb takes them all', () => {
+        const fall = (tier: QualityTier) => {
+            const { kill, run, objects, tools } = createWreckScene({ tier, match: { imageFinder: { tryFind: () => createImageFile(60, 50) } } });
+            const houses = Array.from({ length: 6 }, (_, i) => createHouse(9 + (i % 3) * 3, 10 + Math.floor(i / 3) * 4, {
+                art: { imageName: 'house' + i, height: 2, foundation: { width: 1, height: 2 } },
+            }));
+            objects.push(...houses);
+            run(3);
+            // Whatever is not ready by now is not cut any more.
+            tools.art.typesPerSecond = 0;
+            run(0.1);
+            houses.forEach(kill);
+            return { slabs: tools.slabs.count, solids: tools.solids.count };
+        };
+        const { slabs, solids } = fall(EffectsQuality.High);
+        expect(slabs).toBe(0);
+        expect(solids).toBeGreaterThanOrEqual(6);
+        expect(fall(EffectsQuality.Low)).toEqual({ slabs: 0, solids: 0 });
     });
 
     test('leave the explosion to the weapon of the dying unit', () => {
@@ -286,5 +342,87 @@ describe('events of the match', () => {
         kill(createObject('Vehicle', 12, 12));
         expect(count()).toEqual({ particles: 0, bodies: 0, decals: 0 });
         expect((events as any).listeners?.size ?? 0).toBe(0);
+    });
+});
+
+describe('pieces that the match throws itself', () => {
+    const NAMES = ['TIRE', 'GASTANK', 'PIECE', 'DARMOUR', 'DSKIRT', 'DENGINE', 'DPLATE', 'DHATCH', 'PC_SHEET', 'PC_SHEET_RIBBED', 'PC_LADDER', 'PC_GEAR', 'PC_WINDOW'];
+    const start = (name: string) => {
+        const place = new Vector3(8 * TILE, 260, 8 * TILE);
+        const drawn = { poseObj: new Object3D(), getPosition: () => place, isReplaced: false, setReplaced: (isReplaced: boolean) => { drawn.isReplaced = isReplaced; } };
+        const debris = { name, isSpawned: true, isDestroyed: false, isDebris: () => true, position: { worldPosition: place } };
+        const scene = createWreckScene({ match: { renderableManager: { getRenderableByGameObject: (object: unknown) => (object === debris ? drawn : undefined) } } });
+        const source = new FakeModels(Object.fromEntries(NAMES.map((id) => [id, createModel(id, boxCorners({ half: [16, 3, 10] }))])));
+        /** The match moves it like this for a while. */
+        const fly = (seconds: number, speed: Vector3) => {
+            for (let i = 0; i < Math.round(seconds * 60); i++) {
+                place.addScaledVector(speed, 1 / 60);
+                scene.run(1 / 60);
+            }
+        };
+        const end = (isDestroyed = true) => {
+            Object.assign(debris, { isSpawned: false, isDestroyed });
+            scene.run(1 / 60);
+        };
+        return { ...scene, source, drawn, debris, place, fly, end, show: () => { scene.ctx.models.source = source; scene.run(1 / 60); } };
+    };
+    test('are models on the same way, and stay lying where the match takes them away', () => {
+        const { ctx, source, drawn, debris, place, spawn, fly, end, show, run } = start('DBRIS4LG');
+        show();
+        spawn(debris);
+        fly(0.1, new Vector3(120, 60, 0));
+        const [figure] = source.figures, before = figure.turn.clone();
+        expect(source.figures.size).toBe(1);
+        expect(drawn.isReplaced).toBe(true);
+        expect(figure.place.distanceTo(place)).toBeLessThan(1);
+        fly(0.25, new Vector3(120, -300, 0));
+        expect(figure.turn.angleTo(before)).toBeGreaterThan(0.05);
+        end();
+        const bodies = ctx.bodies as any;
+        expect(ctx.bodies.count).toBe(1);
+        expect(bodies.vx[0]).toBeCloseTo(120, -1);
+        expect(bodies.vy[0]).toBeLessThan(-250);
+        run(8);
+        expect([...source.figures]).toEqual([figure]);
+        expect(figure.place.y).toBeLessThan(12);
+        expect(figure.place.x).toBeGreaterThan(place.x);
+    });
+    test('are what their names say', () => {
+        for (const [name, model, size] of [
+            ['TIRE', 'TIRE', 1], ['GASTANK', 'GASTANK', 1], ['DBRIS5LG', 'PC_GEAR', 1], ['DBRIS5SM', 'PC_GEAR', 0.55], ['DBRS10SM', 'PC_WINDOW', 0.55],
+            ['DBRI-WM1', 'PC_LADDER', 1], ['SOMETHING', undefined, 1],
+        ] as const) {
+            const { source, debris, spawn, fly, show } = start(name);
+            show();
+            spawn(debris);
+            fly(0.05, new Vector3());
+            const [figure] = source.figures;
+            expect(figure.scale).toBe(size);
+            if (model) {
+                expect(figure.model.name).toBe(model);
+            }
+        }
+    });
+    test('are the pictures of the game in the classic view, also after a change', () => {
+        const { ctx, source, drawn, debris, spawn, fly, end, show } = start('PIECE');
+        spawn(debris);
+        fly(0.1, new Vector3(100, 0, 0));
+        expect(drawn.isReplaced).toBe(false);
+        show();
+        fly(0.1, new Vector3(100, 0, 0));
+        expect([source.figures.size, drawn.isReplaced]).toEqual([1, true]);
+        ctx.models.source = undefined;
+        fly(0.1, new Vector3(100, 0, 0));
+        expect(drawn.isReplaced).toBe(false);
+        end();
+        expect(ctx.bodies.count).toBe(0);
+    });
+    test('leave nothing behind when they fly off the map', () => {
+        const { ctx, source, debris, spawn, fly, end, show } = start('PIECE');
+        show();
+        spawn(debris);
+        fly(0.1, new Vector3(100, 0, 0));
+        end(false);
+        expect([source.figures.size, ctx.bodies.count]).toEqual([0, 0]);
     });
 });

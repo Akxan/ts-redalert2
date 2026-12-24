@@ -2,6 +2,7 @@ import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { MovementZone } from '@/game/type/MovementZone';
 import { SpeedType } from '@/game/type/SpeedType';
 import { LocomotorType } from '@/game/type/LocomotorType';
+import type { BrokenGround } from '@/game/map/TileCollection';
 
 interface GameObject {
     tile: Tile;
@@ -33,6 +34,7 @@ interface Bridge {
 
 interface GameMap {
     tiles: {
+        brokenGround?: BrokenGround;
         getByMapCoords(rx: number, ry: number): Tile | undefined;
     };
     mapBounds: {
@@ -203,7 +205,8 @@ export class MovePositionHelper {
                 targetTile.z + (sourceBridge?.tileElevation ?? 0)
             );
         }
-        return !(!sourceBridge && !tileBridge) || Math.abs(tile.z - targetTile.z) < 2;
+        return !(!sourceBridge && !tileBridge) ||
+            (Math.abs(tile.z - targetTile.z) < 2 && !this.map.tiles.brokenGround?.isWallBetween(tile as any, targetTile as any));
     }
 
     private clusterObjects(objects: GameObject[]): Cluster[] {

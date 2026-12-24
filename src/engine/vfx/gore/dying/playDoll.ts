@@ -30,6 +30,7 @@ export function playDoll(victim: Victim, doll: Doll, ground: GroundModel): void 
     doll.hold();
     doll.jerk(victim.shakeX * PIXEL_ASIDE);
     doll.shine(victim.glow);
+    doll.rot(victim.rot, victim.taint);
     doll.showBones(victim.showsBones || form === Form.Bones, form === Form.Bones);
     if (victim.isCharred) {
         doll.char();

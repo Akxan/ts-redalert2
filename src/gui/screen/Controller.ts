@@ -3,6 +3,8 @@ import { MainMenuScreenType, ScreenType } from './ScreenType';
 export interface Screen {
     title?: string;
     musicType?: any;
+    /** Something is lost when the page is closed now, so the browser has to ask. */
+    preventUnload?: boolean;
     onEnter(params?: any): void | Promise<void>;
     onLeave(): void | Promise<void>;
     onStack?(): void | Promise<void>;

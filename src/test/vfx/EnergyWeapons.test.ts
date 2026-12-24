@@ -145,7 +145,8 @@ describe('ends of a beam', () => {
 
     test('a tower feeds another one from crystal to crystal', () => {
         const target = { obj: undefined, getWorldCoords: () => new THREE.Vector3(2000, 100, 1500) };
-        const { source, target: end } = getBeamEnds(fire('PrismSupport', PRISM, WeaponType.Secondary, { target }), prism);
+        const { source, target: end, isFeeding } = getBeamEnds(fire('PrismSupport', PRISM, WeaponType.Secondary, { target }), prism);
+        expect(isFeeding).toBe(true);
         // Both crystals are at the same height over towers that stand on the same ground.
         expect(end.y).toBeCloseTo(source.y, 5);
         expect(end.x - source.x).toBeCloseTo(1000, 5);
@@ -162,6 +163,50 @@ describe('ends of a beam', () => {
         expect(tank.source).toEqual({ x: 1000, y: 100, z: 1000 });
         expect(splinter.source.y).toBeGreaterThan(100);
         expect(getBeamEnds(fire('Comet', PRISM_TANK), prism).source.y).toBeGreaterThanOrEqual(100);
+        expect([coil, tank, splinter].some(({ isFeeding }) => isFeeding)).toBe(false);
+    });
+
+    test('are on the models of the towers if there are any, also where one of them is fed', () => {
+        const obj = { isUnit: () => false, isBuilding: () => true, position: { worldPosition: new THREE.Vector3(2000, 100, 1500) } };
+        const target = { obj, getWorldCoords: () => obj.position.worldPosition };
+        const locateMuzzle = (shooter: object, muzzle: { y: number }) => {
+            muzzle.y = shooter === obj ? 333 : 222;
+            return true;
+        };
+        const world = { renderableManager: { getRenderableByGameObject: () => undefined, locateMuzzle } };
+        expect(createWeaponFx(fire('PrismSupport', PRISM, WeaponType.Secondary, { target }), rules, palette, 2, world)).toMatchObject({ sourcePos: { y: 222 }, targetPos: { y: 333 } });
+        const shot = fire('PrismShot', PRISM, WeaponType.Primary, { target });
+        expect(createWeaponFx(shot, rules, palette, 2, world)).toMatchObject({ sourcePos: { y: 222 }, targetPos: getBeamEnds(shot, prism).target });
+    });
+
+    test('are where the screen shows the units: one in a crater, the other on level ground', () => {
+        const poseObj = new THREE.Object3D();
+        poseObj.position.set(40, 0, 40);
+        poseObj.updateMatrix();
+        const place = new THREE.Vector3(1000, 100, 1000);
+        const projectile = fire('Comet', PRISM_TANK);
+        const drawnUnits = new Map<any, any>([[projectile.fromObject, { getPosition: () => place, poseObj }]]);
+        const world = { renderableManager: { getRenderableByGameObject: (object: any) => drawnUnits.get(object) } };
+        const { sourcePos, targetPos } = createWeaponFx(projectile, rules, palette, 2, world) as any;
+        const { source, target } = getBeamEnds(projectile, prism);
+        expect(sourcePos).toEqual({ x: source.x + 40, y: source.y, z: source.z + 40 });
+        expect(targetPos).toEqual(target);
+        const obj = { isUnit: () => true, isBuilding: () => false, position: { worldPosition: new THREE.Vector3(2000, 0, 1500) } };
+        drawnUnits.set(obj, { getPosition: () => new THREE.Vector3(1990, 0, 1500), poseObj });
+        const hit: any = createWeaponFx({ ...projectile, target: { ...projectile.target, obj } }, rules, palette, 2, world);
+        expect(hit.targetPos).toMatchObject({ x: 2030, z: 1540 });
+    });
+
+    test('are at the bottom of a crater if they are splinters or go to the ground there, but never on a building', () => {
+        const locateGround = ({ x, y, z }: THREE.Vector3Like) => ({ x: x + 40, y: y - 3, z: z + 40 });
+        const world = { renderableManager: { getRenderableByGameObject: () => undefined, locateGround } };
+        const splinter = fire('CometFragment');
+        const { source, target } = getBeamEnds(splinter, prism);
+        expect(createWeaponFx(splinter, rules, palette, 2, world)).toMatchObject({ sourcePos: locateGround(source), targetPos: locateGround(target) });
+        expect(createWeaponFx(splinter, rules, palette, 2)).toMatchObject({ sourcePos: source, targetPos: target });
+        const obj = { isUnit: () => false, isBuilding: () => true, position: { worldPosition: new THREE.Vector3(2000, 0, 1500) } };
+        const atHouse = { ...splinter, target: { ...splinter.target, obj } };
+        expect(createWeaponFx(atHouse, rules, palette, 2, world)).toMatchObject({ targetPos: getBeamEnds(atHouse, prism).target });
     });
 
     test('hits the body and not the feet', () => {

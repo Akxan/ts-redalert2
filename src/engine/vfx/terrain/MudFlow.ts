@@ -1,5 +1,7 @@
 import { Bed, STRIDE, type TerrainPage } from "./TerrainPage";
 import type { Climate } from "./TerrainFlow";
+import type { TurfMap } from "./turf/TurfMap";
+import { ROOTS } from "./turf/turfRules";
 /** Hollows are soft long before the whole ground is, and churned earth is softer than firm grass. */
 const SOFTENING = 1.5;
 const CHURNED = 0.6;
@@ -37,6 +39,10 @@ export function getMud(climateMud: number, firmness: number, soil: number, mire:
     const mud = climateMud * (SOFTENING + CHURNED * soil) - firmness + mire;
     return mud >= 1 ? 1 : mud > 0 ? mud : 0;
 }
+/** How much firmer a cell is by the roots of what grows there, to be added to its firmness. */
+export function getRoots(page: TerrainPage, i: number, turf: TurfMap): number {
+    return page.meadow[i] ? ROOTS * (1 - turf.bareOf(page, i)) : 0;
+}
 /** Water that rises in a hole in soaked ground. */
 export function getOoze(mud: number, surface: number, dt: number): number {
     return mud > 0.5 && surface < GROUND_WATER ? Math.min(GROUND_WATER - surface, (mud - 0.5) * OOZE * dt) : 0;
@@ -44,6 +50,7 @@ export function getOoze(mud: number, surface: number, dt: number): number {
 /** What a step of a page does to its churned and soft ground. */
 export class MudFlow {
     private page!: TerrainPage;
+    private turf!: TurfMap;
     private climateMud = 0;
     private lastMud = 0;
     private wetting = 0;
@@ -51,8 +58,9 @@ export class MudFlow {
     private thaw = 0;
     private crustWash = 1;
     private flow = 0;
-    begin(page: TerrainPage, dt: number, { mud, rain, snowfall, frozen }: Climate): void {
+    begin(page: TerrainPage, dt: number, { mud, rain, snowfall, frozen }: Climate, turf: TurfMap): void {
         this.page = page;
+        this.turf = turf;
         this.climateMud = mud;
         // A new page knows nothing yet, and nothing has dried there.
         this.lastMud = page.mud ?? mud;
@@ -71,10 +79,11 @@ export class MudFlow {
      */
     step(i: number, cold: number): number {
         const { page, climateMud } = this;
-        const { soil, mire, crust, firmness, cover } = page;
-        if (firmness[i] === Infinity) {
+        const { soil, mire, crust, cover } = page;
+        if (page.firmness[i] === Infinity) {
             return 0;
         }
+        const firmness = page.firmness[i] + getRoots(page, i, this.turf);
         const trodden = this.thaw && cold > 0.05 ? 1 - cover[i] : 0;
         if (trodden > 0.1) {
             soil[i] = Math.max(soil[i], Math.min(SLUSH_SOIL, soil[i] + trodden * this.thaw));
@@ -82,14 +91,14 @@ export class MudFlow {
         }
         const bare = soil[i];
         if (bare || mire[i] || crust[i]) {
-            const before = getMud(this.lastMud, firmness[i], bare, mire[i]);
+            const before = getMud(this.lastMud, firmness, bare, mire[i]);
             mire[i] = Math.max(0, Math.min(Math.max(mire[i], bare), mire[i] + this.wetting * bare) - this.drying);
-            const now = getMud(climateMud, firmness[i], bare, mire[i]);
+            const now = getMud(climateMud, firmness, bare, mire[i]);
             const dried = (Math.min(DAMP, before) - Math.min(DAMP, now)) / DAMP;
             const left = (crust[i] + (dried > 0 ? dried * Math.min(1, bare * 1.6) : dried)) * this.crustWash;
             crust[i] = left > 0.02 || dried > 0 ? Math.min(1, left) : 0;
         }
-        const mud = getMud(climateMud, firmness[i], bare, mire[i]);
+        const mud = getMud(climateMud, firmness, bare, mire[i]);
         if (mud > SOFT && this.flow) {
             this.slump(i, mud);
         }

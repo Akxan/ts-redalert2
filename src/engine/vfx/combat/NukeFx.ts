@@ -1,3 +1,4 @@
+import { RAZING_POWER } from "../core/GroundZeros";
 import { BatchMode, SpriteBatch } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
 import { NUKE_POWER } from "./blastClass";
@@ -49,7 +50,10 @@ export class NukeFx {
             const row = this.matter.getDustRow(x, z, ground.surfaceAt(x + Math.cos(angle) * speed * 0.2, z + Math.sin(angle) * speed * 0.2));
             particles.spawn(types.rollingDust, x, floor + 14, z, Math.cos(angle) * speed, random.range(20, 120), Math.sin(angle) * speed, 2, row, 1.6);
         }
-        timeline.after(0.45, () => this.groundFire.ignite(x, floor, z, 560 * scale, Math.round(30 * scale)));
+        if (power < RAZING_POWER) {
+            // Around a hole that glows `Aftermath` lights them.
+            timeline.after(0.45, () => this.groundFire.ignite(x, floor, z, 560 * scale, Math.round(30 * scale)));
+        }
         bodies.blast(x, floor, z, 1500 * scale, 1000 * scale);
     }
     update(dt: number): void {

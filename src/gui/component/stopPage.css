@@ -1,0 +1,26 @@
+/* The game cannot start (StopPage.tsx). Words, button and foot stand where the menus have them. */
+#ra2web-root .stop-page { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: #050a18; color: var(--text); font: 500 1rem/1.5 var(--face); letter-spacing: 0; pointer-events: auto; user-select: none; }
+/* The ready picture of the world, 1280 map pixels wide, with Europe in the middle of the free part. Without it the page is as dark as the night. */
+#ra2web-root .stop-page > .stop-world { position: absolute; inset: 0; background: url("../shell/world/data/still.webp") calc(72vw - 693 * var(--px)) calc(46vh - 280 * var(--px)) / calc(1280 * var(--px)) auto repeat-x; image-rendering: pixelated; }
+#ra2web-root .stop-page > .stop-world::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5, 10, 24, .97) 34%, rgba(5, 10, 24, .62) 76%); }
+#ra2web-root .stop-page > .stop-words { position: absolute; left: var(--edge); top: 2.4rem; bottom: calc(var(--foot) - .2rem); width: 44rem; max-width: calc(100vw - 2 * var(--edge)); display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
+#ra2web-root .stop-page .stop-words > .th-title { flex: none; margin-bottom: auto; }
+#ra2web-root .stop-page .stop-what { flex: none; position: relative; margin-top: 1.6rem; padding-top: 1rem; color: var(--bright); font-size: 1.6rem; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+#ra2web-root .stop-page .stop-what::before { content: ""; position: absolute; left: 0; top: 0; width: 3.4rem; height: var(--px); background: var(--red); }
+#ra2web-root .stop-page .stop-what p { margin: 0; }
+#ra2web-root .stop-page .stop-help { flex: none; margin-top: .7rem; font-size: 1.12rem; }
+#ra2web-root .stop-page .stop-help li::before { font-size: 1.12rem; }
+#ra2web-root .stop-page .stop-details { flex: 0 1 auto; min-height: 7rem; width: 100%; box-sizing: border-box; margin-top: 1.6rem; padding: .9rem 1.2rem 1rem; display: flex; flex-direction: column; }
+#ra2web-root .stop-page .stop-details > h2 { flex: none; margin: 0 0 .4rem; color: var(--dim); font: 500 var(--small)/1.4 var(--face); letter-spacing: 0; }
+#ra2web-root .stop-page .stop-details > .th-scroll { flex: 0 1 auto; min-height: 0; max-height: 9rem; }
+#ra2web-root .stop-page .stop-details pre { margin: 0; color: var(--text); font: 500 var(--small)/1.55 var(--face); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#ra2web-root .stop-page > .stop-acts { position: absolute; right: var(--edge); bottom: var(--foot); width: min(30rem, calc(100vw - 44rem - 2 * var(--edge) - 2rem)); display: flex; justify-content: flex-end; gap: .7rem; }
+#ra2web-root .stop-page .stop-acts > .shell-primary { flex: 1 1 0; min-width: 0; }
+#ra2web-root .stop-page .stop-acts > .th-button { flex: 0 1 auto; }
+#ra2web-root .stop-page > .stop-foot { position: absolute; left: var(--edge); right: var(--edge); bottom: 0; height: 4.6rem; box-sizing: border-box; padding: 1.55rem 0 .45rem; display: flex; align-items: center; justify-content: flex-end; }
+#ra2web-root .stop-page > .stop-foot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--px); background: var(--line); }
+/* In a narrow window the buttons get a line of their own below the words. */
+@media (max-aspect-ratio: 3 / 2) {
+    #ra2web-root .stop-page.active > .stop-words { bottom: calc(var(--foot) + 5.4rem); }
+    #ra2web-root .stop-page > .stop-acts { width: 30rem; }
+}

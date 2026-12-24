@@ -1,16 +1,18 @@
 import { sleep } from "@/util/time";
-import { IOError } from "data/vfs/IOError";
+import { IOError } from "@/data/vfs/IOError";
 import { ArchiveExtractionError } from "@/engine/gameRes/importError/ArchiveExtractionError";
 import { InvalidArchiveError } from "@/engine/gameRes/importError/InvalidArchiveError";
 import { ModManager } from "@/gui/screen/mainMenu/modSel/ModManager";
 import { ModMeta } from "@/gui/screen/mainMenu/modSel/ModMeta";
 import { BadModArchiveError } from "@/gui/screen/mainMenu/modSel/BadModArchiveError";
-import { IniFile } from "data/IniFile";
+import { IniFile } from "@/data/IniFile";
 import { DuplicateModError } from "@/gui/screen/mainMenu/modSel/DuplicateModError";
-import { VirtualFile } from "data/vfs/VirtualFile";
+import { VirtualFile } from "@/data/vfs/VirtualFile";
 interface MessageBoxApi {
     alert(message: string, buttonText: string): Promise<void>;
     confirm(message: string, confirmText: string, cancelText: string): Promise<boolean>;
+    prompt(message: string, submitText: string, cancelText: string, input?: { value?: string }): Promise<string | undefined>;
+    show(message: string): void;
 }
 interface Storage {
     estimate?(): Promise<{
@@ -30,6 +32,7 @@ interface Directory {
     name: string;
 }
 interface EmscriptenFS {
+    chmod(path: string, mode: number): void;
     chdir(path: string): void;
     open(filename: string, flags: string): number;
     write(fd: number, buffer: Uint8Array, offset: number, length: number, position: number, canOwn: boolean): void;
@@ -47,9 +50,6 @@ interface SevenZipModule {
     FS: EmscriptenFS;
     callMain(args: string[]): void;
 }
-declare const SystemJS: {
-    import(module: string): Promise<any>;
-};
 export class ModImporter {
     private static readonly modFileExtensions = ["mix", "big", "csf", "ini", "art", "rules"];
     private strings: any;
@@ -60,14 +60,16 @@ export class ModImporter {
         this.messageBoxApi = messageBoxApi;
         this.storage = storage;
     }
-    async import(file: File, modDirectory: Directory, overwrite: boolean, onProgress: (message: string) => void): Promise<ModMeta> {
+    /** @returns What is there now, undefined if the player did not want to go on */
+    async import(file: File, modDirectory: Directory, overwrite: boolean, onProgress: (message: string) => void): Promise<ModMeta | undefined> {
         const strings = this.strings;
         let exitCode: number | undefined;
         let exitError: any;
         let sevenZipModule: SevenZipModule;
         try {
-            const sevenZipFactory = await SystemJS.import("7z-wasm");
+            const sevenZipFactory = (await import("7z-wasm")).default as any;
             sevenZipModule = await sevenZipFactory({
+                locateFile: (path: string) => (path === "7zz.wasm" ? "/7zz.wasm" : path),
                 quit: (code: number, error: any) => {
                     exitCode = code;
                     exitError = error;
@@ -76,7 +78,7 @@ export class ModImporter {
         }
         catch (error) {
             if (error instanceof WebAssembly.RuntimeError) {
-                throw new IOError("Couldn't load 7z-wasm", { cause: error });
+                throw new IOError("Couldn't load 7z-wasm", error);
             }
             throw error;
         }
@@ -91,7 +93,7 @@ export class ModImporter {
         }
         catch (error) {
             if (error instanceof DOMException) {
-                throw new IOError(`File "${fileName}" could not be read (${error.name})`, { cause: error });
+                throw new IOError(`File "${fileName}" could not be read (${error.name})`, error);
             }
             throw error;
         }
@@ -103,7 +105,7 @@ export class ModImporter {
                 throw new InvalidArchiveError("7-Zip exited with code " + exitCode, { cause: exitError });
             }
             if (exitError?.message?.match(/out of memory|allocation/i)) {
-                throw new RangeError("Out of memory", { cause: exitError });
+                throw new RangeError("Out of memory");
             }
             throw new ArchiveExtractionError("Archive extraction failed with code " + exitCode, {
                 cause: exitError,
@@ -132,7 +134,7 @@ export class ModImporter {
                     if (available < totalSize + 1024 * 1024) {
                         await this.messageBoxApi.alert(strings.get("GUI:InstallModStorageFull", available / 1024 / 1024, totalSize / 1024 / 1024), strings.get("GUI:OK"));
                         cleanup();
-                        return modMeta;
+                        return undefined;
                     }
                 }
             }
@@ -162,15 +164,15 @@ export class ModImporter {
                 }
                 if (!(await this.messageBoxApi.confirm(this.strings.get("GUI:ImportModUnsupportedWarn"), this.strings.get("GUI:Continue"), this.strings.get("GUI:Cancel")))) {
                     cleanup();
-                    return modMeta;
+                    return undefined;
                 }
-                modId = await this.promptFolderName(existingEntries);
-                if (!modId) {
+                const name = await this.promptFolderName(existingEntries);
+                if (!name) {
                     cleanup();
-                    return modMeta;
+                    return undefined;
                 }
-                modMeta.id = modId;
-                modMeta.name = modId;
+                this.messageBoxApi.show(strings.get("ts:import_preparing_for_import"));
+                modId = modMeta.id = modMeta.name = name;
             }
             const targetDirectory = await modDirectory.getOrCreateDirectory(modId);
             for await (const fileHandle of targetDirectory.getFileHandles()) {
@@ -198,20 +200,24 @@ export class ModImporter {
         }
     }
     private readFileFromEmFs(fs: EmscriptenFS, filename: string): VirtualFile {
-        const stat = fs.stat(filename);
-        const fd = fs.open(filename, "r");
-        const buffer = new Uint8Array(stat.size);
-        fs.close(fd);
-        return new VirtualFile(filename, buffer);
+        fs.chmod(filename, 0o700);
+        const { contents, usedBytes } = fs.lookupPath(filename).node;
+        return VirtualFile.fromBytes(contents.subarray(0, usedBytes), filename);
     }
+    /** It is the name of a folder, so only some letters are allowed. */
     private async promptFolderName(existingEntries: string[]): Promise<string | undefined> {
-        const baseName = "imported-mod";
-        let counter = 1;
-        let proposedName = baseName;
-        while (existingEntries.includes(proposedName)) {
-            proposedName = `${baseName}-${counter}`;
-            counter++;
+        const { strings, messageBoxApi } = this, taken = new Set(existingEntries.map((entry) => entry.toLowerCase())), baseName = "imported-mod";
+        let name: string | undefined = baseName;
+        for (let counter = 1; taken.has(name); counter++) {
+            name = `${baseName}-${counter}`;
         }
-        return proposedName;
+        for (;;) {
+            name = (await messageBoxApi.prompt(strings.get("GUI:ImportModFolderPrompt"), strings.get("GUI:OK"), strings.get("GUI:Cancel"), { value: name }))?.trim();
+            const mistake = !name ? undefined : !ModManager.modIdRegex.test(name) ? "GUI:ImportModFolderBadName" : taken.has(name.toLowerCase()) ? "GUI:ImportModFolderExists" : undefined;
+            if (!mistake) {
+                return name;
+            }
+            await messageBoxApi.alert(strings.get(mistake), strings.get("GUI:OK"));
+        }
     }
 }

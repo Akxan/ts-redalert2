@@ -76,11 +76,20 @@ export class Wires {
         return this.spans.length;
     }
     update(dt: number, masts: readonly Landmark[]): void {
-        const { ctx: { view, quality } } = this;
+        const { ctx: { view, quality, ground: { motion } } } = this;
         this.time += dt;
         if (masts !== this.masts) {
             this.masts = masts;
             this.connect();
+        }
+        if (motion.touched.length) {
+            this.spans.forEach(({ masts: [from, to], wires }) => {
+                const start = motion.stepAt(from.x, from.z), end = motion.stepAt(to.x, to.z);
+                wires.forEach((wire) => {
+                    wire.from.y += start;
+                    wire.to.y += end;
+                });
+            });
         }
         let room = MOST[quality.tier];
         this.spans = this.spans.filter((span) => {

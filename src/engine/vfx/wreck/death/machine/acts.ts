@@ -239,7 +239,7 @@ export const ACTS: Record<Fate, (scene: MachineScene) => void> = {
             scene.drip(random.spread(1), random.sign(), random.range(0.2, 0.9));
             const { x, y, z } = scene.locate(random.spread(0.9), random.spread(0.8), 0.9);
             if (isToxic) {
-                particles.spawn(kit.smoke, x, y, z, 0, 90, 0, 1, palette.row("toxic"), 0.8);
+                particles.spawn(kit.smoke, x, y, z, 0, 90, 0, 1, palette.row("acid-fume"), 0.8);
             }
             else if (random.chance(0.6)) {
                 particles.spawn(kit.flame, x, y, z, 0, 60, 0);

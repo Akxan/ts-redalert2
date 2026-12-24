@@ -1,5 +1,6 @@
 import { CloudKind } from "../../core/cloudShader";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
+import { waver } from "../../core/fireLight";
 import type { ParticleType } from "../../core/ParticlePool";
 import { createCloudLook } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
@@ -28,8 +29,6 @@ const LONGEST_TIME = 30;
 const look = createCloudLook(CloudKind.Flame);
 /** A line of small flames in the grass, thin smoke above it and black ground with glowing spots behind it. */
 export class GrassFireView {
-    private flicker = 0;
-    private lamp = 0;
     constructor(private ctx: VfxContext, private kit: FireKit, private stage: FireStage, private burnt: BurntGround, private glow: GlowSpots,
         private grass: GrassFires) {
         grass.onBurntDown = (x, z, seconds, isWet) => this.leave(x, z, seconds, isWet);
@@ -46,7 +45,7 @@ export class GrassFireView {
                 this.drawCell(i, x, y, z, time, tilt);
             }
         }
-        this.shine(dt);
+        this.shine(time);
         if (dt > 0 && seen) {
             this.emit(seen, dt);
         }
@@ -61,18 +60,14 @@ export class GrassFireView {
             z + ((seed % 7) - 3) * 7, 1, tilt, 1, NEUTRAL_TINT, sprite.h[0] * 0.5 + 2, look);
     }
     /** One lamp for every fire. */
-    private shine(dt: number): void {
+    private shine(time: number): void {
         const { ctx, stage, kit, grass: { fires } } = this;
-        this.flicker -= dt;
-        if (this.flicker <= 0) {
-            this.flicker = 0.11;
-            this.lamp = ctx.random.int(0, 3);
-        }
         for (let i = 0; i < fires.length; i++) {
             const { x, z, count } = fires[i];
             if (count > 3) {
-                const pool = ctx.kit.sprites.pool[count > 24 ? 1 : 0];
-                stage.lights.add(pool, 0, kit.emberRow, x, ctx.ground.groundY(x, z) + 10, z, 1, 0, this.lamp === i % 4 ? 0.25 : 0.375, NEUTRAL_TINT, 0);
+                // It reaches further little by little, not all at once at so many cells.
+                const pool = ctx.kit.sprites.pool[1], size = 0.5 + 0.5 * Math.min(1, count / 40);
+                stage.lights.add(pool, 0, kit.emberRow, x, ctx.ground.groundY(x, z) + 10, z, size, 0, 0.35 * Math.min(1, (count - 3) / 5) * waver(time, i), NEUTRAL_TINT, 0);
             }
         }
     }

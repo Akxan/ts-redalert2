@@ -1,0 +1,11 @@
+/* Choice of a map: search and filters above a list with pictures. */
+#ra2web-root .map-finder { padding: 1rem 1rem 0; }
+#ra2web-root .map-finds { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#ra2web-root .map-filters { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) 9.4rem 9.4rem; gap: var(--seam); margin-bottom: .5rem; }
+#ra2web-root .map-finds > .th-words { flex: none; margin-bottom: .4rem; }
+#ra2web-root .map-thumb { display: grid; align-items: center; height: 100%; min-height: 0; }
+#ra2web-root .lobby-card > .map-mode { flex: none; width: auto; min-width: 8.6rem; max-width: 50%; }
+@media (max-aspect-ratio: 3 / 2) {
+    #ra2web-root .map-finder { padding: .7rem .7rem 0; }
+    #ra2web-root .map-filters { grid-template-columns: minmax(0, 1fr) 7.8rem 9rem; }
+}

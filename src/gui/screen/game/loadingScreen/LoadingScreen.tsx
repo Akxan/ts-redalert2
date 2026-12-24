@@ -2,8 +2,9 @@ import React from 'react';
 import classnames from 'classnames';
 import { PlayerConnectionStatus } from '@/network/gamestate/PlayerConnectionStatus';
 import { NO_TEAM_ID, OBS_COUNTRY_NAME } from '@/game/gameopts/constants';
-import { formatTeamId } from '@/gui/component/TeamSelect';
+import { teamName } from '@/gui/screen/mainMenu/lobby/component/seats';
 import { motionAllowed } from '@/gui/screen/mainMenu/component/motion';
+import { letterSize } from '@/gui/shell/parts/scale';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { Crest } from './Crest';
 import { LoadingTips } from './LoadingTips';
@@ -81,8 +82,6 @@ const troubles = new Map<PlayerConnectionStatus, string>()
 const GOLD = ['#fff0b4', '#f2c25a', '#b97f2c', '#6f431c'], STEEL = ['#eef2f2', '#a9b6bd', '#66747f', '#343d49'];
 /** Letters and crest of the country in pixels of the picture, in windows with little room and in others. */
 const LETTERS = [20, 29], CREST = [36, 50];
-/** Text size as a share of the height and of the width of the window. */
-const TEXT_PER_HEIGHT = 1 / 53, TEXT_PER_WIDTH = 1 / 78;
 /** More players than this stand in two columns. */
 const ONE_COLUMN = 4;
 export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingScreenState> {
@@ -129,10 +128,10 @@ export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingSc
         const { playerInfos, countryName, countryUiNames, side, strings } = this.props, { unit, low } = this.state;
         const briefingKey = countryBriefings.get(countryName), specialUnitKey = countrySpecialUnits.get(countryName);
         const { scene: { colors } } = getPicture(pictureOf(countryName));
-        const flag = flagOf(countryName), alone = playerInfos.length === 1;
+        const flag = flagOf(countryName), alone = playerInfos.length === 1, crowded = playerInfos.length > ONE_COLUMN;
         return (<div ref={this.root} className="loading-screen" data-ui-side={side} style={this.getStyle()}>
         <div ref={this.pictureHost} className="loading-picture"/>
-        <div className="loading-panel">
+        <div className={classnames("loading-panel", { crowded })}>
           <div className="loading-country">
             {flag && <Crest design={flag} size={CREST[low ? 0 : 1]} unit={unit} metal={side === 'soviet' ? STEEL : GOLD} ink={colors.ink}/>}
             <div>
@@ -143,15 +142,15 @@ export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingSc
                 </div>)}
             </div>
           </div>
-          <div ref={this.matchHost} className={classnames("loading-match", { room: !alone })}>
+          <div ref={this.matchHost} className={classnames("loading-match", { room: !alone, crowded })}>
             {this.renderHead()}
-            <div className={classnames("loading-players", { many: playerInfos.length > ONE_COLUMN })} style={{ "--rows": Math.ceil(playerInfos.length / 2) } as React.CSSProperties}>
+            <div className={classnames("loading-players", { many: crowded })} style={{ "--rows": Math.ceil(playerInfos.length / 2) } as React.CSSProperties}>
               {alone ? this.renderSingle(playerInfos[0]) : this.renderRoom(playerInfos)}
             </div>
           </div>
           <div ref={this.gaugeHost} className="loading-gauge" role="progressbar" aria-label={strings.get("GUI:LoadingEx")} aria-valuenow={Math.floor(this.percent)}/>
-          <LoadingTips strings={strings}/>
         </div>
+        <LoadingTips strings={strings}/>
       </div>);
     }
     private get percent(): number {
@@ -178,7 +177,7 @@ export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingSc
     private renderRow({ name, country, color, loadPercent, team, status }: PlayerInfo, showTeams: boolean): React.ReactElement {
         const { strings } = this.props, trouble = troubles.get(status), ready = loadPercent >= 100;
         return (<div key={name} className={classnames("player-status", { ready, trouble: !!trouble, lost: status === PlayerConnectionStatus.Disconnected })} style={{ "--player": color } as React.CSSProperties}>
-        {showTeams && (<span className="player-team">{country && strings.get("GUI:TeamNo", formatTeamId(team))}</span>)}
+        {showTeams && (<span className="player-team">{country && strings.get("GUI:TeamNo", teamName(team))}</span>)}
         {this.renderFlag(country)}
         <span className="player-name">{name}</span>
         <span className="player-bar"><i style={{ transform: `scaleX(${Math.min(1, loadPercent / 100)})` }}/></span>
@@ -188,9 +187,10 @@ export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingSc
     private renderFlag(country?: Country): React.ReactElement {
         return <PlayerFlag countryName={country?.name ?? OBS_COUNTRY_NAME} textSize={this.textSize} ink={getPicture(pictureOf(this.props.countryName)).scene.colors.ink}/>;
     }
+    /** As in the menus, for the part of the window that the match has. */
     private get textSize(): number {
         const { width, height } = this.props.viewport;
-        return Math.round(Math.max(12, Math.min(28, height * TEXT_PER_HEIGHT, width * TEXT_PER_WIDTH)) * 2) / 2;
+        return letterSize(width, height);
     }
     private getStyle(): React.CSSProperties {
         const { viewport: { x, y, width, height }, countryName } = this.props, { scene: { colors } } = getPicture(pictureOf(countryName));

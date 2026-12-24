@@ -61,9 +61,6 @@ export class Config {
         }
         return this.generalData;
     }
-    get defaultLocale(): string {
-        return this.generalData.getString("defaultLanguage", "en-US");
-    }
     get serversUrl(): string {
         return this.generalData.getString("serversUrl", "servers.ini");
     }

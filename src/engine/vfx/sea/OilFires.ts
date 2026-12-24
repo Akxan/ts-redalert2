@@ -1,5 +1,6 @@
 import { Animation, ParticleType } from "../core/ParticlePool";
 import type { SpriteRef } from "../core/SpriteBank";
+import { approachLight, FIRE_SHINE, waver } from "../core/fireLight";
 import type { VfxContext } from "../core/VfxContext";
 import type { Coastline } from "./Coastline";
 import type { SeaFlow, Way } from "./SeaFlow";
@@ -11,6 +12,9 @@ interface Blaze {
     size: number;
     age: number;
     seconds: number;
+    /** What it gives to what is around it, 1 = a lamp. */
+    light: number;
+    seed: number;
 }
 const GROW_SECONDS = 1.6;
 const REACH = 95;
@@ -18,15 +22,14 @@ const REACH = 95;
 const RAIN = 4;
 const SNOWFALL = 1.6;
 const TEAR = 5;
-const FLICKER_SECONDS = 0.13;
 /** Only so many light up what is around them. */
-const MAX_LIT = 2;
+const MAX_LIT = 4;
 /** Fires on the water that drift with it, shrink from the edge and go out. */
 export class OilFires {
     private blazes: Blaze[] = [];
     private flame: ParticleType;
     private way: Way = { x: 0, z: 0 };
-    private flicker = 0;
+    private time = 0;
     /** @param limit Fires at once. The oldest make room */
     constructor(private ctx: VfxContext, private coast: Coastline, private flow: SeaFlow, flame: SpriteRef, public limit: number) {
         this.flame = new ParticleType({
@@ -45,13 +48,12 @@ export class OilFires {
             this.blazes.shift();
         }
         const y = this.ctx.ground.mapY(x, z);
-        this.blazes.push({ x, y, z, size, seconds, age: 0 });
+        this.blazes.push({ x, y, z, size, seconds, age: 0, light: 0, seed: this.ctx.random.next() * 9 });
         this.ctx.signals.fire.emit({ x, y, z, seconds, size: size * 0.7 });
     }
     update(dt: number): void {
-        const { weather, view, kit, random } = this.ctx;
-        this.flicker += dt;
-        const lightsUp = this.flicker > FLICKER_SECONDS;
+        const { weather, view, kit } = this.ctx;
+        this.time += dt;
         let lit = 0;
         this.blazes = this.blazes.filter((blaze) => {
             this.flow.carry(blaze.x, blaze.z, 0.01, this.way);
@@ -66,16 +68,11 @@ export class OilFires {
             if (view.contains(blaze.x, blaze.y, blaze.z, 90)) {
                 const strength = Math.min(1, blaze.age / GROW_SECONDS) * Math.sqrt(Math.max(0, 1 - blaze.age / blaze.seconds));
                 this.burn(blaze, strength, dt);
-                if (lightsUp && lit < MAX_LIT) {
-                    lit++;
-                    kit.flash(blaze.x, blaze.y, blaze.z, 170 + 90 * blaze.size, "fire", 0.26, random.pick([0.25, 0.5]) * Math.min(1, strength + 0.2));
-                }
+                blaze.light = approachLight(blaze.light, lit++ < MAX_LIT ? FIRE_SHINE * Math.min(1, strength * 1.3) : 0, dt);
+                kit.glow(blaze.x, blaze.y, blaze.z, 170 + 90 * blaze.size, "fire", dt, blaze.light * waver(this.time, blaze.seed));
             }
             return blaze.age < blaze.seconds;
         });
-        if (lightsUp) {
-            this.flicker = 0;
-        }
     }
     private burn({ x, y, z, size }: Blaze, strength: number, dt: number): void {
         const { ctx } = this;

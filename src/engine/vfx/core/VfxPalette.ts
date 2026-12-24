@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getPoisonRamps, RAD_GREEN } from "./poisonColors";
 /** The colours of the 8-bit style, dark to light. Effects use nothing else. */
 export const RAMPS = {
     ink: [0x050608, 0x0b0e12, 0x141a20, 0x1f2830, 0x2e3a44],
@@ -18,6 +19,8 @@ export const RAMPS = {
 export type RampName = keyof typeof RAMPS;
 /** Water with earth in it. */
 const MURKY = [0x17130e, 0x231c15, 0x32281e, 0x43372a, 0x5a4a39, 0x776550, 0xa39079, 0xe4d8c3];
+/** Water with a lot of blood in it. */
+const BLOODY = [0x1c0505, 0x2f0908, 0x440e0b, 0x5a140f, 0x701d16, 0x872b21, 0xa24538, 0xc27464];
 /** Position of every ramp colour in the master palette, e.g. `INK.steel[2]`. */
 export const INK = (() => {
     const result = {} as Record<RampName, number[]>;
@@ -73,7 +76,13 @@ export class VfxPalette {
         this.addRamp("blood", red.slice(0, 4), Family.Blood);
         this.addRamp("water", [blue[1], blue[2], blue[3], blue[4], blue[5], snow[3], snow[4]], Family.Water);
         this.addRamp("murky", MURKY, Family.Water);
+        this.addRamp("bloody", BLOODY, Family.Water);
         this.addRamp("toxic", green);
+        const poison = getPoisonRamps(RAD_GREEN);
+        this.addRamp("acid", poison.acid, Family.Fire);
+        this.addRamp("acid-cold", poison["acid-cold"], Family.Electric);
+        this.addRamp("acid-fume", poison["acid-fume"]);
+        this.addRamp("acid-slime", poison["acid-slime"], Family.Blood);
         this.addRamp("electric", [blue[1], blue[2], blue[3], blue[4], blue[5], snow[4]], Family.Electric);
         this.addRamp("gold", amber, Family.Fire);
         this.addRamp("metal", [ink[1], ink[3], ...steel]);
@@ -121,18 +130,26 @@ export class VfxPalette {
             this.families[row] = family;
             // Tells it to the shaders, too.
             this.data[row * PALETTE_SIZE * 4 + 3] = 255;
-            const place = (tone: number) => ((tone - 1) / (TONES - 1)) * (colors.length - 1);
-            for (let index = 1; index < SOFT_TONES; index++) {
-                this.set(row, index, colors[Math.round(place(Math.min(index, TONES)))]);
-            }
-            for (let index = SOFT_TONES; index < PALETTE_SIZE; index++) {
-                const tone = ((index - SOFT_TONES) / (PALETTE_SIZE - 1 - SOFT_TONES)) * TONES;
-                const at = place(Math.max(1, tone));
-                const below = Math.floor(at);
-                this.set(row, index, scaleColor(mixColors(colors[below], colors[Math.min(below + 1, colors.length - 1)], at - below), Math.min(1, tone)));
-            }
+            this.paintRamp(row, colors);
         }
         return row;
+    }
+    /** Gives a ramp other colours, because the rules of the match say so. */
+    repaint(name: string, colors: readonly number[]): void {
+        this.paintRamp(this.row(name), colors);
+        this.texture.needsUpdate = true;
+    }
+    private paintRamp(row: number, colors: readonly number[]): void {
+        const place = (tone: number) => ((tone - 1) / (TONES - 1)) * (colors.length - 1);
+        for (let index = 1; index < SOFT_TONES; index++) {
+            this.set(row, index, colors[Math.round(place(Math.min(index, TONES)))]);
+        }
+        for (let index = SOFT_TONES; index < PALETTE_SIZE; index++) {
+            const tone = ((index - SOFT_TONES) / (PALETTE_SIZE - 1 - SOFT_TONES)) * TONES;
+            const at = place(Math.max(1, tone));
+            const below = Math.floor(at);
+            this.set(row, index, scaleColor(mixColors(colors[below], colors[Math.min(below + 1, colors.length - 1)], at - below), Math.min(1, tone)));
+        }
     }
     /**
      * Copies a palette of the game, for sprites cut out of the game's own images.

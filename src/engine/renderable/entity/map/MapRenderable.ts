@@ -4,10 +4,19 @@ import { MapTileLayerDebug } from "@/engine/renderable/entity/map/MapTileLayerDe
 import { MapSurface } from "@/engine/renderable/entity/map/MapSurface";
 import { MapBounds } from "@/engine/renderable/entity/map/MapBounds";
 import { MapShroudLayer } from "@/engine/renderable/entity/map/MapShroudLayer";
+import { OreLayer } from "@/engine/renderable/entity/map/ore/OreLayer";
 import { ShpAggregator } from "@/engine/renderable/builder/ShpAggregator";
 import { MapSpriteBatchLayer } from "@/engine/renderable/entity/map/MapSpriteBatchLayer";
+import { LightingType } from "@/engine/type/LightingType";
+import { PaletteType } from "@/engine/type/PaletteType";
+import type { GroundModel } from "@/engine/vfx/core/GroundModel";
+import type { LiveOreField } from "@/engine/view3d/ground/ore/LiveOreField";
 import { BridgeOverlayTypes } from "@/game/map/BridgeOverlayTypes";
+import { viewFrame } from "@/engine/vfx/core/ViewFrame";
+import { getRadiationLight } from "@/engine/renderable/entity/map/radiationLight";
 import * as THREE from "three";
+/** Name of the pictures and of their palette. */
+const ORE_PICTURES = "orefield";
 export class MapRenderable {
     private gameObj: any;
     private mapShroud: any;
@@ -25,6 +34,9 @@ export class MapRenderable {
     private lastDebugValue: boolean = false;
     private invalidatedRadTiles: Set<any> = new Set();
     private radTileLights: Map<any, any> = new Map();
+    private radTiles: Set<any> = new Set();
+    /** The light is only for the classic view. */
+    private isRadLit = false;
     private _objects: any[] = [];
     private target: any;
     private tileLayer: any;
@@ -35,6 +47,7 @@ export class MapRenderable {
     public terrainLayer: any;
     public overlayLayer: any;
     public smudgeLayer: any;
+    private oreLayer?: OreLayer;
     private handleRadChange = (tiles: any) => {
         for (const tile of tiles) {
             this.invalidatedRadTiles.add(tile);
@@ -96,6 +109,27 @@ export class MapRenderable {
         this.addObject(this.smudgeLayer);
         this.mapRadiation.onChange.subscribe(this.handleRadChange);
     }
+    /** Draws ore as one field instead of cell by cell. Without the pictures for it everything stays as it was. */
+    showOreField(field: LiveOreField, ground: GroundModel): void {
+        const { theater, camera, lighting, overlayLayer } = this, pictures = this.imageFinder.tryFind(ORE_PICTURES, true);
+        if (this.oreLayer || !OreLayer.fits(pictures)) {
+            return;
+        }
+        const { tiles } = this.getGameObject();
+        try {
+            this.oreLayer = new OreLayer(pictures, theater.getPalette(PaletteType.Custom, ORE_PICTURES), {
+                field, ground, camera,
+                getTile: (rx, ry) => tiles.getByMapCoords(rx, ry),
+                lightAt: (tile) => lighting.compute(LightingType.Full, tile),
+                giveUp: () => overlayLayer.setOreVisible(true),
+            });
+            this.addObject(this.oreLayer);
+            overlayLayer.setOreVisible(false);
+        }
+        catch (error) {
+            console.error("Ore is drawn cell by cell", error);
+        }
+    }
     setShroud(shroud: any) {
         if (shroud !== this.mapShroud) {
             if (!shroud && this.shroudLayer) {
@@ -153,37 +187,50 @@ export class MapRenderable {
             this.mapBounds.setVisible(this.debugWireframe.value);
         }
         this._objects.forEach((obj: any) => obj.update(deltaTime, gameTime));
-        if (this.invalidatedRadTiles.size) {
-            for (const tile of this.invalidatedRadTiles) {
-                const radLevel = this.mapRadiation.getRadLevel(tile);
-                if (radLevel) {
-                    const intensity = Math.min(1, radLevel / this.rules.radiation.radLevelMax);
-                    if (this.radTileLights.has(tile)) {
-                        this.lighting.removeTileLight(tile, this.radTileLights.get(tile));
-                    }
-                    const radColor = this.rules.radiation.radColor;
-                    const lightData = {
-                        intensity: this.rules.radiation.radLightFactor * intensity,
-                        red: (radColor[0] / 255) * intensity,
-                        green: (radColor[1] / 255) * intensity,
-                        blue: (radColor[2] / 255) * intensity,
-                    };
-                    this.lighting.addTileLight(tile, lightData);
-                    this.radTileLights.set(tile, lightData);
-                }
-                else {
-                    this.lighting.removeTileLight(tile, this.radTileLights.get(tile));
-                    this.radTileLights.delete(tile);
-                }
+        this.updateRadiation();
+    }
+    private updateRadiation() {
+        const { invalidatedRadTiles, radTiles, radTileLights, mapRadiation, lighting, rules: { radiation } } = this, isLit = !viewFrame.isSolid;
+        if (isLit !== this.isRadLit) {
+            // The other view is shown from now on.
+            this.isRadLit = isLit;
+            radTiles.forEach((tile) => invalidatedRadTiles.add(tile));
+        }
+        if (!invalidatedRadTiles.size) {
+            return;
+        }
+        const changed: any[] = [];
+        for (const tile of invalidatedRadTiles) {
+            const radLevel = mapRadiation.getRadLevel(tile), light = radTileLights.get(tile);
+            if (radLevel) {
+                radTiles.add(tile);
             }
-            this.lighting.forceUpdate([...this.invalidatedRadTiles]);
-            this.invalidatedRadTiles.clear();
+            else {
+                radTiles.delete(tile);
+            }
+            if (light) {
+                lighting.removeTileLight(tile, light);
+                radTileLights.delete(tile);
+            }
+            if (radLevel && isLit) {
+                const lightData = getRadiationLight(radiation, Math.min(1, radLevel / radiation.radLevelMax));
+                lighting.addTileLight(tile, lightData);
+                radTileLights.set(tile, lightData);
+            }
+            if (light || isLit) {
+                changed.push(tile);
+            }
+        }
+        invalidatedRadTiles.clear();
+        if (changed.length) {
+            lighting.forceUpdate(changed);
         }
     }
     updateLighting(lightingData: any) {
         this.tileLayer.updateLighting(lightingData);
         this.terrainLayer.updateLighting(lightingData);
         this.overlayLayer.updateLighting(lightingData);
+        this.oreLayer?.updateLighting(lightingData);
         this.smudgeLayer.updateLighting(lightingData);
     }
     dispose() {
@@ -192,6 +239,7 @@ export class MapRenderable {
         this.debugLayer.dispose();
         this.terrainLayer.dispose();
         this.overlayLayer.dispose();
+        this.oreLayer?.dispose();
         this.smudgeLayer.dispose();
         this.shroudLayer?.dispose();
         this.mapBounds.dispose();

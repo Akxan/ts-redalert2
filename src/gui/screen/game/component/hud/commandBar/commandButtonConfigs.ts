@@ -4,6 +4,8 @@ export interface CommandButtonConfig {
     type: CommandBarButtonType;
     icon: string;
     symbol: HudSymbolName;
+    /** The game has no picture for it, so the symbol is always drawn. */
+    isOwnIdea?: boolean;
     tooltip: (e: {
         get: (key: string) => string;
     }) => string;
@@ -32,6 +34,13 @@ export const commandButtonConfigs: CommandButtonConfig[] = [
         icon: "button03.shp",
         symbol: "sameType",
         tooltip: (e) => e.get("tip:typeselect"),
+    },
+    {
+        type: CommandBarButtonType.AttackMove,
+        icon: "button04.shp",
+        symbol: "attackMove",
+        isOwnIdea: true,
+        tooltip: (e) => e.get("TS:AttackMoveTip"),
     },
     {
         type: CommandBarButtonType.Deploy,

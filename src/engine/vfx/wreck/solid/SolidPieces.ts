@@ -1,6 +1,7 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import { PACE } from "@/engine/view3d/things/proportions";
 import { BatchMode, NEARER_PER_DEPTH, PIXEL_RISE, SpriteBatch, SpriteFlag } from "../../core/SpriteBatch";
+import { getMuddy } from "../../core/pieces/mire";
 import type { SpriteBank } from "../../core/SpriteBank";
 import type { VfxContext } from "../../core/VfxContext";
 import type { VfxPalette } from "../../core/VfxPalette";
@@ -45,6 +46,9 @@ const LOUD_SPEED = 170 * PACE;
 const DENT_SPEED = 420 * PACE;
 /** Pieces with fewer voxels raise less dust when they hit the ground. */
 const HEAVY_VOXELS = 600;
+/** Seconds after which a thing that lies there looks whether it still has ground below it, and how far that can sink before it follows. */
+const LOOK_SECONDS = 0.3;
+const LOST = 6;
 /** Nothing is held for longer. */
 const MAX_HOLD = 12;
 const CRUMBLE_SECONDS = 5;
@@ -64,9 +68,6 @@ const SHAKEN = 420;
 const GLOWING = 0.12;
 /** Seconds after which the grass below something is bent down again, and pixels from its centre to its end for that. */
 const PRESS_SECONDS = 1.3;
-/** Seconds after which a thing that lies there looks whether it still has ground below it, and how far that can sink before it follows. */
-const LOOK_SECONDS = 0.3;
-const LOST = 6;
 /** Points of a large thing whose ground is looked at. */
 const MOST_FEET = 8;
 const PRESS_REACH = 4;
@@ -164,6 +165,10 @@ export class SolidPieces implements PieceGroup {
     get space(): number {
         return this.limits.pieces - this.pieces.filter(({ isFixed, isLanded }) => !isFixed && !isLanded).length;
     }
+    /** The same for what lies on the ground from the start. */
+    get yardRoom(): number {
+        return MAX_HEAPS - this.pieces.filter(({ isFixed }) => isFixed).length;
+    }
     /** Whether the next machine can be taken to pieces. Old remains make room for it. */
     get canShowMachines(): boolean {
         return this.limits.pieces > 0 && this.room >= 0;
@@ -174,6 +179,16 @@ export class SolidPieces implements PieceGroup {
     /** Height of whatever a falling thing would meet below this place in the world. */
     getFloor({ x, y, z }: { x: number; y: number; z: number }): number {
         return this.floorAt(x, y, z);
+    }
+    /** What lies within a radius. */
+    around(x: number, z: number, radius: number): Piece[] {
+        return this.landed.filter(({ body }) => Math.hypot(body.x - x, body.z - z) < radius);
+    }
+    /** Takes the rubble away that has its middle within a radius. Loose things on it fall. */
+    level(x: number, z: number, radius: number): void {
+        for (const mound of this.mounds) {
+            mound.keep = Math.hypot(mound.x - x, mound.z - z) < radius ? Math.min(mound.keep, mound.age) : mound.keep;
+        }
     }
     raiseMound(mound: Mound): void {
         this.mounds.push({ ...mound, seconds: Math.max(0.01, mound.seconds), age: 0 });
@@ -451,6 +466,9 @@ export class SolidPieces implements PieceGroup {
             this.trailFire(piece, dt);
             return this.sinking.advance(piece, piece.descent, dt);
         }
+        if (body.isAsleep && ctx.ground.motion.stepAt(body.x, body.z)) {
+            this.ride(piece);
+        }
         if (!piece.isHeld && !body.isAsleep) {
             piece.base = undefined;
             const { x, z } = body;
@@ -479,6 +497,7 @@ export class SolidPieces implements PieceGroup {
                 this.lay(piece);
                 piece.onRest?.(piece);
             }
+            this.keepUp(piece, dt);
             this.clearSite(piece);
             this.keepUp(piece, dt);
         }
@@ -517,6 +536,16 @@ export class SolidPieces implements PieceGroup {
             body.wake();
         }
         piece.base ??= floors;
+    }
+    /** The ground below it breaks. Heaps go down with it, everything else falls and slides by itself. */
+    private ride(piece: Piece): void {
+        const { body, isFixed, floor } = piece, { ground } = this.ctx, before = body.y;
+        if (!isFixed) {
+            body.wake();
+        }
+        else if (ground.carry(body, Infinity) && floor !== undefined) {
+            piece.floor = floor + body.y - before;
+        }
     }
     /** Things bend down the grass that they lie on. It would rise again in between. */
     private pressGrass({ body: { x, y, z, rotation: r, support }, reach }: Piece): void {
@@ -558,7 +587,7 @@ export class SolidPieces implements PieceGroup {
     /** The same for rubble that is a model. */
     private clearMound(mound: Mound & { age: number }): void {
         const { x, z, halfX, halfZ, keep, age } = mound, { ground } = this.ctx;
-        if (age >= keep || !hitsWall(ground, x, ground.groundY(x, z) + 1, z)) {
+        if (age >= keep || (!hitsWall(ground, x, ground.groundY(x, z) + 1, z) && !ground.breaksAt(x, z))) {
             return;
         }
         mound.keep = age;
@@ -601,8 +630,12 @@ export class SolidPieces implements PieceGroup {
         }
     }
     /** Snow, ice, water and dust gather on a model. What burns or glows dries at once. */
-    private expose({ cover, wear, burn, descent }: Piece, dt: number): void {
+    private expose(piece: Piece, dt: number): void {
+        const { cover, wear, burn, descent } = piece;
         if (cover) {
+            if (piece.isLanded && !descent) {
+                piece.mud = getMuddy(piece.mud, this.ctx.terrain.mudAt(piece.body.x, piece.body.z), dt);
+            }
             const warmth = Math.max(wear.heat / 255, burn > 0 ? 0.7 : 0);
             cover.update(dt, { warmth, isInWater: !!descent });
             if (warmth > GLOWING) {

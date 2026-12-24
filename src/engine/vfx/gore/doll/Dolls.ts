@@ -45,6 +45,9 @@ export class Dolls implements Surroundings {
     get ground() {
         return this.ctx.ground;
     }
+    mudAt(x: number, z: number): number {
+        return this.ctx.terrain.mudAt(x, z);
+    }
     /** Is there room for one more that falls by itself? One that hardly moves any more makes room for it. */
     admit({ x, y, z }: { x: number; y: number; z: number }): boolean {
         const most = MOST_LIMP[this.ctx.quality.tier];

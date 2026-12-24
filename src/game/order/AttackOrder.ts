@@ -62,8 +62,9 @@ export class AttackOrder extends Order {
             const unitWeapon = unit.attackTrait.selectWeaponVersus(unit, this.target, this.game, this.forceAttack);
             if (!unitWeapon)
                 return true;
-            return (this.rangeHelper.isInWeaponRange(unit, this.target.obj || this.target.tile, unitWeapon, this.game.rules) &&
-                this.losHelper.hasLineOfSight(unit, this.target.obj || this.target.tile, unitWeapon));
+            const aim = this.getAim(unit);
+            return (this.rangeHelper.isInWeaponRange(unit, aim.obj || aim.tile, unitWeapon, this.game.rules) &&
+                this.losHelper.hasLineOfSight(unit, aim.obj || aim.tile, unitWeapon));
         });
         if (isMini) {
             return PointerType.AttackMini;
@@ -99,7 +100,7 @@ export class AttackOrder extends Order {
         this.feedbackType = OrderFeedbackType.Attack;
         if (!this.game.isValidTarget(targetObj))
             return false;
-        if (!targetObj && terrainObj?.rules.immune)
+        if (!targetObj && terrainObj?.rules.immune && !this.game.breachTrait?.describe(this.target.tile))
             return false;
         if (!targetObj &&
             this.target.tile === this.sourceObject.tile &&
@@ -125,7 +126,7 @@ export class AttackOrder extends Order {
                 !this.sourceObject.moveTrait.isDisabled()) ||
             this.rangeHelper.isInWeaponRange(
                 this.sourceObject,
-                targetObj || this.target.tile,
+                targetObj || this.getAim(this.sourceObject).tile,
                 weapon,
                 this.game.rules,
             );
@@ -170,13 +171,20 @@ export class AttackOrder extends Order {
             : this.target.tile;
     }
 
+    /** The edge of a cliff cannot be seen from below. Who is told to fire there fires at the wall under it. */
+    private getAim(unit: any): any {
+        const isGround = !this.target.obj && !this.target.isBridge() && !(unit.isUnit() && unit.zone === ZoneType.Air);
+        const foot = isGround ? this.game.breachTrait?.findFoot(this.target.tile, unit.tile) : undefined;
+        return foot ? this.game.createTarget(undefined, foot) : this.target;
+    }
+
     process(): any[] {
         if (this.isC4) {
             return [new PlantC4Task(this.game, this.target.obj)];
         }
         const weapon = this.sourceObject.attackTrait.selectWeaponVersus(this.sourceObject, this.target, this.game, this.forceAttack);
         return [
-            new AttackTask(this.game, this.target, weapon, {
+            new AttackTask(this.game, this.getAim(this.sourceObject), weapon, {
                 force: this.forceAttack,
             }),
         ];

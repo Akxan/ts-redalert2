@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { PlacedModel } from '@/engine/vfx/core/ModelPlaces';
 import { PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 import { BuildingLooks } from '@/engine/vfx/life/BuildingLooks';
@@ -160,6 +161,19 @@ describe('smoke that the game draws', () => {
         expect(find(createFile([plume(STEAM)]), undefined, () => undefined)).toBeUndefined();
     });
 
+    test('an animation is told by its name only if it shows nothing but smoke', () => {
+        const findNames = (...images: ReturnType<typeof plume>[]) => {
+            const { plant, looks } = createPlant(createFile(images));
+            return looks.findSmokeAnimations(plant, [OPENING]);
+        };
+        expect(findNames(plume(STEAM))).toEqual(['PLANT_B']);
+        expect(findNames(plume(SOOT))).toEqual(['PLANT_B']);
+        const withFlag = createImage([...Array.from({ length: 12 }, () => '   ' + STEAM.repeat(5) + '      ' + RED.repeat(4)), '.'.repeat(18)], 116, 88);
+        expect(findNames(withFlag)).toEqual([]);
+        expect(findNames(plume(STEAM, 40))).toEqual([]);
+        expect(findNames(plume(STEAM), createImage(['....']))).toEqual([]);
+    });
+
     test('the module only carries its end on, and smokes on its own where there is none', () => {
         const look = (animation?: PictureFile) => {
             const { plant, looks } = createPlant(animation);
@@ -175,6 +189,29 @@ describe('smoke that the game draws', () => {
         const own = look();
         expect(own).toMatchObject({ isTail: false, isSteam: true, width: 12 });
         expect(own.rise).toBeLessThan(0);
+    });
+
+    test('the chimney of a model is found again while the building still rises out of the ground', () => {
+        const { plant, looks } = createPlant();
+        const running = new RunningBuilding(plant, looks, new VfxRandom(1));
+        const chimneys = [{ x: 400, y: -30, z: 140 }, { x: 400, y: -30, z: 330 }];
+        const model: PlacedModel = {
+            place: { x: 0, y: 0, z: 0 }, scale: 1, count: (name) => (name === 'chimney' ? chimneys.length : 0),
+            locate: (name, target, number = 0) => {
+                const at = name === 'chimney' ? chimneys[number] : undefined;
+                return at && target.set(at.x, at.y, at.z);
+            },
+        };
+        running.look(running.state, model);
+        expect(running.vents.map(({ x, y, z }) => ({ x, y, z })).sort((a, b) => a.z - b.z)).toEqual(chimneys);
+        chimneys.forEach((chimney) => chimney.y = 403);
+        running.vents.forEach((vent) => running.follow(vent));
+        expect(running.vents.map(({ y, mouthY, isSteam }) => ({ y, mouthY, isSteam }))).toEqual(Array(2).fill({ y: 403, mouthY: 403, isSteam: true }));
+        // The places in the picture of the classic view never move.
+        running.look(running.state);
+        const [vent] = running.vents, before = { ...vent };
+        running.follow(vent);
+        expect(vent).toEqual(before);
     });
 });
 
@@ -237,8 +274,8 @@ describe('findChanges', () => {
 });
 
 describe('judgeCrown', () => {
-    const ROUND = ['..aaaa..', '.aaaaaa.', 'aaaaaaaa', 'aaaaaaaa', '.aaaaaa.', '...tt...', '...tt...', '...tt...'];
-    const CONE = ['...aa...', '...aa...', '..aaaa..', '..aaaa..', '.aaaaaa.', '.aaaaaa.', 'aaaaaaaa', '...tt...'];
+    const ROUND = ['..aaaa..', '.aaaaaa.', 'aaaaaaa', 'aaaaaaa', '.aaaaaa.', '...tt...', '...tt...', '...tt...'];
+    const CONE = ['...aa...', '...aa...', '..aaaa..', '..aaaa..', '.aaaaaa.', '.aaaaaa.', 'aaaaaaa', '...tt...'];
     const judge = (rows: string[], colors: Record<string, number>) =>
         judgeCrown(createFile([createImage(rows)]), (index) => ({ t: 0x4a3020, ...colors })[String.fromCharCode(96 + index)]!);
 

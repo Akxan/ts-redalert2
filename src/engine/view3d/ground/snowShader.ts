@@ -1,7 +1,7 @@
 /**
  * GLSL: snow as a body of its own. It fills the hollows first, has a rounded edge, piles up behind buildings and in waves
  * across the wind, and gives way below tracks and feet. Expects the painter of the land, the pages of the terrain,
- * `builtAt`, `SUNWARD` and the uniforms of the covers.
+ * `builtAt`, `SUNWARD`, SITE_GROUND and the uniforms of the covers.
  */
 export const SNOW_COVER = `
 /** World units between two looks at its surface that tell how it leans. */
@@ -11,6 +11,8 @@ float snowFall;
 float snowBroad;
 float snowOpen;
 vec2 snowCrumbs;
+/** What sticks out of it besides steep walls, 0..1. Set it before snowAt(). */
+float snowShed = 0.0;
 /**
  * The snow at p. x: how much more lies there than the hollows swallow, up to 0 the ground is bare. y: the same without the
  * small hollows: the thicker it gets, the less is seen of them.
@@ -52,17 +54,21 @@ struct Snow {
  * @param steep How fast the ground below it falls away
  * @param low World units below the land around it
  * @param water Depth of the ice below it
+ * @param dug How freshly somebody has worked there, see worksAt()
  */
-Snow snowAt(vec2 p, float fall, int kind, float steep, float low, float water) {
+Snow snowAt(vec2 p, float fall, int kind, float steep, float low, float water, float dug) {
     Snow s = Snow(-1.0, 0.0, vec2(0.0), 0.0);
     snowFall = fall;
     snowBroad = textureLod(uNoise, p / 4096.0, 0.0).g * 0.36;
     // It slides off steep walls into the pit, the wind blows it from rock, ice and roads, and it lies deep in the lee of buildings.
-    snowOpen = 0.55 * smoothstep(0.45, 1.1, steep) - 0.22 * smoothstep(4.0, 40.0, low) + (kind == ROCK_KIND ? 0.16 : 0.0) + (water > 0.6 ? 0.42 : 0.0);
+    snowOpen = 0.55 * smoothstep(0.45, 1.1, steep) - 0.22 * smoothstep(4.0, 40.0, low) + (kind == ROCK_KIND ? 0.16 : 0.0) + (water > 0.6 ? 0.42 : 0.0) + snowShed;
+    // It is shovelled away for a building and lies in a heap around the place.
+    float heap = smoothstep(0.015, 0.08, dug) * (1.0 - smoothstep(0.13, 0.24, dug));
+    snowOpen += 1.6 * smoothstep(0.15, 0.3, dug) - 0.45 * heap;
     float piled = uCovers.w;
 #if DETAIL > 0
-    float walls = builtAt(p);
-    float behind = smoothstep(0.08, 0.55, max(builtAt(p - uDriftWay * 250.0), 0.8 * builtAt(p - uDriftWay * 420.0))) * (1.0 - smoothstep(0.3, 0.7, walls));
+    float walls = standsAt(p);
+    float behind = smoothstep(0.08, 0.55, max(standsAt(p - uDriftWay * 250.0), 0.8 * standsAt(p - uDriftWay * 420.0))) * (1.0 - smoothstep(0.3, 0.7, walls));
     snowOpen -= behind * (0.12 + 0.3 * piled);
     if (kind == HARD_KIND) {
         // Streaks of the road stay clean, their ends are drawn out along the way of the wind.
@@ -84,7 +90,12 @@ Snow snowAt(vec2 p, float fall, int kind, float steep, float low, float water) {
             s.high += wave.x;
             s.slope += uDriftWay * wave.y;
         }
-        s.high += behind * (4.0 + 14.0 * piled);
+        s.high += behind * (4.0 + 14.0 * piled) + 16.0 * heap;
+        if (heap > 0.0) {
+            // Lumps of the shovel, higher in the middle.
+            vec2 way = vec2(worksAt(p + vec2(26.0, 0.0)).y - worksAt(p - vec2(26.0, 0.0)).y, worksAt(p + vec2(0.0, 26.0)).y - worksAt(p - vec2(0.0, 26.0)).y);
+            s.slope += (way / max(length(way), 0.01) * (0.1 - dug) * 7.0 + (textureLod(uNoise, p / 260.0, 0.0).rg - 0.5) * 1.6) * heap;
+        }
     }
     else if (fall > 0.05) {
         s.shade = smoothstep(0.0, 0.07, snowOver(p + SUNWARD * 8.0).x);

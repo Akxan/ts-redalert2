@@ -5,7 +5,10 @@ import { Engine } from '@/engine/Engine';
 import { ResourceType, theaterSpecificResources } from '@/engine/resourceConfigs';
 import { TheaterType } from '@/engine/TheaterType';
 import { MapFileLoader } from '@/gui/screen/game/MapFileLoader';
+import type { GeneralOptions } from '@/gui/screen/options/GeneralOptions';
+import { getOutputScale, OutputScaleWatcher } from '@/engine/gfx/OutputScale';
 import { Renderer } from '@/engine/gfx/Renderer';
+import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { getTestMenuRoute } from '@/gui/screen/mainMenu/main/testTools';
 
@@ -20,18 +23,30 @@ type MapResourceLoader = {
 
 type ToolStrings = {
     get: (key: string) => string;
+    has?: (key: string) => boolean;
+    /** Language of the texts and its country, as in `zh-CN`. */
+    locale?: string;
 };
+
+interface StageSize {
+    width: number;
+    height: number;
+}
 
 export interface TestToolRuntimeContext {
     cdnResourceLoader?: CdnLoader;
     mapResourceLoader?: MapResourceLoader;
     rootElement?: HTMLElement;
     strings?: ToolStrings;
+    /** What the player has chosen for the matches. */
+    generalOptions?: GeneralOptions;
 }
 
 const TOOL_BAR_SIZE = 34;
 /** The application follows the same events and gives the root element the size of its own screens. The page has the last word. */
 const STAGE_EVENTS = ['resize', 'orientationchange', 'fullscreenchange'];
+/** Called with the size of the window, and with the pixels of the screen per pixel of the page. */
+type StageLayout = (width: number, height: number, outputScale: number) => void;
 
 export class TestToolSupport {
     private static panel?: HTMLDivElement;
@@ -39,7 +54,11 @@ export class TestToolSupport {
     private static activeTool?: string;
     private static fallbackHost?: HTMLDivElement;
     private static strings?: ToolStrings;
-    private static stage?: { element: HTMLElement; width: number; height: number; fillsWindow: boolean; };
+    private static bar?: HTMLElement;
+    private static stage?: { element: HTMLElement; width: number; height: number; fillsWindow: boolean; onLayout?: StageLayout; };
+    /** Below this size a page that fills the window is scaled down. */
+    private static least: StageSize = { width: 0, height: 0 };
+    private static scaleWatcher?: OutputScaleWatcher;
     /** Backdrop of the pages that show a single model: dark enough for the interface, light enough for shadows. */
     static readonly stageColor = 0x66767f;
 
@@ -108,8 +127,13 @@ export class TestToolSupport {
         return fileNames.filter((fileName) => Engine.vfs?.fileExists(fileName));
     }
 
-    static prepareHost(context: TestToolRuntimeContext, width: number, height: number, fillsWindow: boolean = false): HTMLElement {
+    /** From now on `text` answers in the language of the player. Pages that build something before their host need it. */
+    static useTexts(context: TestToolRuntimeContext): void {
         this.strings = context.strings;
+    }
+
+    static prepareHost(context: TestToolRuntimeContext, width: number, height: number, fillsWindow: boolean = false): HTMLElement {
+        this.useTexts(context);
         const rootElement = context.rootElement;
         if (rootElement) {
             rootElement.replaceChildren();
@@ -140,6 +164,24 @@ export class TestToolSupport {
     }
 
     /**
+     * For a page that finds room in the window by itself: its root is always as large as the window, and everything can be
+     * drawn as sharp as the screen is.
+     * @param onLayout Called now, after every resize and when the window moves to another screen
+     * @param least Windows below this size get a page of this size that is scaled down. Without it nothing is ever scaled.
+     */
+    static fillWindow(context: TestToolRuntimeContext, onLayout: StageLayout = () => { }, least: StageSize = { width: 0, height: 0 }): HTMLElement {
+        const element = this.prepareHost(context, window.innerWidth, window.innerHeight, true);
+        this.least = least;
+        this.scaleWatcher?.dispose();
+        this.scaleWatcher = new OutputScaleWatcher(window, () => this.measureView(), getVisualQuality().profile, this.updateStage);
+        this.scaleWatcher.init();
+        element.style.overflow = 'hidden';
+        this.stage = { element, width: 0, height: 0, fillsWindow: true, onLayout };
+        this.updateStage();
+        return element;
+    }
+
+    /**
      * Size of a page that fills the window. Small windows get a page of at least the given size, which is then scaled down.
      * Even numbers keep the tiles of a map on whole pixels.
      */
@@ -150,6 +192,12 @@ export class TestToolSupport {
             width: Math.max(minWidth, roundToEven(window.innerWidth / scale)),
             height: Math.max(minHeight, roundToEven(window.innerHeight / scale)),
         };
+    }
+
+    private static measureView(): StageSize & { scale: number; } {
+        const { least: { width, height } } = this, { innerWidth, innerHeight } = window;
+        const size = width && height ? this.getWindowStage(width, height) : { width: innerWidth, height: innerHeight };
+        return { ...size, scale: Math.min(1, innerWidth / size.width, innerHeight / size.height) || 1 };
     }
 
     /**
@@ -169,7 +217,16 @@ export class TestToolSupport {
         if (!this.stage) {
             return;
         }
-        const { element, width, height, fillsWindow } = this.stage;
+        const { element, width, height, fillsWindow, onLayout } = this.stage;
+        if (onLayout) {
+            const { width: ownWidth, height: ownHeight, scale } = this.measureView();
+            this.scaleWatcher?.refresh();
+            element.style.width = `${ownWidth}px`;
+            element.style.height = `${ownHeight}px`;
+            element.style.transform = scale < 1 ? `scale(${scale})` : '';
+            onLayout(ownWidth, ownHeight, getOutputScale());
+            return;
+        }
         const fit = (left: number, above: number) => Math.min((window.innerWidth - 2 * left) / width, (window.innerHeight - 2 * above) / height);
         let scale = fit(0, 0);
         if (scale < 1 && !fillsWindow) {
@@ -181,12 +238,16 @@ export class TestToolSupport {
     };
 
     private static releaseStage(): void {
+        this.scaleWatcher?.dispose();
+        this.scaleWatcher = undefined;
         if (!this.stage) {
             return;
         }
         STAGE_EVENTS.forEach((type) => window.removeEventListener(type, this.updateStage));
         window.visualViewport?.removeEventListener('resize', this.updateStage);
         this.stage.element.classList.remove('tool-stage');
+        // Also what a page has put there while it was still loading.
+        this.stage.element.replaceChildren();
         this.stage.element.style.overflow = '';
         this.stage = undefined;
     }
@@ -212,7 +273,24 @@ export class TestToolSupport {
         bar.append(title);
         document.body.appendChild(bar);
         disposables.add(() => bar.remove());
+        this.bar = bar;
         return bar;
+    }
+
+    /** A key that leads to another view of the same things. */
+    static createSwitch(labelKey: string, onClick: () => void): HTMLButtonElement {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'tool-switch fc-key';
+        button.dataset.testid = 'tool-switch';
+        button.textContent = button.title = this.text(labelKey);
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
+    /** Puts something into the bar that the page has opened. */
+    static addToBar(element: HTMLElement): void {
+        this.bar?.append(element);
     }
 
     private static createLink(name: string, label: string, route: string): HTMLButtonElement {

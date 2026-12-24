@@ -1,7 +1,6 @@
 import type { VfxContext } from "../../core/VfxContext";
 import type { Point } from "../../life/Facade";
 import type { House } from "../houses/House";
-import type { Eddy, LocalAir } from "../LocalAir";
 import type { Flyers, LooseKind } from "./Flyers";
 import type { LooseName } from "./looseKinds";
 /** Whirls at once by quality level from Minimal to Ultra. */
@@ -16,31 +15,41 @@ const OUTSIDE = 150;
 /** Leaves and papers per second that get caught. */
 const CATCH = 5;
 const LEAF_LOAD = 0.7;
-interface Whirl extends Eddy {
+interface Whirl {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly radius: number;
+    /** World units per second where it is fastest, above 0 against the clock seen from above. */
+    readonly speed: number;
     left: number;
 }
 const spot: Point = { x: 0, y: 0, z: 0 };
 /** Dust and leaves turn in the lee of houses. */
 export class CornerWhirls {
     private readonly whirls: Whirl[] = [];
-    constructor(private readonly ctx: VfxContext, private readonly air: LocalAir, private readonly flyers: Flyers,
+    /** @param _air Hears of the whirls from `ctx.air` like everybody else */
+    constructor(private readonly ctx: VfxContext, _air: unknown, private readonly flyers: Flyers,
         private readonly kinds: Readonly<Record<LooseName, LooseKind>>) { }
     update(dt: number, houses: readonly House[]): void {
-        const { whirls, air, ctx: { weather, random, quality } } = this;
-        for (const whirl of whirls) {
+        const { whirls, ctx: { air, weather, random, quality } } = this;
+        for (let i = whirls.length - 1; i >= 0; i--) {
+            const whirl = whirls[i], { x, y, z, radius, speed } = whirl;
             whirl.left -= dt * (weather.gale > 0.05 ? 1 : 3);
-            this.fill(whirl, dt);
-        }
-        const kept = whirls.filter(({ left }) => left > 0);
-        if (houses.length && kept.length < MOST[quality.tier] && random.chance(RATE * weather.gale * dt)) {
-            const whirl = this.start(random.pick(houses));
-            if (whirl) {
-                kept.push(whirl);
+            if (whirl.left > 0) {
+                air.whirl(whirl, x, y, z, radius, speed);
+                this.fill(whirl, dt);
+            }
+            else {
+                whirls.splice(i, 1);
             }
         }
-        whirls.length = air.eddies.length = 0;
-        whirls.push(...kept);
-        air.eddies.push(...kept);
+        if (houses.length && whirls.length < MOST[quality.tier] && random.chance(RATE * weather.gale * dt)) {
+            const whirl = this.start(random.pick(houses));
+            if (whirl) {
+                whirls.push(whirl);
+            }
+        }
     }
     private start({ facade, building: { art: { foundation: { width, height } } } }: House): Whirl | undefined {
         const { random, wind, ground, weather } = this.ctx;
@@ -54,7 +63,7 @@ export class CornerWhirls {
             return undefined;
         }
         return {
-            x: spot.x, z: spot.z, radius: random.range(...RADIUS), speed: random.range(...SPEED) * random.sign() * (0.5 + 0.5 * weather.gale),
+            x: spot.x, y: ground.groundY(spot.x, spot.z), z: spot.z, radius: random.range(...RADIUS), speed: random.range(...SPEED) * random.sign() * (0.5 + 0.5 * weather.gale),
             left: random.range(...SECONDS),
         };
     }

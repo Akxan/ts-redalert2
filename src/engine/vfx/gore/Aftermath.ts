@@ -1,5 +1,6 @@
 import { Animation, ParticleType } from "../core/ParticlePool";
 import type { VfxContext } from "../core/VfxContext";
+import { getPoisonParticles } from "../radiation/poisonParticles";
 import type { Bleeding } from "./Bleeding";
 import { getSmokes } from "./bodySmoke";
 import type { Casualty } from "./Casualty";
@@ -40,10 +41,12 @@ export class Aftermath {
     private scenes: Scene[] = [];
     private flame: ParticleType;
     private smoke: ParticleType;
+    private breath: ParticleType;
     constructor(private ctx: VfxContext, private sprites: GoreSprites, private art: SoldierArt, private fragments: Fragments,
         private bleeding: Bleeding, private corpses: Corpses, private trail: CrushTrail, private chutes: EmptyChutes) {
         const { palette } = ctx;
         this.smoke = getSmokes(ctx).strand;
+        this.breath = getPoisonParticles(ctx).breath;
         this.flame = new ParticleType({
             sprite: sprites.flame, palettes: [palette.row("fire")], life: [0.35, 0.75], lit: false, animation: Animation.Loop,
             fps: 12, nearer: 5,
@@ -178,15 +181,15 @@ export class Aftermath {
         if (plan.limbs.length) {
             const share = detail * Math.min(1, ctx.quality.maxBodies / 100);
             const limbs = plan.limbs.slice(0, Math.max(1, Math.round(plan.limbs.length * share)));
-            fragments.tearOff(casualty, this.art.limbs(look), limbs, { force, heat: hot ? 0.55 : 0 });
+            fragments.tearOff(casualty, this.art.limbs(look), limbs, { force, heat: hot ? 0.55 : 0, worn: doll?.model });
         }
         // The helmet of a figure is a part of its head.
         if (helmet !== undefined && (!doll || plan.limbs.includes(Limb.Head)) && ctx.random.chance(plan.gear * detail)) {
-            fragments.dropHelmet(casualty, helmet, force);
+            fragments.dropHelmet(casualty, helmet, force, doll?.model);
         }
         if (weapon !== undefined && ctx.random.chance(plan.gear * detail)) {
             doll?.hide("weapon");
-            fragments.dropWeapon(casualty, weapon, look.owner, force);
+            fragments.dropWeapon(casualty, weapon, look.owner, force, doll?.model);
         }
         if (casualty.chute) {
             this.chutes.release(casualty.x, casualty.y, casualty.z, casualty.canopy);
@@ -285,7 +288,7 @@ export class Aftermath {
             kit.burst(kit.spark, 3, x + random.spread(50), y + 10, z + random.spread(50), 160, 260, 1, palette.row("electric"));
         }
         if (since < fumes) {
-            at(this.smoke, 7, palette.row("toxic"), 45);
+            at(this.breath, 3, -1, 25);
         }
     }
 }

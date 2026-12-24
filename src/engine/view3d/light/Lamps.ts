@@ -101,9 +101,6 @@ export class Lamps {
         }
         this.geometry.instanceCount = this.count;
     }
-    get isEmpty(): boolean {
-        return this.count === 0;
-    }
     dispose(): void {
         this.geometry.dispose();
         this.material.dispose();

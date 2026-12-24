@@ -1,16 +1,19 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import { approachLight, FIRE_SHINE, waver } from "../../core/fireLight";
 import type { VfxContext } from "../../core/VfxContext";
 import { WET_DEPTH } from "../pieces/DebrisTypes";
 import { hitsWall } from "../pieces/motion";
 /** Fires at the same time for each quality tier. */
 const LIMITS = [0, 4, 8, 16, 28, 40];
 /** Fires that light up the ground around them, the others would take the lights of the explosions. */
-const MAX_LIT = 3;
+const MAX_LIT = 5;
 const GROW_SECONDS = 0.7;
 /** Fires of different wrecks closer than this take the air from each other, in world units. */
 const NEIGHBOUR = 360;
 /** Younger ones, in seconds, belong to the same wreck: its turret needs time to come down. */
 const SAME_FIRE = 3;
+/** World units above the ground up to which the ground carries a fire, and not a bridge. */
+const HIGH = 80;
 /** Share of the time in which only embers and thin smoke are left. */
 const SMOULDER_SHARE = 0.35;
 export interface FireOptions {
@@ -30,12 +33,16 @@ interface Fire extends FireOptions {
     age: number;
     /** Not below the ruin of a building. */
     isOpen: boolean;
+    /** What it gives to the ground around it, 1 = a lamp. */
+    light: number;
+    /** Fires do not waver together. */
+    seed: number;
 }
 /** Fires that burn down where something was destroyed. Rain shortens them, standing water puts them out. */
 export class GroundFires {
     private fires: Fire[] = [];
     private limit: number;
-    private flicker = 0;
+    private time = 0;
     constructor(private ctx: VfxContext) {
         this.limit = LIMITS[ctx.quality.tier];
     }
@@ -52,20 +59,24 @@ export class GroundFires {
             this.fires.shift();
         }
         this.calmNeighbours(options);
-        this.fires.push({ ...options, age: 0, isOpen: !this.isBuiltOver(options) });
+        this.fires.push({ ...options, age: 0, isOpen: !this.isBuiltOver(options), light: 0, seed: this.ctx.random.next() * 9 });
         if (!this.isFlooded(options)) {
             const { x, y, z, seconds, size, isOily } = options;
             this.ctx.signals.fire.emit({ x, y, z, seconds: seconds * (1 - SMOULDER_SHARE), size, isOily });
         }
     }
+    /** Nothing burns within a radius any more. */
+    sweep(x: number, z: number, radius: number): void {
+        this.fires = this.fires.filter((fire) => Math.hypot(fire.x - x, fire.z - z) > radius);
+    }
     update(dt: number): void {
-        const { weather, view, kit, random } = this.ctx;
-        this.flicker += dt;
-        const lightsUp = this.flicker > 0.11;
+        const { weather, view, kit, ground } = this.ctx;
+        this.time += dt;
         let lit = 0;
         for (let i = this.fires.length - 1; i >= 0; i--) {
             const fire = this.fires[i];
             fire.age += dt * (1 + weather.rain * 2.2 + weather.snowfall * 0.6);
+            ground.carry(fire, HIGH);
             if (this.isFlooded(fire)) {
                 this.quench(fire);
                 this.fires.splice(i, 1);
@@ -80,13 +91,10 @@ export class GroundFires {
             }
             const strength = getStrength(fire);
             this.burn(fire, strength, dt);
-            if (lightsUp && strength > 0.3 && lit < MAX_LIT) {
-                lit++;
-                kit.flash(fire.x, fire.y + 10, fire.z, 150 + 110 * fire.size, "fire", 0.24, random.pick([0.25, 0.5]) * Math.min(1, strength + 0.3));
-            }
-        }
-        if (lightsUp) {
-            this.flicker = 0;
+            // The youngest ones give light. The others go dark slowly, and not at the moment when something explodes beside them.
+            const isLit = strength > 0 && lit++ < MAX_LIT;
+            fire.light = approachLight(fire.light, isLit ? FIRE_SHINE * Math.min(1, strength * 1.4) : 0, dt);
+            kit.glow(fire.x, fire.y + 10, fire.z, 150 + 110 * fire.size, "fire", dt, fire.light * waver(this.time, fire.seed));
         }
     }
     /** Many black clouds side by side would hide the fight. */
@@ -131,7 +139,7 @@ export class GroundFires {
         const { kit } = ctx;
         if (ctx.view.contains(x, y, z, 60)) {
             kit.burst(kit.steam, ctx.amount(9 * size), x, y + 10, z, 130 * size, 190);
-            kit.burst(kit.droplet, ctx.amount(6 * size), x, y + 8, z, 150, 260);
+            kit.burst(kit.droplet, ctx.amount(6 * size), x, y + 8, z, 150, 260, 1, kit.waterRow(x, z));
         }
     }
 }

@@ -93,6 +93,7 @@ export class MoveTask extends Task {
     private groundPathPlan?: GroundPathPlan;
     private targetOffset?: Vector2;
     private inPlanningForTicks?: number;
+    private lastBrokenWayTick?: number;
     constructor(game: Game, targetTile: Tile, toBridge: boolean, options?: MoveOptions) {
         super();
         this.game = game;
@@ -562,6 +563,13 @@ export class MoveTask extends Task {
                     .slice(this.path!.indexOf(unit.moveTrait.currentWaypoint!))
                     .reverse();
                 const currentVelocity = unit.moveTrait.velocity.length();
+                if (map.tiles.brokenGround && this.lastBrokenWayTick !== this.game.currentTick && this.isWayBroken(pathToCheck, unit)) {
+                    this.lastBrokenWayTick = this.game.currentTick;
+                    this.needsPathUpdate = true;
+                    unit.moveTrait.currentWaypoint = undefined;
+                    unit.moveTrait.moveState = MoveState.ReachedNextWaypoint;
+                    return this.onTick(unit);
+                }
                 for (const node of pathToCheck) {
                     if (node.onBridge?.isDestroyed) {
                         node.onBridge = undefined;
@@ -920,6 +928,14 @@ export class MoveTask extends Task {
             }
         }
         return false;
+    }
+    /** Whether a wall has come up between two cells of the way since it was found. Only where ground breaks down. */
+    private isWayBroken(nodes: PathNode[], unit: Unit): boolean {
+        const { brokenGround } = this.game.map.tiles;
+        return nodes.some(({ tile, onBridge }, i) => {
+            const last = i ? nodes[i - 1] : { tile: unit.tile, onBridge: unit.onBridge };
+            return !onBridge && !last.onBridge && (Math.abs(tile.z - last.tile.z) > 1 || brokenGround!.isWallBetween(last.tile, tile));
+        });
     }
     private selectWeaponVsObstacle(unit: Unit, target: GameObject): Weapon | undefined {
         if (this.game.areFriendly(target, unit) ||

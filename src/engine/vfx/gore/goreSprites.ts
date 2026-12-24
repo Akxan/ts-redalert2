@@ -331,7 +331,9 @@ function drawLyingBones(canvas: IndexedCanvas, angle: number, random: VfxRandom)
     const [x, y] = at(7.5, 0);
     canvas.paint((px, py) => skull.get(px - Math.round(x) + 3, py - Math.round(y) + 2));
 }
-/** What is left after radiation: bones in a pool of green slime. */
+/** Dark with a sick shine: rim, body, depth, and what glints on it. */
+const SLIME = [INK.earth[0], INK.earth[1], INK.olive[2], INK.olive[4], INK.olive[5]];
+/** What is left after radiation: bones in a pool of slime. */
 function drawMelted(canvas: IndexedCanvas, variant: number, random: VfxRandom): void {
     const { width, height } = canvas;
     const noise = createNoise(random);
@@ -356,7 +358,7 @@ function drawMelted(canvas: IndexedCanvas, variant: number, random: VfxRandom): 
             return 0;
         }
         const isRim = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => depthAt(x + dx, y + dy) < 0);
-        return INK.green[isRim ? 0 : depth + noise(x * 0.45, y * 0.9) * 2.4 > 2.6 ? 2 : 1];
+        return SLIME[isRim ? 0 : depth + noise(x * 0.45, y * 0.9) * 2.4 > 2.6 ? 2 : 1];
     });
     const bones = new IndexedCanvas(width, height);
     if (heap) {
@@ -365,13 +367,13 @@ function drawMelted(canvas: IndexedCanvas, variant: number, random: VfxRandom): 
     else {
         drawLyingBones(bones, angle, random);
     }
-    canvas.map((x, y, slime) => bones.get(x, y) || (slime && bones.get(x, y - 1) ? INK.green[0] : slime));
+    canvas.map((x, y, slime) => bones.get(x, y) || (slime && bones.get(x, y - 1) ? SLIME[0] : slime));
     for (let i = 0; i < 14; i++) {
         const x = Math.floor(width * random.range(0.12, 0.88));
         const y = Math.floor(height * random.range(0.25, 0.75));
-        if (canvas.get(x, y) === INK.green[2]) {
-            canvas.set(x, y, INK.green[4]);
-            canvas.set(x + 1, y, INK.green[3]);
+        if (canvas.get(x, y) === SLIME[2]) {
+            canvas.set(x, y, SLIME[4]);
+            canvas.set(x + 1, y, SLIME[3]);
         }
     }
 }

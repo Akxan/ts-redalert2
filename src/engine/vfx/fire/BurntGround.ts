@@ -1,5 +1,6 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import { BatchMode, NEARER_PER_DEPTH, SpriteBatch, SpriteFlag } from "../core/SpriteBatch";
+import { Demise } from "../core/Terrain";
 import type { VfxContext } from "../core/VfxContext";
 import { viewFrame } from "../core/ViewFrame";
 import type { RemainsSprites } from "./sprites/remainsSprites";
@@ -19,6 +20,9 @@ const COVERAGE_STEPS = 16;
 const SNOW_SECONDS = 75;
 /** World units by which patches are off their place, so that their edges do not line up. */
 const SCATTER = 26;
+/** The middle and the edges of a patch in world units, and the depth of a crater above which it would hang there. */
+const SPOTS = [[0, 0], [-56, 0], [56, 0], [0, -56], [0, 56]] as const;
+const HOLE = -12;
 /** The 3D view paints soot into the ground: world units around a patch, and how strong it is after so many steps of `DARKEN_SECONDS`. */
 const SOOT_RADIUS = 96;
 const SOOT = [0.35, 0.65, 0.95];
@@ -74,6 +78,10 @@ export class BurntGround {
         this.z[i] = z + random.spread(SCATTER);
         this.born[i] = this.time;
         this.blackened[i] = viewFrame.isSolid ? 0 : SOOT.length;
+        if (!viewFrame.isSolid) {
+            // The patch is the soot of the classic view. When it fades the grass has to grow first.
+            this.ctx.terrain.killTurf(x, z, SOOT_RADIUS, 0.95, Demise.Burnt);
+        }
         this.since[i] = this.fallen;
         this.life[i] = seconds;
         this.image[i] = random.int(0, this.sprites.burnt.variants * this.sprites.shoot.variants - 1);
@@ -90,6 +98,9 @@ export class BurntGround {
         this.fallen += (weather.snowfall * dt) / SNOW_SECONDS;
         if (weather.snow < 0.02 && !ground.isSnowy) {
             this.melted = this.fallen;
+        }
+        if (ground.motion.touched.length || ground.motion.turned.length) {
+            this.ride();
         }
         if (this.lightVersion !== light.version) {
             this.lightVersion = light.version;
@@ -111,6 +122,20 @@ export class BurntGround {
     dispose(): void {
         this.ctx.root.remove(this.batch.mesh);
         this.batch.dispose();
+    }
+    /** Patches go down with breaking ground, and with its surface they are gone. */
+    private ride(): void {
+        const { x, z, life, ctx: { ground } } = this;
+        for (let i = 0; i < this.used; i++) {
+            const isGone = ground.breaksAt(x[i], z[i]);
+            if (isGone) {
+                life[i] = 0;
+                this.blackened[i] = SOOT.length;
+            }
+            if (isGone || ground.motion.stepAt(x[i], z[i])) {
+                this.place(i);
+            }
+        }
     }
     /** The ground takes the soot bit by bit. It heals, is washed off and snowed over there by itself. */
     private blacken(): void {
@@ -138,12 +163,12 @@ export class BurntGround {
         batch.upload(i * 2, 2);
     }
     private refresh(i: number): void {
-        const { ground } = this.ctx;
+        const { ground, terrain } = this.ctx;
         const x = this.x[i];
         const z = this.z[i];
         const age = this.time - this.born[i];
         const share = age / this.life[i];
-        const isHidden = !(share < 1) || ground.hasRoof(x, z);
+        const isHidden = !(share < 1) || ground.hasRoof(x, z) || SPOTS.some(([right, down]) => terrain.reliefAt(x + right, z + down) < HOLE);
         // Fire melts the snow that lies there, but more can fall on it.
         const bare = Math.exp(Math.min(0, Math.max(this.since[i], this.melted) - this.fallen));
         const black = isHidden ? 0 : Math.min(1, 0.45 + age / DARKEN_SECONDS) * Math.min(1, (1 - share) / (1 - HEALING)) * bare;

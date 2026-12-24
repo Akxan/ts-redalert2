@@ -1,78 +1,24 @@
-import React from 'react';
-import { CompositeDisposable } from '../../util/disposable/CompositeDisposable';
-import { BoxedVar } from '../../util/BoxedVar';
-import { Strings } from '../../data/Strings';
-import { HtmlReactElement } from '../HtmlReactElement';
-import { Dialog } from './Dialog';
+import type { Strings } from '../../data/Strings';
 import { ReactFormat } from '../ReactFormat';
+import { QuestionBox, toParagraphs } from '../shell/parts';
+/** Errors from the time before there is a menu, after which the start goes on. The others have a page of their own, StopPage.tsx. */
 export class BasicErrorBoxApi {
-    private viewport: BoxedVar<{
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-    }>;
-    private strings: Strings;
-    private rootEl: HTMLElement;
-    private disposables: CompositeDisposable;
-    private component?: HtmlReactElement;
-    constructor(viewport: BoxedVar<{
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-    }>, strings: Strings, rootEl: HTMLElement) {
-        this.viewport = viewport;
-        this.strings = strings;
-        this.rootEl = rootEl;
-        this.disposables = new CompositeDisposable();
-    }
-    async show(message: string, fatal: boolean = false): Promise<void> {
+    private readonly box = new QuestionBox();
+    constructor(private readonly strings: Pick<Strings, 'get'>) { }
+    /** @param way What the button does, if there is more to it than having read this */
+    show(message: string, way = this.strings.get('GUI:Ok')): Promise<void> {
         return new Promise((resolve) => {
-            this.component = HtmlReactElement.factory(Dialog, {
-                children: React.createElement(React.Fragment, null, ...ReactFormat.formatMultiline(message, (line) => ReactFormat.formatUrls(line))),
-                className: 'basic-error-box',
-                kind: 'error',
-                title: this.strings.get('TS:DialogError'),
-                viewport: this.viewport.value,
-                zIndex: 102,
-                buttons: fatal
-                    ? []
-                    : [
-                        {
-                            label: this.strings.get('GUI:Ok'),
-                            onClick: () => {
-                                this.destroy();
-                                resolve();
-                            }
-                        }
-                    ]
-            });
-            const handleViewportChange = (viewport: {
-                x: number;
-                y: number;
-                width: number;
-                height: number;
-            }) => {
-                if (this.component) {
-                    this.component.setSize(viewport.width, viewport.height);
-                    this.component.applyOptions((props) => {
-                        props.viewport = viewport;
-                    });
-                }
+            const button = {
+                label: way,
+                onClick: () => {
+                    this.destroy();
+                    resolve();
+                },
             };
-            this.viewport.onChange.subscribe(handleViewportChange);
-            this.component.setSize(this.viewport.value.width, this.viewport.value.height);
-            this.component.render();
-            this.rootEl.appendChild(this.component.getElement()!);
-            this.disposables.add(() => this.viewport.onChange.unsubscribe(handleViewportChange), () => {
-                if (this.component?.getElement() && this.rootEl.contains(this.component.getElement()!)) {
-                    this.rootEl.removeChild(this.component.getElement()!);
-                }
-            }, () => this.component?.unrender(), () => { this.component = undefined; });
+            this.box.show({ kind: 'error', title: this.strings.get('TS:DialogError'), children: toParagraphs(message, ReactFormat.formatUrls), buttons: [button] });
         });
     }
     destroy(): void {
-        this.disposables.dispose();
+        this.box.close();
     }
 }

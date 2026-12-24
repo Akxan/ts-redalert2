@@ -27,12 +27,15 @@ export function describeRosterKind(kind: RosterKind, strings: StringsSource, get
     return {
         tooltip: title,
         tooltipDetails: () => {
-            const { units, aboard } = kind, details: TooltipDetails = { title, rows: [], bottom: getBottom() };
+            const { units, aboard, idle } = kind, details: TooltipDetails = { title, rows: [], bottom: getBottom() };
             if (units.length) {
                 details.rows.push({ icon: getBranchSign(branch), text: strings.get("TS:RosterClick"), tone: "plain" });
             }
             if (units.length > 1) {
                 details.rows.push({ icon: PAIRS[branch], text: strings.get("TS:RosterDoubleClick", units.length), tone: "plain" });
+            }
+            if (idle) {
+                details.rows.push({ icon: PixelIcons.hourglass, text: strings.get("TS:RosterIdle", idle), tone: "plain" });
             }
             if (aboard) {
                 details.rows.push({ icon: PixelIcons.house, text: strings.get("TS:RosterAboard", aboard), tone: "plain" });

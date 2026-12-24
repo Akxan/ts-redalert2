@@ -1,7 +1,8 @@
 import { RAMP_START } from '../model/MasterPalette';
+import { SOAKING } from './soaking.glsl';
 import { SURFACE_NUMBER } from './surfacePicture';
 /**
- * Paints the weather onto a clean surface. Needs `uPalette`.
+ * Paints the weather onto a clean surface. Needs `uPalette` and `uPixel3`.
  * more   own light, gloss, material and hold for snow of this colour, see `PaletteTexture`
  * color  of the clean surface
  * kind   see `MaterialKind`
@@ -76,6 +77,7 @@ vec3 burntSteel(vec3 own, float light, float order, float black, float age) {
     color = mix(color, tint, smoothstep(0.0, 0.3, heat) * smoothstep(1.45, 0.95, heat) * (1.0 - rusty) * 0.42) * (0.74 + light * 0.7);
     return mix(color, vec3(0.098, 0.084, 0.09), smoothstep(0.12, 0.95, black * 1.35 + 0.1 - mid * 0.34 - small * 0.2) * 0.9);
 }
+${SOAKING}
 Weathered weather(int index, vec4 more, vec3 color, int kind, int fabric, float order, float open, vec3 normal, vec3 own, float height, float rise, vec4 wear, vec4 cover, bool hasPower, float fine) {
     float glow = more.r, gloss = more.g, bare = 1.0;
     order = order > 0.0 ? clamp(order - fine * 26.0, 0.1, 15.0) : 0.0;
@@ -120,26 +122,28 @@ Weathered weather(int index, vec4 more, vec3 color, int kind, int fabric, float 
         glow *= index >= 248 && index < 251 ? (soot > 0.55 ? 0.0 : soot > 0.25 ? 0.6 : 1.0) : 1.0;
     }
     if (wear.z > 0.0) {
-        float mud = wear.z * 46.0 - height + (lumps(own / 14.0) * 0.6 + lumps(own / 5.0 + 23.0) * 0.4 - 0.5) * 22.0 + (order - 8.0) * 0.8;
-        color = mud > 9.0 ? toneOf(${RAMP_START.wood}, 2.0 + bright * 1.6) : mud > 0.0 ? mix(color, toneOf(${RAMP_START.wood}, 3.0), 0.55) : color;
-        gloss *= mud > 0.0 ? 0.2 : 1.0;
-        glow *= mud > 9.0 ? 0.1 : 1.0;
+        fabric = soil(color, gloss, glow, wear.z, cover.z, bright, height, order, own, fabric);
     }
     if (cover.w > 0.0) {
         float dusty = cover.w * (0.3 + 0.7 * open) * (0.4 + 0.6 * clamp(normal.y * 1.6, 0.0, 1.0)) * 1.35 - lumps(own / 7.0) * 0.36 - lumps(own / 30.0) * 0.24;
-        color = dusty > 0.0 ? mix(color, toneOf(${RAMP_START.sand}, 3.4 + bright * 2.4), dusty > 0.35 ? 0.82 : 0.45) : color;
-        gloss *= dusty > 0.0 ? 0.3 : 1.0;
+        // A film first and a coat later. Below it one can still tell whose it is.
+        float film = smoothstep(0.0, 0.07, dusty), coat = smoothstep(0.3, 0.4, dusty) * (index >= 16 && index < 32 ? 0.21 : 0.37);
+        color = mix(color, toneOf(${RAMP_START.sand}, 3.4 + bright * 2.4), film * 0.45 + coat);
+        gloss *= 1.0 - 0.7 * film;
     }
     float wet = cover.z * smoothstep(0.1, 0.5, open) * (normal.y > 0.5 ? 1.0 : 0.45 + 0.55 * step(9.0, order));
-    color *= mix(vec3(1.0), vec3(0.66, 0.69, 0.76), wet * (1.0 - glow));
-    gloss = max(gloss, wet * (normal.y > 0.5 ? 0.9 : 0.5));
+    if (wet > 0.0) {
+        soak(color, gloss, wet, kind, fabric, normal, own, glow);
+    }
     if (cover.y > 0.0) {
         // Clear ice: smooth everywhere, white where it is thick at edges and corners.
         float glaze = cover.y * (0.45 + 0.55 * open), rim = smoothstep(8.5, 10.5, order) * smoothstep(0.0, 0.3, glaze - lumps(own / 7.0 + 3.0) * 0.8);
         color = mix(color, vec3(0.80, 0.89, 0.97), (0.1 + 0.42 * rim) * glaze * (1.0 - glow));
         gloss = max(gloss, 0.95 * glaze);
     }
-    float up = clamp((normal.y - 0.2) * 1.55, 0.0, 1.0), lying = cover.x * (0.25 + 0.75 * open), steep = (1.0 - up) * 0.9;
+    // Wool and fur hold it on slopes where it slides off paint: shoulders and backs are round.
+    bool isRough = fabric == ${SURFACE_NUMBER.cloth} || fabric == ${SURFACE_NUMBER.fur} || fabric == ${SURFACE_NUMBER.canvas};
+    float up = clamp((normal.y - 0.2) * 1.55, 0.0, 1.0), lying = cover.x * (0.25 + 0.75 * open), steep = (1.0 - up) * (isRough ? 0.5 : 0.9);
     // Below this height it piles up against everything.
     float drift = cover.x * 30.0;
     if (more.a > 0.5 && cover.x > 0.0 && (lying > 0.04 + steep || rise < drift * 1.35)) {

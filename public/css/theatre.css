@@ -1,0 +1,1907 @@
+/* Theatre of war: colours, sizes and parts of the menus (src/gui/shell/parts). Page #/tests/parts shows all of them.
+ *
+ * All sizes hang on the letter size of the page (rem) and on --px, one pixel of the painted map; parts/scale.ts keeps both
+ * right for the window. Loaded after the sheets of the old interface: every rule begins with the root element, so that it
+ * weighs more than their general rules for buttons and fields.
+ *
+ *  1 Numbers      2 Things that are pressed   3 Plate, title, icons   4 Buttons     5 Select        6 Lamp and slider
+ *  7 Fields       8 Tabs                      9 Lists                10 Tables     11 Flags, map   12 Chat
+ * 13 Questions   14 Keys, progress, score    15 Small windows        16 Motion
+ */
+
+/* -------------------------------------------------------------- 1 Numbers */
+
+:root {
+    /* 14 px at 768 lines, 15.5 at 860, 19.4 at 1080, 26 at 1440, 39 at 2160 */
+    font-size: clamp(14px, min(1.8vh, 1.34vw), 64px);
+    --px: 2px;
+    /* Between the cells of a table: 3 px, 6 at 2160 lines. */
+    --seam: calc(var(--px) + 1px);
+    --small: max(14px, .92rem);
+    --row: max(40px, 2.86rem);
+    --face: "Fira Sans Condensed", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+    --ink: #0a1226;
+    --plate: rgba(10, 18, 38, .9);
+    /* For what lies over a page: lists of a select, questions, notices. */
+    --over: #0d1733;
+    --well: #0b152c;
+    --cell: #121f3d;
+    --cell2: #1b2d54;
+    --chosen: #223867;
+    --line: #3a5078;
+    --line2: #213254;
+    --text: #bccbe1;
+    --dim: #869ab9;
+    --bright: #f4f7fc;
+    --off: #7a8db0;
+    --amber: #f5b548;
+    --amber2: #ffdc93;
+    --amber3: #6b4718;
+    --blue: #5fa8f0;
+    --red: #f0604a;
+    --green: #7bd873;
+    /* Colour of the player's side. It never colours a button or a line. */
+    --side: var(--blue);
+    --quick: 160ms cubic-bezier(.2, .7, .3, 1);
+}
+
+/* ------------------------------------------- 2 Things that are pressed */
+
+/* What stands on its own brings its letters along: a question in a match has no page of the menu around it. */
+#ra2web-root :is(.th-plate, .th-table, .th-scroll, .th-field, .th-slider, .th-chat, .th-notices, .th-options, .th-key, .th-progress, .th-setting, .th-stat) {
+    box-sizing: border-box;
+    color: var(--text);
+    font: 500 1rem/1.35 var(--face);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    text-align: left;
+    text-shadow: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* Full strokes: the fine Chinese letters of the old interface are hard to read on a map. */
+#ra2web-root :is(.shell-root, .th-over, .th-plate, .th-table, .th-scroll, .th-field, .th-slider, .th-chat, .th-options, .th-key, .th-setting, .th-stat, .th-button, .th-primary, .th-select, .th-lamp, .th-tab, .th-word) {
+    -webkit-font-smoothing: auto;
+    -moz-osx-font-smoothing: auto;
+}
+
+#ra2web-root :is(.th-button, .th-primary, .th-select, .th-option, .th-lamp, .th-tab, .th-word, .th-row, .th-pennant) {
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    color: var(--text);
+    font: 500 1rem/1.35 var(--face);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    text-align: left;
+    text-shadow: none;
+    white-space: nowrap;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+    outline: none;
+}
+
+#ra2web-root :is(.th-button, .th-primary, .th-select, .th-option, .th-lamp, .th-tab, .th-word, .th-row, .th-pennant)[aria-disabled="true"] {
+    cursor: not-allowed;
+}
+
+/* Only the keyboard shows where it is. */
+#ra2web-root :is(.th-button, .th-lamp, .th-word, .th-pennant, .th-ruler, .th-scrolled):focus-visible {
+    outline: var(--px) solid var(--amber);
+    outline-offset: 2px;
+}
+
+#ra2web-root :is(.th-select, .th-tab, .th-row, .th-scrolled):focus-visible,
+#ra2web-root :is(.th-slot, .th-answers) .th-button:focus-visible {
+    outline: var(--px) solid var(--amber);
+    outline-offset: calc(var(--px) * -1);
+}
+
+/* -------------------------------------------------- 3 Plate, title, icons */
+
+/* A plate has one line on its upper edge and nothing else; its first part is lit. */
+#ra2web-root .th-plate {
+    position: relative;
+    background: var(--plate);
+}
+
+#ra2web-root .th-plate::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: var(--px);
+    background: linear-gradient(90deg, var(--amber) 3.4rem, var(--line) 3.4rem);
+    transform-origin: 0 0;
+}
+
+#ra2web-root .entering .th-plate::before {
+    animation: th-draw 260ms cubic-bezier(.2, .7, .3, 1) both;
+}
+
+#ra2web-root .th-heading {
+    height: 2.2rem;
+    margin: 0;
+    color: var(--amber);
+    font: 600 1.12rem/2rem var(--face);
+    letter-spacing: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Words that stand where a page has nothing else to show. */
+
+#ra2web-root .th-title {
+    display: block;
+    line-height: 0;
+}
+
+#ra2web-root .th-title canvas {
+    display: block;
+    image-rendering: pixelated;
+}
+
+#ra2web-root .th-icon {
+    display: block;
+    flex: none;
+    fill: currentColor;
+}
+
+/* -------------------------------------------------------------- 4 Buttons */
+
+#ra2web-root .th-primary {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    width: min(100%, 30rem);
+    height: max(52px, 4rem);
+    padding: 0 1.4rem;
+    container-type: inline-size;
+    background: var(--amber);
+    box-shadow: inset 0 var(--px) 0 var(--amber2), inset 0 calc(var(--px) * -2) 0 #c07f1f;
+    clip-path: polygon(var(--px) 0, calc(100% - var(--px)) 0, calc(100% - var(--px)) var(--px), 100% var(--px), 100% calc(100% - var(--px)), calc(100% - var(--px)) calc(100% - var(--px)), calc(100% - var(--px)) 100%, var(--px) 100%, var(--px) calc(100% - var(--px)), 0 calc(100% - var(--px)), 0 var(--px), var(--px) var(--px));
+    color: #1a1206;
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: .06em;
+    transition: background var(--quick);
+}
+
+/* Long words of other languages become smaller instead of losing their end; Button.tsx counts how wide they are. */
+#ra2web-root .th-primary > span {
+    font-size: clamp(1.12rem, calc((100cqw - 2.6rem) / var(--words, 1)), 1.6rem);
+}
+
+#ra2web-root :is(.th-primary, .th-button) > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root .th-primary .th-icon {
+    transition: transform var(--quick);
+}
+
+#ra2web-root .th-primary:hover,
+#ra2web-root .th-primary:focus-visible {
+    background: #ffc862;
+}
+
+#ra2web-root .th-primary:focus-visible {
+    box-shadow: inset 0 0 0 calc(var(--px) * 1.5) #fff4d8;
+}
+
+#ra2web-root .th-primary:hover .th-icon {
+    transform: translateX(calc(var(--px) * 3));
+}
+
+#ra2web-root .th-primary:active {
+    padding-top: var(--px);
+    background: #e9a637;
+    box-shadow: inset 0 var(--px) 0 #c07f1f;
+}
+
+#ra2web-root .th-primary[aria-disabled="true"] {
+    padding-top: 0;
+    background: #1b2947;
+    box-shadow: inset 0 var(--px) 0 #2a3c62;
+    color: #8799b8;
+}
+
+#ra2web-root .th-primary[aria-disabled="true"]:focus-visible {
+    box-shadow: inset 0 0 0 calc(var(--px) * 1.5) var(--amber);
+}
+
+#ra2web-root .th-primary[aria-disabled="true"] .th-icon {
+    transform: none;
+}
+
+#ra2web-root .th-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .7rem;
+    max-width: 100%;
+    min-height: var(--row);
+    padding: 0 1.15rem;
+    background: var(--cell);
+    color: var(--bright);
+    font-weight: 600;
+    transition: background var(--quick), color var(--quick);
+}
+
+/* Beside the amber button at the foot of a page. */
+#ra2web-root .th-button.tall {
+    height: max(52px, 4rem);
+}
+
+#ra2web-root .th-button .th-icon {
+    color: var(--amber);
+}
+
+#ra2web-root .th-button:hover {
+    background: var(--cell2);
+}
+
+#ra2web-root .th-button:active,
+#ra2web-root .th-button[aria-pressed="true"] {
+    background: var(--amber3);
+}
+
+#ra2web-root .th-button[aria-pressed="true"]:hover {
+    background: #7d551f;
+}
+
+#ra2web-root .th-button.danger,
+#ra2web-root .th-button.danger .th-icon {
+    color: #ff9c8a;
+}
+
+#ra2web-root .th-button.danger:hover {
+    background: #46202b;
+    color: #ffd2c8;
+}
+
+#ra2web-root .th-button.danger:active {
+    background: #6b2420;
+}
+
+#ra2web-root .th-button[aria-disabled="true"],
+#ra2web-root .th-button[aria-disabled="true"] .th-icon {
+    background: rgba(18, 31, 61, .6);
+    color: var(--off);
+}
+
+#ra2web-root .th-button[aria-disabled="true"] .th-icon {
+    background: none;
+    opacity: .7;
+}
+
+/* Only a picture. */
+#ra2web-root .th-square {
+    width: var(--row);
+    height: var(--row);
+    padding: 0;
+}
+
+#ra2web-root .th-square .th-icon {
+    color: var(--text);
+    transition: color var(--quick);
+}
+
+#ra2web-root .th-square:hover .th-icon {
+    color: var(--bright);
+}
+
+#ra2web-root .th-square[aria-pressed="true"] .th-icon {
+    color: var(--amber2);
+}
+
+/* --------------------------------------------------------------- 5 Select */
+
+#ra2web-root .th-select {
+    display: flex;
+    align-items: center;
+    gap: .7rem;
+    width: 100%;
+    min-height: var(--row);
+    padding: 0 .8rem;
+    background: var(--cell);
+    color: var(--bright);
+    overflow: hidden;
+    transition: background var(--quick);
+}
+
+#ra2web-root .th-select > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root .th-select > .th-icon:last-child {
+    margin-left: auto;
+    color: #6d83a8;
+    transition: color var(--quick);
+}
+
+#ra2web-root .th-select:hover,
+#ra2web-root .th-select.open {
+    background: var(--cell2);
+}
+
+#ra2web-root .th-select:hover > .th-icon:last-child,
+#ra2web-root .th-select.open > .th-icon:last-child {
+    color: var(--amber);
+}
+
+#ra2web-root .th-select.open {
+    box-shadow: inset 0 calc(var(--px) * -2) 0 var(--amber);
+}
+
+#ra2web-root .th-select[aria-disabled="true"] {
+    background: rgba(18, 31, 61, .55);
+    color: var(--off);
+}
+
+#ra2web-root .th-select[aria-disabled="true"] > .th-icon:last-child {
+    color: var(--line);
+}
+
+/* The list hangs three pixels below its button, or above it where there is more room. Select.tsx puts it there. */
+#ra2web-root .th-options {
+    position: absolute;
+    z-index: 130;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--over);
+    box-shadow: 0 0 0 1px #050a18, 0 .8rem 2rem rgba(2, 5, 14, .6);
+    scrollbar-width: thin;
+    scrollbar-color: #6d83a8 transparent;
+    animation: th-unfold 120ms cubic-bezier(.2, .7, .3, 1);
+}
+
+#ra2web-root .th-option {
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    width: 100%;
+    height: 2.7rem;
+    min-height: 40px;
+    padding: 0 1rem 0 .8rem;
+    scroll-margin: var(--px);
+}
+
+#ra2web-root .th-option:hover,
+#ra2web-root .th-option:focus-visible {
+    background: var(--cell2);
+    color: var(--bright);
+}
+
+#ra2web-root .th-option:focus-visible {
+    outline: var(--px) solid var(--amber);
+    outline-offset: calc(var(--px) * -1);
+}
+
+#ra2web-root .th-option[aria-selected="true"] {
+    box-shadow: inset calc(var(--px) * 2) 0 0 var(--amber);
+    color: var(--amber2);
+}
+
+#ra2web-root .th-option small {
+    margin-left: auto;
+    padding-left: 1.6rem;
+    color: var(--dim);
+    font-size: 1rem;
+}
+
+#ra2web-root .th-option:is(.taken, [aria-disabled="true"]) {
+    color: var(--off);
+}
+
+#ra2web-root .th-option:is(.taken, [aria-disabled="true"]) :is(.th-flag, .th-chip) {
+    opacity: .55;
+}
+
+/* ------------------------------------------------------ 6 Lamp and slider */
+
+/* A switch: a square lamp. The words belong to it, all of it can be pressed. */
+#ra2web-root .th-lamp {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    height: 2.62rem;
+    min-height: 40px;
+    padding: 0 .5rem 0 .2rem;
+    line-height: 1.15;
+    /* The words of other languages may take two lines. */
+    white-space: normal;
+    transition: color var(--quick);
+}
+
+#ra2web-root .th-lamp > i {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 1.32rem;
+    height: 1.32rem;
+    background: var(--well);
+    box-shadow: inset 0 0 0 var(--px) var(--line);
+    color: transparent;
+    transition: background var(--quick);
+}
+
+#ra2web-root .th-lamp > i .th-icon {
+    width: 62% !important;
+    height: auto !important;
+}
+
+#ra2web-root .th-lamp > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    min-width: 0;
+    overflow: hidden;
+}
+
+#ra2web-root :is(.th-lamp:hover, .th-setting:hover .th-lamp) > i {
+    box-shadow: inset 0 0 0 var(--px) var(--amber);
+}
+
+#ra2web-root .th-lamp:is(:hover, [aria-checked="true"]) {
+    color: var(--bright);
+}
+
+#ra2web-root .th-lamp[aria-checked="true"] > i {
+    background: var(--amber);
+    box-shadow: none;
+    color: #1a1206;
+}
+
+#ra2web-root .th-lamp[aria-disabled="true"] {
+    color: var(--off);
+}
+
+#ra2web-root .th-lamp[aria-disabled="true"] > i {
+    background: rgba(18, 31, 61, .62);
+    box-shadow: inset 0 0 0 var(--px) var(--line2);
+}
+
+#ra2web-root .th-lamp[aria-disabled="true"][aria-checked="true"] > i {
+    background: #5a5f6b;
+}
+
+#ra2web-root .th-lamp.bare {
+    justify-content: flex-end;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+}
+
+/* A slider is a small ruler: one line per step, lit up to the value. */
+#ra2web-root .th-slider {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    row-gap: .1rem;
+    padding-right: .3rem;
+}
+
+#ra2web-root .th-slider > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .th-slider output {
+    color: var(--amber2);
+    font-size: 1.32rem;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+}
+
+#ra2web-root .th-ruler {
+    grid-column: 1 / -1;
+    position: relative;
+    height: 1.72rem;
+    cursor: ew-resize;
+    touch-action: none;
+}
+
+/* Forty pixels for the finger, most of them above it, where the words stand. */
+#ra2web-root .th-ruler::after {
+    content: "";
+    position: absolute;
+    left: calc(var(--px) * -4);
+    right: calc(var(--px) * -4);
+    top: min(0px, 1.72rem - 40px);
+    bottom: min(0px, 1.72rem - 28px);
+}
+
+#ra2web-root .th-ruler::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: .58rem;
+    height: .5rem;
+    border-top: var(--px) solid var(--line);
+    background: repeating-linear-gradient(90deg, var(--line) 0 var(--px), transparent var(--px) calc((100% - var(--px)) / var(--ticks, 10)));
+}
+
+#ra2web-root .th-ruler > s {
+    position: absolute;
+    left: 0;
+    top: .58rem;
+    width: calc(var(--at) * 100%);
+    height: calc(var(--px) * 2);
+    background: var(--amber);
+}
+
+#ra2web-root .th-ruler > b {
+    position: absolute;
+    left: calc(var(--at) * 100%);
+    top: .1rem;
+    width: calc(var(--px) * 4);
+    height: 1.25rem;
+    margin-left: calc(var(--px) * -2);
+    background: var(--bright);
+    box-shadow: 0 0 0 var(--px) var(--ink);
+    transition: background var(--quick);
+}
+
+#ra2web-root .th-ruler:is(:hover, :focus-visible) > b {
+    background: var(--amber2);
+}
+
+#ra2web-root .th-ruler:focus-visible {
+    outline-offset: 3px;
+}
+
+#ra2web-root .th-slider.off :is(output, span) {
+    color: var(--off);
+}
+
+#ra2web-root .th-slider.off .th-ruler {
+    cursor: not-allowed;
+}
+
+#ra2web-root .th-slider.off .th-ruler > s {
+    background: #5a5f6b;
+}
+
+#ra2web-root .th-slider.off .th-ruler > b {
+    background: #6b7f9f;
+}
+
+/* In the rows of the options: ruler and value beside each other. */
+#ra2web-root .th-slider.inline {
+    grid-template-columns: minmax(0, 1fr) minmax(3.4rem, max-content);
+    align-items: center;
+    gap: 0 .6rem;
+}
+
+#ra2web-root .th-slider.inline .th-ruler {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+#ra2web-root .th-slider.inline output {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+}
+
+/* The longest value keeps its room: the ruler must not change its length under the pointer. */
+#ra2web-root .th-slider.inline output::after {
+    content: attr(data-longest);
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+}
+
+/* A line of the options: words at the left, one of the parts at the right. */
+#ra2web-root .th-setting {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(10rem, 46%);
+    align-items: center;
+    flex: 0 1 4.05rem;
+    min-height: max(41px, var(--row) + 1px);
+    border-bottom: 1px solid var(--line2);
+    transition: color var(--quick);
+}
+
+#ra2web-root .th-setting:is(:hover, :focus-within) {
+    color: var(--bright);
+}
+
+#ra2web-root .th-setting.switch {
+    cursor: pointer;
+}
+
+#ra2web-root .th-setting > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    padding-right: .8rem;
+    overflow: hidden;
+    line-height: 1.2;
+}
+
+#ra2web-root .th-setting > :is(.th-select, .th-field) {
+    height: calc(100% - 1px);
+    min-height: 40px;
+}
+
+/* --------------------------------------------------------------- 7 Fields */
+
+#ra2web-root .th-field {
+    display: block;
+    width: 100%;
+    margin: 0;
+}
+
+#ra2web-root .th-field > span:first-child:not(.th-well) {
+    display: block;
+    margin-bottom: .3rem;
+    color: var(--text);
+}
+
+#ra2web-root .th-well {
+    position: relative;
+    display: flex;
+    height: 100%;
+    min-height: var(--row);
+}
+
+#ra2web-root .th-well > .th-icon {
+    position: absolute;
+    left: .85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--amber);
+    pointer-events: none;
+}
+
+#ra2web-root :is(.th-well, .th-say) .th-input {
+    box-sizing: border-box;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: var(--row);
+    margin: 0;
+    padding: 0 .8rem;
+    border: 0;
+    border-radius: 0;
+    background: var(--well);
+    box-shadow: inset 0 calc(var(--px) * -1) 0 var(--line2);
+    color: var(--bright);
+    font: 500 1rem/1.35 var(--face);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    outline: none;
+    -webkit-appearance: none;
+    appearance: none;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+#ra2web-root .th-field.icon .th-input {
+    padding-left: 2.7rem;
+}
+
+/* Numbers are typed, nobody hits arrows of eight pixels. */
+#ra2web-root .th-input[type="number"] {
+    -moz-appearance: textfield;
+}
+
+#ra2web-root .th-input::-webkit-inner-spin-button,
+#ra2web-root .th-input::-webkit-outer-spin-button,
+#ra2web-root .th-input::-webkit-search-cancel-button {
+    display: none;
+}
+
+#ra2web-root .th-well textarea.th-input {
+    padding: .6rem .8rem;
+    line-height: 1.5;
+    resize: none;
+    scrollbar-width: thin;
+    scrollbar-color: #6d83a8 transparent;
+}
+
+#ra2web-root :is(.th-well, .th-say) .th-input:hover {
+    box-shadow: inset 0 calc(var(--px) * -1) 0 var(--line);
+}
+
+#ra2web-root :is(.th-well, .th-say) .th-input:focus {
+    box-shadow: inset 0 0 0 var(--px) var(--amber);
+}
+
+#ra2web-root :is(.th-well, .th-say) .th-input::placeholder {
+    color: #7086ab;
+    opacity: 1;
+}
+
+#ra2web-root .th-field[aria-disabled="true"] .th-input {
+    background: rgba(11, 21, 44, .62);
+    color: var(--off);
+    cursor: not-allowed;
+}
+
+#ra2web-root .th-field.error .th-input {
+    box-shadow: inset 0 calc(var(--px) * -1) 0 var(--red);
+}
+
+#ra2web-root .th-field.error .th-input:focus {
+    box-shadow: inset 0 0 0 var(--px) var(--red);
+}
+
+#ra2web-root .th-field > em {
+    display: block;
+    margin-top: .3rem;
+    color: #ff8f7c;
+    font-style: normal;
+}
+
+/* Large numbers to be typed or read to somebody: the code of a room. */
+#ra2web-root .th-field.large .th-input {
+    min-height: max(52px, 4rem);
+    color: var(--amber2);
+    font-size: 2.1rem;
+    font-weight: 700;
+    letter-spacing: .08em;
+}
+
+/* ----------------------------------------------------------------- 8 Tabs */
+
+/* The parts of a page: a column at its left. */
+#ra2web-root .th-tabs {
+    display: flex;
+    flex-direction: column;
+}
+
+#ra2web-root .th-tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    width: 100%;
+    height: 3.5rem;
+    min-height: 44px;
+    padding: 0 .6rem 0 1.1rem;
+    font-size: 1.32rem;
+    font-weight: 600;
+    text-shadow: 0 1px 2px var(--ink);
+    transition: color var(--quick), background var(--quick);
+}
+
+#ra2web-root :is(.th-tab, .th-word) > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root .th-tab:hover {
+    background: rgba(18, 31, 61, .7);
+    color: #fff;
+}
+
+#ra2web-root .th-tab[aria-selected="true"] {
+    background: var(--plate);
+    box-shadow: inset calc(var(--px) * 2) 0 0 var(--amber);
+    color: #fff;
+}
+
+/* What a list shows: words beside each other, a line grows below the chosen one. */
+#ra2web-root .th-words {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1.1rem;
+}
+
+#ra2web-root .th-word {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    height: max(40px, 2.1rem);
+    color: var(--dim);
+    transition: color var(--quick);
+}
+
+#ra2web-root .th-word::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: max(3px, .2rem);
+    height: var(--px);
+    background: var(--amber);
+    transform: scaleX(0);
+    transition: transform var(--quick);
+}
+
+#ra2web-root .th-word:hover {
+    color: var(--bright);
+}
+
+#ra2web-root .th-word[aria-selected="true"] {
+    color: var(--bright);
+    font-weight: 600;
+}
+
+#ra2web-root .th-word[aria-selected="true"]::after {
+    transform: none;
+}
+
+#ra2web-root :is(.th-tab, .th-word)[aria-disabled="true"] {
+    background: none;
+    color: var(--off);
+}
+
+/* ---------------------------------------------------------------- 9 Lists */
+
+/* A bar of our own: a thin line and a lamp that shows the place, 14 px wide to the touch. */
+#ra2web-root .th-scroll {
+    position: relative;
+    flex: 1;
+    display: flex;
+    min-height: 0;
+}
+
+#ra2web-root .th-scrolled {
+    flex: 1;
+    min-width: 0;
+    max-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    outline: none;
+    scrollbar-width: none;
+}
+
+#ra2web-root .th-scrolled::-webkit-scrollbar {
+    display: none;
+}
+
+#ra2web-root .th-scroll.long > .th-scrolled {
+    padding-right: 1.1rem;
+}
+
+#ra2web-root .th-rail {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: max(14px, .9rem);
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+#ra2web-root .th-rail[hidden] {
+    display: none;
+}
+
+#ra2web-root .th-rail::before {
+    content: "";
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: var(--px);
+    background: var(--line2);
+}
+
+#ra2web-root .th-rail > i {
+    --size: max(28px, calc(var(--len) * 100%));
+    position: absolute;
+    right: 0;
+    top: calc(var(--at) * (100% - var(--size)));
+    width: calc(var(--px) * 2);
+    height: var(--size);
+    background: #6d83a8;
+    transition: background var(--quick);
+}
+
+#ra2web-root .th-rail:is(:hover, .held) > i {
+    background: var(--amber);
+}
+
+#ra2web-root .th-list {
+    border-top: 1px solid var(--line2);
+}
+
+#ra2web-root .th-list > .th-scrolled {
+    scroll-snap-type: y proximity;
+}
+
+#ra2web-root .th-row {
+    position: relative;
+    display: grid;
+    grid-auto-columns: auto;
+    grid-auto-flow: column;
+    grid-template-columns: minmax(min(9rem, 50%), 1fr);
+    align-items: center;
+    gap: 0 1rem;
+    width: 100%;
+    height: max(48px, 3.36rem);
+    padding: 0 .8rem;
+    border-bottom: 1px solid var(--line2);
+    content-visibility: auto;
+    contain-intrinsic-height: 3.36rem;
+    scroll-snap-align: start;
+    transition: background 90ms linear;
+}
+
+#ra2web-root .th-row.pictured {
+    grid-template-columns: auto minmax(min(9rem, 50%), 1fr);
+    padding-left: 0;
+}
+
+#ra2web-root .th-row.small {
+    height: 2.8rem;
+    min-height: 40px;
+    contain-intrinsic-height: 2.8rem;
+}
+
+#ra2web-root .th-row > b {
+    color: #dbe5f3;
+    font-size: 1.12rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root .th-row.small > b {
+    color: inherit;
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+/* It gives way before the name does. */
+#ra2web-root .th-row > span {
+    color: var(--dim);
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root .th-row > em {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .5rem;
+    min-width: 4.2rem;
+    font-size: 1.12rem;
+    font-style: normal;
+    font-weight: 600;
+    text-align: right;
+}
+
+#ra2web-root .th-row.small > em {
+    min-width: 0;
+    color: var(--dim);
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+#ra2web-root .th-row > em .th-icon {
+    color: #6d83a8;
+}
+
+#ra2web-root .th-row:hover {
+    background: rgba(27, 45, 84, .6);
+    color: var(--bright);
+}
+
+#ra2web-root .th-row[aria-selected="true"] {
+    background: var(--chosen);
+    color: var(--text);
+}
+
+/* Also over the picture that some rows begin with. */
+#ra2web-root .th-row[aria-selected="true"]::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: calc(var(--px) * 2);
+    background: var(--amber);
+}
+
+#ra2web-root .th-row[aria-selected="true"] > b {
+    color: #fff;
+}
+
+#ra2web-root .th-row[aria-selected="true"] > span,
+#ra2web-root .th-row.small[aria-selected="true"] > em {
+    color: var(--text);
+}
+
+#ra2web-root .th-row[aria-selected="true"] > em {
+    color: var(--amber2);
+}
+
+#ra2web-root .th-row[aria-disabled="true"] :is(b, span, em) {
+    color: var(--off);
+}
+
+/* Files and folders: name, size, day. */
+#ra2web-root .th-file {
+    grid-template-columns: 1.6rem minmax(0, 1fr) 6.5rem 9.5rem;
+    height: 3rem;
+    min-height: 40px;
+    contain-intrinsic-height: 3rem;
+}
+
+#ra2web-root .th-file > .th-icon {
+    justify-self: center;
+    color: var(--amber);
+}
+
+#ra2web-root .th-file > b {
+    font-size: 1rem;
+}
+
+#ra2web-root .th-file > b small {
+    margin-left: .8em;
+    color: var(--dim);
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+#ra2web-root .th-file > span {
+    text-align: right;
+}
+
+#ra2web-root .th-nothing {
+    margin: 0;
+    padding: 3rem 1rem;
+    color: var(--dim);
+    text-align: center;
+}
+
+/* How many there are. */
+#ra2web-root .th-count {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    height: 2.7rem;
+    border-top: 1px solid var(--line2);
+    color: var(--dim);
+    white-space: nowrap;
+}
+
+/* -------------------------------------------------------------- 10 Tables */
+
+#ra2web-root .th-names,
+#ra2web-root .th-slot {
+    display: grid;
+    grid-template-columns: var(--columns);
+    gap: 0 var(--seam);
+}
+
+#ra2web-root .th-names {
+    align-items: center;
+    height: 2.3rem;
+    color: var(--dim);
+}
+
+#ra2web-root .th-names > span {
+    margin-right: -.5rem;
+    padding-left: .8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .th-slot {
+    position: relative;
+    height: var(--row);
+    margin-bottom: var(--seam);
+}
+
+#ra2web-root .th-slot > div {
+    display: grid;
+    min-width: 0;
+}
+
+/* Something that can only be read. */
+#ra2web-root .th-cell {
+    display: flex;
+    align-items: center;
+    gap: .7rem;
+    min-width: 0;
+    padding: 0 .8rem;
+    background: rgba(18, 31, 61, .62);
+    color: var(--text);
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+#ra2web-root .th-cell > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root .th-cell.strong {
+    background: var(--cell);
+    color: var(--bright);
+    font-weight: 600;
+}
+
+#ra2web-root .th-cell.strong > .th-icon {
+    color: var(--amber);
+}
+
+#ra2web-root .th-cell > small {
+    margin-left: auto;
+    color: var(--dim);
+    font-size: 1rem;
+    font-weight: 500;
+}
+
+#ra2web-root .th-cell.idle {
+    color: var(--off);
+}
+
+#ra2web-root .th-cell.th-ready {
+    justify-content: center;
+    gap: .3rem;
+    padding: 0 .15rem;
+    color: var(--dim);
+}
+
+#ra2web-root .th-cell.th-ready.yes {
+    color: var(--green);
+    font-weight: 600;
+}
+
+/* The player himself, in the colour of his side; the first line is for browsers that cannot mix. */
+#ra2web-root .th-slot.own :is(.th-select, .th-input, .th-cell) {
+    background: #21355f;
+    background: color-mix(in srgb, var(--side) 24%, #101c38);
+}
+
+#ra2web-root .th-slot.own .th-select:is(:hover, .open) {
+    background: #2a4678;
+    background: color-mix(in srgb, var(--side) 36%, #101c38);
+}
+
+#ra2web-root .th-slot.own .th-input {
+    font-weight: 600;
+}
+
+/* Nobody is here. */
+#ra2web-root .th-slot.shut > div:not(:first-child) {
+    opacity: .3;
+    pointer-events: none;
+}
+
+/* Rows with a line between them instead of cells: result of a match. */
+#ra2web-root .th-table.lines {
+    padding: 0 1.2rem;
+}
+
+#ra2web-root .th-table.lines :is(.th-names, .th-slot) {
+    gap: 0 1.5rem;
+}
+
+#ra2web-root .th-table.lines .th-names {
+    height: 2.5rem;
+}
+
+#ra2web-root .th-table.lines .th-names > span {
+    margin-right: 0;
+    padding-left: 0;
+}
+
+#ra2web-root .th-table.lines .th-slot:not(.own) .th-cell.strong > .th-icon {
+    color: #6d83a8;
+}
+
+#ra2web-root .th-table.lines .th-slot {
+    align-items: center;
+    height: clamp(3.1rem, calc((100vh - 27rem) / var(--count, 4)), 5.2rem);
+    margin: 0;
+    border-top: 1px solid var(--line2);
+}
+
+#ra2web-root .th-table.lines .th-cell {
+    padding: 0;
+    background: none;
+}
+
+#ra2web-root .th-table.lines .th-cell.strong {
+    font-size: 1.12rem;
+}
+
+#ra2web-root .th-table.lines .th-slot.own {
+    margin: 0 -1.2rem;
+    padding: 0 1.2rem;
+    background: rgba(95, 168, 240, .2);
+    background: color-mix(in srgb, var(--side) 22%, transparent);
+}
+
+#ra2web-root .th-table.lines .th-slot.shut > div {
+    opacity: .72;
+}
+
+/* ----------------------------------------------------------- 11 Flags, map */
+
+#ra2web-root .th-flag {
+    display: block;
+    flex: none;
+    image-rendering: pixelated;
+}
+
+#ra2web-root .th-flag.dim {
+    opacity: .6;
+}
+
+#ra2web-root .th-chip {
+    flex: none;
+    width: 1.5rem;
+    height: 1rem;
+    box-shadow: 0 0 0 1px #060b18;
+    font-style: normal;
+}
+
+#ra2web-root .th-option .th-chip {
+    width: 2.2rem;
+    height: 1.2rem;
+}
+
+/* Drawn by lot: a question mark instead of a colour. */
+#ra2web-root .th-chip.random {
+    display: grid;
+    place-items: center;
+    background: #1a2947;
+    color: #9db3d2;
+    font-size: var(--small);
+    font-weight: 700;
+    line-height: 1;
+}
+
+#ra2web-root .th-chip.dim {
+    opacity: .5;
+}
+
+/* Only pictures have a frame. */
+#ra2web-root .th-photo {
+    position: relative;
+    width: min(100%, 30rem);
+    aspect-ratio: 232 / 130;
+    background: var(--well);
+    color: var(--dim);
+    font: 500 1rem/1.35 var(--face);
+}
+
+#ra2web-root .th-photo::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 0 var(--px) #6d83a8, inset 0 0 0 calc(var(--px) * 2) var(--ink);
+    pointer-events: none;
+}
+
+#ra2web-root .th-photo > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+}
+
+#ra2web-root .th-photo.empty > canvas {
+    visibility: hidden;
+}
+
+#ra2web-root .th-photo > small {
+    position: absolute;
+    left: .7rem;
+    bottom: .5rem;
+    padding: 0 .4rem;
+    background: rgba(8, 14, 30, .78);
+    color: var(--bright);
+    font-size: var(--small);
+}
+
+#ra2web-root .th-photo.small {
+    width: 5.4rem;
+    height: calc(100% - 8px);
+    aspect-ratio: auto;
+}
+
+#ra2web-root .th-photo.small::after {
+    content: none;
+}
+
+#ra2web-root .th-photo.small > canvas {
+    image-rendering: auto;
+}
+
+/* The foot of the pole stands on the start place. */
+#ra2web-root .th-pennant {
+    --f: var(--small);
+    font-style: normal;
+    position: absolute;
+    z-index: 1;
+    width: max(40px, 2.4rem);
+    height: max(40px, 2.4rem);
+    margin: 3px 0 0 calc(-6px - var(--px) / 2);
+    transform: translateY(-100%);
+}
+
+#ra2web-root .th-pennant::before {
+    content: "";
+    position: absolute;
+    left: 6px;
+    bottom: 3px;
+    top: calc(100% - var(--f) * 2.2 - 3px);
+    width: var(--px);
+    background: #e9eef6;
+    box-shadow: 1px 0 0 var(--ink);
+}
+
+#ra2web-root .th-pennant > span {
+    position: absolute;
+    left: calc(6px + var(--px));
+    bottom: calc(3px + var(--f));
+    min-width: calc(var(--f) * 1.55);
+    height: calc(var(--f) * 1.2);
+    padding: 0 .4em 0 .25em;
+    background: var(--c, #d5deec);
+    clip-path: polygon(0 0, 100% 0, calc(100% - .28em) 50%, 100% 100%, 0 100%);
+    color: #0a1022;
+    font-size: var(--f);
+    font-weight: 700;
+    line-height: calc(var(--f) * 1.2);
+    text-align: center;
+    transform-origin: 0 50%;
+    transition: transform var(--quick);
+}
+
+#ra2web-root .th-pennant.dark > span {
+    color: #fff;
+}
+
+#ra2web-root .th-pennant.free > span {
+    background: #0d1833;
+    color: #d5deec;
+}
+
+#ra2web-root .th-pennant.own {
+    --f: max(16px, 1.12rem);
+    z-index: 2;
+}
+
+#ra2web-root .th-pennant:is(button):hover > span {
+    transform: scale(1.15);
+}
+
+/* ---------------------------------------------------------------- 12 Chat */
+
+#ra2web-root .th-chat {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+#ra2web-root .th-chat p {
+    margin: 0;
+    color: var(--bright);
+    line-height: 1.62;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .th-chat p :is(b, .th-from) {
+    margin: 0 .6em 0 0;
+    font-weight: 600;
+}
+
+#ra2web-root .th-chat .th-from {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#ra2web-root .th-chat .th-from:is(:hover, :focus-visible) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    outline: none;
+}
+
+#ra2web-root .th-chat p.note {
+    color: var(--dim);
+}
+
+#ra2web-root .th-chat p.team {
+    color: #a9ddff;
+}
+
+#ra2web-root .th-chat p.whisper {
+    color: #e6b8ff;
+}
+
+#ra2web-root .th-chat p.operator {
+    color: var(--amber2);
+}
+
+#ra2web-root .th-chat time {
+    margin-right: .6em;
+    color: var(--dim);
+}
+
+#ra2web-root .th-chat a {
+    color: #8fc6ff;
+    text-decoration: underline;
+}
+
+#ra2web-root .th-say {
+    display: flex;
+    flex: none;
+    gap: var(--seam);
+    height: var(--row);
+    margin: .6rem 0 0;
+}
+
+#ra2web-root .th-say > .th-select {
+    flex: 0 1 auto;
+    width: auto;
+    max-width: 45%;
+}
+
+#ra2web-root .th-say > .th-square {
+    width: auto;
+    min-width: var(--row);
+    padding: 0 1rem;
+}
+
+#ra2web-root .th-say > .th-square .th-icon {
+    color: var(--amber);
+}
+
+/* ----------------------------------------------------------- 13 Questions */
+
+/* Questions and notices lie in it, over all pages and over the battle. rootElement.ts makes it as large as the page. */
+#ra2web-root .th-over {
+    position: absolute;
+    inset: 0;
+    z-index: 101;
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+/* Everything behind it darkens to a third. */
+#ra2web-root .th-shade {
+    pointer-events: auto;
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    padding: 1rem;
+    box-sizing: border-box;
+    background: rgba(4, 8, 20, .66);
+    animation: th-fade 140ms linear;
+}
+
+#ra2web-root .th-question {
+    display: flex;
+    flex-direction: column;
+    width: min(92%, var(--wide, 34rem));
+    max-height: 100%;
+    padding: 1.5rem 1.7rem 1.4rem;
+    background: var(--over);
+    outline: none;
+}
+
+#ra2web-root .th-question.error::before {
+    background: linear-gradient(90deg, var(--red) 3.4rem, var(--line) 3.4rem);
+}
+
+#ra2web-root .th-question > h2 {
+    flex: none;
+    margin: 0 0 .6rem;
+    color: var(--bright);
+    font: 600 1.32rem/1.3 var(--face);
+    letter-spacing: 0;
+}
+
+#ra2web-root .th-saying {
+    flex: 0 1 auto;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .th-saying p {
+    margin: 0 0 1rem;
+}
+
+#ra2web-root .th-saying p:last-child {
+    margin-bottom: 0;
+}
+
+#ra2web-root .th-saying a {
+    color: #8fc6ff;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+#ra2web-root .th-saying > * + :is(.th-field, .th-progress) {
+    margin-top: 1rem;
+}
+
+/* What there is to do, one after the other. */
+#ra2web-root .th-saying ol {
+    display: grid;
+    gap: .55rem;
+    margin: 0 0 1rem;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+}
+
+#ra2web-root .th-saying li {
+    display: grid;
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+    padding: 0;
+    counter-increment: step;
+}
+
+#ra2web-root .th-saying li::before {
+    content: counter(step);
+    position: static;
+    width: auto;
+    height: auto;
+    background: none;
+    color: var(--amber);
+    font: 600 1rem/1.6 var(--face);
+    text-align: left;
+}
+
+/* The page that asks for the files of the original (import.css). */
+#ra2web-root .th-files {
+    display: grid;
+    gap: 1.1rem;
+}
+
+#ra2web-root .th-files p {
+    margin: 0;
+}
+
+#ra2web-root .th-answers {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .7rem;
+    margin-top: 1.4rem;
+}
+
+#ra2web-root .th-answers .th-button {
+    min-width: 8rem;
+}
+
+/* What Enter does now; whoever has the mouse in his hand sees it too. */
+#ra2web-root .th-answers .th-button:focus {
+    box-shadow: inset 0 calc(var(--px) * -1) 0 var(--amber);
+}
+
+/* The one that is asked for: writes a name, joins a room. */
+#ra2web-root .th-answers .th-button.main {
+    background: var(--amber);
+    box-shadow: inset 0 var(--px) 0 var(--amber2), inset 0 calc(var(--px) * -1) 0 #c07f1f;
+    color: #1a1206;
+}
+
+#ra2web-root .th-answers .th-button.main .th-icon {
+    color: inherit;
+}
+
+#ra2web-root .th-answers .th-button.main:hover {
+    background: #ffc862;
+}
+
+#ra2web-root .th-answers .th-button.main:active {
+    background: #e9a637;
+    box-shadow: inset 0 var(--px) 0 #c07f1f;
+}
+
+#ra2web-root .th-answers .th-button.main:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 calc(var(--px) * 1.5) #fff4d8;
+}
+
+#ra2web-root .th-answers .th-button.main[aria-disabled="true"] {
+    background: #1b2947;
+    box-shadow: inset 0 var(--px) 0 #2a3c62;
+    color: #8799b8;
+}
+
+/* Why an answer is not possible: there is no foot of a page in a match. */
+#ra2web-root .th-why {
+    flex: 1 1 100%;
+    margin: 0;
+    color: var(--amber2);
+    text-align: right;
+}
+
+/* Browsers paint a canvas white that has lost its picture: this hides it. */
+#ra2web-root .graphics-notice-cover {
+    background: var(--ink);
+}
+
+/* Short messages: above the foot, in the middle, one line each. They can be read over a question too. */
+#ra2web-root .th-notices {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(5.5rem + 1rem);
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 0 1rem;
+    pointer-events: none;
+}
+
+#ra2web-root .th-notices p {
+    box-sizing: border-box;
+    max-width: min(100%, 46rem);
+    margin: 0;
+    padding: .7rem 1.4rem;
+    border-left: calc(var(--px) * 2) solid var(--amber);
+    background: var(--over);
+    color: var(--bright);
+    animation: th-note 180ms cubic-bezier(.2, .7, .3, 1) both;
+}
+
+#ra2web-root .in-match > .th-notices {
+    top: 1rem;
+    bottom: auto;
+}
+
+/* -------------------------------------------------- 14 Keys, progress, score */
+
+#ra2web-root .th-key {
+    display: inline-flex;
+    align-items: center;
+    color: var(--dim);
+    white-space: nowrap;
+}
+
+#ra2web-root .th-key kbd {
+    display: inline-block;
+    box-sizing: border-box;
+    min-width: 1.7em;
+    padding: 0 .42em;
+    background: var(--cell2);
+    color: var(--text);
+    font: inherit;
+    font-size: var(--small);
+    line-height: 1.5;
+    text-align: center;
+}
+
+#ra2web-root .th-key kbd + kbd {
+    margin-left: 3px;
+}
+
+#ra2web-root .th-key > span {
+    margin-left: .45em;
+}
+
+#ra2web-root .th-key.bright kbd {
+    background: #b9c8de;
+    box-shadow: 0 var(--px) 0 #6f82a2;
+    color: #0d1730;
+}
+
+/* The ruler of the foot as a bar for progress. */
+#ra2web-root .th-progress {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    width: 100%;
+    height: 1.8rem;
+}
+
+#ra2web-root .th-progress > i {
+    flex: 1;
+    position: relative;
+    height: .8rem;
+    border-top: var(--px) solid var(--line);
+    background: repeating-linear-gradient(90deg, var(--line) 0 var(--px), transparent var(--px) calc((100% - var(--px)) / 10));
+    overflow: hidden;
+}
+
+#ra2web-root .th-progress > i::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: calc(var(--at) * 100%);
+    height: calc(var(--px) * 2);
+    background: var(--amber);
+    transition: width 200ms linear;
+}
+
+#ra2web-root .th-progress > span {
+    flex: none;
+    color: var(--amber2);
+    font-weight: 600;
+}
+
+#ra2web-root .th-progress.small {
+    height: calc(var(--px) * 3);
+}
+
+#ra2web-root .th-progress.small > i {
+    height: 100%;
+    border: 0;
+    background: var(--line2);
+}
+
+#ra2web-root .th-progress.small > i::before {
+    height: 100%;
+}
+
+/* Nobody knows how long it takes: a light runs along the ruler. */
+#ra2web-root .th-progress.busy > i::before {
+    width: 18%;
+    animation: th-busy 1.6s steps(30) infinite;
+}
+
+/* A number and below it a bar that compares it with the others. */
+#ra2web-root .th-stat {
+    display: grid;
+    gap: .32rem;
+}
+
+#ra2web-root .th-stat > b {
+    color: var(--bright);
+    font-size: 1.6rem;
+    font-weight: 600;
+    line-height: 1;
+}
+
+#ra2web-root .th-stat > s {
+    display: block;
+    height: calc(var(--px) * 2);
+    background: var(--line2);
+}
+
+#ra2web-root .th-stat > s > i {
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--c);
+    transform: scaleX(var(--v));
+    transform-origin: 0 0;
+    animation: th-draw 700ms calc(260ms + var(--order) * 90ms) cubic-bezier(.2, .7, .3, 1) both;
+}
+
+/* ------------------------------------------------------- 15 Small windows */
+
+/* Lower than the smallest full screen (a browser window on a small laptop): the table of the players becomes a list that scrolls. */
+@media (max-height: 712px) {
+    #ra2web-root .th-table.fold {
+        flex: 0 1 auto;
+        min-height: 8rem;
+        overflow-y: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #6d83a8 transparent;
+    }
+
+    #ra2web-root .th-question {
+        padding: 1rem 1.3rem;
+    }
+}
+
+@media (max-aspect-ratio: 3 / 2) {
+    #ra2web-root .th-names,
+    #ra2web-root .th-slot {
+        grid-template-columns: var(--narrow, var(--columns));
+    }
+
+    #ra2web-root .th-table.lines :is(.th-names, .th-slot) {
+        gap: 0 1rem;
+    }
+
+    #ra2web-root .th-select,
+    #ra2web-root .th-cell,
+    #ra2web-root .th-slot .th-input {
+        padding-left: .5rem;
+        padding-right: .5rem;
+    }
+
+    #ra2web-root :is(.th-select, .th-cell) {
+        gap: .4rem;
+    }
+
+    #ra2web-root .th-names > span {
+        padding-left: .5rem;
+    }
+}
+
+/* -------------------------------------------------------------- 16 Motion */
+
+@keyframes th-draw {
+    from { transform: scaleX(0); }
+}
+
+@keyframes th-unfold {
+    from { opacity: 0; transform: translateY(-4px); }
+}
+
+@keyframes th-fade {
+    from { opacity: 0; }
+}
+
+@keyframes th-note {
+    from { opacity: 0; transform: translateX(-6px); }
+}
+
+@keyframes th-busy {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(560%); }
+}
+
+/* Without motion everything is there at once. Even a millisecond would show one painted picture of the old state; only animations keep theirs, somebody may count on their end. */
+@media (prefers-reduced-motion: reduce) {
+    #ra2web-root :is([class^="th-"], [class*=" th-"], [class^="th-"] *, [class*=" th-"] *),
+    #ra2web-root :is([class^="th-"], [class*=" th-"], [class^="th-"] *, [class*=" th-"] *)::before,
+    #ra2web-root :is([class^="th-"], [class*=" th-"])::after {
+        animation-duration: 1ms !important;
+        animation-delay: 0ms !important;
+        transition: none !important;
+    }
+
+    #ra2web-root .th-progress.busy > i::before {
+        width: 100%;
+        animation: none;
+        opacity: .5;
+    }
+}
+
+/* The same for picture quality "minimal". */
+#ra2web-root[data-ui-motion="off"] :is([class^="th-"], [class*=" th-"], [class^="th-"] *, [class*=" th-"] *),
+#ra2web-root[data-ui-motion="off"] :is([class^="th-"], [class*=" th-"], [class^="th-"] *, [class*=" th-"] *)::before,
+#ra2web-root[data-ui-motion="off"] :is([class^="th-"], [class*=" th-"])::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition: none !important;
+}
+
+#ra2web-root[data-ui-motion="off"] .th-progress.busy > i::before {
+    width: 100%;
+    animation: none;
+    opacity: .5;
+}

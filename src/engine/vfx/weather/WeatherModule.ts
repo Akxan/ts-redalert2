@@ -1,7 +1,9 @@
 import type { MapLighting } from "@/data/map/MapLighting";
 import { TheaterType } from "@/engine/TheaterType";
-import type { WeatherMode } from "@/performance/quality/VisualQuality";
+import { MudClimate } from "@/game/weather/MudClimate";
+import { WeatherMode } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { VfxRandom } from "../core/VfxRandom";
 import type { Blast } from "../core/VfxSignals";
 import { getTileParts } from "../terrain/TileParts";
 import { currentWeather, WeatherKind } from "../WeatherInfo";
@@ -43,6 +45,8 @@ const YIELD_SECONDS = 1.2;
 const FULL_GAME_LIGHT = 0.4;
 /** Colours below this are too dark to compare them by share. */
 const DARK = 0.1;
+/** Seconds in which drops and flakes come and go when the player switches them in a match whose weather is not his to choose. */
+const FALLING_SECONDS = 2;
 /** Seconds of wind that have blown over the map before the match, and their steps. */
 const WIND_BEFORE = 90;
 const WIND_STEP = 0.2;
@@ -54,6 +58,7 @@ export class WeatherModule implements VfxModule {
     private director!: WeatherDirector;
     private wind!: WindModel;
     private ground!: GroundWeather;
+    private soil!: MudClimate;
     private stage!: WeatherStage;
     private view!: WeatherView;
     private lightning!: Lightning;
@@ -64,14 +69,19 @@ export class WeatherModule implements VfxModule {
     /** 0 to 1, how much a superweapon changes the light of the whole map. */
     private gameLight = 0;
     private ownLight = 1;
+    /** 0 to 1, share of the drops and flakes that the player wants to see fall. */
+    private falling = 1;
     init(ctx: VfxContext): void {
         this.ctx = ctx;
         const { random, source } = ctx;
-        const { theater, settings } = source;
-        this.director = new WeatherDirector(random, theater, settings.weather.value);
-        this.wind = new WindModel(random, this.director.air.wind);
+        const { theater, settings, weather } = source;
+        this.director = new WeatherDirector(random, theater, settings.weather.value, weather);
+        // Everybody in a match has the wind from the same side.
+        this.wind = new WindModel(weather ? new VfxRandom(weather.plan.seed) : random, this.director.air.wind);
         this.ground = new GroundWeather(theater);
         this.ground.settle(this.director.air);
+        this.soil = new MudClimate(this.ground.isWinter);
+        this.falling = this.wantedFalling;
         this.stage = new WeatherStage(ctx, this.wind.direction);
         for (let seconds = 0; seconds < WIND_BEFORE; seconds += WIND_STEP) {
             this.blowOver(WIND_STEP, this.director.air);
@@ -86,6 +96,7 @@ export class WeatherModule implements VfxModule {
         ];
         settings.weather.onChange.subscribe(this.handleMode);
         ctx.signals.blast.on((blast) => this.blow(blast));
+        ctx.signals.gust.on((gust) => this.blow(gust));
         this.publish();
     }
     connect(world: VfxWorld): void {
@@ -126,7 +137,11 @@ export class WeatherModule implements VfxModule {
         this.blowOver(dt, air);
         const { x, z } = toPlace(ctx.view.centerX, ctx.view.centerY, middle);
         wind.blow(stage.front.at(x, z));
-        ground.update(dt, air, wind.strength);
+        if (!director.readGround(ground, this.soil)) {
+            ground.update(dt, air, wind.strength);
+        }
+        const change = dt / FALLING_SECONDS;
+        this.falling += Math.min(change, Math.max(-change, this.wantedFalling - this.falling));
         this.publish();
         stage.update(dt, realDt, air.fog > 0, ground.isMarked || air.rain + air.hail + air.aurora + ctx.weather.gale > 0);
         // In proportion, or a weapon that hardly darkens the map would make a gloomy day bright.
@@ -140,13 +155,13 @@ export class WeatherModule implements VfxModule {
         }
         this.lightning.update(dt, realDt, this.gameLight ? 0 : air.lightning);
         this.view.updateSky(air, director.sunBreak, this.lightning.flash, this.ownLight);
-        this.splashes.update(dt, air.rain);
+        this.splashes.update(dt, air.rain * this.falling);
         this.devils.update(dt, air.sand, ground.wetness < 0.1 && ctx.source.theater === TheaterType.Desert);
         const frame: WeatherFrame = { dt, realDt, air, wind, ground, light: this.ownLight, sunlight: Math.max(director.sunBreak, air.rainbow) };
         this.parts.forEach((part) => part.update(frame));
     }
     onContextRestored(): void {
-        this.stage.marks.invalidate();
+        this.stage.invalidate();
     }
     dispose(): void {
         this.ctx.source.settings.weather.onChange.unsubscribe(this.handleMode);
@@ -156,7 +171,7 @@ export class WeatherModule implements VfxModule {
         Object.assign(this.ctx.wind, { x: 0, z: 0 });
         Object.assign(this.ctx.weather, {
             kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0,
-            whirl: undefined, gustAt: undefined,
+            whirl: undefined, gustAt: undefined, soil: undefined, falling: undefined,
         });
         currentWeather.value = undefined;
     }
@@ -173,6 +188,10 @@ export class WeatherModule implements VfxModule {
         }
     }
     private handleMode = (mode: WeatherMode): void => this.director.setMode(mode);
+    /** Where the match decides about the weather, switching it off only takes away what falls: puddles belong to the rules. */
+    private get wantedFalling(): number {
+        return this.director.isShared && this.ctx.source.settings.weather.value === WeatherMode.Off ? 0 : 1;
+    }
     private gustAt = (x: number, z: number): number => this.stage.front.at(x, z);
     private blowOver(seconds: number, air: Air): void {
         const { wind } = this;
@@ -198,6 +217,8 @@ export class WeatherModule implements VfxModule {
         ctx.weather.parched = ground.parched;
         ctx.weather.gustAt = this.gustAt;
         ctx.weather.gale = getShare(LOOSENING_WIND, wind.strength);
+        ctx.weather.soil = director.isShared ? this.soil : undefined;
+        ctx.weather.falling = this.falling;
         if (!director.isOn) {
             currentWeather.value = undefined;
             return;

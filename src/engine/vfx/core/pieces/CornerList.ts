@@ -38,6 +38,12 @@ export class CornerList {
         this.add(corners.map((corner) => [...corner.slice(0, NORMAL), x, y, z, ...corner.slice(TEXEL)]), kind, mark);
     }
 }
+/** A piece without any size. It lies in memory like all others, so the graphics card can learn from it how they are drawn. */
+export function createSpeck(base: LoadedPack): LoadedPack {
+    const list = new CornerList(), corner = [0, 0, 0, 0, 1, 0, 0, 0, 0];
+    list.add([corner, corner, corner], 0, 0);
+    return joinCorners(base, [list]);
+}
 /** Puts lists one after the other into a model of pieces that shares the picture of the one they were cut from. */
 export function joinCorners(base: LoadedPack, lists: readonly CornerList[]): LoadedPack {
     const count = lists.reduce((sum, list) => sum + list.count, 0);
@@ -57,7 +63,7 @@ export function joinCorners(base: LoadedPack, lists: readonly CornerList[]): Loa
     const parts = new THREE.BufferAttribute(aPart, 4);
     parts.gpuType = THREE.IntType;
     return {
-        pack: base.pack, picture: base.picture, base, index: new THREE.BufferAttribute(index, 1),
+        ...base, base: base.base ?? base, index: new THREE.BufferAttribute(index, 1),
         attributes: {
             position: new THREE.BufferAttribute(position, 4), aPart: parts, aNormal: new THREE.BufferAttribute(aNormal, 4, true), aTexel: new THREE.BufferAttribute(aTexel, 2),
         },

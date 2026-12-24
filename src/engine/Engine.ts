@@ -18,6 +18,8 @@ import { Crc32 } from '../data/Crc32';
 import { GameModes } from '../game/ini/GameModes';
 import * as stringUtils from '../util/string';
 import { MapList } from './MapList';
+import type { MapManifest } from './MapManifest';
+import type { ServerMaps } from './ServerMaps';
 import { HvaFile } from '../data/HvaFile';
 import { MixinRulesType } from '../game/ini/MixinRulesType';
 import { AppLogger } from '../util/logger';
@@ -48,7 +50,6 @@ export enum EngineType {
 export class Engine {
     public static readonly UI_ANIM_SPEED = 2;
     public static rfsSettings = {
-        menuVideoFileName: "ra2ts_l.webm",
         splashImgFileName: "glsl.png",
         mapDir: "maps",
         modDir: "mods",
@@ -212,6 +213,7 @@ export class Engine {
     public static ai?: IniFile;
     public static activeTheater?: Theater;
     private static mapList?: MapList;
+    private static serverMaps?: ServerMaps;
     static getVersion(): string {
         return appVersion.split(".").slice(0, 2).join(".");
     }
@@ -459,7 +461,8 @@ export class Engine {
         }
         return iniFile;
     }
-    static async loadMapList(): Promise<MapList> {
+    /** @param serverMaps Without it nobody knows what the server has, and every map of the lists is offered */
+    static async loadMapList(serverMaps?: ServerMaps): Promise<MapList> {
         if (!this.vfs)
             throw new Error("File system not initialized");
         const gameModes = this.getMpModes();
@@ -478,6 +481,7 @@ export class Engine {
             }
         }
         const localMapList = new MapList(gameModes);
+        const importedMaps = new Set<string>();
         if (this.rfs) {
             // Imported maps have a folder of their own.
             for await (const entryName of this.rfs.getEntries()) {
@@ -493,6 +497,7 @@ export class Engine {
                         const fileData = await this.rfs.openFile(entryName, true);
                         if (fileData) {
                             localMapList.addFromMapFile(fileData);
+                            importedMaps.add(lowerEntryName);
                         }
                     }
                 }
@@ -503,6 +508,14 @@ export class Engine {
         }
         localMapList.sortByName();
         combinedMapList.mergeWith(localMapList);
+        if (serverMaps) {
+            const isAvailable = ({ fileName }: MapManifest) => this.vfs!.fileExists(fileName) || importedMaps.has(fileName.toLowerCase()) || serverMaps.has(fileName);
+            // The lists also name maps nobody can deliver, and a choice that only ends in an error is none.
+            if (combinedMapList.getAll().some(isAvailable)) {
+                combinedMapList.keep(isAvailable);
+            }
+        }
+        this.serverMaps = serverMaps;
         this.mapList = combinedMapList;
         return combinedMapList;
     }
@@ -578,11 +591,15 @@ export class Engine {
     static getMapList(): MapList | undefined {
         return this.mapList;
     }
+    static getServerMaps(): ServerMaps | undefined {
+        return this.serverMaps;
+    }
     static destroy(): void {
         this.activeTheater = undefined;
         this.activeMod = undefined;
         this.modHash = undefined;
         this.mapList = undefined;
+        this.serverMaps = undefined;
         this.rfs = undefined;
         this.vfs = undefined;
         this.art = undefined;

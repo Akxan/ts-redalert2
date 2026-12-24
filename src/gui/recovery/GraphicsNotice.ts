@@ -1,6 +1,7 @@
 import type { Strings } from '@/data/Strings';
 import { askForContext, type Answer } from '@/engine/gfx/recovery/askForContext';
 import { GraphicsState, type GraphicsHealth, type UnseenMatch } from '@/engine/gfx/recovery/GraphicsHealth';
+import { NoticeBox } from '@/gui/shell/parts';
 /** Milliseconds for which the note about the lower quality stays. */
 const NOTE_TIME = 14000;
 /** Seconds for which Chrome shuts out a page, and between two questions whether it still does. */
@@ -15,28 +16,25 @@ export function listWaysOut(strings: Texts, isShutOut: boolean): string[] {
     return isShutOut ? [reload, quit] : [quit, reload];
 }
 /**
- * The box that explains why there is no picture. Also for a page that did not get one at all.
+ * The box that explains why there is no picture any more.
  *
  * It has no button for reloading: Chrome goes on refusing if the page reloads itself, also after a click. It gives in only
  * if the player uses the button or the keys of the browser.
  * @param more What there is to say after the ways out
  */
-export function createBlockedBox(strings: Texts, ways: readonly string[], more?: string): HTMLElement {
-    const title = strings.get('TS:GraphicsBlocked');
-    const content = make('div', 'message-box-content', make('p', '', strings.get('TS:GraphicsBlockedWhy')), make('ol', '', ...ways.map((way) => make('li', '', way))));
+function createBlockedBox(strings: Texts, ways: readonly string[], more?: string): HTMLElement {
+    const saying = make('div', 'th-saying', make('p', '', strings.get('TS:GraphicsBlockedWhy')), make('ol', '', ...ways.map((way) => make('li', '', way))));
     if (more) {
-        content.append(make('p', '', more));
+        saying.append(make('p', '', more));
     }
-    const box = make('div', 'message-box message-box-error', make('div', 'message-box-title', title), content);
-    box.setAttribute('role', 'alertdialog');
-    box.setAttribute('aria-label', title);
-    return make('div', 'graphics-notice graphics-notice-cover', box);
+    return createCover('error', strings.get('TS:GraphicsBlocked'), saying);
 }
 /**
  * Tells the player what has become of the picture. Plain HTML over the canvas: without a graphics card nothing else can
  * be seen, and browsers paint a canvas that has lost its picture white.
  */
 export class GraphicsNotice {
+    private readonly note = new NoticeBox();
     private element?: HTMLElement;
     private timer?: ReturnType<typeof setTimeout>;
     private stopCounting?: () => void;
@@ -63,11 +61,12 @@ export class GraphicsNotice {
                 }
                 const box = createBlockedBox(strings, ways, match?.isSaved ? strings.get('TS:GraphicsMatchSaved') : undefined);
                 this.show(box);
-                this.stopCounting = passesByItself ? countDown(box, strings) : undefined;
+                this.stopCounting = passesByItself ? countDown(box.querySelector('h2'), strings) : undefined;
                 break;
             }
             case GraphicsState.Careful:
-                this.show(make('div', 'graphics-notice graphics-notice-note toasts', make('div', 'toast', strings.get('TS:GraphicsCareful'))));
+                this.show(undefined);
+                this.note.show([strings.get('TS:GraphicsCareful')]);
                 this.timer = setTimeout(() => this.show(undefined), NOTE_TIME);
                 break;
             default:
@@ -78,37 +77,35 @@ export class GraphicsNotice {
         clearTimeout(this.timer);
         this.stopCounting?.();
         this.stopCounting = undefined;
+        this.note.show([]);
         this.element?.remove();
         this.element = element;
         if (element) {
-            element.setAttribute('role', element.getAttribute('role') ?? 'status');
             this.parent.appendChild(element);
         }
     }
 }
 /**
- * For a page that got no picture when it was opened. If the browser has only shut it out for a while, it asks again and again,
- * and opens the page anew as soon as it may draw.
+ * For a page that got no picture when it was opened, because the browser has shut it out for a while: asks again and again, and
+ * opens the page anew as soon as it may draw.
+ * @param title Where the time that is left is written
+ * @returns Ends it
  */
-export function showBlockedPage(parent: HTMLElement, strings: Texts, isShutOut: boolean, ask: () => Answer = askForContext,
-    reload: () => void = () => window.location.reload()): () => void {
-    const ways = [...isShutOut ? [strings.get('TS:GraphicsWaitPage')] : [], ...listWaysOut(strings, isShutOut), strings.get('TS:GraphicsUpdate')];
-    const box = createBlockedBox(strings, ways);
-    parent.append(box);
-    return isShutOut ? countDown(box, strings, () => {
+export function openWhenAllowed(title: Element | null, strings: Texts, ask: () => Answer = askForContext, reload: () => void = () => window.location.reload()): () => void {
+    return countDown(title, strings, () => {
         const { isGranted } = ask();
         if (isGranted) {
             reload();
         }
         return isGranted;
-    }) : () => { };
+    });
 }
 /**
- * Tells how long it still takes, in the title of the box.
+ * Tells how long it still takes, behind the title.
  * @param isOver Is asked every few seconds
  * @returns Ends it
  */
-function countDown(box: HTMLElement, strings: Texts, isOver?: () => boolean): () => void {
+function countDown(title: Element | null, strings: Texts, isOver?: () => boolean): () => void {
     const left = make('span', 'graphics-notice-left'), begin = performance.now();
     let asked = 0;
     const show = (): void => {
@@ -122,17 +119,24 @@ function countDown(box: HTMLElement, strings: Texts, isOver?: () => boolean): ()
         }
     };
     const timer = setInterval(show, 1000);
-    box.querySelector('.message-box-title')?.append(left);
+    title?.append(left);
     show();
     return () => clearInterval(timer);
 }
 function createLostCover(strings: Texts, match: UnseenMatch | undefined): HTMLElement {
-    const panel = make('div', 'splash-panel', make('div', 'splash-emblem'), make('div', 'splash-text', strings.get('TS:GraphicsLost')));
+    const saying = make('div', 'th-saying');
     if (match) {
-        panel.append(make('div', 'graphics-notice-match', strings.get(match.isHeld ? 'TS:GraphicsMatchHeld' : 'TS:GraphicsMatchRuns')));
+        saying.append(make('p', '', strings.get(match.isHeld ? 'TS:GraphicsMatchHeld' : 'TS:GraphicsMatchRuns')));
     }
-    panel.append(make('div', 'splash-bar splash-bar-busy', make('div', 'splash-bar-track', make('div', 'splash-bar-fill'))));
-    return make('div', 'graphics-notice graphics-notice-cover', panel);
+    saying.append(make('div', 'th-progress busy', make('i', '')));
+    return createCover('wait', strings.get('TS:GraphicsLost'), saying);
+}
+/** Looks like a question of the menus, but React does not have to be alive for it. */
+function createCover(kind: 'error' | 'wait', title: string, saying: HTMLElement): HTMLElement {
+    const box = make('div', `th-plate th-question ${kind}`, make('h2', '', title), saying);
+    box.setAttribute('role', kind === 'error' ? 'alertdialog' : 'status');
+    box.setAttribute('aria-label', title);
+    return make('div', 'graphics-notice graphics-notice-cover', box);
 }
 function make(tag: string, className: string, ...children: (Node | string)[]): HTMLElement {
     const element = document.createElement(tag);

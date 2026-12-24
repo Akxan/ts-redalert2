@@ -36,6 +36,8 @@ interface Leak extends Way {
     portions: number;
 }
 const MAX_LEAKS = 12;
+/** Gulls and fish flee from light and noise as from a small explosion. */
+const FRIGHT_POWER = 1;
 /** World units from the water within which something still runs into it, and how much of it. */
 const BANK_REACH = 150;
 const LEAK_SHARE = 0.6;
@@ -92,6 +94,10 @@ export class SeaModule implements VfxModule {
             this.gulls.frighten(x, z, power);
             this.fish.frighten(x, z, power);
         });
+        ctx.signals.fright.on(({ x, z }) => {
+            this.gulls.frighten(x, z, FRIGHT_POWER);
+            this.fish.frighten(x, z, FRIGHT_POWER);
+        });
         ctx.source.settings.gore.onChange.subscribe(this.handleGore);
     }
     connect(world: VfxWorld): void {
@@ -103,7 +109,7 @@ export class SeaModule implements VfxModule {
     }
     update({ dt, realDt, time }: VfxFrame): void {
         const { ground } = this.ctx;
-        if (this.groundVersion !== ground.version) {
+        if (this.groundVersion !== ground.version || ground.motion.turned.length) {
             this.groundVersion = ground.version;
             this.layer.forgetTiles();
         }

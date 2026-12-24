@@ -8,7 +8,6 @@ import { ScrollSpeed } from './ScrollSpeed';
 const KEY_RATE = 30;
 export class MapScrollHandler {
     private isActive = false;
-    private paused = false;
     private forceScrollCancelRequested = false;
     private panDirection?: THREE.Vector2;
     private pointerFrameNo = 0;
@@ -17,7 +16,7 @@ export class MapScrollHandler {
     private readonly wantedSpeed = new THREE.Vector2();
     constructor(private readonly renderer: Pick<Renderer, 'getSize'>, private readonly cameraPan: any, private readonly pointer: any, private readonly scrollRate: any, private readonly worldScene: any) { }
     private readonly onFrame = (time: number): void => {
-        if (this.paused || !this.isActive) {
+        if (!this.isActive) {
             return;
         }
         const { speed, wantedSpeed, panDirection, forceScrollDirection } = this;
@@ -109,10 +108,6 @@ export class MapScrollHandler {
             this.isActive = false;
             this.speed.stop();
         }
-    }
-    setPaused(paused: boolean): void {
-        this.paused = paused;
-        this.speed.stop();
     }
     dispose(): void {
         this.cancel();

@@ -92,6 +92,22 @@ describe('SoldierArt', () => {
         expect(art.charred(picture)).not.toBe(picture.palette);
     });
 
+    test('an empty parachute looks like the one of the match, or like a drawn one', () => {
+        const { art } = createArt();
+        const file = createFile();
+        const chute = (name: string, frame: number, owner?: number) => art.chute({ name, file, frame, colors: { ...createLook().colors!, owner } })!;
+        const blue = chute('PARACH', 2, 0x2f6fd8);
+        const { reads } = file;
+        const red = chute('PARACH', 2, 0xd83a2f);
+        expect([blue.flutter.frames, blue.cloth.frames]).toEqual([4, 1]);
+        expect(red.flutter).toBe(blue.flutter);
+        expect(red.palette).not.toBe(blue.palette);
+        expect(file.reads).toBe(reads);
+        const drawn = art.chute()!;
+        expect(drawn.flutter).not.toBe(blue.flutter);
+        expect(chute('BROKEN', 999).flutter).toBe(drawn.flutter);
+    });
+
     test('stops capturing after a number of types and colours', () => {
         const { art, bank } = createArt();
         const names = new Set<string>();

@@ -1,6 +1,12 @@
 import { BoxedVar } from '@/util/BoxedVar';
+import { EventDispatcher, type IEvent } from '@/util/event';
 import { AdaptiveQualityController, type FrameTiming } from './AdaptiveQualityController';
 import { EffectsQuality, getCarefulProfile, getQualityProfile, type QualityProfile, type QualityTier } from './VisualQuality';
+/** Another level because of what the machine can do, and not because of the player. */
+export interface QualityStep {
+    readonly from: QualityTier;
+    readonly to: QualityTier;
+}
 /**
  * Single source of truth for how much visual work the device can take.
  * `profile` changes rarely (setting changed, device too slow); `load` moves smoothly and scales spawn counts.
@@ -14,6 +20,7 @@ export class QualityManager {
     private deviceFailures = 0;
     /** The highest level that Auto may use since the graphics card has given up. */
     private carefulTier?: QualityTier;
+    private readonly steps = new EventDispatcher<QualityManager, QualityStep>();
     constructor(private deviceTier: QualityTier = EffectsQuality.High) {
         this.profile = new BoxedVar(getQualityProfile(deviceTier));
         this.controller = this.createController();
@@ -21,6 +28,9 @@ export class QualityManager {
     /** 0.35..1. Multiply the number of things you are about to spawn by this. */
     get load(): number {
         return this.controller.load;
+    }
+    get onStep(): IEvent<QualityManager, QualityStep> {
+        return this.steps.asEvent();
     }
     /** False while the player has pinned a level; only `load` adapts then. */
     get isAuto(): boolean {
@@ -79,7 +89,8 @@ export class QualityManager {
     /** Fed once per drawn frame. Levels go up only while a match is played: an idle menu proves nothing. */
     recordFrame(timing: FrameTiming, playing: boolean): void {
         this.controller.addFrame(timing, playing);
-        if (this.controller.tier === this.profile.value.tier) {
+        const from = this.profile.value.tier, to = this.controller.tier;
+        if (to === from) {
             return;
         }
         this.deviceTier = this.controller.tier;
@@ -91,6 +102,7 @@ export class QualityManager {
             // A listener that cannot switch must not end the match.
             console.error('Failed to apply the new quality level', error);
         }
+        this.steps.dispatch(this, { from, to });
     }
     private readonly handleSettingChange = (value: EffectsQuality): void => {
         // Otherwise it is the change of `beCareful`.

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { jsx } from "@/gui/jsx/jsx";
 import { UiObject } from "@/gui/UiObject";
 import type { UiComponentProps } from "@/gui/jsx/UiComponent";
+import type { RadarEventType } from "@/game/rules/general/RadarRules";
 import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { CanvasLayer } from "@/engine/gfx/pixel/CanvasLayer";
@@ -159,6 +160,9 @@ export class SidebarRadar extends HudPart<SidebarRadarProps> {
         }
         layer.commit();
         return layer;
+    }
+    ping(type: RadarEventType, tile: any): void {
+        this.minimap?.ping(type, tile);
     }
     setMinimap(minimap: any) {
         if (this.minimap) {

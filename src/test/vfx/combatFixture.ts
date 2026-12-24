@@ -9,7 +9,7 @@ import { CombatModule } from '@/engine/vfx/combat/CombatModule';
 import type { MatchObject, MatchProjectile, MatchWeapon } from '@/engine/vfx/combat/matchTypes';
 import type { Point } from '@/engine/vfx/combat/Shot';
 import type { WarheadData } from '@/engine/vfx/combat/weaponClass';
-import type { Fluid, TerrainSurface } from '@/engine/vfx/core/Terrain';
+import { Terrain } from '@/engine/vfx/core/Terrain';
 import type { Blast } from '@/engine/vfx/core/VfxSignals';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import { ObjectDestroyEvent } from '@/game/event/ObjectDestroyEvent';
@@ -56,30 +56,30 @@ export function createObject(kind: Kind, [x, y, z]: readonly [number, number, nu
     };
 }
 /** Ground that writes down what happens to it. */
-export class TerrainRecorder implements TerrainSurface {
+export class TerrainRecorder extends Terrain {
     craters: { x: number; z: number; radius: number; depth?: number }[] = [];
     scorches: { x: number; z: number; radius: number; strength: number }[] = [];
     water = 0;
+    mud = 0;
     relief = 0;
+    blood = 0;
     dig(x: number, z: number, radius: number, depth?: number): void {
         this.craters.push({ x, z, radius, depth });
     }
     scorch(x: number, z: number, radius: number, strength: number): void {
         this.scorches.push({ x, z, radius, strength });
     }
-    spill(_fluid: Fluid): void { }
-    press(): void { }
     reliefAt(): number {
         return this.relief;
     }
     waterAt(): number {
         return this.water;
     }
-    snowAt(): number {
-        return 0;
+    mudAt(): number {
+        return this.mud;
     }
     bloodAt(): number {
-        return 0;
+        return this.blood;
     }
 }
 const FRAME_MS = 20;
@@ -111,7 +111,7 @@ export function createCombat(spec?: (rx: number, ry: number) => TileSpec, theate
     system.update(time);
     return {
         ...world, system, ctx, combat, terrain, blasts, events, game, shroud, scene,
-        connect: () => system.connect({ game, localPlayer: {} } as unknown as MatchView),
+        connect: (view: Partial<MatchView> = {}) => system.connect({ game, localPlayer: {}, ...view } as unknown as MatchView),
         /** Lets the match and the screen go on. */
         advance(seconds: number): void {
             for (let left = seconds; left > 0; left -= FRAME_MS / 1000) {

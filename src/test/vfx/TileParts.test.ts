@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { TheaterType } from '@/engine/TheaterType';
 import { GroundModel, Surface } from '@/engine/vfx/core/GroundModel';
-import { PART_CELLS, PART_COLUMNS, readTileParts } from '@/engine/vfx/terrain/TileParts';
+import { getPartKind, PART_CELLS, PART_COLUMNS, readTileParts } from '@/engine/vfx/terrain/TileParts';
 import { createMap } from './fixture';
 
 const SEA = 10;
@@ -80,6 +80,11 @@ describe('parts of a tile', () => {
         const cell = (column: number, row: number) => parts.masks[column + row * PART_COLUMNS * PART_CELLS];
         expect(cell(4, 28)).toBe(Surface.Water);
         expect(cell(28, 4)).toBe(Surface.Sand);
+        // The same as a question about a place on the map: tile 1, 1 and one without a mask.
+        const kindAt = (x: number, z: number) => getPartKind(parts, Math.floor(x) + Math.floor(z) * rows.length, x * 256, z * 256);
+        expect(kindAt(1.12, 1.9)).toBe(Surface.Water);
+        expect(kindAt(1.9, 1.12)).toBe(Surface.Sand);
+        expect(kindAt(1.5, 0.5)).toBeUndefined();
     });
 
     test('ground above and below a cliff is told from the rock', () => {

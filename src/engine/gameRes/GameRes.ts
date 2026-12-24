@@ -1,36 +1,28 @@
 import { DataStream } from '../../data/DataStream';
 import { MixFile } from '../../data/MixFile';
-import { MixEntry } from '../../data/MixEntry';
 import { VirtualFileSystem } from '../../data/vfs/VirtualFileSystem';
-import { Engine, EngineType } from '../Engine';
-import { ResourceLoader, LoaderResult } from '../ResourceLoader';
-import { DownloadError } from '../../network/HttpRequest';
+import { Engine } from '../Engine';
+import { ResourceLoader } from '../ResourceLoader';
 import { AppLogger } from '../../util/logger';
 import { GameResConfig } from './GameResConfig';
 import { ChecksumError } from './importError/ChecksumError';
 import { FileNotFoundError as GameResFileNotFoundError } from './importError/FileNotFoundError';
+import { FilesNotKeptError } from './importError/FilesNotKeptError';
 import { NoStorageError } from './importError/NoStorageError';
 import { Crc32 } from '../../data/Crc32';
-import { Palette } from '../../data/Palette';
-import { ShpFile } from '../../data/ShpFile';
-import { PcxFile } from '../../data/PcxFile';
-import { ImageUtils } from '../gfx/ImageUtils';
-import { RgbaBitmap } from '../../data/Bitmap';
-import { CanvasUtils } from '../gfx/CanvasUtils';
-import { GameResBoxApi } from '../../gui/component/GameResBoxApi';
+import { ImportScreen } from '../../gui/shell/import/ImportScreen';
 import { GameResSource } from './GameResSource';
+import { ServerMaps } from '../ServerMaps';
 import { RealFileSystem } from '../../data/vfs/RealFileSystem';
-import { ResourceType, resourcesForPrefetch, theaterSpecificResources } from '../resourceConfigs';
+import { ResourceType } from '../resourceConfigs';
 import { CdnResourceLoader } from './CdnResourceLoader';
 import { LocalPrefs, StorageKey } from '../../LocalPrefs';
 import { FileSystemUtil } from './FileSystemUtil';
 import { StorageQuotaError } from '../../data/vfs/StorageQuotaError';
 import { FileNotFoundError as VfsFileNotFoundError } from '../../data/vfs/FileNotFoundError';
 import { IOError } from '../../data/vfs/IOError';
-import { GameResImporter, type ImportProgressCallback } from './GameResImporter';
+import { GameResImporter } from './GameResImporter';
 import type { Strings } from '../../data/Strings';
-import SplashScreen from '../../gui/component/SplashScreen';
-import type { Viewport } from '../../gui/Viewport';
 import type { Config } from '../../Config';
 import { RealFileSystemDir } from '../../data/vfs/RealFileSystemDir';
 interface FsAccessLibrary {
@@ -44,6 +36,7 @@ interface FsAccessLibrary {
     adapters: {
         indexeddb?: any;
         cache?: any;
+        memory?: any;
     };
     getOriginPrivateDirectory: (module?: any) => Promise<FileSystemDirectoryHandle>;
 }
@@ -54,27 +47,25 @@ interface InitResult {
 type LoadProgressCallback = (loadingText?: string, backgroundImage?: string | Blob) => void;
 type FatalErrorCallback = (error: Error, strings: Strings) => Promise<void>;
 type ImportErrorCallback = (error: Error, strings: Strings) => Promise<void>;
+/** Set while the player's files lie in a store that is only used because the browser has no better one. A newer version of it may have. */
+const FILES_IN_FALLBACK_KEY = "_storage_fallback";
 export class GameRes {
     private appVersion: string;
     private modName?: string;
     private fsAccessLib: FsAccessLibrary;
     private localPrefs: LocalPrefs;
     private strings: Strings;
-    private rootEl: HTMLElement;
     private splashScreen: any;
-    private viewport: Viewport;
     private appConfig: Config;
     private appResPath: string;
     private sentry?: any;
-    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any) {
+    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, splashScreen: any, appConfig: Config, appResPath: string, sentry?: any) {
         this.appVersion = appVersion;
         this.modName = modName;
         this.fsAccessLib = fsAccessLib;
         this.localPrefs = localPrefs;
         this.strings = strings;
-        this.rootEl = rootEl;
         this.splashScreen = splashScreen;
-        this.viewport = viewport;
         this.appConfig = appConfig;
         this.appResPath = appResPath;
         this.sentry = sentry;
@@ -195,7 +186,8 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
-        const gameResBoxApi = new GameResBoxApi(this.viewport, this.strings, this.rootEl, this.fsAccessLib as any);
+        const importScreen = new ImportScreen(this.strings, this.localPrefs, this.fsAccessLib as any);
+        this.splashScreen = importScreen.over(this.splashScreen);
         let archiveUrlFallback = this.appConfig.gameResArchiveUrl;
         while (!resourcesLoadedSuccessfully) {
             console.log('[GameRes] Resources not loaded successfully, prompting user for game files');
@@ -205,8 +197,7 @@ export class GameRes {
                 URL.revokeObjectURL(createdBlobUrl);
                 createdBlobUrl = undefined;
             }
-            console.log('[GameRes] Calling gameResBoxApi.promptForGameRes');
-            const userSelection = await gameResBoxApi.promptForGameRes(archiveUrlFallback, !!this.appConfig.gameresBaseUrl && !this.modName);
+            const userSelection = await importScreen.ask(archiveUrlFallback, !!this.appConfig.gameresBaseUrl && !this.modName);
             console.log('[GameRes] User selection from prompt:', userSelection);
             currentConfig = new GameResConfig(this.appConfig.gameresBaseUrl ?? "");
             configRequiresSave = true;
@@ -237,13 +228,9 @@ export class GameRes {
             if (selectedSource !== GameResSource.Cdn) {
                 try {
                     if (!rfs) {
-                        if (selectedSource === GameResSource.Local && userSelection && !(userSelection instanceof URL) && userSelection.kind === 'directory') {
-                            const handle = userSelection as FileSystemDirectoryHandle;
-                            rfs = await Engine.initRfs(handle);
-                        }
-                        else {
-                            throw new NoStorageError("No storage adapters available for import.");
-                        }
+                        // The page may not keep anything. The files stay in memory, so that at least this time there is a game.
+                        await onImportError(new FilesNotKeptError(), this.strings);
+                        rfs = await Engine.initRfs(await this.fsAccessLib.getOriginPrivateDirectory(this.fsAccessLib.adapters.memory));
                     }
                     const rootDir = rfs.getRootDirectory();
                     if (!rootDir)
@@ -254,6 +241,11 @@ export class GameRes {
                             console.info(text);
                     });
                     console.info("Game assets successfully imported.");
+                    if (!migrationDone) {
+                        this.localPrefs.setItem(FILES_IN_FALLBACK_KEY, "1");
+                    }
+                    // Otherwise the browser may throw away hundreds of megabytes as soon as it wants room.
+                    void navigator.storage?.persist?.().catch((error) => console.warn("The browser does not promise to keep the files", error));
                 }
                 catch (e: any) {
                     console.error("Failed to import game assets", e);
@@ -292,6 +284,7 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
+        importScreen.close();
         if (createdBlobUrl)
             URL.revokeObjectURL(createdBlobUrl);
         return { configToPersist: configRequiresSave ? currentConfig : undefined, cdnResLoader: cdnResourceLoader };
@@ -343,7 +336,7 @@ export class GameRes {
                 return true;
             }
         }
-        if (this.localPrefs.getItem(StorageKey.LastGpuTier) === undefined) {
+        if (this.localPrefs.getItem(StorageKey.LastGpuTier) === undefined && !this.localPrefs.getItem(FILES_IN_FALLBACK_KEY)) {
             console.info("LastGpuTier not set in LocalPrefs. Migration skipped.");
             return true;
         }
@@ -407,6 +400,7 @@ export class GameRes {
         catch (cleanupError) {
             console.warn("Error during old storage cleanup:", cleanupError);
         }
+        this.localPrefs.removeItem(FILES_IN_FALLBACK_KEY);
         console.info("Storage migration to native completed.");
         return true;
     }
@@ -432,6 +426,7 @@ export class GameRes {
             throw new Error("GameResConfig source is undefined before initializing game resource source in Engine.");
         }
         Engine.initGameResSource(config.source);
+        const serverMaps = ServerMaps.load(this.appConfig.mapsBaseUrl, config.isCdn());
         let cdnLoader: CdnResourceLoader | undefined;
         if (config.isCdn()) {
             const cdnBaseUrl = config.getCdnBaseUrl();
@@ -450,6 +445,8 @@ export class GameRes {
                 console.warn("Cache directory handle not available, CDN resources might not be cached effectively.");
             }
             cdnLoader = new CdnResourceLoader(cdnBaseUrl, manifest, cacheDirHandle, rfs || new RealFileSystem());
+            // New maps with the old pictures of the ground would leave holes, so both have to be of the same age.
+            cdnLoader.setVersions((await serverMaps)?.archives ?? {});
         }
         else {
             if (!rfs) {
@@ -464,16 +461,15 @@ export class GameRes {
         }
         const logger = AppLogger.get("vfs");
         logger.info("Initializing virtual filesystem...");
-        // Browsers store no files for pages that come over http from another machine. The game is played without them then.
-        const vfs = await Engine.initVfs(rfs ?? new RealFileSystem(), logger);
+        // A page that may not keep anything has no files of its own, but a server can still give it everything.
+        const vfs = await Engine.initVfs(rfs || new RealFileSystem(), logger);
         await vfs.loadStandaloneFiles({
             exclude: ["keyboard.ini", "theme.ini"].map((fileName) => Engine.getFileNameVariant(fileName)),
         });
         await vfs.loadExtraMixFiles(Engine.getActiveEngine());
         await this.loadCustomMix(vfs);
         await this.loadMixes(config, cdnLoader, vfs, onProgress);
-        await Engine.loadMapList();
-        await this.initUiCssVariables(this.rootEl);
+        await Engine.loadMapList(await serverMaps);
         return cdnLoader;
     }
     private async checkMixesIntegrity(rfsDir: RealFileSystemDir): Promise<void> {
@@ -563,66 +559,6 @@ export class GameRes {
             }
         }
     }
-    private async initUiCssVariables(rootElement: HTMLElement): Promise<void> {
-        const imagesToConvert: [
-            string,
-            string?
-        ][] = [
-            ["pudlgbgn.shp", "dialog.pal"],
-            ["mnbttn.shp", "mainbttn.pal"],
-            ["cue_i.pcx"],
-            ["cce_i.pcx"],
-            ["cce_il.pcx"],
-            ["cce_ir.pcx"],
-        ];
-        if (!Engine.vfs)
-            throw new Error("VFS not initialized for UI CSS Variables");
-        const convertedImageBlobs = await this.convertImagesToPng(Engine.vfs, imagesToConvert);
-        try {
-            const menuLogoFile = Engine.vfs.openFile("menulogo.png");
-            convertedImageBlobs.set("menulogo.png", menuLogoFile.asFile("image/png"));
-        }
-        catch (e) {
-            console.warn('Failed to load menulogo.png from VFS for CSS variables', e);
-        }
-        try {
-            const iconSpriteBlob = await this.generateIconSprite(Engine.vfs);
-            if (iconSpriteBlob) {
-                convertedImageBlobs.set("icons24.pcx", iconSpriteBlob);
-            }
-            else {
-                console.warn('Icon sprite generation failed or returned null, not adding to CSS variables.');
-            }
-        }
-        catch (e) {
-            console.warn('Failed to generate icon sprite for CSS variables', e);
-        }
-        const cssVarMap: {
-            [cssVar: string]: string;
-        } = {
-            "--res-menu-logo": "menulogo.png",
-            "--res-icons-24": "icons24.pcx",
-            "--res-dlg-bgn": "pudlgbgn.shp",
-            "--res-mnbttn": "mnbttn.shp",
-            "--res-cue-i": "cue_i.pcx",
-            "--res-cce-i": "cce_i.pcx",
-            "--res-cce-il": "cce_il.pcx",
-            "--res-cce-ir": "cce_ir.pcx",
-        };
-        const blobUrlsToRevoke: string[] = [];
-        for (const cssVar in cssVarMap) {
-            const fileNameKey = cssVarMap[cssVar];
-            const blob = convertedImageBlobs.get(fileNameKey);
-            if (blob) {
-                const blobUrl = URL.createObjectURL(blob);
-                blobUrlsToRevoke.push(blobUrl);
-                rootElement.style.setProperty(cssVar, `url("${blobUrl}")`);
-            }
-            else {
-                console.warn(`Image for CSS variable "${cssVar}" (file: "${fileNameKey}") not found.`);
-            }
-        }
-    }
     private async loadSplashScreenBackground(rfsDir: RealFileSystemDir | undefined, modDir: RealFileSystemDir | undefined, config: GameResConfig): Promise<string | Blob | undefined> {
         const splashFileName = Engine.rfsSettings.splashImgFileName;
         if (config.isCdn()) {
@@ -670,11 +606,11 @@ export class GameRes {
             try {
                 console.info(`Loading storage adapter "${adapterInfo.name}"...`);
                 const fsHandle = await this.fsAccessLib.getOriginPrivateDirectory(adapterInfo.module);
+                let canWrite = true;
                 try {
                     const testFile = await fsHandle.getFileHandle("_browsercheck.tmp", { create: true });
-                    if (typeof testFile.createWritable !== 'function') {
-                        throw new Error("createWritable is not supported on this file handle.");
-                    }
+                    // Safari before version 26 has such files, but only lets workers write them.
+                    canWrite = typeof testFile.createWritable === 'function';
                     const actualFile = await testFile.getFile();
                     if (actualFile.name !== testFile.name) {
                         console.warn("Browser check: FileHandle.name and File.name mismatch. Polyfill might be needed.");
@@ -703,6 +639,9 @@ export class GameRes {
                     catch {
                     }
                 }
+                if (!canWrite) {
+                    throw new Error("Pages cannot write files with it");
+                }
                 console.info(`Storage adapter "${adapterInfo.name}" loaded successfully.`);
                 return fsHandle;
             }
@@ -711,75 +650,5 @@ export class GameRes {
             }
         }
         throw new NoStorageError("No available/functional FS adapters found.");
-    }
-    private async convertImagesToPng(vfs: VirtualFileSystem, imageDefs: [
-        string,
-        string?
-    ][]): Promise<Map<string, Blob>> {
-        const results = new Map<string, Blob>();
-        for (const [fileName, paletteName] of imageDefs) {
-            let imageBlob: Blob | undefined;
-            try {
-                if (fileName.endsWith(".shp")) {
-                    const shpFile = vfs.openFile(fileName);
-                    const shpFileInstance = new ShpFile(shpFile);
-                    if (!paletteName) {
-                        throw new Error(`No palette specified for SHP image "${fileName}"`);
-                    }
-                    const palFile = vfs.openFile(paletteName);
-                    const paletteInstance = new Palette(palFile);
-                    imageBlob = await ImageUtils.convertShpToPng(shpFileInstance, paletteInstance);
-                }
-                else if (fileName.endsWith(".pcx")) {
-                    const pcxFile = vfs.openFile(fileName);
-                    const pcxFileInstance = new PcxFile(pcxFile);
-                    imageBlob = await pcxFileInstance.toPngBlob();
-                }
-                else {
-                    console.warn(`Unknown image type for conversion: "${fileName}"`);
-                    continue;
-                }
-                if (imageBlob) {
-                    results.set(fileName, imageBlob);
-                }
-            }
-            catch (e) {
-                console.error(`Failed to convert image "${fileName}":`, e);
-            }
-        }
-        return results;
-    }
-    private async generateIconSprite(vfs: VirtualFileSystem): Promise<Blob | null> {
-        const iconFiles = [
-            "wouref.pcx", "wodref.pcx", "wouact.pcx", "wodact.pcx",
-            "dnarrowr.pcx", "dnarrowp.pcx", "uparrowr.pcx", "uparrowp.pcx",
-            "sbgript.pcx", "sbgripm.pcx", "sbgripb.pcx", "trakgrip.pcx",
-        ];
-        const pcxFiles: PcxFile[] = [];
-        for (const fileName of iconFiles) {
-            try {
-                const virtualFile = vfs.openFile(fileName);
-                pcxFiles.push(new PcxFile(virtualFile));
-            }
-            catch (e) {
-                console.error(`Failed to load PCX for icon sprite: ${fileName}`, e);
-            }
-        }
-        if (pcxFiles.length === 0)
-            throw new Error("No PCX files loaded for icon sprite generation");
-        const iconSize = 24;
-        const finalBitmap = new RgbaBitmap(iconSize * pcxFiles.length, iconSize);
-        for (let i = 0; i < pcxFiles.length; i++) {
-            const pcx = pcxFiles[i];
-            if (pcx.width && pcx.height && pcx.data) {
-                const iconBitmap = new RgbaBitmap(pcx.width, pcx.height, pcx.data);
-                finalBitmap.drawRgbaImage(iconBitmap, iconSize * i, 0, iconSize, iconSize);
-            }
-            else {
-                console.warn(`PCX file ${iconFiles[i]} missing data/dimensions for icon sprite.`);
-            }
-        }
-        const canvas = CanvasUtils.canvasFromRgbaImageData(finalBitmap.data, finalBitmap.width, finalBitmap.height);
-        return await CanvasUtils.canvasToBlob(canvas, "image/png");
     }
 }

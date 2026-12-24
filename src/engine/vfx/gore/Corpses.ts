@@ -197,6 +197,14 @@ export class Corpses {
             this.launch(corpse, dirX * speed * 0.45, speed * this.ctx.random.range(0.6, 0.95), dirZ * speed * 0.45);
         }
     }
+    /** Nobody lies within a radius any more. @param isAtOnce Nobody sees it */
+    sweep(x: number, z: number, radius: number, isAtOnce: boolean): void {
+        for (const corpse of this.corpses) {
+            if (corpse.pose === Pose.Lying && Math.hypot(corpse.x - x, corpse.z - z) < radius) {
+                corpse.left = isAtOnce ? 0 : Math.min(corpse.left, FADE_SECONDS);
+            }
+        }
+    }
     /** Vehicles do not stop for the dead. */
     runOver(vehicles: readonly (Vehicle & { rules?: { crusher?: boolean } })[]): void {
         for (const vehicle of vehicles) {
@@ -518,6 +526,17 @@ export class Corpses {
         return !!sprite && this.ctx.water.float({ sprite, image, palette, flags, x, y, z, vx, vz, turn: 0, weight: 0.6, isFlesh: true, isDry: burnt });
     }
     private rest(corpse: Corpse, dt: number): boolean {
+        const { ground } = this.ctx, before = corpse.y;
+        if (ground.carry(corpse)) {
+            corpse.bed += corpse.y - before;
+            corpse.laid += corpse.y - before;
+            this.changing = true;
+            if (ground.breaksAt(corpse.x, corpse.z)) {
+                this.reopen(corpse);
+                this.launch(corpse, 0, 0, 0);
+                return true;
+            }
+        }
         corpse.careIn -= dt;
         if (corpse.careIn <= 0) {
             corpse.careIn = CARE_SECONDS * this.ctx.random.range(0.8, 1.2);
@@ -607,7 +626,7 @@ export class Corpses {
             this.dolls.remove(doll);
         }
         this.fragments.tearOff(push, burnt ? { ...limbs, palette: this.art.charred(limbs) } : limbs, parts,
-            { force: speed, heat: burnt ? 0.55 : 0 });
+            { force: speed, heat: burnt ? 0.55 : 0, worn: doll?.model });
         if (!burnt) {
             this.fragments.scatter(push, 60, 4, speed);
             this.bleeding.open(x, y, z, 0.3, 0);

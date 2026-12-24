@@ -1,6 +1,7 @@
 import * as jsx from "@/gui/jsx/jsx";
 import { ShpFile } from "@/data/ShpFile";
 import { SideType } from "@/game/SideType";
+import type { RadarEventType } from "@/game/rules/general/RadarRules";
 import { SidebarCard } from "@/gui/screen/game/component/hud/SidebarCard";
 import { SidebarTabs } from "@/gui/screen/game/component/hud/SidebarTabs";
 import { SidebarIconButton } from "@/gui/screen/game/component/hud/SidebarIconButton";
@@ -8,7 +9,6 @@ import { SidebarMenu } from "@/gui/screen/game/component/hud/SidebarMenu";
 import { UiObject } from "@/gui/UiObject";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { EventDispatcher } from "@/util/event";
-import { GameMenuContentArea } from "@/gui/screen/game/component/hud/GameMenuContentArea";
 import { SidebarPower } from "@/gui/screen/game/component/hud/SidebarPower";
 import { SidebarCredits } from "@/gui/screen/game/component/hud/SidebarCredits";
 import { SidebarRadar } from "@/gui/screen/game/component/hud/SidebarRadar";
@@ -24,6 +24,11 @@ import { DebugText } from "@/gui/screen/game/component/hud/DebugText";
 import { ReplayStatsOverlay } from "@/gui/screen/game/component/hud/ReplayStatsOverlay";
 import { WEATHER_BADGE_WIDTH, WeatherBadge } from "@/gui/screen/game/component/hud/WeatherBadge";
 import { ControlHints } from "@/gui/screen/game/component/hud/ControlHints";
+import { FightAlarms } from "@/gui/screen/game/component/hud/FightAlarms";
+import { MatchNotice } from "@/gui/screen/game/component/hud/MatchNotice";
+import type { Rect } from "@/gui/screen/game/alarm/alarmPlaces";
+import type { Fight, FightWatch } from "@/gui/screen/game/alarm/FightWatch";
+import { commandKeys } from "@/gui/screen/game/worldInteraction/keyboard/commandKeys";
 import { UnitRosterBar, type RosterClickEvent } from "@/gui/screen/game/component/hud/UnitRosterBar";
 import type { RosterClicks } from "@/gui/screen/game/component/hud/roster/RosterClicks";
 import type { UnitRoster } from "@/gui/screen/game/component/hud/roster/UnitRoster";
@@ -49,6 +54,9 @@ interface SidebarModel {
     selectTab(id: any): void;
 }
 const OBSERVER_MESSAGES_HEIGHT = 190;
+/** From the upper edge to the news about pauses, below the player statistics for observers. */
+const NOTICE_TOP = 12;
+const OBSERVER_NOTICE_TOP = 150;
 /** Between the command bar and what lies above it on the battlefield. */
 const CORNER_MARGIN = 8;
 const iconSheet = new SheetCache<ReturnType<ShpAggregator["aggregate"]>>();
@@ -86,7 +94,14 @@ export class Hud extends UiObject {
     private _onScrollButtonClick: EventDispatcher<this, any>;
     private _onCommandBarButtonClick: EventDispatcher<this, CommandBarButtonType>;
     private _onUnitRosterClick: EventDispatcher<this, RosterClickEvent>;
+    private _onAlarm: EventDispatcher<this, Fight>;
+    private _onAlarmClick: EventDispatcher<this, Fight>;
     private commandBarButtons: any[] = [];
+    private readonly commandButtons = new Map<CommandBarButtonType, SidebarIconButton>();
+    /** Whether the game waits for something that this button has begun. */
+    public isCommandActive: (type: CommandBarButtonType) => boolean = () => false;
+    /** The unit that the view goes along with. */
+    public getFollowedName: () => string | undefined = () => undefined;
     private keySheet = new PictureSheet(256, 160);
     public sidebarWidth: number;
     private repeaterCount: number;
@@ -109,12 +124,12 @@ export class Hud extends UiObject {
     private superWeaponTimers?: any;
     private replayStatsOverlay?: any;
     private weatherBadge?: any;
-    private controlHints?: any;
+    private controlHints?: ControlHints;
+    private matchNotice?: MatchNotice;
     private unitRosterBar?: UnitRosterBar;
     private lineBadge?: any;
-    private menuContentContainer?: any;
-    private menuContentContainerInner?: any;
-    private menuContent?: any;
+    private fightAlarms?: FightAlarms;
+    private describeVictim: (victim: any) => { name: string; cameo: string } = ({ name }) => ({ name, cameo: "" });
     constructor(sideType: SideType, viewport: Viewport, images: Map<string, any>, palettes: Map<string, any>, cameoFilenames: string[], sidebarModel: SidebarModel, messageList: any, chatHistory: any, debugTextValue: any, debugTextEnabled: any, localPlayer: any, players: any, stalemateDetectTrait: any, countdownTimer: any, jsxRenderer: any, strings: any, commandBarButtonTypes: CommandBarButtonType[], persistentHoverTags: any) {
         super(new THREE.Object3D(), new HtmlContainer());
         this.sideType = sideType;
@@ -150,6 +165,8 @@ export class Hud extends UiObject {
         this._onScrollButtonClick = new EventDispatcher();
         this._onCommandBarButtonClick = new EventDispatcher();
         this._onUnitRosterClick = new EventDispatcher();
+        this._onAlarm = new EventDispatcher();
+        this._onAlarmClick = new EventDispatcher();
         this.commandBarButtons = [];
         this.init();
         showMobileTouchControls(this, this.actionBarHeight);
@@ -192,6 +209,13 @@ export class Hud extends UiObject {
     }
     get onUnitRosterClick() {
         return this._onUnitRosterClick.asEvent();
+    }
+    /** The player learns of a fight out of sight. */
+    get onAlarm() {
+        return this._onAlarm.asEvent();
+    }
+    get onAlarmClick() {
+        return this._onAlarmClick.asEvent();
     }
     private getImage(name: string): any {
         const image = this.images.get(name);
@@ -501,8 +525,16 @@ export class Hud extends UiObject {
             strings: this.strings,
             x: CORNER_MARGIN,
             bottom: actionBarY - CORNER_MARGIN,
-            toggleKey: "I",
-            ref: (ref: any) => (this.controlHints = ref),
+            keyNames: commandKeys,
+            ref: (ref: ControlHints) => (this.controlHints = ref),
+        }), jsx.jsx(MatchNotice, {
+            strings: this.strings,
+            width: sidebarBounds.x,
+            y: this.localPlayer ? NOTICE_TOP : OBSERVER_NOTICE_TOP,
+            zIndex: 6,
+            keyNames: commandKeys,
+            getFollowedName: () => this.getFollowedName(),
+            ref: (ref: MatchNotice) => (this.matchNotice = ref),
         }), this.localPlayer ? jsx.jsx(UnitRosterBar, {
             strings: this.strings,
             cameoImages,
@@ -514,19 +546,20 @@ export class Hud extends UiObject {
             onTileClick: (event: RosterClickEvent) => this._onUnitRosterClick.dispatch(this, event),
             onHeightChange: (height: number) => this.makeRoomAbove(height && height + CORNER_MARGIN),
             ref: (ref: UnitRosterBar) => (this.unitRosterBar = ref),
-        }) : [], jsx.jsx(GameMenuContentArea, {
-            hidden: true,
-            screenSize: this.viewport,
-            viewport: {
-                x: this.viewport.x,
-                y: this.viewport.y,
-                width: sidebarBounds.x,
-                height: actionBarY,
-            },
-            images: this.images,
-            ref: (ref: any) => (this.menuContentContainer = ref.getUiObject()),
-            innerRef: (ref: any) => (this.menuContentContainerInner = ref),
-        }))));
+        }) : [], this.localPlayer ? jsx.jsx(FightAlarms, {
+            strings: this.strings,
+            cameoImages,
+            cameoPalette,
+            cameoNameToIdMap,
+            zIndex: 7,
+            view: { x: this.viewport.x, y: this.viewport.y, width: sidebarBounds.x - this.viewport.x, height: actionBarY - this.viewport.y },
+            keyNames: commandKeys,
+            getObstacles: () => this.getObstacles(),
+            describe: (victim: any) => this.describeVictim(victim),
+            onNews: (fight: Fight) => this._onAlarm.dispatch(this, fight),
+            onSignClick: (fight: Fight) => this._onAlarmClick.dispatch(this, fight),
+            ref: (ref: FightAlarms) => (this.fightAlarms = ref),
+        }) : [])));
     }
     /** Only in a match over a network. */
     showLine(line: LineInfo): void {
@@ -560,15 +593,16 @@ export class Hud extends UiObject {
         this.sidebarTop?.setVisible(false);
         this.sidebarRadar?.hide();
         this.commandBarButtons?.forEach((button) => button.getUiObject().setVisible(false));
-        this.messages.getUiObject().setVisible(false);
-        this.debugText.hide();
-        this.superWeaponTimers.getUiObject().setVisible(false);
-        this.replayStatsOverlay?.getUiObject().setVisible(false);
-        this.weatherBadge?.getUiObject().setVisible(false);
-        this.controlHints?.getUiObject().setVisible(false);
-        this.unitRosterBar?.getUiObject().setVisible(false);
-        this.lineBadge?.setVisible(false);
-        coverMobileTouchControls(this, true);
+        this.setCovered(true);
+    }
+    /** The menu lies over the battle: what stands on the battlefield would be in the way of its words. */
+    setCovered(isCovered: boolean): void {
+        for (const part of [this.messages, this.superWeaponTimers, this.replayStatsOverlay, this.weatherBadge, this.controlHints, this.matchNotice, this.unitRosterBar, this.fightAlarms]) {
+            part?.getUiObject().setVisible(!isCovered);
+        }
+        isCovered ? this.debugText.hide() : this.debugText.show();
+        this.lineBadge?.setVisible(!isCovered);
+        coverMobileTouchControls(this, isCovered);
     }
     hideSidebarMenu(): void {
         this.sideCameoRepeaters.setVisible(true);
@@ -579,45 +613,39 @@ export class Hud extends UiObject {
         this.sidebarTop?.setVisible(true);
         this.sidebarRadar?.show();
         this.commandBarButtons?.forEach((button) => button.getUiObject().setVisible(true));
-        this.messages.getUiObject().setVisible(true);
-        this.debugText.show();
-        this.superWeaponTimers.getUiObject().setVisible(true);
-        this.replayStatsOverlay?.getUiObject().setVisible(true);
-        this.weatherBadge?.getUiObject().setVisible(true);
-        this.controlHints?.getUiObject().setVisible(true);
-        this.unitRosterBar?.getUiObject().setVisible(true);
-        this.lineBadge?.setVisible(true);
-        coverMobileTouchControls(this, false);
-    }
-    setMenuContentComponent(component: any): void {
-        const container = this.menuContentContainerInner;
-        if (this.menuContent) {
-            container.remove(this.menuContent);
-            this.menuContent.destroy();
-            this.menuContent = undefined;
-        }
-        if (component) {
-            container.add(component);
-            this.menuContent = component;
-        }
+        this.setCovered(false);
     }
     setMinimap(minimap: any): void {
         this.sidebarRadar.setMinimap(minimap);
+    }
+    pingRadar(type: RadarEventType, tile: any): void {
+        this.sidebarRadar.ping(type, tile);
     }
     setUnitRoster(roster: UnitRoster, clicks: RosterClicks): void {
         this.unitRosterBar?.setRoster(roster, clicks);
     }
     /** Whether a part of the HUD keeps the pointer away from this point of the battlefield. */
     coversBattlefield(point: { x: number; y: number }): boolean {
-        return !!this.unitRosterBar?.covers(point);
+        return !!(this.unitRosterBar?.covers(point) || this.controlHints?.covers(point) || this.fightAlarms?.covers(point));
+    }
+    /**
+     * @param project Finds a tile on the screen, or beyond its edges
+     * @param describe Name and icon of somebody who is attacked
+     */
+    setFightWatch(watch: FightWatch, project: (tile: any) => { x: number; y: number }, describe: (victim: any) => { name: string; cameo: string }): void {
+        this.describeVictim = describe;
+        this.fightAlarms?.setWatch(watch, project);
+    }
+    /** What lies on the battlefield. Hints and unit bar stand one above the other and count as one. */
+    private getObstacles(): Rect[] {
+        const hints = this.controlHints?.getBounds(), roster = this.unitRosterBar?.getBounds();
+        const corner = hints && roster ? { x: 0, y: hints.y, width: Math.max(hints.x + hints.width, roster.x + roster.width), height: roster.y + roster.height - hints.y } : hints ?? roster;
+        return [corner, this.weatherBadge?.getBounds(), this.matchNotice?.getBounds(), this.messages?.getBounds(), this.superWeaponTimers?.getBounds()].filter(isNotNullOrUndefined);
     }
     /** The unit bar is in the corner, everything else there stands on top of it. */
     private makeRoomAbove(height: number): void {
-        this.controlHints.setBottom(this.viewport.y + this.viewport.height - this.actionBarHeight - CORNER_MARGIN - height);
+        this.controlHints!.setBottom(this.viewport.y + this.viewport.height - this.actionBarHeight - CORNER_MARGIN - height);
         raiseMobileTouchControls(this, this.actionBarHeight + height);
-    }
-    toggleMenuContentVisibility(visible: boolean): void {
-        this.menuContentContainer.setVisible(visible);
     }
     private renderCommandBarButtons(aggregatedImageData: any, buttonTypes: CommandBarButtonType[], buttonWidth: number, maxButtons: number): any[] {
         let xOffset = 0;
@@ -636,13 +664,17 @@ export class Hud extends UiObject {
                             height: image.height,
                             palette: "sidebar.pal",
                             symbol: config.symbol,
+                            isOwnIdea: config.isOwnIdea,
                             sheet: this.keySheet,
                             tooltip: config.tooltip(this.strings),
                             x: xOffset,
                             onClick: () => {
                                 this._onCommandBarButtonClick.dispatch(this, buttonType);
                             },
-                            ref: (ref: any) => this.commandBarButtons.push(ref),
+                            ref: (ref: any) => {
+                                this.commandBarButtons.push(ref);
+                                this.commandButtons.set(buttonType, ref);
+                            },
                         }));
                         xOffset += image.width;
                     }
@@ -689,6 +721,7 @@ export class Hud extends UiObject {
         super.update(deltaTime);
         this.repairButton?.setToggleState(this.sidebarModel.repairMode);
         this.sellButton?.setToggleState(this.sidebarModel.sellMode);
+        this.commandButtons.forEach((button, type) => button.setToggleState(this.isCommandActive(type)));
         const hasMoreItems = this.sidebarModel.activeTab.items.length - 2 * this.repeaterCount > 0;
         this.pgUpButton?.setDisabled(!hasMoreItems);
         this.pgDnButton?.setDisabled(!hasMoreItems);

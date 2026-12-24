@@ -1,6 +1,7 @@
 import { readLean } from "@/engine/gfx/sway/sway";
 import { CloudKind } from "../../core/cloudShader";
 import type { VfxContext } from "../../core/VfxContext";
+import { waver } from "../../core/fireLight";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
 import type { ParticleType } from "../../core/ParticlePool";
 import { createCloudLook, PIXEL_RISE } from "../../core/SpriteBatch";
@@ -44,8 +45,6 @@ export class TreeFireView {
     private point = { x: 0, y: 0, z: 0 };
     private readonly lean = { right: 0, down: 0 };
     private readonly top: Place = { x: 0, z: 0 };
-    private flicker = 0;
-    private lamp = 0;
     private tilt = 0;
     /** Of the last frame and of this one. */
     private burning = 0;
@@ -53,16 +52,10 @@ export class TreeFireView {
     constructor(private ctx: VfxContext, private kit: FireKit, private stage: FireStage, private models: TreeModels) { }
     /**
      * Call it once per frame before the trees.
-     * @param dt 0 while the match is paused
      * @param tilt Of the flames in the wind, in radians
      */
-    begin(dt: number, tilt: number): void {
+    begin(tilt: number): void {
         this.tilt = tilt;
-        this.flicker -= dt;
-        if (this.flicker <= 0) {
-            this.flicker = 0.09;
-            this.lamp = this.ctx.random.int(0, 3);
-        }
         this.burning = this.counted;
         this.counted = 0;
     }
@@ -85,7 +78,7 @@ export class TreeFireView {
         if (tree.burning > 0) {
             this.counted++;
             this.drawFlames(figure, nearer, time);
-            this.shine(figure);
+            this.shine(figure, time);
             if (dt > 0) {
                 this.emit(figure, dt);
                 this.flare(figure);
@@ -126,14 +119,14 @@ export class TreeFireView {
                 tree.x + point.x, tree.y + point.y, tree.z + point.z, 1, this.tilt, 1, NEUTRAL_TINT, nearer + (spot.isBehind ? -8 : 2 + size * 2), look);
         }
     }
-    /** Warm light on the ground, it flickers in steps. */
-    private shine({ tree, phase }: TreeFigure): void {
+    /** Warm light on the ground. */
+    private shine({ tree, phase }: TreeFigure, time: number): void {
         const { ctx, stage, kit } = this;
         // Snow is so bright already that more light would only wash it out.
         const glare = ctx.ground.isSnowy || ctx.weather.snow > 0.4 ? 0.55 : 1;
-        const strength = tree.burning * (this.lamp === Math.floor(phase * 4) ? 0.35 : 0.5) * glare;
-        if (strength >= 0.2) {
-            stage.lights.add(ctx.kit.sprites.pool[1], 0, kit.emberRow, tree.x, tree.y + 10, tree.z, 1, 0, Math.round(strength * 8) / 8, NEUTRAL_TINT, 0);
+        const strength = tree.burning * 0.46 * glare * waver(time, phase * 9);
+        if (strength > 0.02) {
+            stage.lights.add(ctx.kit.sprites.pool[1], 0, kit.emberRow, tree.x, tree.y + 10, tree.z, 1, 0, strength, NEUTRAL_TINT, 0);
         }
     }
     private emit({ tree, picture }: TreeFigure, dt: number): void {

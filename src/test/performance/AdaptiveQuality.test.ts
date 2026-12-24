@@ -14,6 +14,8 @@ interface Machine {
     /** Shortest time between two frames, e.g. 33.3 on a phone that saves power. */
     cap?: number;
     noise?: number;
+    /** What the graphics card says about its own work. */
+    knownGpu?: number;
 }
 function createRandom(seed = 1) {
     let state = seed;
@@ -41,7 +43,7 @@ class Session {
             this.debt = Math.max(0, this.debt - refreshes * refresh);
             this.time += refreshes * refresh;
             this.lateFrames += Number(refreshes > 1);
-            this.controller.addFrame({ timestamp: this.time, simulationMs, visualMs }, playing);
+            this.controller.addFrame({ timestamp: this.time, simulationMs, visualMs, gpuMs: machine.knownGpu }, playing);
             if (this.controller.tier !== tier) {
                 this.changes.push({ at: Math.round(this.time / 1000), tier: this.controller.tier });
             }
@@ -57,6 +59,19 @@ describe('AdaptiveQualityController', () => {
         const session = start(High, {}).run(600);
         expect(session.changes).toEqual([]);
         expect(session.controller.load).toBe(1);
+    });
+
+    test('does not make the picture poorer because of other programs', () => {
+        // Frames take 40 ms, but the match and the graphics card need only a fraction of that.
+        const busy = { gpu: () => 40, simulation: 1, visual: () => 3, knownGpu: 6, noise: 0.6 };
+        const session = start(High, {}).run(5).run(60, busy);
+        expect(session.changes).toEqual([]);
+        expect(session.controller.load).toBe(1);
+        // The same without knowing it, and with a graphics card that really is the reason.
+        for (const knownGpu of [undefined, 38]) {
+            const tiers = start(High, {}).run(5).run(60, { ...busy, knownGpu }).changes.map(({ tier }) => tier);
+            expect(Math.min(...tiers)).toBeLessThan(High);
+        }
     });
 
     test('lowers load first and keeps the level when that is enough', () => {

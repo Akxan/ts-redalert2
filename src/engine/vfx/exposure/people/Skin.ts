@@ -12,7 +12,7 @@ const ICE_SECONDS = 45;
 /** Share of the snow that stays on somebody who runs. */
 const RUN_SNOW = 0.55;
 /** Snow on a model that counts as much as somebody can carry. */
-const SOLID_SNOW = 0.42;
+const SOLID_SNOW = 0.6;
 /** What rain, snow, ice and dust leave on one soldier. */
 export class Skin {
     readonly cover: Cover = { wet: 0, snow: 0, ice: 0, dust: 0 };

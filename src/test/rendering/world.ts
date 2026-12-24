@@ -218,7 +218,7 @@ const start = { x: Math.round(mapPixels.width / 2), y: Math.round(mapPixels.heig
 /** Map pixels start at the top left corner of the map, camera pan at the world origin. */
 function pan(x: number, y: number, zoom = 1) {
     world.cameraPan.setPan({ x: x - (mapWidth - 1) * 30, y: y + (mapWidth + 1) * 15 });
-    (world.cameraZoom as any).zoom = zoom;
+    world.cameraZoom.setZoom(zoom);
 }
 pan(start.x, start.y);
 

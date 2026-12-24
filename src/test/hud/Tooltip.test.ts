@@ -4,7 +4,7 @@ import { ProductionQueue, QueueStatus, QueueType } from "@/game/player/productio
 import { ProductionTrait } from "@/game/trait/ProductionTrait";
 import { describeSidebarItem, estimateBuildSeconds } from "@/gui/screen/game/component/hud/SidebarItemTooltip";
 import { SidebarItemStatus, SidebarItemTargetType } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
-import { placeTooltip } from "@/gui/screen/game/worldInteraction/Tooltip";
+import { isWrittenInPixels, placeTooltip } from "@/gui/screen/game/worldInteraction/Tooltip";
 const general = { buildSpeed: 0.7, multipleFactory: 0.8, wallBuildSpeedCoefficient: 0.5 };
 const strings = { get: (key: string): string => key.replace("Name:", "") };
 interface Buildable {
@@ -98,6 +98,7 @@ describe("place of a tooltip", () => {
     test("beside the pointer, on the other side at the edge", () => {
         expect(placeTooltip({ x: 300, y: 200 }, viewport, size)).toEqual({ x: 320, y: 220 });
         expect(placeTooltip({ x: 890, y: 640 }, viewport, size)).toEqual({ x: 710, y: 580 });
+        expect(placeTooltip({ x: 300, y: 600 }, viewport, size, 500)).toEqual({ x: 320, y: 500 - size.height });
     });
     test("never leaves the viewport", () => {
         for (let x = 0; x <= 1000; x += 50) {
@@ -106,5 +107,11 @@ describe("place of a tooltip", () => {
                 expect(place.x >= 100 && place.x + 160 <= 900 && place.y >= 50 && place.y + 40 <= 650).toBe(true);
             }
         }
+    });
+});
+describe("letters of the lines below the name", () => {
+    test("figures stand in pixel digits, words of every language in the font of the interface", () => {
+        expect(["$2000", "01:23", "-50", "+200"].every(isWrittenInPixels)).toBe(true);
+        expect(["Click: select one", "Double-click: select all 6", "Clic: seleccionar una", "单击：选中一个"].some(isWrittenInPixels)).toBe(false);
     });
 });

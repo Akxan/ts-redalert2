@@ -63,6 +63,9 @@ export class MessageRow {
         }
         return (MessageRow.measureContext = context);
     }
+    get width(): number {
+        return this.layer.width;
+    }
     get isTyping(): boolean {
         return this.typed < 1;
     }

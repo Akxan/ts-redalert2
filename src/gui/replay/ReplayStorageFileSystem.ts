@@ -4,6 +4,7 @@ import { StorageQuotaError } from '../../data/vfs/StorageQuotaError';
 import { Replay } from '../../network/gamestate/Replay';
 import { ReplayStorageError } from './ReplayStorageError';
 import { ReplayMeta } from './ReplayMeta';
+import { compareTexts } from '@/language/formats';
 declare const THREE: {
     MathUtils: {
         generateUUID(): string;
@@ -125,7 +126,7 @@ export class ReplayStorageFileSystem {
                 });
             }
             newManifest.sort((a, b) => a.timestamp === b.timestamp
-                ? a.name.localeCompare(b.name)
+                ? compareTexts(a.name, b.name)
                 : b.timestamp - a.timestamp);
             console.info(`Added ${replayFiles.size} new entries to replay index`);
         }

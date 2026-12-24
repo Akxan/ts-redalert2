@@ -1,3 +1,4 @@
+import { supportsModuleWorkers } from '@/platform/moduleWorkers';
 import { fitPicture, GAUGE_HEIGHT, type PictureFit } from './fitPicture';
 import { getPicture, loadPicture, type PictureName } from './pictures';
 import type { Motion } from './Scene';
@@ -86,14 +87,16 @@ export class SceneryView {
         this.options.gaugeHost.replaceChildren();
     }
     private async open(): Promise<void> {
-        const { picture, moving, density, host } = this.options, file = await loadPicture(picture);
+        const { picture, moving, density, host } = this.options, canHandOver = typeof this.gauge.transferControlToOffscreen === 'function';
+        // Once handed over, a canvas cannot be painted here any more.
+        const [file, hasPainter] = await Promise.all([loadPicture(picture), canHandOver && supportsModuleWorkers()]);
         if (this.disposed) {
             return;
         }
         const settings: PlayerSettings = {
             picture, file, planes: this.canvases, gauge: this.gauge, gaugeWidth: this.fit(), percent: this.percent, begin: performance.timeOrigin + this.begin, moving, density,
         };
-        if (typeof Worker !== 'undefined' && typeof this.gauge.transferControlToOffscreen === 'function') {
+        if (hasPainter) {
             await this.openWorker(settings);
         }
         else {

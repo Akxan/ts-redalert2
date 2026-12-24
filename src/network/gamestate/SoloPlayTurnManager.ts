@@ -47,27 +47,47 @@ export class SoloPlayTurnManager {
             return false;
         }
 
-        if (this.game.status !== GameStatus.Ended) {
-            let actions = this.inputActions.dequeueAll();
-            if (actions.length) {
-                actions.forEach((action) => action.player = this.currentPlayer);
-                this.replayRecorder?.recordActions?.(this.game.currentTick, actions);
-                this.onActionsSent.dispatch(this);
-            } else {
-                actions = [new NoAction()];
-            }
-            this.processActions(actions);
+        if (this.game.status !== GameStatus.Ended && !this.processInput()) {
+            this.processActions([new NoAction()]);
         }
 
         this.game.update();
         this.replayRecorder?.recordTick?.(this.game.currentTick - 1);
 
+        this.applySpeed();
+
+        return true;
+    }
+
+    /** Between two turns the desired speed can count at once. A pause would come too late with the next turn. */
+    applySpeed(): void {
         if (this.gameSpeedChanged) {
+            this.gameSpeedChanged = false;
             this.game.speed.value = this.game.desiredSpeed.value;
             this.computeGameTurn(this.game.speed.value);
-            this.gameSpeedChanged = false;
         }
+    }
 
+    /**
+     * A match that stands still takes orders all the same.
+     * They belong to the turn that comes next, in the recording as well, where they are carried out one after the other just like here.
+     */
+    takeOrders(): void {
+        if (!this.errorState && this.game.status !== GameStatus.Ended) {
+            this.processInput();
+        }
+    }
+
+    /** @returns False if the player has not ordered anything */
+    private processInput(): boolean {
+        const actions = this.inputActions.dequeueAll();
+        if (!actions.length) {
+            return false;
+        }
+        actions.forEach((action) => action.player = this.currentPlayer);
+        this.replayRecorder?.recordActions?.(this.game.currentTick, actions);
+        this.onActionsSent.dispatch(this);
+        this.processActions(actions);
         return true;
     }
 

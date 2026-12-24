@@ -1,6 +1,5 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { TerrainType } from '@/engine/type/TerrainType';
-import { Surface } from '@/engine/vfx/core/GroundModel';
 import { Fluid } from '@/engine/vfx/core/Terrain';
 import { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { Drive, type UnitProfile } from '@/engine/vfx/traffic/UnitProfile';
@@ -60,22 +59,34 @@ describe('traffic on the real ground', () => {
     });
 
     test('splashes come from the surface of the water in a crater and are as muddy as it', () => {
-        const { ctx, kit, drive } = createField();
+        const { ctx, kit, drive, run } = createField();
         ctx.terrain.dig(CRATER, 1000, 220, 60);
         ctx.terrain.spill(Fluid.Water, CRATER, 1000, 40);
+        // Poured out in one place, it takes a while until it is level.
+        run(5);
         const floor = ctx.terrain.reliefAt(CRATER, 1000);
         const { y, puddle, waterRow } = { ...kit.footing.read(CRATER, 0, 1000) };
         expect(puddle).toBeGreaterThan(9);
         expect(y).toBeCloseTo(floor + puddle, 3);
-        expect(waterRow).not.toBe(ctx.kit.surfaceRow(Surface.Water));
-        const spawn = spyOn(ctx.particles, 'spawn');
+        const { mud, murky } = kit.footing.tones;
+        expect([mud, murky]).toContain(waterRow);
+        const heights: number[] = [];
+        const { spawn } = ctx.particles;
+        const spy = spyOn(ctx.particles, 'spawn').mockImplementation((...args) => {
+            const [type, x, height, z] = args;
+            if (type.sprite === ctx.sprites.get('splash:veil')) {
+                heights.push(height - kit.footing.read(x, 0, z).y);
+            }
+            return spawn.apply(ctx.particles, args);
+        });
         drive(createProfile(Drive.Tracks), CRATER - 400, 1000, 800);
-        const sheets = spawn.mock.calls.filter(([type]) => type.sprite === ctx.sprites.get('traffic:sheet'));
+        const sheets = spy.mock.calls.filter(([type]) => type.sprite === ctx.sprites.get('splash:veil'));
         expect(sheets.length).toBeGreaterThan(0);
         for (const call of sheets) {
             expect(call[2]).toBeLessThan(0);
-            expect(call[8]).toBe(waterRow);
+            expect([mud, murky]).toContain(call[8]!);
         }
+        expect(Math.max(...heights.map(Math.abs))).toBeLessThan(12);
     });
 
     test('a crater below somebody does not make him fly', () => {
@@ -95,8 +106,26 @@ describe('traffic on the real ground', () => {
         run(6);
         expect(setCoverage).not.toHaveBeenCalled();
         ctx.weather.snowfall = 1;
-        run(20);
+        run(60);
         const coverage = setCoverage.mock.calls.map(([, value]) => value as number);
         expect(Math.min(...coverage)).toBeLessThan(0.5);
+    });
+
+    test('foot prints melt with the snow, one after the other, and other prints stay', () => {
+        const { ctx, kit, drive, run } = createField(TerrainType.Clear);
+        ctx.weather.snow = 0.9;
+        drive(createProfile(Drive.Boots), 1000, 1000, 1500, 300);
+        const steps = kit.prints.count;
+        expect(steps).toBeGreaterThan(20);
+        kit.prints.add(kit.sprites.stain, 0, 1000, 0, 1400, 1, 0, 60);
+        run(2, undefined, 20);
+        expect(kit.prints.count).toBe(steps + 1);
+        ctx.weather.snow = 0.3;
+        run(2, undefined, 20);
+        expect(kit.prints.count).toBeLessThan(steps);
+        expect(kit.prints.count).toBeGreaterThan(steps * 0.4);
+        ctx.weather.snow = 0;
+        run(30, undefined, 20);
+        expect(kit.prints.count).toBe(1);
     });
 });

@@ -116,7 +116,7 @@ describe('shares of what all effects have in common', () => {
 
     test('palettes are shared where the player makes no difference, and they run out', () => {
         const palettes = new GamePalettes(new VfxPalette(), {
-            getPalette: (look) => look.imageName ? palette : undefined, getModel: () => undefined, getImage: () => undefined,
+            getPalette: ({ paletteType }) => paletteType === 9 ? undefined : palette, getModel: () => undefined, getImage: () => undefined, getLayers: () => [],
         });
         const row = (color: number, look = {}) => palettes.getRow({ imageName: 'tank', remapable: true, ...look }, new Color(color, 0, 0));
         expect(row(1)).toBeDefined();
@@ -134,7 +134,7 @@ describe('shares of what all effects have in common', () => {
 describe('soot', () => {
     test('darkens the paint of plates but keeps its hue', () => {
         const colors = new VfxPalette();
-        const palettes = new GamePalettes(colors, { getPalette: () => undefined, getModel: () => undefined, getImage: () => undefined });
+        const palettes = new GamePalettes(colors, { getPalette: () => undefined, getModel: () => undefined, getImage: () => undefined, getLayers: () => [] });
         const paint = colors.getColor(palettes.getPaintRow(new Color(0, 40, 220)), INK.team[3]);
         const [red, green, blue] = [paint >> 16, (paint >> 8) & 255, paint & 255];
         expect(blue).toBeLessThan(160);

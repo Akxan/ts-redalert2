@@ -15,6 +15,8 @@ const CHANCE: Record<Exclude<BlastKind, "fire" | "nuke">, number> = { shell: 0.2
 const NUKE_FIRES = 5;
 /** Share of the radius that a crater takes. */
 const CRATER = 0.45;
+/** Around a crater the earth that a shell has thrown out lies on the grass, those pieces count that fly over it. */
+const OVER_EARTH = 1.4;
 /** Hot pieces lie in the grass for some seconds before it burns. */
 const SMOULDER_SECONDS = [0.4, 1.6] as const;
 /** Seconds after which burning grass is heard again, and cells in flames from which on it is. */
@@ -51,7 +53,8 @@ export class GrassSignals {
             spark.clock -= dt;
             if (spark.clock <= 0) {
                 this.sparks.splice(i, 1);
-                this.credit -= this.grass.ignite(spark.x, spark.z, spark.radius, spark.count, CRATER) ? 1 : 0;
+                const reach = spark.radius * (this.ctx.terrain.turfAt(spark.x, spark.z) < 0.5 ? OVER_EARTH : 1);
+                this.credit -= this.grass.ignite(spark.x, spark.z, reach, spark.count, CRATER) ? 1 : 0;
             }
         }
         this.crackle(dt);
