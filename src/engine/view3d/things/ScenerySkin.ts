@@ -23,7 +23,7 @@ export interface PictureLayer {
     setObjectVisible(thing: any, isVisible: boolean): void;
 }
 /** Things of the map that stay where they are: they are set up once and then only looked after when something has changed. */
-abstract class ScenerySkin extends FigureSkin {
+export abstract class ScenerySkin extends FigureSkin {
     protected readonly rx: number;
     protected readonly ry: number;
     /** Middle of its tile. */

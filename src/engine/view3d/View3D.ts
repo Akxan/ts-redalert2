@@ -13,6 +13,8 @@ export class View3D {
     readonly figures: FigureField;
     /** Blades that turn too fast for a model. */
     readonly rotors: Rotors;
+    /** For the ground, which has pictures of its own on the graphics card. */
+    onContextRestored?: () => void;
     constructor(private readonly view: PipelineView, readonly library: ModelLibrary) {
         this.pipeline = new ViewPipeline(view, library.fresh);
         this.figures = new FigureField(library, this.palette, this.pipeline.uniforms);
@@ -39,6 +41,7 @@ export class View3D {
         this.library.renew();
         this.pipeline.handleContextRestored();
         this.figures.handleContextRestored();
+        this.onContextRestored?.();
     }
     dispose(): void {
         this.figures.dispose();

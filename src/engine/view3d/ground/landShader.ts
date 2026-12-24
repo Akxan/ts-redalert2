@@ -8,6 +8,8 @@ import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage'
 import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/engine/vfx/terrain/terrainShader';
 import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
+import { FRAY } from './ore/oreNoise';
+import { ORE_PAINTER } from './ore/orePainter';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
 import { SNOW_COVER } from './snowShader';
@@ -128,6 +130,7 @@ ${LAND_AIR}
 ${PAGES}
 ${PIT_PAINTER}
 ${COVER_PAINTER}
+${ORE_PAINTER}
 ${SNOW_COVER}
 #ifdef SHORE
 uniform highp sampler2D uShore;
@@ -263,6 +266,13 @@ void main() {
     bool isDeep = isPitted && relief < -7.0;
     bool isSea = isDeep && water > 0.6 && isSeaWater(p);
     isFrozen = isFrozen && !isSea;
+    vec2 ragged = (textureLod(uNoise, p / 420.0, 0.0).rg - 0.5) * 70.0;
+    // Whatever has blown a hole there has thrown the ore out of it, and waves wash the bank clean.
+    float kept = (1.0 - smoothstep(5.0, 18.0, -relief)) * smoothstep(-8.0, -70.0, bank);
+    Ore ore = oreAt(p, lotAt(p + ragged * ${(FRAY / 70).toFixed(3)}) * vec4(1.0, kept, kept, kept));
+    bool hasOre = ore.worn > 0.0;
+    // Heaps of ore stick out of the snow, and miners tread it down between them.
+    snowShed = 0.72 * ore.rich + 0.12 * ore.worn;
     // Snow that has fallen, or what is left of the snow of a winter map.
     float fall = surface == ${Surface.Snow} ? 1.0 : uWeather.y;
     Snow snow = Snow(-1.0, 0.0, vec2(0.0), 0.0);
@@ -277,8 +287,8 @@ void main() {
     }
     float lies = snow.over;
     int kind = surface == ${Surface.Snow} && lies <= 0.0 ? ${Surface.Soil} : surface;
-    vec2 ragged = (textureLod(uNoise, p / 420.0, 0.0).rg - 0.5) * 70.0;
     float soil = max(g.b, smoothstep(0.3, 0.62, builtAt(p + ragged)));
+    soil = hasOre ? max(soil, wornBy(p, ore)) : soil;
 #if DETAIL > 0
     // Also what stands in front of it may lie, as far as grass is high.
     landLie = pressAt(p);
@@ -319,6 +329,10 @@ void main() {
                 base = paintRock(p, wet);
             }
             base.normal = vec3(0.0, 1.0, 0.0);
+            base.lift = 0.0;
+            if (hasOre) {
+                paintOre(p, ore, max(wet, mud), kind, base);
+            }
             if (landParched > 0.0 && !isBare && soaks && surface != ${Surface.Snow} && mud < 0.2) {
                 float deep = smoothstep(0.0, 0.3, landParched * (surface == ${Surface.Sand} ? 0.3 : 0.62) + 0.2 * smoothstep(3.0, 20.0, -relief) - hollow(p));
                 if (deep > 0.0) {
@@ -334,7 +348,6 @@ void main() {
             }
             // On ground that is white already the edge of a drift is hardly seen.
             base.color *= 1.0 - vec3(0.42, 0.37, 0.28) * snow.shade * (1.0 - 0.8 * min(1.0, 1.4 * landSnow));
-            base.lift = 0.0;
         }
         if (closed > 0.0) {
             Ground white = paintSnowCover(p, snow, mud);
