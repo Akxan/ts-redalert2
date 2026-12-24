@@ -362,6 +362,7 @@ export class BuildingScene {
         const floors = Math.max(2, Math.round(top / 17));
         const depth = top * VOXEL * (1 - rest);
         const middle = toWorld(this.foot, { ...block.center, z: 0 });
+        this.giveWay(seconds, top / this.shell.height, middle);
         this.animate(seconds, (progress) => {
             // Every floor holds for a moment before it gives way.
             const fallen = progress * progress * floors;
@@ -502,6 +503,15 @@ export class BuildingScene {
                 }
             }
         });
+    }
+    /**
+     * Lets everybody hear that a part of it loses its hold.
+     * @param seconds Until it hits the ground
+     * @param share Of the whole building, about
+     * @param place Where it comes down
+     */
+    giveWay(seconds: number, share: number, { x, y, z }: Place = this.foot): void {
+        this.tools.ctx.signals.downfall.emit({ x, y, z, what: "house", fabric: this.end.fabric, size: this.size * Math.min(1, share), seconds });
     }
     clatter(speed: number): void {
         const { ctx: { signals, ground } } = this.tools;

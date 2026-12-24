@@ -25,6 +25,12 @@ export interface BodyImpact {
     /** Which contact this is, 1 = first. */
     contact: number;
 }
+/** The body that hits something. */
+export interface Hitter {
+    readonly type: BodyType;
+    readonly variant: number;
+    readonly piece?: LoosePiece;
+}
 /** Speed of the air in world units per second. */
 export interface Air {
     x: number;
@@ -258,6 +264,8 @@ export class BodyPool {
     private bucketsValid = false;
     private slope = { x: 0, y: 0 };
     private readonly blown: Blown = { x: 0, y: 0, z: 0, speed: 0, hold: 0 };
+    /** Of the body whose impact is being reported. */
+    private hitter = -1;
     private impact: BodyImpact = { x: 0, y: 0, z: 0, speed: 0, surface: Surface.Soil, contact: 0 };
     constructor(readonly capacity: number, private ground: GroundModel, private light: LightGrid, private view: ViewWindow,
         private particles: ParticlePool, private decals: DecalPool, private random: VfxRandom, private shadow: SpriteRef, private shadowPalette: number,
@@ -288,6 +296,11 @@ export class BodyPool {
         this.pause = new Float32Array(capacity);
         this.chain = new Int32Array(capacity);
         decals.onFall = (type, image, palette, x, y, z, _rotation, piece) => this.spawn(type, x, y, z, 0, 0, 0, Math.floor(image / type.sprite.frames), palette, piece);
+    }
+    /** What hits something right now, for whoever hears of it while `onImpact` runs. */
+    get hitting(): Hitter | undefined {
+        const { hitter } = this;
+        return hitter < 0 ? undefined : { type: this.types[hitter], variant: this.variant[hitter], piece: this.pieces[hitter] };
     }
     /** The model of a body, undefined in the classic view. */
     pieceOf(index: number): LoosePiece | undefined {
@@ -826,7 +839,9 @@ export class BodyPool {
             impact.speed = force;
             impact.surface = surface;
             impact.contact = this.contacts[i] = Math.min(255, this.contacts[i] + 1);
+            this.hitter = i;
             type.onImpact(impact);
+            this.hitter = -1;
         }
     }
     private collide(): void {

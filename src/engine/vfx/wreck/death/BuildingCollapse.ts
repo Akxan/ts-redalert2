@@ -74,6 +74,7 @@ export class BuildingCollapse {
         const row = look && art.getRow(look, death.color);
         const isSeen = ctx.view.contains(x, y, z, SEEN_MARGIN + tiles * 12);
         if (isSeen) {
+            signals.downfall.emit({ x, y, z, what: "house", fabric: death.fabric, size: Math.sqrt(tiles) / 2, seconds: isSmall ? 0.15 : 0.45 });
             if (pictures && row !== undefined) {
                 this.dropSlabs(death, pictures, row);
             }

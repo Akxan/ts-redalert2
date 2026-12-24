@@ -53,13 +53,16 @@ export class FallingTrees implements PieceGroup {
     get count(): number {
         return this.falls.length;
     }
-    fell(options: TreeFallOptions): void {
+    /** @returns Seconds until it hits the ground, 0 if there are too many of them */
+    fell(options: TreeFallOptions): number {
         if (this.falls.length < MAX_TREES) {
             const { art, push, figure } = options, trunk = figure && this.saw(figure);
             const motion = trunk ? new Toppling(trunk.tree.height * trunk.figure.scale, push, findRest(trunk.tree, this.findSlope(options, trunk)), SPRING)
                 : new Toppling(art.height * PIXEL_RISE, push);
             this.falls.push({ ...options, motion, trunk });
+            return motion.secondsLeft;
         }
+        return 0;
     }
     update(dt: number): void {
         for (let i = this.falls.length - 1; i >= 0; i--) {

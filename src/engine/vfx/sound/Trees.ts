@@ -32,12 +32,6 @@ export class Trees {
             this.rustle(tree, strength, 0.6);
         }
     }
-    /** The trunk bursts and the tree comes down. */
-    fell(x: number, y: number, z: number): void {
-        const { voices } = this.tools;
-        voices.play("treeCrack", { x, y, z });
-        voices.play("treeFall", { x, y, z });
-    }
     /** Snow slides off its branches, or leaves come down. */
     private rustle({ x, z }: Place, loudness: number, delay: number): void {
         const { voices, ctx: { ground, terrain, random } } = this.tools;

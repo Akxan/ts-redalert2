@@ -75,7 +75,7 @@ export class Shoving implements Heavy {
         }
         if (ways.noise > NOISE) {
             ways.noise = 0;
-            debris.hitHard(x, floor, z, 150 + Math.min(260, speed / PACE), material, Math.min(2, radius / 45));
+            debris.hitHard(x, floor, z, 150 + Math.min(260, speed / PACE), material, Math.min(2, radius / 45), material === "metal" ? "scrap" : material === "stone" ? "rubble" : undefined);
         }
     }
 }

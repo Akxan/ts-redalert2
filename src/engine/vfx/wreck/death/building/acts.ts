@@ -457,6 +457,7 @@ function tip(scene: BuildingScene, block: Block, dirX: number, dirZ: number, ang
     const side = turnToBuilding(dirX, dirZ);
     // The side it falls to goes into the ground.
     block.hingeAt({ x: (side.x * depth * 0.16) / VOXEL, y: (side.y * width * 0.16) / VOXEL, z: 0 });
+    scene.giveWay(seconds + fallSeconds(height * 0.3), dust, { x: foot.x + dirX * height * 0.45, y: foot.y, z: foot.z + dirZ * height * 0.45 });
     scene.animate(seconds, (progress) => {
         block.move({ dirX, dirZ, angle: angle * accelerate(progress, HASTE.block), sunk: height * 0.2 * Math.pow(progress, 2.5) });
         scene.crush(block);
@@ -485,6 +486,7 @@ function tip(scene: BuildingScene, block: Block, dirX: number, dirZ: number, ang
 function fallFlat(scene: BuildingScene, { wall, dirX, dirZ }: Side): void {
     const { random, size, end: { width, depth }, foot } = scene;
     const seconds = toppleSeconds(wall.top * VOXEL, HASTE.wall);
+    scene.giveWay(seconds, 0.5, { x: foot.x + dirX * width * 0.7, y: foot.y, z: foot.z + dirZ * depth * 0.7 });
     scene.animate(seconds, (progress) => {
         wall.move({ dirX, dirZ, angle: 1.35 * accelerate(progress, HASTE.wall) });
         scene.crush(wall, 0.3);
@@ -503,6 +505,7 @@ function fallLikeTree(scene: BuildingScene, tower: Block, dirX: number, dirZ: nu
     const { random, foot, size } = scene;
     const height = tower.top * VOXEL;
     const seconds = toppleSeconds(height, HASTE.tower);
+    scene.giveWay(seconds, 1, { x: foot.x + dirX * height * 0.6, y: foot.y, z: foot.z + dirZ * height * 0.6 });
     scene.animate(seconds, (progress) => {
         tower.move({ dirX, dirZ, angle: 1.45 * accelerate(progress, HASTE.tower) });
         scene.crush(tower, 0.3);

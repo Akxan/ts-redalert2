@@ -17,6 +17,8 @@ const MARK_SECONDS = 45;
 const MARK_IN_SOLID_VIEW = { size: 0.42, coverage: 0.8 };
 /** Hits of bullets and splinters: what flies off depends on what was hit. */
 export class ImpactFx {
+    /** The bullet that hits right now flies on. */
+    private isDeflected = false;
     constructor(private ctx: VfxContext, private types: CombatTypes, private timeline: Timeline, private matter: GroundMatter,
         private marks: Budget) { }
     /**
@@ -40,6 +42,8 @@ export class ImpactFx {
                 this.hitGround(x, z, y, dx, dz);
                 break;
         }
+        this.ctx.signals.shot.emit({ x, y, z, material, isDeflected: this.isDeflected });
+        this.isDeflected = false;
     }
     /** The bullets of one shot arrive one after the other and scatter. */
     hitRepeatedly({ x, y, z, material }: Point & { material: HitMaterial }, dx: number, dz: number, count: number, delay: number): void {
@@ -104,6 +108,7 @@ export class ImpactFx {
             const turn = Math.atan2(dz, dx) + random.spread(1.1);
             const speed = random.range(1300, 2400);
             particles.spawn(types.ricochet, x, y, z, Math.cos(turn) * speed, random.range(300, 1100), Math.sin(turn) * speed);
+            this.isDeflected = true;
         }
     }
     private throwOff(type: CombatTypes["splinter"], count: number, x: number, y: number, z: number, dx: number, dz: number, row: string): void {

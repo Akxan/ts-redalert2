@@ -13,7 +13,7 @@ const DECK_HEIGHT = 12;
 /** Hits on walls, fences and bridges. They are part of the picture of the map: pieces fly off, the match changes their picture itself. */
 export class SceneryHits {
     constructor(private tools: HitTools) { }
-    strike({ target, source, force, dx, dz, isBlocked }: Blow): void {
+    strike({ target, source, force, dx, dz, isBlocked, isSplash }: Blow): void {
         const row = HIT_TABLE[source];
         if (row.push <= 0) {
             return;
@@ -25,7 +25,7 @@ export class SceneryHits {
         const x = left + width * random.range(0.3, 0.7) - dx * 40;
         const z = top + depth * random.range(0.3, 0.7) - dz * 40;
         const y = ground + (bridge ? DECK_HEIGHT : random.range(...WALL_HEIGHT));
-        signals.strike.emit({ x, y, z, force, isBlocked, material: getMaterial(fabric) });
+        signals.strike.emit({ x, y, z, force, isBlocked, material: getMaterial(fabric), source, isSplash, fabric });
         if (isBlocked) {
             particles.spawn(types.star[0], x, y, z, 0, 0, 0);
             return;

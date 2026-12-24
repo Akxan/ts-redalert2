@@ -220,7 +220,7 @@ export class Flyers {
         const { signals, ground, kit, weather } = this.ctx;
         if (material && speed > QUIET) {
             const surface = ground.surfaceAt(x, z, y);
-            signals.clatter.emit({ x, y, z, speed, material, surface });
+            signals.clatter.emit({ x, y, z, speed, material, surface, thing: material === "metal" ? "sheet" : material === "stone" ? "tile" : undefined });
             if (shadow > 6 && weather.wetness < 0.3 && speed > QUIET * 2) {
                 kit.burst(kit.dust, 1, x, y + 6, z, 60, 40, 1, kit.surfaceRow(surface));
             }

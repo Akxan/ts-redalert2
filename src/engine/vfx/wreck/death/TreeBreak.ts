@@ -56,7 +56,7 @@ export class TreeBreak {
         if (foliage) {
             this.dropLeaves(x, y, z, pictures.height, foliage, 14);
         }
-        trees.fell({
+        const seconds = trees.fell({
             art: pictures, row, figure: look?.figure, x, y, z, dirX, dirZ, push: PACE * random.range(0.5, 1.1),
             onLanded: (px, py, pz) => {
                 debris.hitHard(px, py, pz, 520, kind === "sign" ? "metal" : "wood");
@@ -66,6 +66,9 @@ export class TreeBreak {
                 }
             },
         });
+        if (seconds > 0) {
+            ctx.signals.downfall.emit({ x, y, z, what: kind, fabric: kind === "sign" ? "steel" : "wood", size: pictures.height / USUAL_HEIGHT, seconds });
+        }
     }
     /** A blast shakes a standing tree. `strength` 1 = a tank blew up beside it. */
     shake({ x, y, z, look }: Pick<TreeDeath, "x" | "y" | "z" | "look">, strength: number): void {

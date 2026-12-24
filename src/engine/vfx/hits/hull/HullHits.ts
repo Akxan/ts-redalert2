@@ -141,7 +141,7 @@ export class HullHits {
         }
     }
     /** Units that are drawn as pictures and not as models: creatures bleed, machines spray sparks. */
-    private hitPicture({ target, force, dx, dz, source }: Blow, { push }: HitRow): void {
+    private hitPicture({ target, force, dx, dz, source, isSplash }: Blow, { push }: HitRow): void {
         const { ctx, surfaces, types } = this.tools;
         const { kit, palette, particles, signals, source: { settings } } = ctx;
         if (!target.isSpawned || push <= 0) {
@@ -149,7 +149,7 @@ export class HullHits {
         }
         const { x, y, z } = surfaces.getSpot(target, PICTURE_HEIGHT, ctx.ground);
         const isCreature = !!target.rules?.organic;
-        signals.strike.emit({ x, y, z, force, isBlocked: false, material: isCreature ? "flesh" : "metal" });
+        signals.strike.emit({ x, y, z, force, isBlocked: false, material: isCreature ? "flesh" : "metal", source, isSplash });
         if (!isCreature) {
             particles.spawn(types.star[0], x - dx * 20, y, z - dz * 20, 0, 0, 0, 1, source === HitSource.Tesla ? palette.row("electric") : -1);
             kit.burst(kit.spark, ctx.amount(2 + 6 * force), x, y, z, 260, 320);
@@ -158,9 +158,9 @@ export class HullHits {
             kit.burst(kit.droplet, ctx.amount(3 + 8 * force), x, y, z, 110 + 120 * force, 260 + 160 * force, 1, palette.row("blood"));
         }
     }
-    private announce({ x, y, z }: Struck, { force, isBlocked, source }: Blow, { push }: HitRow): void {
-        if (push > 0 && source !== HitSource.Tesla) {
-            this.tools.ctx.signals.strike.emit({ x, y, z, force, isBlocked, material: "metal" });
+    private announce({ x, y, z }: Struck, { force, isBlocked, source, isSplash }: Blow, { push }: HitRow): void {
+        if (push > 0) {
+            this.tools.ctx.signals.strike.emit({ x, y, z, force, isBlocked, material: "metal", source, isSplash });
         }
     }
     /** Sparks, flakes of paint and whatever else a hit knocks loose. The worse the state of the hull, the more comes out. */

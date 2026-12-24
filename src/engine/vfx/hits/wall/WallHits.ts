@@ -133,7 +133,7 @@ export class WallHits {
         const { x, y, z } = struck;
         const fabric = getFabric(target);
         if (row.push > 0) {
-            ctx.signals.strike.emit({ x, y, z, force, isBlocked, material: getMaterial(fabric) });
+            ctx.signals.strike.emit({ x, y, z, force, isBlocked, material: getMaterial(fabric), source, isSplash: blow.isSplash, fabric });
         }
         if (isBlocked) {
             glance(this.tools, struck, blow, row);
@@ -209,6 +209,9 @@ export class WallHits {
         for (let n = isFence ? 0 : ctx.amount(5 / row.count); n > 0; n--) {
             particles.spawn(types.debris.glass, x, y + random.spread(40), z, outX * random.range(40, 260) + random.spread(120), random.range(0, 260),
                 outZ * random.range(40, 260) + random.spread(120));
+        }
+        if (!isFence) {
+            ctx.signals.clatter.emit({ x, y, z, speed: 300 + 300 * force, material: "glass", surface: ctx.ground.surfaceAt(x, z), size: 1, thing: "window" });
         }
     }
     /** The whole house trembles, dust runs out of its joints and parts of the roof slide down. */

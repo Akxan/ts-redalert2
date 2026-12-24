@@ -79,7 +79,7 @@ export class SmallBreak {
         if (fabric === "sand") {
             kit.burst(kit.chip, ctx.amount(9), x, y + 20, z, 220, 340, 1, dust);
         }
-        signals.clatter.emit({ x, y, z, speed: 500, material: getMaterial(fabric), surface: ground.surfaceAt(x, z, y) });
+        signals.clatter.emit({ x, y, z, speed: 500, material: getMaterial(fabric), surface: ground.surfaceAt(x, z, y), size: 2, thing: fabric === "sand" ? "sandbag" : undefined });
     }
     /** Takes the thing itself to pieces. The lower ones stay where they are. False without a picture or on slow devices. */
     private breakUp(death: SmallDeath, dirX: number, dirZ: number): boolean {

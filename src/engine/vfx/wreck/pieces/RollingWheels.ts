@@ -114,7 +114,7 @@ export class RollingWheels implements PieceGroup {
             return false;
         }
         if (wheel.vy < -BOUNCE_SPEED) {
-            this.debris.hitHard(x, floor, z, (-wheel.vy * 0.6) / PACE, "metal");
+            this.debris.hitHard(x, floor, z, (-wheel.vy * 0.6) / PACE, "metal", 3, wheel.kind === WheelKind.Tyre ? "tyre" : "wheel");
             wheel.vy *= -0.46;
         }
         else {

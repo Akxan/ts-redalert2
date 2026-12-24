@@ -107,11 +107,8 @@ export class Impacts {
         if (power >= RUMBLE) {
             voices.play(power >= RUMBLE_HUGE ? "rumbleHuge" : "rumble", blast, Math.min(1.3, 0.6 + power / 12));
         }
-        if (kind === "building" && power >= 0.5) {
-            voices.play("gravelSpill", blast, Math.min(1.2, 0.5 + 0.25 * power), { delay: random.range(0.3, 1.1) });
-            if (random.chance(0.5)) {
-                voices.play("glassWindow", blast, Math.min(1, 0.5 + 0.2 * power), { delay: random.next() * 0.25 });
-            }
+        if (kind === "building" && power >= 0.5 && random.chance(0.6)) {
+            voices.play("glassWindow", blast, Math.min(1, 0.5 + 0.2 * power), { delay: random.next() * 0.25 });
         }
     }
     /** Nobody tells how heavy a piece is, but what a big explosion throws around is heavy. */

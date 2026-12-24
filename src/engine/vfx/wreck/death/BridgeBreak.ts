@@ -21,6 +21,8 @@ const FRAME_X = 1;
 const FRAME_Y = 10;
 /** Levels of the map from the water to the road of a low bridge. */
 const LOW = 0.55;
+/** One piece of it sounds like a building this large. */
+const BRIDGE_SIZE = 0.7;
 /** Pieces for each tile of the deck. */
 const PLATES = 2.4;
 /** Seconds in which the rubble below a high bridge heaps up. */
@@ -48,6 +50,7 @@ export class BridgeBreak {
         if (!ctx.view.contains(x, y, z, SEEN_MARGIN)) {
             return;
         }
+        ctx.signals.downfall.emit({ x, y, z, what: "bridge", fabric: death.fabric, size: BRIDGE_SIZE, seconds: isHigh ? fallSeconds(HIGH * LEVEL) : 0.3 });
         const frame = isHigh && !isAlongX ? FRAME_Y : FRAME_X;
         const row = look && art.getRow(look);
         const pictures = look && row !== undefined && !this.breakUp(death, look, frame) && !look.figure ? art.getDeck(look, frame) : undefined;

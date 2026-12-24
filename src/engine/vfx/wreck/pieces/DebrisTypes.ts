@@ -5,7 +5,7 @@ import { Animation, GroundRule, ParticleType } from "../../core/ParticlePool";
 import { burnt, type PieceModel } from "../../core/pieces/LoosePiece";
 import type { SpriteRef } from "../../core/SpriteBank";
 import type { VfxContext } from "../../core/VfxContext";
-import type { Material } from "../../core/VfxSignals";
+import type { Material, Thing } from "../../core/VfxSignals";
 import type { NatureSprites } from "../sprites/natureSprites";
 import type { PartSprites } from "../sprites/partSprites";
 import type { Fabric, RubbleSprites } from "../sprites/rubbleSprites";
@@ -191,8 +191,8 @@ export class DebrisTypes {
      * Something heavy comes down: sound, sparks on hard ground, dust on dry soil, spray in a puddle.
      * @param size 1 = a small part, 3 = a turret
      */
-    hitHard(x: number, y: number, z: number, speed: number, material: Material, size = 3): void {
-        this.meetGround(x, y, z, speed, material, this.ctx.ground.surfaceAt(x, z, y), size);
+    hitHard(x: number, y: number, z: number, speed: number, material: Material, size = 3, thing?: Thing): void {
+        this.meetGround(x, y, z, speed, material, this.ctx.ground.surfaceAt(x, z, y), size, thing);
     }
     /** A board breaks under a vehicle. */
     private snap(x: number, y: number, z: number): void {
@@ -219,11 +219,11 @@ export class DebrisTypes {
             kit.burst(kit.chip, ctx.amount((3 * speed) / 900), x, y + 6, z, 180, 320, 1, ctx.palette.row("smoke"));
         }
     }
-    private meetGround(x: number, y: number, z: number, speed: number, material: Material, surface: Surface, size: number): void {
+    private meetGround(x: number, y: number, z: number, speed: number, material: Material, surface: Surface, size: number, thing?: Thing): void {
         const { ctx } = this;
         const { kit, random, particles } = ctx;
         const force = Math.min(1, speed / 900);
-        ctx.signals.clatter.emit({ x, y, z, speed, material, surface });
+        ctx.signals.clatter.emit({ x, y, z, speed, material, surface, size, thing });
         if (ctx.terrain.waterAt(x, z) > WET_DEPTH) {
             kit.burst(kit.droplet, ctx.amount(5 * force * size), x, y + 4, z, 140, 340);
         }

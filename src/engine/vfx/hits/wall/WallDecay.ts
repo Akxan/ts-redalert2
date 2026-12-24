@@ -48,7 +48,7 @@ export class WallDecay {
         }
         if (condition === Condition.Dying && random.chance(dt * GROANS)) {
             const { x, y, z } = target.position.worldPosition;
-            signals.creak.emit({ x, y, z, size: 3 });
+            signals.creak.emit({ x, y, z, size: 3, fabric });
         }
         // One place at a time is enough, all of them take turns.
         const mark = random.pick(marks);

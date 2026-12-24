@@ -95,7 +95,7 @@ export class TreeWeather {
             return;
         }
         const { x, y, z } = spot;
-        signals.clatter.emit({ x, y, z, speed: 520, material: "wood", surface: ground.surfaceAt(x, z) });
+        signals.clatter.emit({ x, y, z, speed: 520, material: "wood", surface: ground.surfaceAt(x, z), thing: "bough" });
         for (let i = 0; i < 3; i++) {
             spot.x = x + random.spread(40);
             spot.z = z + random.spread(40);
