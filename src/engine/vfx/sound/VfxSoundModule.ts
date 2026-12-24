@@ -12,6 +12,7 @@ import { VERSION } from "./library";
 import { Listener } from "./Listener";
 import { Masking } from "./Masking";
 import { Nature } from "./Nature";
+import { OreSound } from "./OreSound";
 import { RareWeather } from "./RareWeather";
 import { RollingSound } from "./RollingSound";
 import { downloadFrom, SoundBank } from "./SoundBank";
@@ -73,6 +74,7 @@ export class VfxSoundModule implements VfxModule {
     private trees!: Trees;
     private fires!: Fires;
     private nature!: Nature;
+    private ore!: OreSound;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
     private isOver = false;
@@ -96,6 +98,7 @@ export class VfxSoundModule implements VfxModule {
         this.blows = new Blows(tools);
         this.fires = new Fires(tools);
         this.nature = new Nature(tools);
+        this.ore = new OreSound(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
         globalThis.document?.addEventListener("visibilitychange", this.handleVisibility);
@@ -142,6 +145,7 @@ export class VfxSoundModule implements VfxModule {
         this.fires.update(dt);
         this.nature.update(dt);
         this.rolling.update(realDt);
+        this.ore.update(realDt);
         voices.update(realDt);
     }
     onQualityChange({ tier }: QualityProfile): void {
@@ -156,7 +160,7 @@ export class VfxSoundModule implements VfxModule {
         this.isOver = true;
         globalThis.document?.removeEventListener("visibilitychange", this.handleVisibility);
         this.tools?.voices.stop();
-        [this.weather, this.rare, this.rolling, this.fires, this.nature].forEach((loops) => loops?.stop());
+        [this.weather, this.rare, this.rolling, this.ore, this.fires, this.nature].forEach((loops) => loops?.stop());
         this.desk.dispose();
     }
     private listen(): void {
@@ -169,6 +173,7 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.strike, (strike) => this.blows.strike(strike));
         this.hear(signals.creak, (creak) => this.blows.creak(creak));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
+        this.hear(signals.ore, (event) => this.ore.hear(event));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
         this.hear(signals.fire, ({ x, y, z, seconds, size }) => this.fires.burn(x, y, z, seconds, size));
         this.hear(signals.lightning, ({ x, z, strength }) => {

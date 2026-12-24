@@ -59,6 +59,19 @@ export interface FarAction {
     /** 0 to 1. */
     strength: number;
 }
+/** Something happens to ore on the ground. */
+export interface OreEvent extends Place {
+    /**
+     * A miner digs it up with a drum or pours it out, both about five times a second as long as it goes on. A shovel goes into it,
+     * a track grinds it, the ground opens above ore that grows, stones that were thrown up come down.
+     */
+    what: "dig" | "pour" | "scoop" | "crush" | "crack" | "fall";
+    /** 0 to 1. */
+    strength: number;
+    isGem?: boolean;
+    /** Of the miner. */
+    id?: number;
+}
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
     /** Not every vehicle that dies tells how, some just explode. */
@@ -90,6 +103,7 @@ export class VfxSignals {
     readonly roll = new Signal<Rolling>();
     /** Something happens to a unit on the screen that drives over rough ground. */
     readonly jolt = new Signal<Jolt>();
+    readonly ore = new Signal<OreEvent>();
     clear(): void {
         this.blast.clear();
         this.ruin.clear();
@@ -108,6 +122,7 @@ export class VfxSignals {
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();
+        this.ore.clear();
     }
 }
 /** What the weather does to the ground right now. The weather module writes it, everyone may read it. */

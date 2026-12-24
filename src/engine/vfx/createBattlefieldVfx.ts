@@ -9,6 +9,7 @@ import { HitsModule } from "./hits/HitsModule";
 import { HitSurfaces } from "./hits/HitSurfaces";
 import { LifeModule } from "./life/LifeModule";
 import { MotionModule } from "./motion/MotionModule";
+import { OreModule } from "./ore/OreModule";
 import { OutdoorsModule } from "./outdoors/OutdoorsModule";
 import { PatinaModule } from "./patina/PatinaModule";
 import { ScreenModule } from "./screen/ScreenModule";
@@ -33,6 +34,7 @@ function createModules(): VfxModule[] {
         new GoreModule(),
         new SeaModule(),
         new TrafficModule(),
+        new OreModule(),
         new EnergyModule(),
         motion,
         new HitsModule(surfaces, motion),

@@ -51,6 +51,8 @@ export class MapSpriteBatchLayer {
     public snowHold: SnowHold = SnowHold.None;
     /** Its objects give way to the wind, each in its own way. */
     public sways: boolean = false;
+    /** Otherwise ore is drawn as one field by somebody else. */
+    private showsOre: boolean = true;
     constructor(label: string, batchedObjectRules: any[], spriteUseDepth: (obj: any) => number, theater: any, art: any, imageFinder: ImageFinder, camera: any, lighting: any, shpAggregator: ShpAggregator) {
         this.label = label;
         this.spriteUseDepth = spriteUseDepth;
@@ -145,7 +147,27 @@ export class MapSpriteBatchLayer {
             }
         }
     }
+    /** What this layer knows of ore stays, so that the mouse finds it and its pictures can come back. */
+    setOreVisible(isVisible: boolean): void {
+        if (this.showsOre === isVisible) {
+            return;
+        }
+        this.showsOre = isVisible;
+        this.batchShpSpecsByObject.forEach((specs, obj) => {
+            if (obj.rules.tiberium && !specs.isHidden) {
+                if (isVisible) {
+                    this.fillIn(obj, specs);
+                }
+                else {
+                    this.takeOut(obj, specs);
+                }
+            }
+        });
+    }
     private fillIn(obj: any, { main, shadow }: ObjectSpecs): void {
+        if (obj.rules.tiberium && !this.showsOre) {
+            return;
+        }
         const batchKey = this.getBatchKey(obj);
         let builders = this.batchShpBuilders.get(batchKey);
         if (!builders) {
@@ -263,7 +285,7 @@ export class MapSpriteBatchLayer {
         if (!visible) {
             current?.remove(spec as any);
         }
-        else if (spec && !current && !specs?.isHidden) {
+        else if (spec && !current && !specs?.isHidden && (this.showsOre || !obj.rules.tiberium)) {
             builders.find((builder) => !builder.isFull())?.add(spec as any);
         }
     }

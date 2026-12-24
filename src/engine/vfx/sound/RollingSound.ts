@@ -138,7 +138,7 @@ export class RollingSound {
         if (way === "wheels" && isOnRoad && this.tools.ctx.weather.wetness > WET_ROAD) {
             return "wheelsWet";
         }
-        const ground = isWet ? "Water" : isOnRoad ? "Paved" : on === "snow" || on === "slush" ? "Snow" : on === "mud" ? "Mud" : "Earth";
+        const ground = isWet ? "Water" : isOnRoad ? "Paved" : on === "snow" || on === "slush" ? "Snow" : on === "mud" ? "Mud" : on === "gravel" ? "Gravel" : "Earth";
         return `${way}${ground}`;
     }
     /** A heavy vehicle that turns drags its tracks sideways over a hard ground. */

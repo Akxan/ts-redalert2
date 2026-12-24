@@ -23,6 +23,7 @@ import { VfxSignals } from "./VfxSignals";
 import { viewFrame } from "./ViewFrame";
 import { ViewWindow } from "./ViewWindow";
 import { WeatherKind } from "../WeatherInfo";
+import { LiveOreField } from "@/engine/view3d/ground/ore/LiveOreField";
 const USUAL_SPEED = 2;
 const MAX_STEP = 0.05;
 const GLOW_CAPACITY = 1500;
@@ -51,6 +52,7 @@ export class VfxSystem {
     private bank = new SpriteBank();
     private palette = new VfxPalette();
     private ground: GroundModel;
+    private ore: LiveOreField;
     private light: LightGrid;
     private view: ViewWindow;
     private particles: ParticlePool;
@@ -84,6 +86,7 @@ export class VfxSystem {
             this.root.add(batch.mesh);
         }
         this.ground = new GroundModel(source.map, source.theater);
+        this.ore = new LiveOreField(source.map, this.ground.width, this.ground.height);
         this.light = new LightGrid(this.ground.width, this.ground.height, source.map.tiles, source.lighting);
         this.view = new ViewWindow(source.scene);
         const wind = { x: 0, z: 0 };
@@ -103,7 +106,7 @@ export class VfxSystem {
         };
         const quality = this.quality;
         this.ctx = {
-            source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,
+            source, random, palette, sprites: bank, ground: this.ground, ore: this.ore, terrain, water: new OpenWater(), light: this.light, lamps,
             view: this.view, wind,
             particles: this.particles, bodies: this.bodies, decals: this.decals, kit, root: this.root,
             models, pieces: maker, traction: new Map(), signals: this.signals,
@@ -207,6 +210,7 @@ export class VfxSystem {
             batch.dispose();
         }
         this.ground.dispose();
+        this.ore.dispose();
         this.light.dispose();
         this.bank.dispose();
         this.palette.dispose();
@@ -220,6 +224,7 @@ export class VfxSystem {
         frame.time += frame.dt;
         this.view.update();
         this.scan?.update(realDt);
+        this.ore.update(frame.dt);
         for (const slot of this.slots) {
             if (!slot.failed && slot.module.update) {
                 this.run(slot, () => slot.module.update!(frame as VfxFrame));

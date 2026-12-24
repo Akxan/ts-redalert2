@@ -179,6 +179,7 @@ export class WorldView {
             this.vfx = vfx;
             parts.worldScene.add(vfx);
             this.disposables.add(vfx, () => (this.vfx = undefined));
+            parts.mapRenderable.showOreField(vfx.ctx.ore, vfx.ctx.ground);
         }
         catch (error) {
             console.error('The match runs without battlefield effects', error);

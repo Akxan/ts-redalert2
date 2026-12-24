@@ -15,6 +15,7 @@ import type { VfxKit } from "./VfxKit";
 import type { VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
 import type { VfxSignals, WeatherState } from "./VfxSignals";
+import type { LiveOreField } from "@/engine/view3d/ground/ore/LiveOreField";
 import type { ViewWindow } from "./ViewWindow";
 export interface VfxSettings {
     weather: BoxedVar<WeatherMode>;
@@ -41,6 +42,8 @@ export interface VfxContext {
     readonly palette: VfxPalette;
     readonly sprites: SpriteBank;
     readonly ground: GroundModel;
+    /** Gold and gems on the ground, see `OreField`. */
+    readonly ore: LiveOreField;
     /** Craters, tracks, puddles, snow cover, blood. `ground` already contains its craters. */
     readonly terrain: Terrain;
     readonly light: LightGrid;

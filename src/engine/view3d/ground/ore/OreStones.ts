@@ -1,0 +1,472 @@
+import * as THREE from 'three';
+import type { GroundModel } from '@/engine/vfx/core/GroundModel';
+import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
+import type { ViewArea } from '../../camera/ViewArea';
+import { createSolidMesh, SolidMaterial } from '../../material/SolidMaterial';
+import type { ViewUniforms } from '../../pipeline/ViewUniforms';
+import type { PressField } from '../PressField';
+import type { LiveOreField } from './LiveOreField';
+import { LooseStones, type StoneLook } from './LooseStones';
+import { smoothstep } from './oreNoise';
+import { BOULDER_RADIUS, layStones, LUMP_RADIUS, PILE, STONE_BYTES, STONE_FLOATS, STONE_FRAY, type CellStones, type StoneList } from './stoneLayout';
+import { PRESSED, PRESSED_FROM, PRESSED_TO, STONE_FRAGMENT_SHADER, STONE_VERTEX_SHADER } from './stoneShader';
+import { createStoneGeometry, STONE_SHAPES } from './stoneShapes';
+import type { SeenStone } from './OreField';
+const TILE = 256;
+/** World units around the view in which stones are there already, and by which it may move before anybody looks again. */
+const MARGIN = 620, STEP = 384;
+/** Cells whose stones are laid per frame, but for the first picture. */
+const LAID_PER_FRAME = 10;
+/** Richness that a cell may gain before its stones are laid anew, and how close to the limit that happens. */
+const ROOM = 0.3, TIGHT = 0.04;
+/** The same for one that has lost so much that most of its stones are drawn for nothing. */
+const WASTE = 0.62;
+/** Seconds between two looks at cells that get poorer. Until then the shader leaves their stones out. */
+const PATIENCE = 1.5;
+/** Stones that may be missing at the same time because somebody took them, and the need by which one is never there. */
+const MOST_MISSING = 420, NEVER = 255;
+/** Seconds between two looks at them, and seconds after which the ground pushes up another one if the field is as rich as before: not all at once. */
+const LOOK_AGAIN = 0.25, MISSING_SECONDS = 100, MISSING_SPREAD = 45;
+/** Richness above its need at which a stone has come up completely, and the same in bytes. */
+const GROWN = 0.07, GROWN_BYTES = Math.ceil(GROWN * 255);
+/** Changes per look from which on the whole list goes to the graphics card at once. */
+const MANY = 6;
+interface Detail {
+    /** Share of the small stones that is drawn. */
+    share: number;
+    isFine: boolean;
+    /** Small stones throw shadows too. */
+    castsAll: boolean;
+}
+const DETAILS: Record<QualityProfile['tier'], Detail> = {
+    [EffectsQuality.Minimal]: { share: 0.6, isFine: false, castsAll: false },
+    [EffectsQuality.Low]: { share: 0.7, isFine: false, castsAll: false },
+    [EffectsQuality.Medium]: { share: 0.9, isFine: false, castsAll: false },
+    [EffectsQuality.High]: { share: 1, isFine: true, castsAll: true },
+    [EffectsQuality.Ultra]: { share: 1, isFine: true, castsAll: true },
+};
+/** Zoom from which on every small stone is drawn, and the share at half of it. */
+const NEAR = 0.9, FAR_SHARE = 0.6;
+/** Steps of the share, so that turning the wheel does not fill the buffers anew in every frame. */
+const SHARES = 8;
+interface Laid extends CellStones {
+    readonly x: number;
+    readonly z: number;
+    readonly y: number;
+    /** Up to this richness all stones are in the lists. */
+    readonly most: number;
+    /** Where its small stones begin among all that are drawn, -1 while the cell is out of sight. */
+    at: number;
+}
+/** A stone as it lay in the field. */
+export interface TakenStone extends StoneLook {
+    /** Its origin in the world, and how it was turned around the upright axis. */
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly angle: number;
+}
+/** The gap that it left. */
+interface Gap {
+    readonly cell: number;
+    readonly x: number;
+    readonly z: number;
+    /** Where it looks up the richness of the field. */
+    readonly fromX: number;
+    readonly fromZ: number;
+    /** Its own need, and what is told to the shader instead. */
+    readonly need: number;
+    told: number;
+    age: number;
+}
+/** One draw call: a shape, and a list of places that is filled anew when the view has moved or the field has changed. */
+class Pile {
+    readonly mesh: THREE.Mesh;
+    private readonly geometries: THREE.InstancedBufferGeometry[];
+    private places!: THREE.InstancedBufferAttribute;
+    private looks!: THREE.InstancedInterleavedBuffer;
+    private room = 0;
+    private count = 0;
+    constructor(readonly material: SolidMaterial, shapes: readonly Parameters<typeof createStoneGeometry>[0][]) {
+        this.geometries = shapes.map((shape) => createStoneGeometry(shape));
+        this.makeRoom(256);
+        this.mesh = createSolidMesh(this.geometries[0], material);
+        this.mesh.visible = false;
+    }
+    set shape(index: number) {
+        this.mesh.geometry = this.geometries[index];
+    }
+    begin(count: number): void {
+        this.count = 0;
+        if (count > this.room) {
+            this.makeRoom(Math.ceil(count * 1.4));
+        }
+    }
+    /**
+     * @param share Of the list, from its beginning
+     * @returns The number of its first stone
+     */
+    add({ count, places, looks }: StoneList, share: number): number {
+        const taken = Math.ceil(count * share), first = this.count;
+        if (taken) {
+            (this.places.array as Float32Array).set(taken < count ? places.subarray(0, taken * STONE_FLOATS) : places, this.count * STONE_FLOATS);
+            (this.looks.array as Uint8Array).set(taken < count ? looks.subarray(0, taken * STONE_BYTES) : looks, this.count * STONE_BYTES);
+            this.count += taken;
+        }
+        return first;
+    }
+    /** Changes the need of a stone. @param isAlone False if the whole list goes to the graphics card anyway, see `sendLooks` */
+    need(stone: number, need: number, isAlone = true): void {
+        const { looks } = this, at = stone * STONE_BYTES + 1;
+        (looks.array as Uint8Array)[at] = need;
+        if (isAlone) {
+            looks.addUpdateRange(at, 1);
+            looks.needsUpdate = true;
+        }
+    }
+    sendLooks(): void {
+        const { looks } = this;
+        looks.clearUpdateRanges();
+        looks.addUpdateRange(0, this.count * STONE_BYTES);
+        looks.needsUpdate = true;
+    }
+    end(): void {
+        const { places, looks, count, mesh } = this;
+        mesh.visible = count > 0;
+        if (!count) {
+            return;
+        }
+        this.geometries.forEach((geometry) => geometry.instanceCount = count);
+        for (const [buffer, size] of [[places, STONE_FLOATS], [looks, STONE_BYTES]] as const) {
+            buffer.clearUpdateRanges();
+            buffer.addUpdateRange(0, count * size);
+            buffer.needsUpdate = true;
+        }
+    }
+    dispose(): void {
+        this.geometries.forEach((geometry) => geometry.dispose());
+        this.material.dispose();
+    }
+    private makeRoom(count: number): void {
+        this.room = count;
+        this.places = new THREE.InstancedBufferAttribute(new Float32Array(count * STONE_FLOATS), STONE_FLOATS);
+        this.looks = new THREE.InstancedInterleavedBuffer(new Uint8Array(count * STONE_BYTES), STONE_BYTES);
+        this.places.setUsage(THREE.DynamicDrawUsage);
+        this.looks.setUsage(THREE.DynamicDrawUsage);
+        for (const geometry of this.geometries) {
+            // The old buffers go with what three.js knows about the geometry.
+            geometry.dispose();
+            geometry.setAttribute('aPlace', this.places);
+            ['aLook', 'aDice', 'aMore'].forEach((name, i) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.looks, 4, i * 4, true)));
+        }
+    }
+}
+/**
+ * The golden stones of the map: lumps that lie in heaps along the lodes, and boulders where it is richest. They are laid out once
+ * per cell, whether they are there is up to the shader, and nothing at all happens while the view and the field stay as they are.
+ */
+export class OreStones {
+    /** Belongs into the scene of the solid things. */
+    readonly group = new THREE.Group();
+    /** Those that somebody has taken out of the field. */
+    readonly loose: LooseStones;
+    private readonly gaps: Gap[] = [];
+    private untilLook = 0;
+    private readonly lumps: Pile;
+    private readonly boulders: Pile;
+    private readonly cells = new Map<number, Laid | undefined>();
+    private detail = DETAILS[EffectsQuality.Medium];
+    private readonly seen = new THREE.Vector4(NaN);
+    private readonly middle = new THREE.Vector3();
+    private share = 1;
+    /** Something has to be filled in, at once or after a while. */
+    private isDue = true;
+    private poorer = 0;
+    private isFirst = true;
+    /**
+     * @param lots Picture of the field, see `LotPicture`
+     * @param land Uniforms of the painter of the land: noise, tones, craters
+     * @param press What vehicles have pressed down
+     */
+    constructor(private readonly ground: GroundModel, private readonly field: LiveOreField, lots: THREE.Texture, land: Record<string, THREE.IUniform>, private readonly view: ViewUniforms,
+        private readonly press: Pick<PressField, 'texture' | 'flatAt'>) {
+        const { uNoise, uLandTones, uPages, uGround } = land, { uClimate, uFrost, uPixel3 } = view;
+        const create = (sizes: { least: number; most: number }, defines: Record<string, unknown>) => new SolidMaterial({
+            vertex: STONE_VERTEX_SHADER, fragment: STONE_FRAGMENT_SHADER, defines,
+            uniforms: { uNoise, uLandTones, uPages, uGround, uClimate, uFrost, uPixel3, uLots: { value: lots }, uPress: { value: press.texture }, uSizes: { value: new THREE.Vector2(sizes.least, sizes.most) } },
+        });
+        this.lumps = new Pile(create(LUMP_RADIUS, { PATTERN: '150.0' }), [STONE_SHAPES.plain, STONE_SHAPES.fine]);
+        this.boulders = new Pile(create(BOULDER_RADIUS, { PATTERN: '260.0', BOULDER: '' }), [STONE_SHAPES.boulder]);
+        this.loose = new LooseStones(create(LUMP_RADIUS, { PATTERN: '150.0', LOOSE: '' }));
+        this.group.matrixAutoUpdate = false;
+        this.group.add(this.lumps.mesh, this.boulders.mesh, this.loose.mesh);
+        field.stones = this;
+    }
+    setQuality({ tier }: QualityProfile): void {
+        const detail = this.detail = DETAILS[tier];
+        this.lumps.shape = detail.isFine ? 1 : 0;
+        this.lumps.mesh.castShadow = detail.castsAll;
+        this.loose.isFine = detail.isFine;
+        this.loose.mesh.castShadow = detail.castsAll;
+        this.isDue = true;
+    }
+    /**
+     * @param area What the camera sees
+     * @param zoom Of the camera
+     * @param dt Seconds since the last frame
+     */
+    update(area: ViewArea, zoom: number, dt: number): void {
+        this.followField(dt);
+        const { focus, halfWidth, halfHeight, right } = area, { seen } = this;
+        const width = Math.ceil(halfWidth / STEP), share = this.shareAt(zoom);
+        const hasMoved = Math.abs(focus.x - seen.x) + Math.abs(focus.z - seen.y) > STEP || width !== seen.z || Math.abs(right.x - seen.w) > 0.05 || share !== this.share;
+        if (hasMoved) {
+            seen.set(focus.x, focus.z, width, right.x);
+            this.share = share;
+            this.isDue = true;
+        }
+        if (this.isDue && halfHeight > 0) {
+            this.isDue = !this.fill(area);
+        }
+        this.closeGaps(dt);
+        this.loose.update();
+    }
+    dispose(): void {
+        if (this.field.stones === this) {
+            this.field.stones = undefined;
+        }
+        this.group.clear();
+        this.lumps.dispose();
+        this.boulders.dispose();
+        this.loose.dispose();
+    }
+    /** What the weather has left on the stones of the field. */
+    get cover(): { snow: number; ice: number; wet: number; dust: number } {
+        const { uClimate: { value: climate }, uFrost: { value: frost } } = this.view;
+        return { snow: climate.x, ice: frost.x, wet: climate.y, dust: frost.y };
+    }
+    /**
+     * Takes a small stone out of the field, of those around a place the one that would disappear next if the field got poorer. It is
+     * gone from this picture on, and whoever asked for it goes on with it from the same place: see `loose`.
+     * @param reach World units
+     */
+    take(x: number, z: number, reach: number): TakenStone | undefined {
+        if (this.gaps.length >= MOST_MISSING) {
+            return undefined;
+        }
+        let cell = -1, number = 0, least = Infinity, lies = 0;
+        this.search(x, z, reach, (index, _, stone, rich, room) => {
+            if (room < least) {
+                [cell, number, least, lies] = [index, stone, room, rich];
+            }
+        });
+        return cell < 0 ? undefined : this.loosen(cell, number, lies, least);
+    }
+    /** Hands over the small stones that are seen around a place, one after the other in the same object. */
+    forEachStone(x: number, z: number, reach: number, visit: (stone: SeenStone) => void): void {
+        const { rings } = this.detail.isFine ? STONE_SHAPES.fine : STONE_SHAPES.plain, { height } = rings[rings.length - 1];
+        this.search(x, z, reach, (_, { places, looks }, number, lies, room) => {
+            const at = number * STONE_FLOATS, look = number * STONE_BYTES, { radius, foot } = this.measure(places, looks, number, lies, room);
+            seen.x = places[at];
+            // As the shader has it, but for the corners that stick out.
+            seen.y = places[at + 1] + foot + height * (0.62 + 0.5 * looks[look + 5] / 255) * radius;
+            seen.z = places[at + 2];
+            seen.size = 2 * radius;
+            seen.shine = looks[look + 7] / 255;
+            visit(seen);
+        });
+    }
+    /** @param visit Gets the richness at which the stone looks, and how much of that is above its need */
+    private search(x: number, z: number, reach: number, visit: (cell: number, stones: StoneList, number: number, lies: number, room: number) => void): void {
+        const { cells, ground, share } = this;
+        for (let ry = Math.floor((z - reach) / TILE); ry <= Math.floor((z + reach) / TILE); ry++) {
+            for (let rx = Math.floor((x - reach) / TILE); rx <= Math.floor((x + reach) / TILE); rx++) {
+                const cell = rx + ry * ground.width, laid = cells.get(cell);
+                if (!laid || laid.at < 0) {
+                    continue;
+                }
+                const { lumps } = laid, { count, places, looks } = lumps;
+                for (let i = Math.ceil(count * share) - 1; i >= 0; i--) {
+                    const px = places[i * STONE_FLOATS], pz = places[i * STONE_FLOATS + 2], need = looks[i * STONE_BYTES + 1];
+                    if (need === NEVER || (px - x) ** 2 + (pz - z) ** 2 > reach * reach) {
+                        continue;
+                    }
+                    const lies = this.lieAt(lumps, i), room = lies - need / 255 - 0.7 * smoothstep(-7, -26, ground.relief?.(px, pz) ?? 0);
+                    if (room > 0) {
+                        visit(cell, lumps, i, lies, room);
+                    }
+                }
+            }
+        }
+    }
+    /** How large a stone is, and how high its origin is above the height of the map without craters, as the shader has it. */
+    private measure(places: Float32Array, looks: Uint8Array, number: number, lies: number, room: number): typeof measured {
+        const x = places[number * STONE_FLOATS], z = places[number * STONE_FLOATS + 2], look = number * STONE_BYTES, grown = smoothstep(0, GROWN, room);
+        measured.radius = (LUMP_RADIUS.least + (LUMP_RADIUS.most - LUMP_RADIUS.least) * looks[look] / 255) * (0.55 + 0.45 * grown);
+        measured.relief = this.ground.relief?.(x, z) ?? 0;
+        measured.above = looks[look + 8] / 255 * lies * PILE - ((1 - grown) * 1.1 + PRESSED * smoothstep(PRESSED_FROM, PRESSED_TO, this.press.flatAt(x, z))) * measured.radius;
+        measured.foot = measured.relief + measured.above;
+        return measured;
+    }
+    /** @param room Richness that there is above its need */
+    private loosen(cell: number, number: number, lies: number, room: number): TakenStone {
+        const laid = this.cells.get(cell)!, { lumps: { places, looks } } = laid, look = number * STONE_BYTES;
+        const x = places[number * STONE_FLOATS], z = places[number * STONE_FLOATS + 2], { radius, foot, above } = this.measure(places, looks, number, lies, room);
+        const dice = looks.slice(look + 4, look + 8);
+        this.gaps.push({ cell, x, z, fromX: x + frayOf(looks[look + 2]), fromZ: z + frayOf(looks[look + 3]), need: looks[look + 1], told: NEVER, age: -dice[1] / 255 * MISSING_SPREAD });
+        looks[look + 1] = NEVER;
+        this.lumps.need(laid.at + number, NEVER);
+        return { x, y: places[number * STONE_FLOATS + 1] + foot, z, angle: -dice[0] / 255 * Math.PI * 2, radius, dice, foot: above };
+    }
+    private lieAt({ places, looks }: StoneList, i: number): number {
+        const look = i * STONE_BYTES;
+        return this.field.liesAt(places[i * STONE_FLOATS] + frayOf(looks[look + 2]), places[i * STONE_FLOATS + 2] + frayOf(looks[look + 3]));
+    }
+    /** Where the field has become too poor for a stone that is missing it is not missed any more. Elsewhere the ground pushes up another one some time. */
+    private closeGaps(dt: number): void {
+        const { gaps } = this;
+        this.untilLook -= dt;
+        if (this.untilLook > 0 || !gaps.length) {
+            return;
+        }
+        this.untilLook = LOOK_AGAIN;
+        const isMuch = gaps.length > MANY;
+        let hasChanged = false;
+        for (let i = gaps.length - 1; i >= 0; i--) {
+            const gap = gaps[i], lies = Math.floor(this.field.liesAt(gap.fromX, gap.fromZ) * 255);
+            gap.age += LOOK_AGAIN;
+            if (lies > gap.need && gap.age < MISSING_SECONDS) {
+                continue;
+            }
+            gap.told = Math.max(gap.need, Math.min(gap.told, lies) - 1);
+            if (lies <= gap.need || gap.told < lies - GROWN_BYTES) {
+                gap.told = gap.need;
+            }
+            hasChanged = this.tell(gap, !isMuch) || hasChanged;
+            if (gap.told === gap.need) {
+                gaps[i] = gaps[gaps.length - 1];
+                gaps.pop();
+            }
+        }
+        if (hasChanged && isMuch) {
+            this.lumps.sendLooks();
+        }
+    }
+    /** @returns Whether that changes what is drawn */
+    private tell({ cell, x, z, told }: Gap, isAlone: boolean): boolean {
+        const laid = this.cells.get(cell), number = laid ? findStone(laid.lumps, x, z) : -1;
+        if (number < 0) {
+            return false;
+        }
+        laid!.lumps.looks[number * STONE_BYTES + 1] = told;
+        if (laid!.at < 0 || number >= Math.ceil(laid!.lumps.count * this.share)) {
+            return false;
+        }
+        this.lumps.need(laid!.at + number, told, isAlone);
+        return true;
+    }
+    /** From far away the smallest stones are less than a pixel. */
+    private shareAt(zoom: number): number {
+        const near = Math.min(1, FAR_SHARE + (1 - FAR_SHARE) * (zoom / NEAR * 2 - 1));
+        return Math.max(1, Math.round(this.detail.share * near * SHARES)) / SHARES;
+    }
+    private followField(dt: number): void {
+        const { field, cells } = this;
+        for (const { rx, ry } of field.takeChanges(this)) {
+            const index = rx + ry * this.ground.width, laid = cells.get(index), most = field.mostIn(rx, ry);
+            if (most && (laid ? laid.most < 1 && most > laid.most - TIGHT : !cells.has(index))) {
+                cells.set(index, undefined);
+                this.isDue = true;
+            }
+            else if (laid && most < laid.most - WASTE || !most && cells.has(index)) {
+                // Nobody sees the difference, so it can wait for others.
+                this.poorer ||= PATIENCE;
+            }
+        }
+        if (this.poorer) {
+            this.poorer = Math.max(0, this.poorer - dt);
+            if (!this.poorer) {
+                this.clearPoor();
+            }
+        }
+    }
+    private clearPoor(): void {
+        for (const [index, laid] of this.cells) {
+            const most = laid ? this.field.mostIn(index % this.ground.width, Math.floor(index / this.ground.width)) : 1;
+            if (!most) {
+                this.cells.delete(index);
+                this.isDue = true;
+            }
+            else if (laid && most < laid.most - WASTE) {
+                this.cells.set(index, undefined);
+                this.isDue = true;
+            }
+        }
+    }
+    /** @returns Whether all stones in view are there */
+    private fill(area: ViewArea): boolean {
+        const { cells, ground: { width }, lumps, boulders, share } = this, near: Laid[] = [];
+        let budget = this.isFirst ? Infinity : LAID_PER_FRAME, isComplete = true, small = 0, large = 0;
+        for (const [index, known] of cells) {
+            const rx = index % width, ry = Math.floor(index / width);
+            this.middle.set((rx + 0.5) * TILE, known?.y ?? 0, (ry + 0.5) * TILE);
+            if (!known) {
+                this.middle.y = this.ground.mapY(this.middle.x, this.middle.z);
+            }
+            if (!area.isNear(this.middle, MARGIN)) {
+                if (known) {
+                    known.at = -1;
+                }
+                continue;
+            }
+            let laid = known;
+            if (!laid) {
+                if (budget-- <= 0) {
+                    isComplete = false;
+                    continue;
+                }
+                laid = this.lay(rx, ry);
+                cells.set(index, laid);
+            }
+            near.push(laid);
+            small += Math.ceil(laid.lumps.count * share);
+            large += laid.boulders.count;
+        }
+        this.isFirst = false;
+        lumps.begin(small);
+        boulders.begin(large);
+        for (const laid of near) {
+            laid.at = lumps.add(laid.lumps, share);
+            boulders.add(laid.boulders, 1);
+        }
+        lumps.end();
+        boulders.end();
+        return isComplete;
+    }
+    private lay(rx: number, ry: number): Laid {
+        const { ground, field } = this, x = (rx + 0.5) * TILE, z = (ry + 0.5) * TILE, most = Math.min(1, field.mostIn(rx, ry) + ROOM);
+        const laid = { x, z, y: ground.mapY(x, z), most, at: -1, ...layStones(rx, ry, most, (px, pz) => ground.mapY(px, pz)) };
+        for (const { cell, x: stoneX, z: stoneZ, told } of this.gaps) {
+            const number = cell === rx + ry * ground.width ? findStone(laid.lumps, stoneX, stoneZ) : -1;
+            if (number >= 0) {
+                laid.lumps.looks[number * STONE_BYTES + 1] = told;
+            }
+        }
+        return laid;
+    }
+}
+const seen: SeenStone = { x: 0, y: 0, z: 0, size: 0, shine: 0, look: 0 };
+/** Relief: craters. Above: origin above the ground that is seen there. Foot: both. */
+const measured = { radius: 0, relief: 0, above: 0, foot: 0 };
+/** World units by which the fray moves the place at which a stone looks up the field. */
+function frayOf(byte: number): number {
+    return (byte / 255 - 0.5) * STONE_FRAY;
+}
+function findStone({ count, places }: StoneList, x: number, z: number): number {
+    for (let i = 0; i < count; i++) {
+        if (places[i * STONE_FLOATS] === x && places[i * STONE_FLOATS + 2] === z) {
+            return i;
+        }
+    }
+    return -1;
+}

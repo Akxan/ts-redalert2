@@ -8,8 +8,10 @@ import { AircraftSkin } from './AircraftSkin';
 import type { Body } from './Body';
 import { BuildingSkin } from './BuildingSkin';
 import { Cover } from './Cover';
+import { DrillSkin } from './DrillSkin';
 import { hash } from './hash';
 import { findMuzzle, findWindow } from './muzzles';
+import { OreSkin } from './OreSkin';
 import { PersonSkin } from './PersonSkin';
 import { Remains } from './Remains';
 import { OverlaySkin, TreeSkin, type PictureLayer } from './ScenerySkin';
@@ -169,7 +171,11 @@ export class SkinKeeper implements ModelSource {
             return new VehicleSkin(wardrobe, thing, drawn);
         }
         if (thing.isTerrain()) {
-            return new TreeSkin(wardrobe, thing, drawn, layers.terrainLayer);
+            return new (DrillSkin.fits(thing) ? DrillSkin : TreeSkin)(wardrobe, thing, drawn, layers.terrainLayer);
+        }
+        // Ore is shown by `OreStones`, `GemStones` and the painter of the land for all cells together.
+        if (thing.isOverlay() && thing.isTiberium()) {
+            return new OreSkin(wardrobe, thing, drawn, layers.overlayLayer);
         }
         if (thing.isOverlay() && !thing.rules.isRubble && !thing.isBridgePlaceholder()) {
             return new OverlaySkin(wardrobe, thing, drawn, layers.overlayLayer);

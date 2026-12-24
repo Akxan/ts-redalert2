@@ -127,6 +127,11 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     frostCrack: sky(-35, 8),
     tinTick: small(-39, 1.5),
     hotDrop: small(-34, 0.25),
+    stepGravel: step(-31),
+    stoneCrunch: small(-31, 0.14),
+    oreFall: small(-28, 0.25),
+    oreCrack: small(-36, 1.5),
+    gemClink: small(-34, 0.13),
 };
 export interface LoopSpec {
     bus: Bus;
@@ -187,6 +192,10 @@ export const LOOP_SPECS: Readonly<Record<LoopName, LoopSpec>> = {
     whirlFar: around(-22),
     whirlDebris: around(-26),
     rollIce: things(-29),
+    tracksGravel: things(-29),
+    wheelsGravel: things(-32),
+    oreDig: things(-28),
+    orePour: things(-29),
 };
 /** The recordings that one part of the game plays, and their place in the mixture. */
 export interface SoundBook<Single extends string, Loop extends string> {
