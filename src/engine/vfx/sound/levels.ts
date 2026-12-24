@@ -127,6 +127,21 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     frostCrack: sky(-35, 8),
     tinTick: small(-39, 1.5),
     hotDrop: small(-34, 0.25),
+    voltPlunge: { ...small(-18, 0.1), reach: 320 },
+    voltDip: { ...small(-21, 0.1), reach: 240 },
+    voltStroke: { ...big(-15, 0.8), patience: 0.12 },
+    voltRun: small(-23, 0.05),
+    voltDash: small(-25, 0.02),
+    voltHull: small(-24, 0.08),
+    voltHum: small(-25, 0.5),
+    voltSteam: small(-27, 0.4),
+    voltTick: small(-33, 0.15),
+    voltDrip: small(-33, 0.4),
+    voltSnap: { ...small(-19, 0.08), reach: 240 },
+    voltHop: small(-25, 0.02),
+    voltSizzle: small(-28, 0.3),
+    voltPatter: small(-32, 0.3),
+    voltCoil: small(-31, 0.25),
 };
 export interface LoopSpec {
     bus: Bus;

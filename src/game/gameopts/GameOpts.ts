@@ -44,6 +44,8 @@ export interface GameOpts {
     balanceChanges?: boolean;
     /** Trees catch fire and burn down. The original game cannot do that, so matches recorded without this option play without it. */
     burningTrees?: boolean;
+    /** Electric shots and lightning run on through water and wet ground. Not in the original game either, the same goes for its matches. */
+    conduction?: boolean;
     mapName: string;
     mapTitle: string;
     mapDigest: string;

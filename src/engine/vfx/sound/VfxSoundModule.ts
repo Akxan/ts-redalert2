@@ -4,6 +4,7 @@ import { EffectsQuality, WeatherMode, type QualityProfile, type QualityTier } fr
 import type { Signal } from "../core/Signal";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { Blows } from "./Blows";
+import { Conduction } from "./Conduction";
 import { Fires } from "./Fires";
 import { Gusts } from "./Gusts";
 import { Impacts } from "./Impacts";
@@ -73,6 +74,7 @@ export class VfxSoundModule implements VfxModule {
     private trees!: Trees;
     private fires!: Fires;
     private nature!: Nature;
+    private conduction!: Conduction;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
     private isOver = false;
@@ -96,6 +98,7 @@ export class VfxSoundModule implements VfxModule {
         this.blows = new Blows(tools);
         this.fires = new Fires(tools);
         this.nature = new Nature(tools);
+        this.conduction = new Conduction(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
         globalThis.document?.addEventListener("visibilitychange", this.handleVisibility);
@@ -104,6 +107,7 @@ export class VfxSoundModule implements VfxModule {
         const { listener } = this.tools;
         this.desk.connect(world.sound?.audioSystem);
         this.rare.connect(world);
+        this.conduction.connect(world);
         listener.isRevealed = world.isRevealed;
         this.nature.connect(world.sound);
         this.nature.isCovered = () => !!world.worldSound?.hasAmbience;
@@ -119,6 +123,7 @@ export class VfxSoundModule implements VfxModule {
         const now = performance.now();
         if (now - this.lastUpdate > BACKGROUND) {
             voices.clear();
+            this.conduction.clear();
         }
         this.lastUpdate = now;
         const isPaused = dt === 0;
@@ -141,6 +146,7 @@ export class VfxSoundModule implements VfxModule {
         this.blows.update(dt);
         this.fires.update(dt);
         this.nature.update(dt);
+        this.conduction.update(dt, realDt);
         this.rolling.update(realDt);
         voices.update(realDt);
     }
@@ -170,6 +176,7 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.creak, (creak) => this.blows.creak(creak));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
+        this.hear(signals.sputter, (spark) => this.conduction.sputter(spark));
         this.hear(signals.fire, ({ x, y, z, seconds, size }) => this.fires.burn(x, y, z, seconds, size));
         this.hear(signals.lightning, ({ x, z, strength }) => {
             if (this.hasWeather) {
