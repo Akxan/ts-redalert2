@@ -1,3 +1,4 @@
+import { blowSilo } from "../air/rockets";
 import { Surface } from "../core/GroundModel";
 import { PIXEL_RISE } from "../core/SpriteBatch";
 import { RAMPS } from "../core/VfxPalette";
@@ -33,6 +34,7 @@ export class Launch implements Act {
         }
         if (at) {
             strokeJet(stage, at, rise / PIXEL_RISE);
+            blowSilo(stage.ctx.air, this, at, pad.y);
         }
         this.puffs += dt * 46;
         const puffs = stage.ctx.amount(Math.floor(this.puffs));

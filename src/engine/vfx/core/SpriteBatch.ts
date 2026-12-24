@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { shade } from "@/engine/gfx/lighting/shade";
-import { CLOUD_PAINTERS, CLOUD_ROOM, FIRST_MADE, MADE_SIZE_STEPS, MADE_TIME_STEPS, SHINE_ROOM, type CloudKind, type Shine } from "./cloudShader";
+import { CLOUD_PAINTERS, CLOUD_ROOM, CloudKind, FIRST_MADE, MADE_SIZE_STEPS, MADE_TIME_STEPS, SHINE_ROOM, type Shine } from "./cloudShader";
 import { LAMP_HEIGHT, LAMP_REACH, LAMP_TONE, type LampBatches, type LampSink } from "./LampLight";
 import type { SpriteBank, SpriteRef } from "./SpriteBank";
 import { softTone, type VfxPalette } from "./VfxPalette";
@@ -52,7 +52,7 @@ export interface CloudLook {
     change: number;
     /** 1 for fire, 0 for smoke. For small things that are thrown: what they consist of, see `Thrown`. */
     heat: number;
-    /** For what shines along a direction: how much of its length is seen, 1 = all of it. */
+    /** For what shines along a direction: how much of its length is seen, 1 = all of it. For a flame: how long the air draws it. */
     length: number;
 }
 const TONE_STEPS = 32;
@@ -514,7 +514,7 @@ export class SpriteBatch {
             nexts[i] = row | (toByte(change) << 8);
             nexts[i + 1] = time * MADE_TIME_STEPS;
             nexts[i + 2] = mix(sprite.w) * MADE_SIZE_STEPS;
-            nexts[i + 3] = mix(sprite.h) * MADE_SIZE_STEPS;
+            nexts[i + 3] = mix(sprite.h) * MADE_SIZE_STEPS * (kind === CloudKind.Flame && this.mode === BatchMode.Solid ? length : 1);
         }
         else {
             nexts[i] = sprite.x[next];

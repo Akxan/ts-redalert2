@@ -1,7 +1,9 @@
+import { soft } from "../air/shapes";
 import { NEUTRAL_TINT } from "../core/LightGrid";
 import { CloudKind } from "../core/cloudShader";
 import { createCloudLook, type SpriteBatch } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
+import { viewFrame } from "../core/ViewFrame";
 import type { CombatTypes } from "./CombatTypes";
 import type { GroundMatter } from "./GroundMatter";
 const TAU = Math.PI * 2;
@@ -9,6 +11,9 @@ const TAU = Math.PI * 2;
 const LIFETIME = 12.5;
 /** World units along both axes. Radiation and lamps do not light the ground that far away. */
 const GLOW_REACH = 3000;
+/** Seconds between which the air runs in again below the rising cloud, and the share of its way that the dust on the ground goes back with it. */
+const DRAWN = [1.2, 3.8] as const;
+const DRAWN_BACK = 0.36;
 enum Part {
     /** Rolling ring of the cap. */
     Cap = 0,
@@ -123,6 +128,9 @@ export class MushroomCloud {
             }
             case Part.Wave:
                 out = 1750 * (1 - Math.exp(-age * 1.05)) * (0.74 + ((phase * 7) % 1) * 0.34);
+                if (viewFrame.isSolid) {
+                    out *= 1 - DRAWN_BACK * soft(...DRAWN, age);
+                }
                 up = 26 + 70 * phase * Math.min(1, age);
                 heat = age < 0.35 ? heat - 0.1 : 0;
                 decay = (age - 1.3) / 2.6 + (varied - 0.8) * 0.7;

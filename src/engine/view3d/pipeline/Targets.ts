@@ -38,6 +38,8 @@ export class Targets {
     picture!: THREE.WebGLRenderTarget;
     /** Bright parts at a quarter of the size, twice for blurring. */
     glow!: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget];
+    /** By how much the air bends what is seen, see `AirLens`. Only there after something hot has been seen. */
+    private lens?: THREE.WebGLRenderTarget;
     /** Returns true if everything was made anew. */
     setSize(width: number, height: number): boolean {
         if (width === this.width && height === this.height) {
@@ -63,6 +65,15 @@ export class Targets {
         }
         return this.land;
     }
+    /** @param grain Pixels per pixel of the lens */
+    getLens(grain: number): THREE.WebGLRenderTarget {
+        const width = Math.ceil(this.width / grain), height = Math.ceil(this.height / grain);
+        if (this.lens?.width !== width || this.lens.height !== height) {
+            this.lens?.dispose();
+            this.lens = new THREE.WebGLRenderTarget(width, height, { ...PIXELS, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+        }
+        return this.lens;
+    }
     dropLand(): void {
         this.land?.depthTexture?.dispose();
         this.land?.dispose();
@@ -70,6 +81,8 @@ export class Targets {
     }
     dispose(): void {
         this.dropLand();
+        this.lens?.dispose();
+        this.lens = undefined;
         if (this.width) {
             for (const target of [this.surfaces, this.picture, ...this.glow]) {
                 target.depthTexture?.dispose();

@@ -294,7 +294,7 @@ vec4 paintPuff(vec2 middle) {
 }
 /** Gas that burns while it rises: a round foot, a white heart, and red tongues that tear off at the top. */
 vec4 paintFlame(vec2 middle) {
-    vec2 size = vRect.zw * vCloud.x, p = vec2(vLocal.x, -vLocal.y) * vCloud.x;
+    vec2 size = vRect.zw * vCloud.x, p = vec2(middle.x, -middle.y) * vCloud.x;
     float up = 0.5 + p.y / size.y, high = clamp(up, 0.0, 1.0), time = vNature.w * (1.0 + 0.25 * fract(vCloud.z * 0.37));
     if (up < -0.03 || up > 1.12) {
         return vec4(0.0);

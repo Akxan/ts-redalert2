@@ -1,5 +1,7 @@
+import { Fanning } from "../air/Fanning";
 import { Surface } from "../core/GroundModel";
 import type { VfxContext } from "../core/VfxContext";
+import { viewFrame } from "../core/ViewFrame";
 import type { Budget } from "./Budget";
 import type { CombatTypes } from "./CombatTypes";
 import { SPLASH_DEPTH } from "./GroundMatter";
@@ -13,6 +15,7 @@ interface Spot {
     /** How often the fire may jump on from here. */
     jumps: number;
     clock: number;
+    fan: Fanning;
 }
 /** Seconds that burning fuel lasts on a surface, grass burns on by itself. */
 const FUEL: Record<Surface, number> = {
@@ -51,20 +54,30 @@ export class GroundFire {
                 this.putOut(spot, drowned || weather.rain > 0.15);
                 continue;
             }
-            spot.clock -= dt;
+            const { fan } = spot;
+            if (!fan.update(dt, spot.x, spot.y, spot.z, SPOT_SIZE * spot.size * Math.min(1, spot.fuel), random)) {
+                spots.splice(i, 1);
+                this.putOut(spot, false);
+                continue;
+            }
+            if (fan.isCatching) {
+                kit.burst(kit.ember, ctx.amount(3), spot.x, spot.y + 14, spot.z, 90, 160);
+            }
+            // Torn off flames are gone for a moment, a storm fans them.
+            spot.clock -= dt * fan.flames;
             if (spot.clock > 0) {
                 continue;
             }
             spot.clock = random.range(0.16, 0.3);
             // The next shell can dig a crater below it.
             spot.y = ground.floorY(spot.x, spot.z, spot.y);
-            const small = spot.fuel < 1.4 || spot.size < 0.75;
+            const small = spot.fuel < 1.4 || spot.size < 0.75 || fan.flames < 0.7;
             particles.spawn(small ? this.types.flicker : kit.flame, spot.x + random.spread(16), spot.y, spot.z + random.spread(16));
             if (ctx.amount(0.22)) {
                 particles.spawn(weather.rain > 0.15 ? kit.steam : kit.blackSmoke, spot.x, spot.y + 60, spot.z,
                     random.spread(30), random.range(70, 140), random.spread(30));
             }
-            if (ctx.amount(0.3)) {
+            if (ctx.amount(0.3 + 0.6 * fan.roar)) {
                 particles.spawn(kit.ember, spot.x + random.spread(20), spot.y + 30, spot.z + random.spread(20),
                     random.spread(60), random.range(60, 200), random.spread(60));
             }
@@ -85,8 +98,10 @@ export class GroundFire {
         }
         spot.jumps--;
         const angle = random.next() * Math.PI * 2;
-        const drift = Math.min(1.4, Math.hypot(wind.x, wind.z) / 120);
-        const direction = Math.atan2(wind.z, wind.x);
+        // Below a rotor it runs away to all sides.
+        const { windX, windZ } = viewFrame.isSolid ? spot.fan : { windX: wind.x, windZ: wind.z };
+        const drift = Math.min(1.4, Math.hypot(windX, windZ) / 120);
+        const direction = Math.atan2(windZ, windX);
         const next = this.light(spot.x + (Math.cos(angle) + Math.cos(direction) * drift) * JUMP_DISTANCE, spot.y,
             spot.z + (Math.sin(angle) + Math.sin(direction) * drift) * JUMP_DISTANCE, spot.size * 0.8, spot.jumps);
         if (next) {
@@ -100,7 +115,7 @@ export class GroundFire {
         const y = ground.floorY(x, z, height);
         const surface = ground.hasRoof(x, z) ? Surface.Hard : ground.surfaceAt(x, z, y);
         const fuel = FUEL[surface] * size * (terrain.snowAt(x, z) > 0.3 ? 0.35 : 1);
-        const spot: Spot = { x, y, z, fuel, size, jumps, clock: ctx.random.range(0, 0.2) };
+        const spot: Spot = { x, y, z, fuel, size, jumps, clock: ctx.random.range(0, 0.2), fan: new Fanning() };
         if (!fuel || terrain.waterAt(x, z) > SPLASH_DEPTH) {
             this.putOut(spot, true);
             return undefined;

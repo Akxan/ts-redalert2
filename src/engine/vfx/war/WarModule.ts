@@ -70,7 +70,7 @@ export class WarModule implements VfxModule {
         this.map = new WarMap(ctx.ground.width, ctx.ground.height);
         this.stage = new LifeStage(ctx);
         this.columns = new SmokeColumns(ctx);
-        this.houses = new BurningHouses(this.columns, this.bases);
+        this.houses = new BurningHouses(this.columns, this.bases, ctx.air);
         this.light = new WarLight(ctx, this.map);
         this.scars = new GroundScars(ctx, this.map);
         this.cinders = new Cinders(ctx, this.map, sprites);

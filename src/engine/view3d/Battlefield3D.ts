@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { RenderableManager } from '@/engine/RenderableManager';
 import type { WorldScene } from '@/engine/renderable/WorldScene';
 import { ShadowQuality } from '@/engine/renderable/entity/unit/ShadowQuality';
+import { airLens } from '@/engine/vfx/air/AirLens';
 import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import type { VfxSystem } from '@/engine/vfx/core/VfxSystem';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
@@ -84,6 +85,7 @@ export class Battlefield3D {
         worldScene.throwsShadows = false;
         viewFrame.isSolid = true;
         viewFrame.surfaces = pipeline.surfaceUniforms;
+        airLens.attach(pipeline);
         this.applyQuality();
         this.quality.profile.onChange.subscribe(this.applyQuality);
         shadows.onChange.subscribe(this.applyQuality);
@@ -113,6 +115,7 @@ export class Battlefield3D {
         worldScene.throwsShadows = true;
         viewFrame.isSolid = false;
         viewFrame.surfaces = undefined;
+        airLens.detach();
         worldScene.rig.look(0);
     }
     private readonly applyQuality = (): void => {

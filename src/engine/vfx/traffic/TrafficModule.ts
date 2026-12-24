@@ -1,6 +1,8 @@
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { warmTurbines } from "../air/turbines";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { Airflow } from "./Airflow";
 import { Dirt } from "./Dirt";
 import { Downdraft } from "./Downdraft";
 import { Engine } from "./Engine";
@@ -36,6 +38,7 @@ export class TrafficModule implements VfxModule {
     private steps!: Steps;
     private wake!: Wake;
     private downdraft!: Downdraft;
+    private airflow!: Airflow;
     private flight!: Flight;
     private harvest!: Harvest;
     private litter!: Litter;
@@ -56,6 +59,7 @@ export class TrafficModule implements VfxModule {
         this.steps = new Steps(kit, this.splashes);
         this.wake = new Wake(kit);
         this.downdraft = new Downdraft(kit, this.wake);
+        this.airflow = new Airflow(ctx);
         this.flight = new Flight(kit);
         this.harvest = new Harvest(kit);
         this.litter = new Litter(kit);
@@ -143,6 +147,7 @@ export class TrafficModule implements VfxModule {
         this.kit.dispose();
     }
     private trace(mover: Mover, dt: number): void {
+        this.airflow.update(mover);
         this.litter.update(mover);
         switch (mover.unit.profile.drive) {
             case Drive.Tracks:
@@ -171,6 +176,9 @@ export class TrafficModule implements VfxModule {
                 break;
             case Drive.Rotor:
                 this.downdraft.rotor(mover);
+                if (this.isAloft(mover)) {
+                    warmTurbines(mover, this.ctx.models);
+                }
                 break;
             case Drive.Wings:
             case Drive.Jet:

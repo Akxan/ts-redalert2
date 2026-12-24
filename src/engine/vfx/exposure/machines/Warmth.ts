@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { airLens } from "../../air/AirLens";
 import { Surface } from "../../core/GroundModel";
 import type { ExposureKit } from "../ExposureKit";
 import type { Craft } from "./Craft";
@@ -20,6 +21,11 @@ const BAKE_SECONDS = 70;
 const QUENCH_SECONDS = 7;
 /** Heat of the air above armour in the sun, and what a running engine adds. */
 const SHIMMER = [0.4, 0.7] as const;
+/** Strength of the air above a barrel and above a deck in the 3D view, in pixels, and how high one sees it, world units. */
+const BENT_BARREL = { power: 1.9, height: [40, 120] } as const;
+const BENT_DECK = { power: 1.7, height: [70, 90] } as const;
+/** Share of the way from the muzzle to the turret where a barrel is hottest, and that is half as long as its hot part. */
+const HOT_PART = 0.28;
 /** Size of a cloud that leaves the pipe of a model. */
 const MODEL_EXHAUST = 0.7;
 const spot: Point = { x: 0, y: 0, z: 0 };
@@ -46,6 +52,9 @@ export class Warmth {
         const moisture = Math.min(1, rain * 1.6 + snowfall + hail);
         if (this.barrel > 0.1 && model) {
             this.steamBarrel(model, moisture, dt);
+        }
+        if (this.barrel > 0.05 && airLens.isFine) {
+            this.warmBarrel(craft);
         }
         const isInWater = this.isInWater(craft);
         const isWet = moisture > 0.05 || isInWater;
@@ -77,6 +86,14 @@ export class Warmth {
             particles.spawn(hiss, x, y, z, random.spread(14), random.range(20, 60), random.spread(14));
         }
     }
+    /** The air above a barrel wavers along its whole length, in any weather. */
+    private warmBarrel(craft: Craft): void {
+        const tip = this.kit.ctx.models.find(craft.unit)?.locate("muzzle", pipe);
+        if (tip) {
+            const wayX = tip.x - craft.x, wayZ = tip.z - craft.z, { power, height } = BENT_BARREL;
+            airLens.warm(this, tip.x - wayX * HOT_PART, tip.y, tip.z - wayZ * HOT_PART, Math.max(12, Math.hypot(wayX, wayZ) * HOT_PART), height[0] + height[1] * this.barrel, power * this.barrel);
+        }
+    }
     /** Steam from the deck above the engine. */
     private hiss(craft: Craft, size: number): void {
         const { ctx: { particles, random }, hiss } = this.kit;
@@ -102,8 +119,13 @@ export class Warmth {
     }
     private waver(craft: Craft, model: HullModel | undefined, heat: number): void {
         const { hotAir } = this.kit;
-        const { profile: { rear, top }, mover: { dirX, dirZ }, warmth } = craft;
-        hotAir.add(craft.x - dirX * rear * 0.45, craft.y + top * 0.5, craft.z - dirZ * rear * 0.45, Math.min(1, heat * (SHIMMER[0] + warmth * SHIMMER[1])));
+        const { profile: { rear, side, top }, mover: { dirX, dirZ }, warmth } = craft, strength = Math.min(1, heat * (SHIMMER[0] + warmth * SHIMMER[1]));
+        if (airLens.isOn) {
+            const { power, height } = BENT_DECK;
+            airLens.warm(craft, craft.x - dirX * rear * 0.45, craft.y + top * 0.5, craft.z - dirZ * rear * 0.45, side * 0.75, height[0] + height[1] * strength, power * strength);
+            return;
+        }
+        hotAir.add(craft.x - dirX * rear * 0.45, craft.y + top * 0.5, craft.z - dirZ * rear * 0.45, strength);
         const barrel = model?.barrel;
         if (barrel && this.barrel > 0.2) {
             const [tipX, tipY, tipZ] = barrel.shape.tip;

@@ -127,6 +127,32 @@ vec3 smoothEdges(ivec2 p, vec3 color, vec2 size) {
     return textureLod(uPicture, at + across * shift, 0.0).rgb;
 }
 `;
+/** What is seen through hot or pressed air. Only the display has a full alpha, and it never moves. */
+const BENT_AIR = `
+uniform sampler2D uLens;
+/** Pixels by which a full lane moves the picture, 0 = the air is clear everywhere. */
+uniform float uBend;
+const float DISPLAY = 0.998;
+vec2 bendAt(vec2 at) {
+    vec4 lanes = textureLod(uLens, at, 0.0);
+    return (lanes.xz - lanes.yw) * uBend;
+}
+/** @returns By how many pixels the picture is moved here, with the colour that is seen then */
+vec2 seeThrough(ivec2 p, vec2 size, inout vec3 color) {
+    vec2 at = vec2(p) + 0.5, bend = bendAt(at / size);
+    if (abs(bend.x) + abs(bend.y) < 0.08 || texelFetch(uPicture, p, 0).a > DISPLAY) {
+        return vec2(0.0);
+    }
+    vec4 seen = textureLod(uPicture, clamp(at + bend, vec2(0.5), size - 0.5) / size, 0.0);
+    if (seen.a > DISPLAY) {
+        return vec2(0.0);
+    }
+    // Where the light is pressed together it gets brighter, and darker beside it: that is how one sees pressed air on plain ground.
+    float press = bendAt((at + vec2(3.0, 0.0)) / size).x - bendAt((at - vec2(3.0, 0.0)) / size).x + bendAt((at + vec2(0.0, 3.0)) / size).y - bendAt((at - vec2(0.0, 3.0)) / size).y;
+    color = seen.rgb * (1.0 + clamp(press * 0.075, -0.16, 0.2));
+    return bend;
+}
+`;
 /**
  * Brings the picture to the canvas: every art pixel becomes a hard square. uShift = by how many of them the view is off
  * their grid. What nobody has seen yet stays in the dark, with everything that flies in front of it.
@@ -148,6 +174,7 @@ layout(location = 0) out vec4 outCanvas;
 #ifdef SMOOTH
 ${SMOOTH_EDGES}
 #endif
+${BENT_AIR}
 #ifdef SHROUD
 const vec3 DARK = vec3(6.0, 7.0, 12.0) / 255.0;
 float hash(vec2 p) {
@@ -170,8 +197,9 @@ void main() {
 #ifdef SMOOTH
     color = smoothEdges(p, color, size);
 #endif
+    vec2 bend = uBend > 0.0 ? seeThrough(p, size, color) : vec2(0.0);
     if (uBloom > 0.0) {
-        vec3 glow = texture(uGlow, (vec2(p) + 0.5) / size).rgb * uBloom;
+        vec3 glow = texture(uGlow, (vec2(p) + 0.5 + bend) / size).rgb * uBloom;
         color = 1.0 - (1.0 - min(color, 1.0)) * (1.0 - min(glow, 1.0));
     }
 #ifdef SHROUD

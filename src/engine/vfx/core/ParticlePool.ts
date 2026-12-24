@@ -1,4 +1,6 @@
 import { GRAVITY } from "@/engine/view3d/things/proportions";
+import { airField, type Flow } from "../air/AirField";
+import { flameWind } from "../air/FlameWind";
 import type { GroundModel } from "./GroundModel";
 import { NEUTRAL_TINT, type LightGrid } from "./LightGrid";
 import { CloudKind, Drop, Shine, Thrown } from "./cloudShader";
@@ -44,7 +46,7 @@ export interface ParticleOptions {
     gravity?: number;
     /** Share of the speed lost per second, roughly. */
     drag?: number;
-    /** How much it is carried along by the wind, 0 to 1. */
+    /** How much it is carried along by the wind and all other air that moves, 0 to 1. What has none has a weight: gusts and explosions only push it. */
     wind?: number;
     /** Random push in world units per second squared. */
     jitter?: number;
@@ -73,6 +75,18 @@ export interface ParticleOptions {
     /** 0 = decoration, dropped first when there are too many; 2 = always shown. */
     priority?: 0 | 1 | 2;
 }
+/**
+ * Share of the difference to the speed of the air that a particle takes over in a second. For what falls that is gravity / the speed at which it
+ * falls evenly: an ember or a flake takes 0.1 s, a drop of water one second. Without a drag of its own it is that of drops and chips.
+ */
+const LIGHT_PACE = 8;
+const HEAVY_PACE = 0.7;
+const PACES = [1, 10] as const;
+/** So often per second a particle asks how the air moves around it, not in every frame, and the most frames that pass until it does. */
+const ASKS = 15;
+const MOST_ROUNDS = 8;
+/** Seconds after the last breath of air in which particles come to rest. */
+const HUSH = 1.2;
 /** What follows the wind at least that well is a cloud or a shred: it comes apart in tufts, a dither pattern would show as a chequer. */
 const AIRY = 0.5;
 /** Particle description with all defaults filled in. */
@@ -113,6 +127,8 @@ export class ParticleType {
     private readonly shines: readonly number[];
     /** Share of a second that passes for it in one second. */
     readonly pace: number;
+    /** How soon it goes along with the air, see `LIGHT_PACE`. 0 for light and for what stays where it was made. */
+    readonly airPace: number;
     constructor(options: ParticleOptions) {
         this.sprite = options.sprite;
         this.palettes = options.palettes;
@@ -145,6 +161,8 @@ export class ParticleType {
         this.kinds = FAMILIES.map((family) => this.guessKind(family));
         this.shines = FAMILIES.map((family) => options.shine ?? this.guessShine(family));
         this.pace = this.gravity > GRAVITY ? Math.sqrt(GRAVITY / this.gravity) : 1;
+        this.airPace = this.mode === BatchMode.Light || this.aimed ? 0 : !this.wind ? HEAVY_PACE
+            : Math.min(PACES[1], Math.max(PACES[0], this.gravity > 0 && this.drag ? (GRAVITY * this.drag) / this.gravity : LIGHT_PACE));
     }
     getKind(family: Family): number {
         return this.kinds[family];
@@ -211,6 +229,7 @@ const APART = 0.45;
 const PARTING = 1.1;
 /** Decoration is refused above this share of the pool, so that hits always get through. */
 const DECORATION_SHARE = 0.8;
+const flow: Flow = { x: 0, y: 0, z: 0 };
 /** Small short-lived things: smoke, sparks, drops. Fixed number of slots, no allocation while running. */
 export class ParticlePool {
     count = 0;
@@ -221,6 +240,10 @@ export class ParticlePool {
     private vx: Float32Array;
     private vy: Float32Array;
     private vz: Float32Array;
+    /** The air around it: for what floats what it has taken over besides the wind in the open, for the rest all of it. */
+    private airX: Float32Array;
+    private airY: Float32Array;
+    private airZ: Float32Array;
     private age: Float32Array;
     private life: Float32Array;
     private turn: Float32Array;
@@ -232,6 +255,9 @@ export class ParticlePool {
     private types: ParticleType[] = [];
     /** Slot of the last one that was added. */
     private latest = 0;
+    private round = 0;
+    /** Seconds since the last breath of air. */
+    private hush = HUSH;
     private readonly look = createCloudLook(CloudKind.Puff);
     constructor(readonly capacity: number, private ground: GroundModel, private light: LightGrid,
         private view: ViewWindow, private wind: Wind, private random: VfxRandom, private colors?: Pick<VfxPalette, "familyOf">) {
@@ -242,6 +268,9 @@ export class ParticlePool {
         this.vx = new Float32Array(capacity);
         this.vy = new Float32Array(capacity);
         this.vz = new Float32Array(capacity);
+        this.airX = new Float32Array(capacity);
+        this.airY = new Float32Array(capacity);
+        this.airZ = new Float32Array(capacity);
         this.age = new Float32Array(capacity);
         this.life = new Float32Array(capacity);
         this.turn = new Float32Array(capacity);
@@ -286,6 +315,7 @@ export class ParticlePool {
         this.vx[i] = vx;
         this.vy[i] = vy;
         this.vz[i] = vz;
+        this.airX[i] = this.airY[i] = this.airZ[i] = 0;
         this.age[i] = 0;
         this.life[i] = Math.max(0.01, random.range(type.lifeMin, type.lifeMax) * lifeScale);
         this.turn[i] = type.turned ? random.next() * Math.PI * 2 : 0;
@@ -309,7 +339,10 @@ export class ParticlePool {
         return isThere;
     }
     update(seconds: number): void {
-        const { x, y, z, vx, vy, vz, age, life, types, ground, wind, random } = this;
+        const { x, y, z, vx, vy, vz, airX, airY, airZ, age, life, types, ground, wind, random } = this;
+        this.hush = airField.isStill ? Math.min(HUSH, this.hush + seconds) : 0;
+        const isBlown = this.hush < HUSH, rounds = Math.min(MOST_ROUNDS, Math.max(1, Math.round(1 / (ASKS * Math.max(0.001, seconds)))));
+        const round = (this.round = (this.round + 1) % rounds);
         for (let i = 0; i < this.count;) {
             const dt = seconds * types[i].pace;
             age[i] += dt;
@@ -317,12 +350,23 @@ export class ParticlePool {
                 this.remove(i);
                 continue;
             }
-            const type = types[i];
+            const type = types[i], isFloating = type.wind > 0;
+            if (isBlown && type.airPace && ((i + round) % rounds === 0 || age[i] <= dt)) {
+                this.feel(i, type, dt * rounds);
+            }
             if (type.drag) {
                 const keep = Math.exp(-type.drag * dt);
                 vx[i] *= keep;
                 vy[i] *= keep;
                 vz[i] *= keep;
+                if (isBlown && !isFloating) {
+                    vx[i] += airX[i] * (1 - keep);
+                    vy[i] += airY[i] * (1 - keep);
+                    vz[i] += airZ[i] * (1 - keep);
+                }
+            }
+            else if (isBlown && !isFloating && type.airPace) {
+                this.push(i, dt);
             }
             if (type.jitter) {
                 vx[i] += random.spread(type.jitter) * dt;
@@ -330,9 +374,16 @@ export class ParticlePool {
                 vz[i] += random.spread(type.jitter) * dt;
             }
             vy[i] -= type.gravity * dt;
-            x[i] += (vx[i] + wind.x * type.wind) * dt;
-            y[i] += vy[i] * dt;
-            z[i] += (vz[i] + wind.z * type.wind) * dt;
+            if (isFloating) {
+                x[i] += (vx[i] + (wind.x + airX[i]) * type.wind) * dt;
+                y[i] += (vy[i] + airY[i] * type.wind) * dt;
+                z[i] += (vz[i] + (wind.z + airZ[i]) * type.wind) * dt;
+            }
+            else {
+                x[i] += vx[i] * dt;
+                y[i] += vy[i] * dt;
+                z[i] += vz[i] * dt;
+            }
             if (!type.aimed) {
                 this.turn[i] += this.spin[i] * dt;
             }
@@ -362,6 +413,32 @@ export class ParticlePool {
                 }
             }
             i++;
+        }
+    }
+    /** Asks how the air moves around a particle. */
+    private feel(i: number, type: ParticleType, seconds: number): void {
+        const { x, y, z, airX, airY, airZ, wind } = this;
+        airField.extraAt(x[i], y[i], z[i], flow, type.gravity < 0);
+        if (type.wind > 0) {
+            const near = 1 - Math.exp(-type.airPace * seconds);
+            airX[i] += (flow.x - airX[i]) * near;
+            airY[i] += (flow.y - airY[i]) * near;
+            airZ[i] += (flow.z - airZ[i]) * near;
+        }
+        else {
+            airX[i] = flow.x + wind.x;
+            airY[i] = flow.y;
+            airZ[i] = flow.z + wind.z;
+        }
+    }
+    /** The air takes along what flies without a drag of its own, but never faster than it moves itself. */
+    private push(i: number, dt: number): void {
+        const { vx, vy, vz, airX, airY, airZ } = this, x = airX[i], y = airY[i], z = airZ[i], force = x * x + y * y + z * z;
+        if (force > 1) {
+            const share = HEAVY_PACE * dt * Math.max(0, 1 - (vx[i] * x + vy[i] * y + vz[i] * z) / force);
+            vx[i] += x * share;
+            vy[i] += y * share;
+            vz[i] += z * share;
         }
     }
     draw(solid: SpriteBatch, glow: SpriteBatch, lights: SpriteBatch): void {
@@ -419,6 +496,16 @@ export class ParticlePool {
                     look.heat = type.gravity > 0 ? Drop.Falls : type.flags & SpriteFlag.Ground ? Drop.Rings : Drop.Bursts;
                 }
                 const batch = shine === NOTHING ? solid : glow;
+                if (kind === CloudKind.Flame && shine === NOTHING) {
+                    // Its foot stays where it is, the air has the rest.
+                    const pose = flameWind.lean(x[i], y[i], z[i], sprite.lift * size * PIXEL_RISE, look.seed);
+                    look.length = pose.length;
+                    const flame = solid.add(sprite, image, row, x[i] + pose.x, y[i] + pose.y, z[i] + pose.z, size, pose.turn, coverage, tint, nearer, type.flags);
+                    if (flame >= 0) {
+                        solid.paint(flame, sprite, look);
+                    }
+                    continue;
+                }
                 const index = batch.add(sprite, image, row, x[i], y[i], z[i], size, turn, coverage, tint, nearer, type.flags);
                 if (index >= 0) {
                     batch.paint(index, sprite, look);
@@ -466,6 +553,9 @@ export class ParticlePool {
             this.vx[i] = this.vx[last];
             this.vy[i] = this.vy[last];
             this.vz[i] = this.vz[last];
+            this.airX[i] = this.airX[last];
+            this.airY[i] = this.airY[last];
+            this.airZ[i] = this.airZ[last];
             this.age[i] = this.age[last];
             this.life[i] = this.life[last];
             this.turn[i] = this.turn[last];

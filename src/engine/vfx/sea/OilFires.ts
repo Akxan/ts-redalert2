@@ -1,3 +1,4 @@
+import { Fanning } from "../air/Fanning";
 import { Animation, ParticleType } from "../core/ParticlePool";
 import type { SpriteRef } from "../core/SpriteBank";
 import type { VfxContext } from "../core/VfxContext";
@@ -11,6 +12,7 @@ interface Blaze {
     size: number;
     age: number;
     seconds: number;
+    fan: Fanning;
 }
 const GROW_SECONDS = 1.6;
 const REACH = 95;
@@ -19,6 +21,9 @@ const RAIN = 4;
 const SNOWFALL = 1.6;
 const TEAR = 5;
 const FLICKER_SECONDS = 0.13;
+/** How many more sparks a storm blows out of it, and how many fly when it catches again behind the front of an explosion. */
+const SPARKS = 5;
+const CAUGHT = 10;
 /** Only so many light up what is around them. */
 const MAX_LIT = 2;
 /** Fires on the water that drift with it, shrink from the edge and go out. */
@@ -45,7 +50,7 @@ export class OilFires {
             this.blazes.shift();
         }
         const y = this.ctx.ground.mapY(x, z);
-        this.blazes.push({ x, y, z, size, seconds, age: 0 });
+        this.blazes.push({ x, y, z, size, seconds, age: 0, fan: new Fanning() });
         this.ctx.signals.fire.emit({ x, y, z, seconds, size: size * 0.7 });
     }
     update(dt: number): void {
@@ -64,7 +69,11 @@ export class OilFires {
                 blaze.z = z;
             }
             if (view.contains(blaze.x, blaze.y, blaze.z, 90)) {
-                const strength = Math.min(1, blaze.age / GROW_SECONDS) * Math.sqrt(Math.max(0, 1 - blaze.age / blaze.seconds));
+                const burning = Math.min(1, blaze.age / GROW_SECONDS) * Math.sqrt(Math.max(0, 1 - blaze.age / blaze.seconds));
+                if (!blaze.fan.update(dt, blaze.x, blaze.y, blaze.z, blaze.size * burning, random)) {
+                    return false;
+                }
+                const strength = burning * blaze.fan.flames;
                 this.burn(blaze, strength, dt);
                 if (lightsUp && lit < MAX_LIT) {
                     lit++;
@@ -77,7 +86,7 @@ export class OilFires {
             this.flicker = 0;
         }
     }
-    private burn({ x, y, z, size }: Blaze, strength: number, dt: number): void {
+    private burn({ x, y, z, size, fan }: Blaze, strength: number, dt: number): void {
         const { ctx } = this;
         const { particles, kit, random, wind, weather } = ctx;
         const reach = REACH * Math.sqrt(size) * (0.35 + 0.65 * strength);
@@ -89,7 +98,7 @@ export class OilFires {
         for (let n = ctx.amount(2.2 * size * strength * dt); n > 0; n--) {
             particles.spawn(kit.blackSmoke, x + random.spread(reach * 0.5), y + 60, z + random.spread(reach * 0.5), 0, 130, 0, 1, -1, 1 + 0.5 * strength);
         }
-        for (let n = ctx.amount(2 * strength * dt); n > 0; n--) {
+        for (let n = ctx.amount((2 * dt * (1 + SPARKS * fan.roar) + (fan.isCatching ? CAUGHT : 0) * size) * strength); n > 0; n--) {
             particles.spawn(kit.ember, x + random.spread(reach), y + 20, z + random.spread(reach), random.spread(50), random.range(90, 220), random.spread(50));
         }
         for (let n = ctx.amount((6 * weather.rain + 3 * weather.snowfall) * size * strength * dt); n > 0; n--) {
