@@ -9,7 +9,6 @@ const KEYBOARD = 'name of a key, as it stands on keyboards of this language', FI
  */
 export const PROPOSED = {
     // ---- before the tables are there
-    'TS:StartFailedTitle': { zh: '启动失败', en: 'Start Failed', es: 'Error al iniciar', kind: 'title', early: true },
     'TS:LoadingStart': { zh: '正在启动……', en: 'Starting...', es: 'Iniciando…', kind: 'title', early: true, hint: 'one word for both steps: the game is starting' },
     'TS:PageTitle': { zh: 'ts-redalert2 · 红色警戒 2 网页版', en: 'ts-redalert2 · Red Alert 2 in the Browser', es: 'ts-redalert2 · Red Alert 2 en el navegador', kind: 'title', early: true, hint: 'title of the browser tab' },
     'TS:PageDescription': {
@@ -72,12 +71,13 @@ export const PROPOSED = {
 };
 /** Where a text goes that stands in the code: `key`, or `stays` and why nobody has to translate it. A text without a line here makes the audit fail. */
 const WRITTEN = [
-    { file: /earlyTexts/, text: /启动失败/, key: 'TS:StartFailedTitle' },
-    { file: /earlyTexts/, text: /重新加载$/, key: 'TS:ReloadPage', early: true },
+    { file: /earlyTexts/, text: /^红色警戒 2$/, key: 'TS:ShellName', early: true },
+    { file: /earlyTexts/, text: /^重试$/, key: 'TS:TryAgain', early: true },
+    { file: /earlyTexts/, text: /^技术信息$/, key: 'TS:ErrorDetails', early: true },
     { file: /earlyTexts/, text: /没有启动成功/, key: 'TS:StartFailed', early: true },
     { file: /earlyTexts/, text: /正在启动/, key: 'TS:LoadingStart' },
     { file: /earlyTexts/, text: /^ts-redalert2 ·/, key: 'TS:PageTitle' },
-    { file: /languages\.ts|LanguageSelect/, text: /./, stays: 'every language is named in itself, for whoever cannot read the present one' },
+    { file: /languages\.ts|LanguageChoice/, text: /./, stays: 'every language is named in itself, for whoever cannot read the present one' },
     { file: /Application\.ts/, text: /\{errorMsg\}/, stays: 'only if the page itself has been built wrongly' },
     { file: /index\.html/, text: /^ts-redalert2 ·/, key: 'TS:PageTitle' },
     { file: /index\.html/, text: /^(ts-redalert2 是|Open-source)/, key: 'TS:PageDescription' },

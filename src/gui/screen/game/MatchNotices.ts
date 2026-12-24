@@ -1,11 +1,9 @@
 import { AllianceStatus } from '@/game/Alliances';
 import { AllianceEventType, type AllianceChangeEvent } from '@/game/event/AllianceChangeEvent';
 import { EventType } from '@/game/event/EventType';
-import { Toasts } from '@/gui/component/Toasts';
-import { HtmlView } from '@/gui/jsx/HtmlView';
-import { jsx } from '@/gui/jsx/jsx';
 import type { Hud } from '@/gui/screen/game/component/Hud';
 import type { MessageList } from '@/gui/screen/game/component/hud/viewmodel/MessageList';
+import { NoticeBox } from '@/gui/shell/parts';
 import { SLOW_LAG_MILLIS } from '@/network/online/MatchAuthority';
 import { PlayerState } from '@/network/online/matchMessages';
 import type { MatchSession } from '@/network/online/MatchSession';
@@ -14,9 +12,6 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 
 interface MatchNoticesContext {
     strings: { get(key: string, ...args: any[]): string };
-    uiScene: { add(object: any): void; remove(object: any): void };
-    jsxRenderer: { render(element: any): any[] };
-    viewport: { value: any };
     messageList: MessageList;
     audioSystem: { setMuted(muted: boolean): void };
 }
@@ -24,7 +19,7 @@ interface MatchNoticesContext {
 /** Tells the player during a match why the battle stands still or runs slower, who is missing and who sides with whom. */
 export class MatchNotices {
     private readonly disposables = new CompositeDisposable();
-    private view?: any;
+    private readonly box = new NoticeBox();
     private isWaiting = false;
     private catchUp?: CatchUpState;
 
@@ -34,15 +29,6 @@ export class MatchNotices {
     ) { }
 
     init(hud: Hud): void {
-        const { uiScene, jsxRenderer, viewport } = this.context;
-        const [component] = jsxRenderer.render(jsx(HtmlView, {
-            innerRef: (ref: any) => (this.view = ref),
-            component: Toasts,
-            props: { messages: [], viewport: viewport.value, zIndex: 101 },
-        }));
-        uiScene.add(component);
-        this.disposables.add(component, () => uiScene.remove(component));
-
         this.watch(this.session.onPlayersChange, this.update);
         this.watch(this.session.onLineChange, this.update);
         this.watch(this.session.onOver, this.update);
@@ -72,6 +58,7 @@ export class MatchNotices {
             this.context.audioSystem.setMuted(false);
         }
         this.disposables.dispose();
+        this.box.show([]);
     }
 
     private watch(event: any, listener: (data: any) => void): void {
@@ -79,12 +66,7 @@ export class MatchNotices {
         this.disposables.add(() => event.unsubscribe(listener));
     }
 
-    private readonly update = (): void => {
-        this.view?.applyOptions((options: any) => {
-            options.messages = this.describe();
-            options.viewport = this.context.viewport.value;
-        });
-    };
+    private readonly update = (): void => this.box.show(this.describe());
 
     private describe(): string[] {
         if (this.session.over !== undefined) {

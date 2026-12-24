@@ -1,11 +1,12 @@
 import { SURFACE_INPUT } from "@/engine/view3d/material/surface.glsl";
-import { CHANCE_GLSL, GRAIN_GLSL } from "./arcShader";
+import { CHANCE_GLSL, GRAIN_GLSL, HEADROOM } from "./arcShader";
 export const SKIN_VERTEX = `
 precision highp float;
 uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
 uniform vec3 uRight;
 uniform vec3 uUp;
+uniform vec3 uBack;
 in vec2 aCorner;
 /** Foot of the thing, and how far it reaches to the sides. */
 in vec4 aPlace;
@@ -18,7 +19,7 @@ void main() {
     vPlace = aPlace;
     vLook = aLook;
     vec3 middle = aPlace.xyz + vec3(0.0, aLook.x * 0.5, 0.0) + uRight * (aCorner.x * 2.0 - 1.0) * size.x + uUp * (aCorner.y * 2.0 - 1.0) * size.y;
-    gl_Position = projectionMatrix * viewMatrix * vec4(middle, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(middle + uBack * ${HEADROOM}, 1.0);
 }`;
 /**
  * Arcs that crawl over a hull, a coil or a body, right on what one sees of it: the picture of the solid things tells where that is.

@@ -2,8 +2,12 @@ import type { GroundMap, GroundObject, OccupationChange } from '@/engine/vfx/cor
 import { OreOverlayTypes } from '@/game/map/OreOverlayTypes';
 import { LandType } from '@/game/type/LandType';
 import { hash } from '../../things/hash';
+import { DrillYards } from './DrillYards';
+import { OreApron } from './OreApron';
 import { OreKind, PLACE, PLACE_BYTES, PLACES, WORN, type OreCell, type OreField } from './OreField';
 import { FRAY, FRAY_SIZE, lodeAt, LODE_LEAST, LODE_MORE, noiseAt, smoothstep } from './oreNoise';
+import type { GemStones } from './GemStones';
+import type { OreStones } from './OreStones';
 const TILE = 256;
 const PLACES_OF_CELL = PLACES * PLACES;
 /** Bails of the richest cell. */
@@ -25,7 +29,9 @@ const WORN_MORE = 0.7;
 /** Where all of it ends for sure. */
 const ENDS = 0.12;
 /** Seconds until the neighbours of an emptied cell notice that nothing is there any more. */
-const FORGOTTEN = 2;
+const FORGOTTEN = 6;
+/** That is too slow to be painted anew each time: steps in which it shows. */
+const BODY_STEPS = 24;
 /** Seconds in which one bail leaves the picture, and in which a new one comes up out of the earth. */
 const TAKEN = 0.9, GROWN = 4;
 /** Seconds between two steps of the picture. */
@@ -75,6 +81,9 @@ interface Spot extends OreCell {
 export class LiveOreField implements OreField {
     /** `PLACE_BYTES` for every place of the map, row by row: also a picture for the graphics card. The first byte belongs to others. */
     readonly places: Uint8Array<ArrayBuffer>;
+    /** The stones and the crystals that are drawn, in the 3D view only. Whoever takes one out of the field goes on with this very one. */
+    stones?: OreStones;
+    gems?: GemStones;
     /** Places along both sides. */
     readonly wide: number;
     readonly high: number;
@@ -83,6 +92,10 @@ export class LiveOreField implements OreField {
     private readonly lastChanged: Uint16Array;
     private hasRows = false;
     private readonly spots = new Map<number, Spot>();
+    private readonly yards = new DrillYards();
+    private apron?: OreApron;
+    /** The same by the number of the cell: painting asks for them all the time. */
+    private readonly grid: (Spot | undefined)[];
     private readonly busy = new Set<Spot>();
     /** The same in a row, to look at them one after the other. */
     private list: Spot[] = [];
@@ -106,6 +119,7 @@ export class LiveOreField implements OreField {
         this.firstChanged = new Uint16Array(this.high).fill(0xffff);
         this.lastChanged = new Uint16Array(this.high);
         this.versions = new Uint32Array(width * height);
+        this.grid = new Array(width * height).fill(undefined);
         this.levels = new Int8Array(width * height);
         this.firm = new Uint8Array(width * height);
         this.guard(() => {
@@ -120,8 +134,12 @@ export class LiveOreField implements OreField {
                         spot.most = spot.goal;
                         spot.body = 1;
                     }
+                    else if (DrillYards.isDrill(object)) {
+                        this.yards.add(object, tile.rx, tile.ry, tile.z);
+                    }
                 }
             }
+            this.apron = new OreApron(this.list, width, height, this.levels);
             this.paintAll();
         });
         map.tileOccupation.onChange?.subscribe(this.handleOccupation);
@@ -133,6 +151,10 @@ export class LiveOreField implements OreField {
         const px = (x + (noiseAt(x, z, FRAY_SIZE, 0) - 0.5) * FRAY) / PLACE - 0.5, pz = (z + (noiseAt(x, z, FRAY_SIZE, 1) - 0.5) * FRAY) / PLACE - 0.5;
         const lies = kind === undefined ? Math.max(this.read(px, pz, GOLD), this.read(px, pz, GOLD + 1)) : this.read(px, pz, GOLD + kind);
         return lies > 0 ? Math.min(1, lies * (LODE_LEAST + LODE_MORE * lodeAt(x, z))) : 0;
+    }
+    /** Share of a place that lies below a building or a bridge. */
+    builtAt(x: number, z: number): number {
+        return this.read(x / PLACE - 0.5, z / PLACE - 0.5, 0);
     }
     bareAt(x: number, z: number): number {
         return Math.max(0, (this.read(x / PLACE - 0.5, z / PLACE - 0.5, EARTH) - WORN) / (1 - WORN));
@@ -176,6 +198,10 @@ export class LiveOreField implements OreField {
         const cells = Array.from(changes, (index) => ({ rx: index % width, ry: Math.floor(index / width) }));
         changes.clear();
         return cells;
+    }
+    /** Whether a cell itself has ore, or had it a moment ago, and not only what reaches over from beside it. */
+    isHome(rx: number, ry: number): boolean {
+        return this.isInside(rx, ry) && (this.spots.get(rx + ry * this.width)?.body ?? 0) > 0;
     }
     /** Not on water, and not in the wall of a cliff. */
     carriesStones(rx: number, ry: number): boolean {
@@ -255,6 +281,9 @@ export class LiveOreField implements OreField {
         }
     }
     private readonly handleOccupation = ({ type, tiles, object }: OccupationChange): void => {
+        if (!this.hasFailed && DrillYards.isDrill(object)) {
+            this.guard(() => tiles.forEach(({ rx, ry }) => this.changeYard(object, rx, ry, type === 'added')));
+        }
         if (this.hasFailed || !isOre(object)) {
             return;
         }
@@ -271,6 +300,18 @@ export class LiveOreField implements OreField {
             }
         });
     };
+    private changeYard(drill: GroundObject, rx: number, ry: number, isAdded: boolean): void {
+        if (isAdded) {
+            this.yards.add(drill, rx, ry, this.levels[rx + ry * this.width]);
+        }
+        else {
+            this.yards.remove(drill);
+        }
+        this.paint(rx - 2, ry - 2, rx + 2, ry + 2);
+        for (let i = 0; i < 4; i++) {
+            this.noteChange({ rx: rx + (i & 1) * 2 - 1, ry: ry + (i >> 1) * 2 - 1 });
+        }
+    }
     private addSpot(rx: number, ry: number, thing: OreOverlay): Spot {
         const index = rx + ry * this.width, kind = OreOverlayTypes.isCruentus(thing.overlayId) ? OreKind.Gems : OreKind.Gold;
         let spot = this.spots.get(index);
@@ -280,6 +321,7 @@ export class LiveOreField implements OreField {
                 left: new Float32Array(PLACES_OF_CELL).fill(1), bare: new Float32Array(PLACES_OF_CELL), pull: new Float32Array(PLACES_OF_CELL),
             };
             this.spots.set(index, spot);
+            this.grid[index] = spot;
             this.list.push(spot);
         }
         else if (spot.kind !== kind || spot.most * mean(spot.left) < NOTHING) {
@@ -313,12 +355,30 @@ export class LiveOreField implements OreField {
             }
         }
         if (!isDone) {
+            const step = Math.floor(spot.body * BODY_STEPS), before = spot.body;
             spot.body += Math.min(dt / FORGOTTEN, Math.abs(body - spot.body)) * Math.sign(body - spot.body);
             spot.most = spot.body > 0 ? spot.most : 0;
-            this.paint(spot.rx - 1, spot.ry - 1, spot.rx + 1, spot.ry + 1);
-            this.noteChange(spot);
+            const isStep = step !== Math.floor(spot.body * BODY_STEPS) || (spot.body === body && before !== body);
+            if (!isLevel || spot.body === body || isStep) {
+                this.paint(spot.rx - 1, spot.ry - 1, spot.rx + 1, spot.ry + 1);
+                this.noteChange(spot);
+            }
+            if (isStep) {
+                this.paintHoles(spot);
+            }
         }
         return !isDone || spot.isDug;
+    }
+    /** A cell tells whether the gaps next to it belong to the field, see `holeAt`. That is seen one cell further away than the cell itself. */
+    private paintHoles({ rx, ry, index }: Spot): void {
+        for (let i = 0; i < 4; i++) {
+            const x = rx + (i < 2 ? i * 2 - 1 : 0), y = ry + (i < 2 ? 0 : i * 2 - 5), body = this.isInside(x, y) ? this.grid[x + y * this.width]?.body ?? 0 : 1;
+            // Whoever comes or goes itself is painted anyway.
+            if (body === 0 && this.sidesOf(x, y, this.levels[index]) > 2 - 3 / BODY_STEPS) {
+                this.paint(x - 1, y - 1, x + 1, y + 1);
+                this.noteChange({ rx: x, ry: y });
+            }
+        }
     }
     /** Grass comes back to earth without ore, one cell after the other. */
     private heal(dt: number): void {
@@ -335,6 +395,7 @@ export class LiveOreField implements OreField {
             }
             if (!isBare) {
                 this.spots.delete(spot.index);
+                this.grid[spot.index] = undefined;
                 this.list[at] = this.list[this.list.length - 1];
                 this.list.pop();
             }
@@ -352,12 +413,12 @@ export class LiveOreField implements OreField {
         }
     }
     private paintAll(): void {
-        for (const index of this.listCells()) {
+        for (const index of new Set([...this.listCells(), ...this.apron?.cells ?? []])) {
             const rx = index % this.width, ry = Math.floor(index / this.width);
             this.paint(rx, ry, rx, ry);
         }
     }
-    /** All cells with ore, and those next to them: it reaches over the borders. */
+    /** All cells with ore, and those next to them: it reaches over the borders. And the yards of the drills. */
     private listCells(): Set<number> {
         const cells = new Set<number>();
         for (const { rx, ry } of this.spots.values()) {
@@ -369,6 +430,11 @@ export class LiveOreField implements OreField {
                 }
             }
         }
+        this.yards.forEachCell((x, y) => {
+            if (this.isInside(x, y)) {
+                cells.add(x + y * this.width);
+            }
+        });
         return cells;
     }
     /** Works out all places of these cells anew. */
@@ -377,7 +443,7 @@ export class LiveOreField implements OreField {
         const first = Math.max(0, left) * PLACES, last = Math.min(this.width, right + 1) * PLACES - 1;
         for (let row = Math.max(0, top) * PLACES; row < Math.min(this.height, bottom + 1) * PLACES; row++) {
             for (let column = first; column <= last; column++) {
-                this.gather((column + 0.5) * PLACE, (row + 0.5) * PLACE);
+                this.gather((column + 0.5) * PLACE, (row + 0.5) * PLACE, this.apron?.worn[column + row * wide] ?? 0);
                 const at = (column + row * wide) * PLACE_BYTES;
                 if (places[at + 1] !== found[0] || places[at + 2] !== found[1] || places[at + 3] !== found[2]) {
                     places[at + 1] = found[0];
@@ -390,8 +456,11 @@ export class LiveOreField implements OreField {
             }
         }
     }
-    /** What the four cells around a place leave there, as bytes in `found`: gold, gems, worn earth. */
-    private gather(x: number, z: number): void {
+    /**
+     * What the four cells around a place leave there, as bytes in `found`: gold, gems, worn earth.
+     * @param trodden How worn the ground is there in any case, as a byte
+     */
+    private gather(x: number, z: number, trodden: number): void {
         const { x: bentX, z: bentZ } = bend(x, z);
         // Ore that lies on a cliff does not go on at its foot, nor the other way round.
         const level = this.levels[Math.floor(x / TILE) + Math.floor(z / TILE) * this.width];
@@ -401,18 +470,15 @@ export class LiveOreField implements OreField {
         const cx = bentX / TILE - 0.5, cz = bentZ / TILE - 0.5, left = Math.floor(cx), top = Math.floor(cz);
         let gold = 0, gems = 0, all = 0, worn = 0;
         for (let i = 0; i < 4; i++) {
-            const rx = left + (i & 1), ry = top + (i >> 1), spot = this.spotOn(rx, ry, level);
-            if (spot && spot.body > 0) {
-                const share = ease(1 - Math.abs(cx - rx)) * ease(1 - Math.abs(cz - ry)) * spot.body;
-                const lies = share * spot.most * spot.gain * spot.left[placeOf(spot, bentX, bentZ)] * (spot === own ? 1 : kept);
-                all += share;
+            const rx = left + (i & 1), ry = top + (i >> 1), spot = this.spotOn(rx, ry, level), body = spot?.body ?? 0;
+            const share = ease(1 - Math.abs(cx - rx)) * ease(1 - Math.abs(cz - ry));
+            if (spot && body > 0) {
+                const lies = share * body * spot.most * spot.gain * spot.left[placeOf(spot, bentX, bentZ)] * (spot === own ? 1 : kept);
                 gold += spot.kind === OreKind.Gems ? 0 : lies;
                 gems += spot.kind === OreKind.Gems ? lies : 0;
             }
-            else if (this.isHole(rx, ry, level)) {
-                // An ore drill stands there, or a miner has been busy: no ore, but no meadow either.
-                all += ease(1 - Math.abs(cx - rx)) * ease(1 - Math.abs(cz - ry));
-            }
+            // Where an ore drill stands or a miner has been busy there is no ore, but no meadow either.
+            all += share * (body < 1 ? Math.max(body, this.holeAt(rx, ry, level)) : 1);
         }
         if (all > 0) {
             const { least, more, sizes, shares, from, to, fades } = LAST;
@@ -425,23 +491,27 @@ export class LiveOreField implements OreField {
         }
         found[0] = toByte(gold);
         found[1] = toByte(gems);
-        found[2] = toByte(Math.max(worn, bare > 0 ? WORN + (1 - WORN) * bare : 0));
+        found[2] = Math.max(trodden, toByte(Math.max(worn, bare > 0 ? WORN + (1 - WORN) * bare : 0, this.yards.wornAt(x, z, level))));
     }
-    /** Whether a cell without ore has some on three sides at least. */
-    private isHole(rx: number, ry: number, level: number): boolean {
+    /** 1 for a cell without ore that has some on three sides at least, 0 if only two are left. In between while one of them comes or goes. */
+    private holeAt(rx: number, ry: number, level: number): number {
+        return Math.min(1, Math.max(0, this.sidesOf(rx, ry, level) - 2));
+    }
+    /** How many of the four neighbours of a cell have ore. */
+    private sidesOf(rx: number, ry: number, level: number): number {
         let sides = 0;
         for (let i = 0; i < 4; i++) {
             const across = i < 2 ? i * 2 - 1 : 0, along = i < 2 ? 0 : i * 2 - 5;
-            sides += (this.spotOn(rx + across, ry + along, level)?.body ?? 0) > 0 ? 1 : 0;
+            sides += this.spotOn(rx + across, ry + along, level)?.body ?? 0;
         }
-        return sides >= 3;
+        return sides;
     }
     private spotAt(x: number, z: number, level: number): Spot | undefined {
         return this.spotOn(Math.floor(x / TILE), Math.floor(z / TILE), level);
     }
     /** @param level Height of whoever asks. A slope is one step high, a cliff more. */
     private spotOn(rx: number, ry: number, level: number): Spot | undefined {
-        const spot = this.isInside(rx, ry) ? this.spots.get(rx + ry * this.width) : undefined;
+        const spot = this.isInside(rx, ry) ? this.grid[rx + ry * this.width] : undefined;
         return spot && Math.abs(this.levels[spot.index] - level) <= 1 ? spot : undefined;
     }
     private isInside(rx: number, ry: number): boolean {

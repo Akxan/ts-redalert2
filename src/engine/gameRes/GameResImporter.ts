@@ -329,7 +329,7 @@ export class GameResImporter {
                 }
             }
         }
-        onProgress("Game assets successfully imported.");
+        onProgress(this.strings.get("GUI:LoadingEx"));
     }
     private readFileFromEmFs(emFs: any, filePath: string): VirtualFile {
         emFs.chmod(filePath, 0o700);

@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { passOnEscape } from '@/gui/passOnEscape';
-import { GameMenu } from '@/gui/screen/game/GameMenu';
-import { GameMenuScreen } from '@/gui/screen/game/GameMenuScreen';
-import { ScreenType } from '@/gui/screen/game/gameMenu/ScreenType';
 import { EventDispatcher } from '@/util/event';
 
 class FakeKeyboardEvent extends Event {
@@ -16,12 +13,11 @@ class FakeKeyboardEvent extends Event {
 }
 class FakeDocument extends EventTarget {
     focused = true;
-    field?: { matches(selector: string): boolean };
     hasFocus(): boolean {
         return this.focused;
     }
     get activeElement(): any {
-        return this.field ?? this;
+        return this;
     }
     matches(): boolean {
         return false;
@@ -78,75 +74,5 @@ describe('Esc while the page holds the mouse', () => {
         takeAway();
         await pause(160);
         expect(keys).toEqual([]);
-    });
-});
-
-describe('Esc in the menu of a match', () => {
-    /** Pages as in the game: "back" or "back to the mission" is the button at the bottom. */
-    class Page extends GameMenuScreen {
-        constructor(private readonly hasWayBack = true) {
-            super();
-        }
-        private onCancel?: () => void;
-        onEnter(params?: { onCancel?: () => void }): void {
-            this.onCancel = params?.onCancel;
-            this.show();
-        }
-        onUnstack(): void {
-            this.show();
-        }
-        onLeave(): void {
-            (this as any).controller.hideSidebarButtons();
-        }
-        private show(): void {
-            const onClick = this.onCancel ?? (() => (this as any).controller.popScreen());
-            (this as any).controller.setSidebarButtons([
-                { label: 'something else', onClick: () => { throw new Error('wrong button'); } },
-                ...(this.hasWayBack ? [{ label: 'back', isBottom: true, onClick }] : []),
-            ]);
-            (this as any).controller.showSidebarButtons();
-        }
-    }
-    function open() {
-        const hud = {
-            showSidebarMenu: () => undefined, hideSidebarMenu: () => undefined, setMenuContentComponent: () => undefined, toggleMenuContentVisibility: () => undefined,
-            onOptButtonClick: new EventDispatcher(), onDiploButtonClick: new EventDispatcher(),
-        };
-        const menu = new GameMenu(new Map([[ScreenType.Home, new Page()], [ScreenType.Options, new Page()], [ScreenType.ConnectionInfo, new Page(false)]]), {}, {}, undefined, undefined, true);
-        let resumed = 0;
-        menu.onCancel.subscribe(() => resumed++);
-        menu.init(hud);
-        const go = async (screen: ScreenType) => { await (menu as any).controller.pushScreen(screen); };
-        return { menu, go, resumed: () => resumed, isOpen: () => !!menu.getCurrentScreen() };
-    }
-    test('leads from a page to the menu and from there to the match', async () => {
-        const { menu, go, resumed, isOpen } = open();
-        page.press('Escape');
-        expect(resumed()).toBe(0);
-        menu.open();
-        await go(ScreenType.Options);
-        page.press('Escape');
-        await pause(5);
-        expect(isOpen()).toBe(true);
-        expect(resumed()).toBe(0);
-        page.press('Escape');
-        await pause(5);
-        expect(isOpen()).toBe(false);
-        expect(resumed()).toBe(1);
-        menu.dispose();
-    });
-    test('does nothing while it is held, in a text field, or where there is no way back', async () => {
-        const { menu, go, isOpen } = open();
-        menu.open();
-        page.press('Escape', true);
-        page.field = { matches: selector => selector.includes('input') };
-        page.press('Escape');
-        page.field = undefined;
-        await go(ScreenType.ConnectionInfo);
-        page.press('Escape');
-        await pause(5);
-        expect(isOpen()).toBe(true);
-        menu.dispose();
-        page.press('Escape');
     });
 });

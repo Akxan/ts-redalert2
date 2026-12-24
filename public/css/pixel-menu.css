@@ -1,11 +1,11 @@
 /* 8-bit field console: menu
  *
- * Main menu picture and side bar, score screen. Loaded after pixel-theme.css, whose colours and
+ * Main menu picture and side bar. Loaded after pixel-theme.css, whose colours and
  * skins it uses; the second value of each var() is only there for the moment before that sheet has loaded.
  * One art pixel is 2 CSS px.
  *
  * 1 Picture area   2 Side buttons   3 Side bar title, preview and version   4 Status line
- * 5 Segment bar    6 Score screen   7 Calm interface
+ * 5 Calm interface
  */
 
 /* --------------------------------------------------------- 1 Picture area */
@@ -403,381 +403,12 @@
     }
 }
 
-/* ---------------------------------------------------------- 5 Segment bar */
-
-/* Four hard shadows make a 2 px frame with cut corners. */
-#ra2web-root .segment-bar {
-    --rim: var(--fc-rim-lo, #2e3a44);
-    position: relative;
-    flex: none;
-    height: 8px;
-    margin: 2px;
-    overflow: hidden;
-    background: var(--fc-ink3, #1f2830);
-    box-shadow: 0 -2px var(--rim), 0 2px var(--rim), -2px 0 var(--rim), 2px 0 var(--rim);
-}
-
-#ra2web-root .segment-bar i {
-    position: absolute;
-    inset: 0;
-}
-
-#ra2web-root .segment-bar-fill {
-    background: var(--fill, var(--fc-accent, #ffb42a));
-    transition: transform var(--fc-long, 240ms) steps(4);
-}
-
-#ra2web-root .segment-bar .segment-bar-next {
-    right: auto;
-    width: var(--pitch);
-    background: var(--fill, var(--fc-accent, #ffb42a));
-    animation: segment-next 600ms steps(1) infinite;
-}
-
-/* Gaps between the blocks, a light upper and a dark lower edge. */
-#ra2web-root .segment-bar-gaps {
-    background:
-        repeating-linear-gradient(90deg, transparent 0 calc(var(--pitch) - 2px), var(--fc-ink0, #050608) 0 var(--pitch)),
-        linear-gradient(rgba(255, 255, 255, .28) 0 0) 0 0 / 100% 2px no-repeat,
-        linear-gradient(rgba(5, 6, 8, .35) 0 0) 0 100% / 100% 2px no-repeat;
-}
-
-@keyframes segment-next {
-    50% {
-        opacity: 0;
-    }
-}
-
-/* --------------------------------------------------------- 6 Score screen */
-
-/* It keeps the margins of the original, inside the frame of the picture. */
-#ra2web-root .score-wrapper {
-    padding: 0;
-    background: none;
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--fc-text, #e8efe9);
-}
-
-#ra2web-root .score-banner,
-#ra2web-root .score-table-wrapper {
-    position: relative;
-    background:
-        linear-gradient(var(--fc-plate, #0b0e12) 0 0) 2px 2px / calc(100% - 4px) calc(100% - 4px),
-        linear-gradient(var(--fc-rim, #46545f) 0 0) 2px 0 / calc(100% - 4px) 100%,
-        linear-gradient(var(--fc-rim, #46545f) 0 0) 0 2px / 100% calc(100% - 4px);
-    background-repeat: no-repeat;
-}
-
-#ra2web-root .score-banner {
-    --result: var(--fc-title, #ffd966);
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    height: 76px;
-    margin-bottom: 8px;
-    padding: 0 12px 0 10px;
-}
-
-#ra2web-root .score-banner.victory {
-    --result: var(--fc-amber3, #ffb42a);
-}
-
-#ra2web-root .score-banner.defeat {
-    --result: var(--fc-red5, #ff8f62);
-}
-
-/* A field of the side colour that dissolves behind the emblem, before the text begins. */
-#ra2web-root .score-banner::before {
-    content: "";
-    position: absolute;
-    left: 2px;
-    top: 2px;
-    bottom: 2px;
-    width: 112px;
-    background: var(--fc-strip, #232c16);
-    -webkit-mask: linear-gradient(#000 0 0) 0 0 / calc(100% - 48px) 100% no-repeat, var(--fc-dither-right, linear-gradient(#000 0 0)) 100% 0 / 48px 8px repeat-y;
-    mask: linear-gradient(#000 0 0) 0 0 / calc(100% - 48px) 100% no-repeat, var(--fc-dither-right, linear-gradient(#000 0 0)) 100% 0 / 48px 8px repeat-y;
-}
-
-#ra2web-root .score-emblem {
-    position: relative;
-    flex: none;
-    width: 96px;
-    height: 68px;
-}
-
-#ra2web-root .score-emblem svg {
-    position: relative;
-    display: block;
-}
-
-/* The white shape of the emblem behind a narrow window. The window moves right and the shape left. */
-#ra2web-root .score-flash {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 16px;
-    height: 100%;
-    overflow: hidden;
-    animation: score-flash 560ms steps(14) 480ms 1 both;
-}
-
-#ra2web-root .score-flash svg {
-    animation: score-flash-shape 560ms steps(14) 480ms 1 both;
-}
-
-@keyframes score-flash {
-    from {
-        transform: translateX(-16px);
-    }
-    to {
-        transform: translateX(96px);
-    }
-}
-
-@keyframes score-flash-shape {
-    from {
-        transform: translateX(16px);
-    }
-    to {
-        transform: translateX(-96px);
-    }
-}
-
-#ra2web-root .score-spark {
-    position: absolute;
-    left: 46px;
-    top: 32px;
-    width: 4px;
-    height: 4px;
-    background: var(--fc-amber4, #ffd966);
-    animation: score-spark 480ms steps(8) 120ms 1 both;
-}
-
-#ra2web-root .score-spark:nth-child(even) {
-    background: var(--fc-amber2, #d1870f);
-    animation-duration: 640ms;
-}
-
-@keyframes score-spark {
-    from {
-        opacity: 1;
-        transform: translate(calc(var(--x) * .25), calc(var(--y) * .25));
-    }
-    80% {
-        opacity: 1;
-    }
-    to {
-        opacity: 0;
-        transform: translate(var(--x), var(--y));
-    }
-}
-
-#ra2web-root .score-wrapper .score-title {
-    position: relative;
-    flex: 1 1 0;
-    min-width: 0;
-    display: block;
-    height: auto;
-    margin: 0;
-    padding: 0;
-    border: 0;
-}
-
-#ra2web-root .score-wrapper .score-title .game-result {
-    font-size: 26px;
-    line-height: 32px;
-    color: var(--result);
-    text-shadow: 2px 2px 0 var(--fc-ink0, #050608);
-    transform-origin: 0 50%;
-    animation: score-stamp 200ms steps(4) 1;
-}
-
-@keyframes score-stamp {
-    from {
-        opacity: 0;
-        transform: scale(1.8);
-    }
-    to {
-        opacity: 1;
-        transform: none;
-    }
-}
-
-#ra2web-root .score-wrapper .score-header {
-    display: flex;
-    justify-content: flex-start;
-    gap: 20px;
-    margin: 0;
-    color: var(--fc-label, #bcc8c8);
-}
-
-#ra2web-root .score-header span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-#ra2web-root .score-header span:last-child {
-    flex: none;
-    font-variant-numeric: tabular-nums;
-}
-
-#ra2web-root .pending-results {
-    color: var(--fc-hint, #8f9ea3);
-}
-
-#ra2web-root .points-gain {
-    position: relative;
-    flex: none;
-    font-family: var(--fc-font-display, inherit);
-    font-size: 24px;
-    color: var(--fc-red4, #ef5136);
-}
-
-#ra2web-root .points-gain.positive {
-    color: var(--fc-green4, #7ee06a);
-}
-
-#ra2web-root .score-table-wrapper {
-    padding: 4px 6px 6px;
-}
-
-#ra2web-root .score-wrapper .score-table {
-    width: 100%;
-    margin: 0;
-    border-collapse: collapse;
-    table-layout: fixed;
-}
-
-#ra2web-root .score-wrapper .score-table thead {
-    color: var(--fc-title, #ffd966);
-}
-
-#ra2web-root .score-wrapper .score-table :is(th, td) {
-    width: auto;
-    padding: 0 4px;
-    text-align: left;
-    text-shadow: none;
-    vertical-align: middle;
-}
-
-#ra2web-root .score-wrapper .score-table th {
-    height: 24px;
-    font-weight: 400;
-    line-height: 13px;
-    white-space: normal;
-}
-
-#ra2web-root .score-wrapper .score-table td {
-    height: 34px;
-}
-
-#ra2web-root .score-table-wrapper.roomy .score-table td {
-    height: 46px;
-}
-
-#ra2web-root .score-wrapper .score-table .country-col {
-    width: 54px;
-}
-
-#ra2web-root .score-wrapper .score-table .score-col {
-    width: 90px;
-}
-
-#ra2web-root .score-wrapper .score-table :is(.units-col, .buildings-col) {
-    width: 66px;
-}
-
-#ra2web-root .score-wrapper .score-table .rank-col {
-    width: 32px;
-}
-
-#ra2web-root .score-table .player-country-icon {
-    margin: 0;
-}
-
-/* A hard line between the rows instead of a grid. */
-#ra2web-root .score-table tbody td {
-    border-top: 2px solid var(--fc-ink3, #1f2830);
-}
-
-#ra2web-root .score-table .local-player td {
-    background: var(--fc-strip, #232c16);
-}
-
-#ra2web-root .score-name {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-#ra2web-root .score-name span:not(.score-mark) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-#ra2web-root .score-name .color-indicator {
-    flex: none;
-    width: 8px;
-    height: 20px;
-    background: var(--player, #ffffff);
-    box-shadow: 0 0 0 2px var(--fc-ink0, #050608);
-}
-
-#ra2web-root .score-mark {
-    flex: none;
-    height: 18px;
-}
-
-#ra2web-root .score-mark svg {
-    display: block;
-}
-
-#ra2web-root .score-number {
-    display: block;
-    line-height: 16px;
-    font-variant-numeric: tabular-nums;
-}
-
-#ra2web-root .roomy .score-number {
-    font-size: 16px;
-    line-height: 20px;
-}
-
-#ra2web-root .score-table .segment-bar {
-    height: 6px;
-}
-
-#ra2web-root .roomy .score-table .segment-bar {
-    height: 10px;
-}
-
-/* The numbers already run in steps. */
-#ra2web-root .score-table .segment-bar-fill {
-    transition: none;
-}
-
-#ra2web-root .score-table .winner :is(.score-name, .score-number) {
-    color: var(--fc-amber4, #ffd966);
-}
-
-#ra2web-root .score-table .defeated :is(.score-name, .score-number) {
-    color: var(--fc-off, #8f9ea3);
-}
-
-#ra2web-root .score-table .defeated :is(.segment-bar, .player-country-icon, .color-indicator) {
-    opacity: .6;
-}
-
-/* ------------------------------------------------------- 7 Calm interface */
+/* ------------------------------------------------------- 5 Calm interface */
 
 /* For weak devices and for players who ask for less motion. Every state is reached at once. */
-#ra2web-root[data-ui-motion="off"] :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen, .score-wrapper) *,
-#ra2web-root[data-ui-motion="off"] :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen, .score-wrapper) *::before,
-#ra2web-root[data-ui-motion="off"] :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen, .score-wrapper) *::after {
+#ra2web-root[data-ui-motion="off"] :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen) *,
+#ra2web-root[data-ui-motion="off"] :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen) *::before,
+#ra2web-root[data-ui-motion="off"] :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen) *::after {
     animation: none !important;
     transition: none !important;
 }
@@ -786,28 +417,20 @@
     animation: none;
 }
 
-#ra2web-root[data-ui-motion="off"] :is(.score-flash, .score-spark, .segment-bar-next) {
-    display: none;
-}
-
 #ra2web-root[data-ui-motion="off"] .loading-tips-list p:first-child {
     opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    #ra2web-root :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen, .score-wrapper) *,
-    #ra2web-root :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen, .score-wrapper) *::before,
-    #ra2web-root :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen, .score-wrapper) *::after {
+    #ra2web-root :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen) *,
+    #ra2web-root :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen) *::before,
+    #ra2web-root :is(.side-button, .sidebar-title, .preview-frame, .menu-tooltip, .loading-screen) *::after {
         animation: none !important;
         transition: none !important;
     }
 
     #ra2web-root .menu-sound-hint::after {
         animation: none;
-    }
-
-    #ra2web-root :is(.score-flash, .score-spark, .segment-bar-next) {
-        display: none;
     }
 
     #ra2web-root .loading-tips-list p:first-child {

@@ -18,6 +18,7 @@ import { VERSION } from "./library";
 import { Listener } from "./Listener";
 import { Masking } from "./Masking";
 import { Nature } from "./Nature";
+import { OreSound } from "./OreSound";
 import { RareWeather } from "./RareWeather";
 import { RockSound } from "./rock/RockSound";
 import { RollingSound } from "./RollingSound";
@@ -87,6 +88,7 @@ export class VfxSoundModule implements VfxModule {
     private iron!: IronSound;
     private energy!: EnergySound;
     private conduction!: Conduction;
+    private ore!: OreSound;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
     private isOver = false;
@@ -116,6 +118,7 @@ export class VfxSoundModule implements VfxModule {
         this.iron = new IronSound(tools);
         this.energy = new EnergySound(tools);
         this.conduction = new Conduction(tools);
+        this.ore = new OreSound(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
         globalThis.document?.addEventListener("visibilitychange", this.handleVisibility);
@@ -168,6 +171,7 @@ export class VfxSoundModule implements VfxModule {
         this.energy.update(dt);
         this.conduction.update(dt, realDt);
         this.rolling.update(realDt);
+        this.ore.update(realDt);
         voices.update(realDt);
     }
     onQualityChange({ tier }: QualityProfile): void {
@@ -182,7 +186,7 @@ export class VfxSoundModule implements VfxModule {
         this.isOver = true;
         globalThis.document?.removeEventListener("visibilitychange", this.handleVisibility);
         this.tools?.voices.stop();
-        [this.weather, this.rare, this.rolling, this.fires, this.fallout, this.nature, this.iron, this.energy].forEach((loops) => loops?.stop());
+        [this.weather, this.rare, this.rolling, this.ore, this.fires, this.fallout, this.nature, this.iron, this.energy].forEach((loops) => loops?.stop());
         this.desk.dispose();
     }
     private listen(): void {
@@ -197,6 +201,7 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.creak, (creak) => this.blows.creak(creak));
         this.hear(signals.rock, (note) => this.rock.note(note));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
+        this.hear(signals.ore, (event) => this.ore.hear(event));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
         this.hear(signals.iron, (iron) => this.iron.play(iron));
         this.hear(signals.sputter, (spark) => this.conduction.sputter(spark));

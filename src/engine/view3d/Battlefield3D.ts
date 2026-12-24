@@ -12,6 +12,7 @@ import type { BoxedVar } from '@/util/BoxedVar';
 import { Ground3D } from './ground/Ground3D';
 import { Shore3D } from './ground/shore/Shore3D';
 import { findFirstGround } from './ground/rock/firstGround';
+import { GemStones } from './ground/ore/GemStones';
 import { OreStones } from './ground/ore/OreStones';
 import { ShroudPicture, type ShroudSource } from './ground/ShroudPicture';
 import { applyDayTime } from './light/dayTime';
@@ -44,12 +45,12 @@ export interface BattlefieldParts {
 const SHADOW_SIZES: Record<ShadowQuality, number> = {
     [ShadowQuality.Off]: 0, [ShadowQuality.Low]: 1024, [ShadowQuality.Medium]: 2048, [ShadowQuality.High]: 4096,
 };
-/** Pictures of the classic view that have a counterpart here: the tiles, the plane for shadows, the shroud and marks on the ground. */
-const REPLACED = ['tileLayer', 'mapSurface', 'shroudLayer', 'smudgeLayer'] as const;
 const TICKS_PER_MINUTE = 900;
 const USUAL_BUILDUP = 0.06;
 /** Seconds between two looks at what is being built. */
 const LOOK_INTERVAL = 0.5;
+/** Pictures of the classic view that have a counterpart here: the tiles, the plane for shadows, the shroud, marks on the ground and ore. */
+const REPLACED = ['tileLayer', 'mapSurface', 'shroudLayer', 'smudgeLayer', 'oreLayer'] as const;
 /** How grey the sky is at the full strength of a weather. */
 const OVERCAST: Partial<Record<WeatherKind, number>> = {
     [WeatherKind.Cloudy]: 0.2, [WeatherKind.Rain]: 0.75, [WeatherKind.Storm]: 0.92, [WeatherKind.Fog]: 0.7, [WeatherKind.Snow]: 0.6, [WeatherKind.Sand]: 0.4,
@@ -64,6 +65,7 @@ export class Battlefield3D {
     readonly view: View3D;
     private readonly wardrobe: Wardrobe;
     private readonly ground: Ground3D;
+    private readonly gems: GemStones;
     private readonly stones: OreStones;
     private readonly keeper: SkinKeeper;
     private readonly shroud: ShroudPicture;
@@ -100,7 +102,9 @@ export class Battlefield3D {
         pipeline.land.add(this.ground.group);
         pipeline.solids.add(this.ground.rocks.group);
         view.onContextRestored = () => this.ground.handleContextRestored();
-        this.stones = new OreStones(ground, ctx.ore, this.ground.lots.texture, terrain.picture.uniforms, pipeline.uniforms);
+        this.gems = new GemStones(ctx.ore, ground, pipeline.uniforms);
+        pipeline.solids.add(this.gems.mesh, this.gems.loose.mesh);
+        this.stones = new OreStones(ground, ctx.ore, this.ground.lots.texture, terrain.picture.uniforms, pipeline.uniforms, this.ground.press);
         pipeline.solids.add(this.stones.group);
         this.shroud = new ShroudPicture(ground.width, ground.height, game.map.tiles.getAll(), shroud);
         pipeline.setShroud(this.shroud.texture, ground.width, ground.height);
@@ -146,6 +150,7 @@ export class Battlefield3D {
         this.wardrobe.surroundings.dispose();
         this.ground.dispose();
         this.parts.vfx.ctx.ground.onReshape.unsubscribe(this.shroud.expire);
+        this.gems.dispose();
         this.stones.dispose();
         this.shroud.dispose();
         this.view.dispose();
@@ -180,6 +185,7 @@ export class Battlefield3D {
         const profile = this.quality.profile.value;
         this.view.setQuality(profile, SHADOW_SIZES[this.parts.shadows.value]);
         this.ground.setQuality(profile);
+        this.gems.setQuality(profile);
         this.stones.setQuality(profile);
         this.keeper.quality = profile;
     };
@@ -219,6 +225,7 @@ export class Battlefield3D {
         this.shroud.update(frame.realDt);
         this.followProduction(frame.realDt);
         view.update(frame.time);
+        this.gems.update(frame.time, frame.dt, view.pipeline.area, view.pipeline.uniforms.uPixel3.value.x);
         this.stones.update(view.pipeline.area, this.parts.worldScene.camera.zoom, moment.dt);
     }
     private updateSky(dt: number): void {

@@ -38,7 +38,7 @@ export interface Wave {
 /** From this price on a gift is a big one, and from this one on it brings a tank. */
 const BIG_GIFT = 2000, GIFT = 500;
 const MOST_LIKES = 5;
-const BLUE_WORDS = /蓝|下|right|blue|bottom/i, TANK_WORDS = /坦克|tank/i;
+const BLUE_WORDS = /蓝|下|right|blue|bottom|azul|abajo|derecha/i, TANK_WORDS = /坦克|tan(k|que)/i;
 /** @returns Who comes because of it, undefined if nobody does */
 export function planWave({ kind, likeCount, totalPrice, price, giftNum, message }: LiveEvent): Wave | undefined {
     switch (kind) {

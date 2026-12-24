@@ -59,6 +59,10 @@ export class Current {
     since = 0;
     /** Age at which the first one began: when many shots go in at once some of them have to wait for a picture or two. */
     start = 0;
+    /** Shots that went in here at the same moment, and how much more there is of it than of one of them. */
+    private shots = 1;
+    /** The level of quality wanted light in the water when it began. */
+    hasGlow = false;
     private strikes = 0;
     private readonly begins = new Float32Array(MOST_STRIKES);
     private readonly forces = new Float32Array(MOST_STRIKES);
@@ -77,14 +81,36 @@ export class Current {
         this.strike = -1;
         this.seed = random.next();
         this.isOver = false;
-        this.room = 1;
+        this.room = this.shots = 1;
         this.plan(getFlicker(power) * (this.isBolt ? BOLT_SECONDS : isSmall ? SMALL_SECONDS : 1), random, detail);
         this.release();
+        this.seize(path, hurt, random);
+    }
+    /**
+     * Another shot goes into the same cell at the same moment: coils that fire together are one mighty current. Side by side each of
+     * them would only take light away from the others.
+     * @returns False if it is too late for that, or the other one is of another kind
+     */
+    join({ source, power, path, hurt }: Surge, random: VfxRandom): boolean {
+        const { tile: { rx, ry } } = path[0], { tile } = this.path[0] ?? path[0];
+        if (this.isOver || this.strike >= 0 || this.isSmall || this.isBolt !== !source || tile.rx !== rx || tile.ry !== ry) {
+            return false;
+        }
+        this.shots++;
+        this.power = Math.min(1, Math.max(this.power, power / STRONG) + 0.1);
+        this.seize(this.path, hurt.filter(({ obj }) => !this.victims.some((victim) => victim.obj === obj)), random);
+        return true;
+    }
+    /** 1 = a single shot, up to 1.5 for many of them. */
+    get size(): number {
+        return Math.min(1.5, 1 + 0.12 * (this.shots - 1));
+    }
+    private seize(path: Surge["path"], hurt: Surge["hurt"], random: VfxRandom): void {
         for (const { obj, damage, step } of hurt) {
-            const place = obj.position.worldPosition;
+            const { x, z } = obj.position.worldPosition, { steps, share } = path[Math.min(step, path.length - 1)];
             this.victims.push({
-                obj, goal: -1, time: path[step].steps * STEP_SECONDS, force: Math.min(1, 0.35 + 0.65 * Math.sqrt(path[step].share) + damage / STRONG),
-                isReached: false, isHeld: false, x: place.x, z: place.z, seed: random.next(),
+                obj, goal: -1, time: steps * STEP_SECONDS, force: Math.min(1, 0.35 + 0.65 * Math.sqrt(share) + damage / STRONG),
+                isReached: false, isHeld: false, x, z, seed: random.next(),
             });
         }
     }
@@ -126,6 +152,10 @@ export class Current {
         const { goals, path, victims } = this;
         goals.count = 0;
         for (const victim of victims) {
+            if (victim.obj.isSpawned) {
+                // Ships go on, and the next strike runs to where they are now.
+                ({ x: victim.x, z: victim.z } = victim.obj.position.worldPosition);
+            }
             victim.goal = goals.count < goals.x.length / 3 ? goals.add(victim.x + random.spread(14), victim.z + random.spread(14)) : -1;
         }
         goals.firm = goals.count;

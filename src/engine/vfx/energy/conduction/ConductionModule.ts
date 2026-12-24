@@ -117,6 +117,9 @@ export class ConductionModule implements VfxModule {
         if (!path.length || !level.currents || !this.world?.isRevealed(x, z) || !ctx.view.contains(x, y, z, MARGIN)) {
             return;
         }
+        if (!isSmall && currents.some((current) => current.join(event, ctx.random))) {
+            return;
+        }
         // The one that is nearly over makes room.
         let number = -1, most = -1;
         for (let i = 0; i < level.currents; i++) {
@@ -132,7 +135,9 @@ export class ConductionModule implements VfxModule {
         current.y = this.land.height(x, z);
         this.arcs.hide(number * 2);
         this.arcs.hide(number * 2 + 1);
-        if (this.isSolid && level.hasGlow) {
+        this.glow.hide(number);
+        current.hasGlow = this.isSolid && level.hasGlow;
+        if (current.hasGlow) {
             this.glow.begin(number, current);
         }
         this.spray.enter(current);
@@ -147,7 +152,12 @@ export class ConductionModule implements VfxModule {
         }
     }
     update({ dt, time }: VfxFrame): void {
+        const wasSolid = this.isSolid;
         this.isSolid = this.arcs.prepare();
+        if (this.isSolid !== wasSolid) {
+            // The other view has not drawn what runs at the moment, and would show the arcs of an older one in its place.
+            this.stop();
+        }
         if (this.isSolid) {
             this.glow.prepare();
             this.skins.prepare();
@@ -173,11 +183,7 @@ export class ConductionModule implements VfxModule {
                 growths--;
             }
             if (current.isOver) {
-                this.arcs.hide(number * 2);
-                this.arcs.hide(number * 2 + 1);
-                this.glow.hide(number);
-                this.lamps[number].fill(0);
-                current.release();
+                this.hide(number);
                 continue;
             }
             this.running++;
@@ -190,6 +196,21 @@ export class ConductionModule implements VfxModule {
         this.skins.end();
         this.flat.end();
         this.isFlatEmpty = this.isSolid || !isBusy;
+    }
+    private hide(number: number): void {
+        this.arcs.hide(number * 2);
+        this.arcs.hide(number * 2 + 1);
+        this.glow.hide(number);
+        this.lamps[number].fill(0);
+        this.currents[number].release();
+    }
+    private stop(): void {
+        this.currents.forEach((current, number) => {
+            if (!current.isOver) {
+                current.isOver = true;
+                this.hide(number);
+            }
+        });
     }
     /** Lights up the shore, hulls and faces, see `LampBatches`. */
     light(sink: LampSink): void {
@@ -258,7 +279,7 @@ export class ConductionModule implements VfxModule {
         this.placeLamps(number, current);
         if (isSolid) {
             this.arcs.write(slot, tree);
-            if (level.hasGlow) {
+            if (current.hasGlow) {
                 this.glow.paint(number, current, tree);
             }
         }
@@ -318,7 +339,7 @@ export class ConductionModule implements VfxModule {
         if (strike < 0) {
             return;
         }
-        const size = isBolt ? BOLT : isSmall ? SMALL : 0.72 + 0.32 * power;
+        const size = (isBolt ? BOLT : isSmall ? SMALL : 0.72 + 0.32 * power) * current.size;
         look.width = WIDTH * size;
         look.glow = GLOW * size * (0.5 + 0.5 * room);
         look.age = strike ? HEAD_START + since : since;
@@ -342,7 +363,7 @@ export class ConductionModule implements VfxModule {
         if (!this.isSolid) {
             this.flat.glitter(current, this.land, Math.max(LEAST_GLITTER, this.level.sparks));
         }
-        else if (this.level.hasGlow) {
+        else if (current.hasGlow) {
             this.glow.show(number, current, this.level.sparks);
         }
     }

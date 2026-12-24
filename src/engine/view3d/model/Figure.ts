@@ -62,6 +62,8 @@ export class Figure implements PlacedModel {
     eaten = 0;
     /** How much the hot places of such a piece glow, 0..1. */
     heat = 0;
+    /** Share of crystals in the ore that a miner carries, 0..1. */
+    gems = 0;
     /** World units from its middle to its end where that is less than its model tells, as for a limb of a person. */
     reach?: number;
     /** What lies on it like paint, such as the marks of hits: models whose vertices belong to the parts of this one. */

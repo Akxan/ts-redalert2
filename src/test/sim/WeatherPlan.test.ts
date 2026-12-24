@@ -122,6 +122,21 @@ describe('WeatherPlan', () => {
         expect(Math.max(...run(plan, 8 * MINUTE, 12 * MINUTE))).toBeGreaterThan(80);
     });
 
+    test('the snow of a winter map can thaw as long as it likes, only rain puts water on it', () => {
+        for (const mode of [WeatherMode.Off, WeatherMode.Heat]) {
+            const sunny = new WeatherPlan(4711, TheaterType.Snow, mode);
+            expect(Math.max(...run(sunny, 0, 30 * MINUTE))).toBe(0);
+            expect(sunny.soil.mud).toBeGreaterThan(0.9);
+        }
+        const plan = new WeatherPlan(4711, TheaterType.Snow, WeatherMode.Storm);
+        expect(Math.max(...run(plan, 0, 6 * MINUTE))).toBeGreaterThan(90);
+        plan.pick(WeatherMode.Off, 6 * MINUTE);
+        const drying = run(plan, 6 * MINUTE, 30 * MINUTE);
+        expect(drying.findIndex((wetness) => wetness < 40)).toBeGreaterThan(60);
+        expect(drying.findIndex((wetness) => wetness < 40)).toBeLessThan(180);
+        expect(Math.max(...drying.slice(10 * 60))).toBe(0);
+    });
+
     test('there is no weather on the moon, whatever the host picks', () => {
         const plan = new WeatherPlan(8, TheaterType.Lunar, WeatherMode.Storm);
         expect(Math.max(...run(plan, 0, 5 * MINUTE))).toBe(0);

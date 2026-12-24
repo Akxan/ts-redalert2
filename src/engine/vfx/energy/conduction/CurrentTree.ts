@@ -26,6 +26,11 @@ const TWIGS = 0.25;
 /** By how much more the kinks lie apart after a second of its way: far out its branches are thin and need fewer of them. */
 const COARSER = 9;
 const COARSEST = 2.1;
+/** Kinks that it needs for every goal. Where there are fewer they lie farther apart, or it would never get to its farthest cells. */
+const PER_GOAL = 12;
+/** The same for each of those who are in its way, up to four of them: they are reached first and take most of the kinks. */
+const DETOUR = 0.1;
+const MOST_STRIDE = 2.2;
 /** Only what lies this near draws a branch on: the rest waits, or many of them would run there side by side. */
 const PULL = 430;
 /** So near to a goal it has got there. */
@@ -113,15 +118,17 @@ export class CurrentTree {
     private readonly far = new Float32Array(MOST_GOALS);
     private most = MOST_NODES;
     private forks = 0;
+    private stride = 1;
     /** @param x, z Where it goes in */
     grow(random: VfxRandom, x: number, z: number, goals: Goals, bed: Bed, { leaders, most, twigs }: Growth): void {
         this.count = this.endCount = this.forks = 0;
         this.most = Math.min(twigs ? Math.round(most * (1 - TWIGS)) : most, MOST_NODES);
+        this.stride = Math.min(MOST_STRIDE, Math.max(1, Math.sqrt((goals.count * PER_GOAL) / most)) * (1 + DETOUR * Math.min(goals.firm, 4)));
         this.add(-1, x, z, 0, 0, 0, 0, bed.carry(x, z));
         const first = random.next() * TAU;
         for (let i = 0; i < leaders; i++) {
             const angle = first + ((i + random.spread(0.33)) / leaders) * TAU;
-            this.advance(random, 0, Math.cos(angle), Math.sin(angle), random.range(STEP[0], STEP[1]), bed);
+            this.advance(random, 0, Math.cos(angle), Math.sin(angle), random.range(STEP[0], STEP[1]) * this.stride, bed);
         }
         this.near.fill(0, 0, goals.count);
         this.far.fill(Infinity, 0, goals.count);
@@ -204,7 +211,7 @@ export class CurrentTree {
             pulls[node] = Math.min(255, pulls[node] + 1);
         }
         for (let i = 0; i < count; i++) {
-            const node = touched[i], length = random.range(STEP[0], STEP[1]) * Math.min(COARSEST, 1 + this.time[node] * COARSER), own = 0.55 * pulls[node];
+            const node = touched[i], length = random.range(STEP[0], STEP[1]) * this.stride * Math.min(COARSEST, 1 + this.time[node] * COARSER), own = 0.55 * pulls[node];
             // It would rather go on the way it came, but the last step ends right at the goal.
             const isLast = gap[node] < length;
             let dx = isLast ? goals.x[aim[node]] - x[node] : pullX[node] + headX[node] * own, dz = isLast ? goals.z[aim[node]] - z[node] : pullZ[node] + headZ[node] * own;

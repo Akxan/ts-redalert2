@@ -30,6 +30,8 @@ const OWN_USES: Readonly<Record<MusicType, MusicUse>> = {
 export interface PlaylistItem {
     readonly name: string;
     readonly label?: string;
+    /** How long it takes, if somebody knows. */
+    readonly seconds?: number;
 }
 interface MusicSpec extends PlaylistItem {
     sound: string;
@@ -91,6 +93,10 @@ export class Music {
     }
     getPlaylist(): PlaylistItem[] {
         return [...this.buildPlaylist(false), ...this.own.items];
+    }
+    /** Our own pieces are known then and stand in the list. */
+    untilListed(): Promise<void> {
+        return this.own.prepare();
     }
     getCurrentPlaylistItem(): PlaylistItem | undefined {
         return this.own.currentItem ?? this.playlist[this.currentPlaylistIdx];

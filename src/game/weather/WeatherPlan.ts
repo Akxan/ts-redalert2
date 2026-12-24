@@ -87,7 +87,8 @@ export class WeatherPlan {
     }
     /**
      * Puddles on open ground: 0 none to 100 soaked, whole numbers. Strong rain fills the first ones within a minute and soaks
-     * the ground in about three and a half, the sun needs about four to dry it. Melting snow counts, ice does not.
+     * the ground in about three and a half, the sun needs about four to dry it. Fallen snow counts when it melts, ice does
+     * not, and neither does the snow that always lies on a winter map.
      */
     get wetness(): number {
         return this.puddles;
@@ -151,7 +152,7 @@ export class WeatherPlan {
         for (const due = Math.floor(tick / this.ticksPerSecond); this.seconds < due;) {
             this.seconds++;
             this.soakGround(1, this.skyAt(this.seconds * this.ticksPerSecond, this.now), this.ground, this.soil);
-            this.puddles = this.soil.frozen ? 0 : getPuddlePercent({ wetness: this.ground.wetness, snow: this.ground.snow, mud: this.soil.mud });
+            this.puddles = this.soil.frozen ? 0 : this.countPuddles();
         }
     }
     /** The ground between two steps of the match. @param sky The one at this tick */
@@ -172,7 +173,7 @@ export class WeatherPlan {
             else {
                 soil.soak(soil.mud + 0.004);
             }
-            this.puddles = getPuddlePercent({ wetness: ground.wetness, snow: 0, mud: soil.mud });
+            this.puddles = this.countPuddles();
         }
     }
     getHash(): number {
@@ -185,6 +186,12 @@ export class WeatherPlan {
         const { ground, soil, seconds, wetness } = this;
         const { kind, strength, startTick, changeTicks, endTick } = this.phaseAt(seconds * this.ticksPerSecond);
         return { mode: WeatherMode[this.wish], kind: WeatherKind[kind], strength, startTick, changeTicks, endTick, wetness, snow: ground.snow, mud: soil.mud };
+    }
+    private countPuddles(): number {
+        const { wetness, snow, isWinter } = this.ground;
+        const { mud } = this.soil;
+        // The snow of a winter map thaws in the sun without an end. That softens the soil, but it is no rain.
+        return getPuddlePercent({ wetness, snow, mud: isWinter ? Math.min(mud, wetness) : mud });
     }
     private soakGround(seconds: number, { air, kind }: Sky, ground: GroundWeather, soil: MudClimate): void {
         const { rain, snowfall, heat, wind } = air;

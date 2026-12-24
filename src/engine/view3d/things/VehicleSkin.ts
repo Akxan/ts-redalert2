@@ -282,6 +282,10 @@ export class VehicleSkin extends FigureSkin {
         pose.animate({ time, way: (wayLeft + wayRight) / 2, wayLeft, wayRight, timeOf: fittings.timeOf }, fittings.runs);
         rotors.turn(pose);
         fittings.apply(pose, scale, unit.turretTrait && (this.aim.at(unit.turretTrait.facing, moment) - degrees) * DEGREE);
+        const { harvesterTrait: miner } = unit, bails = miner ? miner.ore + miner.gems : 0;
+        if (bails > 0) {
+            figure.gems = miner.gems / bails;
+        }
         wings.apply(pose);
         pose.choose('turretNo', this.drawn.currentTurretIdx);
         // Dolphins and squids answer blows with their whole body.

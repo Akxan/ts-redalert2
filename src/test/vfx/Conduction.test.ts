@@ -97,6 +97,28 @@ describe('the ways of a current', () => {
             }
         }
     });
+    test('get as far when people stand in their way', () => {
+        const cover = (men: number, most: number, goals = 1) => {
+            let reached = 0;
+            for (let seed = 1; seed <= 12; seed++) {
+                const random = new VfxRandom(seed), current = new Current(), path = createPath(0, 0, 4), tree = new CurrentTree(), cells = new Set<string>();
+                const hurt = [[1, 1], [-1, 1], [1, -1], [2, 2], [0, 2]].slice(0, men).map(([x, z]) => ({
+                    obj: { isSpawned: true, position: { worldPosition: { x: (x + 0.5) * TILE, y: 0, z: (z + 0.5) * TILE } } }, damage: 50, step: 1,
+                }));
+                current.begin({ source: {}, position: { x: TILE / 2, y: 0, z: TILE / 2 }, power: 200, path, hurt }, random, 1);
+                current.aim(random, LAKE as Wetland, goals);
+                tree.grow(random, current.x, current.z, current.goals, LAKE, { ...GROWTH, most });
+                for (let node = 0; node < tree.count; node++) {
+                    cells.add(`${Math.floor(tree.x[node] / TILE)},${Math.floor(tree.z[node] / TILE)}`);
+                }
+                reached += path.filter(({ tile: { rx, ry }, steps }) => steps > 2 && cells.has(`${rx},${ry}`)).length;
+            }
+            return reached;
+        };
+        expect(cover(5, 560)).toBeGreaterThan(cover(0, 560) * 0.85);
+        // The classic view has fewer kinks and fewer goals.
+        expect(cover(5, 336, 0.6)).toBeGreaterThan(cover(0, 336, 0.6) * 0.75);
+    });
     test('end at the bank', () => {
         const bed = { carry: (_x: number, z: number) => (z < 300 ? 1 : 0) }, { tree, reached } = grow(bed);
         for (let node = 0; node < tree.count; node++) {
@@ -214,8 +236,8 @@ function createMatch({ isHidden = false, terrain = TerrainType.Water } = {}) {
         }
         return most;
     };
-    const shoot = (hurt: ConductionVictim[] = [], source: any = {}) =>
-        events.dispatch(new ConductionEvent(source, new THREE.Vector3(CENTER, 0, CENTER) as any, 200, createPath(SIZE / 2, SIZE / 2, 4), hurt));
+    const shoot = (hurt: ConductionVictim[] = [], source: any = {}, rx = SIZE / 2) =>
+        events.dispatch(new ConductionEvent(source, new THREE.Vector3(CENTER, 0, CENTER) as any, 200, createPath(rx, SIZE / 2, 4), hurt));
     run(0.1);
     return { system, conduction, run, frame, shoot, flat };
 }
@@ -277,20 +299,55 @@ describe('current in a match', () => {
         expect(moved).toBeGreaterThan(0);
         system.dispose();
     });
-    test('two shots of the same moment share the light evenly', () => {
+    test('two shots of the same moment side by side share the light evenly', () => {
         const { system, conduction, run, shoot } = createMatch(), currents: Current[] = (conduction as any).currents;
         shoot([]);
         run(0.2);
         const alone = currents.filter((current) => !current.isOver).map(({ room }) => room);
         run(1.5);
         shoot([]);
-        shoot([]);
+        shoot([], {}, SIZE / 2 + 1);
         run(0.2);
         const both = currents.filter((current) => !current.isOver).map(({ room }) => room);
         expect(alone).toEqual([1]);
         expect(both).toHaveLength(2);
         expect(both[0]).toBeCloseTo(both[1], 5);
         expect(both[0] + both[1]).toBeLessThan(1.25);
+        system.dispose();
+    });
+    test('coils that hit one cell at the same moment are one mightier current that holds everybody they hurt', () => {
+        const { system, conduction, run, shoot } = createMatch(), currents: Current[] = (conduction as any).currents;
+        const men = [0, 1, 2].map((step) => ({ obj: createSoldier(CENTER + step * TILE, CENTER), damage: 60, step: 0 }));
+        shoot(men.slice(0, 1));
+        shoot(men.slice(0, 2));
+        shoot(men.slice(1));
+        run(0.05);
+        const [current, ...more] = currents.filter((one) => !one.isOver);
+        expect(more).toHaveLength(0);
+        expect(current.room).toBe(1);
+        expect(current.size).toBeGreaterThan(1.1);
+        expect(current.victims.map(({ obj }) => obj)).toEqual(men.map(({ obj }) => obj));
+        // The next one comes too late for that, and a bolt from the sky is something else.
+        shoot([]);
+        shoot([], null);
+        run(0.05);
+        expect(currents.filter((one) => !one.isOver)).toHaveLength(3);
+        system.dispose();
+    });
+    test('follows somebody who goes on, and nothing of it stays when the view changes', () => {
+        const { system, conduction, run, frame, shoot, flat } = createMatch(), ship = createSoldier(CENTER, CENTER), currents: Current[] = (conduction as any).currents;
+        shoot([{ obj: ship, damage: 60, step: 0 }]);
+        run(0.1);
+        ship.position.worldPosition.x += 150;
+        run(0.35);
+        const current = currents.find(({ isOver }) => !isOver)!;
+        expect(current.strike).toBeGreaterThan(1);
+        expect(current.victims[0].x).toBe(CENTER + 150);
+        (conduction as any).isSolid = true;
+        frame();
+        expect(current.isOver).toBe(true);
+        frame();
+        expect(flat.floor.count + flat.front.count).toBe(0);
         system.dispose();
     });
     test('many of them in one place share the light, and whoever stands there trembles as under one', () => {

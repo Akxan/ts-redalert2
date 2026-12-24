@@ -11,6 +11,7 @@ import { LifeStage } from "./LifeStage";
 import { LifeTypes } from "./LifeTypes";
 import { Nature } from "./nature/Nature";
 import { Notices } from "./Notices";
+import { OreDrills } from "./OreDrills";
 import { Pictures } from "./Pictures";
 import { RunningBuildings } from "./RunningBuildings";
 import { Schedule } from "./Schedule";
@@ -37,6 +38,8 @@ export class LifeModule implements VfxModule {
     notices!: Notices;
     shutters!: Shutters;
     nature!: Nature;
+    /** The rigs of the map that bring up ore. */
+    drills!: OreDrills;
     viewer = new Viewer();
     private stage!: LifeStage;
     private emblems!: Emblems;
@@ -58,6 +61,7 @@ export class LifeModule implements VfxModule {
         this.notices = new Notices(ctx, types, this.emblems, this.waves, looks, dust, schedule);
         this.shutters = new Shutters(ctx, types, looks, schedule);
         this.nature = new Nature(ctx, types, stage, this.pictures, dust, schedule);
+        this.drills = new OreDrills(ctx, types, dust);
         ctx.signals.blast.on((blast) => this.nature.startle(blast));
         ctx.signals.shock.on(({ x, y, z, strength }) => this.nature.startle({ x, y, z, power: strength * SHOT_POWER, kind: "shell" }));
         ctx.signals.fire.on(({ x, z, size }) => this.nature.frighten(x, z, FIRE_RADIUS * (1 + size)));
@@ -74,6 +78,7 @@ export class LifeModule implements VfxModule {
             yield* world.scan.vehicles;
             yield* world.scan.infantry;
         } };
+        this.drills.connect(world);
         this.events = new LifeEvents(world, this, ({ position: { worldPosition: { x, y, z } } }) => this.ctx.view.contains(x, y, z, MARGIN));
     }
     update(frame: VfxFrame): void {
@@ -88,6 +93,7 @@ export class LifeModule implements VfxModule {
         this.works.update(dt);
         this.running.update(frame);
         this.nature.update(frame);
+        this.drills.update(dt);
         this.stage.end();
     }
     onQualityChange(profile: QualityProfile): void {

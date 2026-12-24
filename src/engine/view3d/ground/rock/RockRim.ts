@@ -2,7 +2,7 @@ import { hash } from '../../things/hash';
 import { clamp01, mix, noise2, smoothstep } from './placeNoise';
 export const TILE = 256;
 /** Corners in the order of `GroundModel.corners`: near (x, z+1), back (x, z), right (x+1, z), front (x+1, z+1). */
-const CORNERS = [[0, 1], [0, 0], [1, 0], [1, 1]] as const;
+export const CORNERS = [[0, 1], [0, 0], [1, 0], [1, 1]] as const;
 /** Sides of a cell in the order in which they go round it: the neighbour, the two corners from left to right as seen from there, and the same two of the neighbour. */
 export const SIDES = [
     { dx: -1, dz: 0, from: 1, to: 0, otherFrom: 2, otherTo: 3 },

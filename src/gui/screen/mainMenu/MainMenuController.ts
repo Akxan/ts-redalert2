@@ -1,45 +1,55 @@
-import { Controller, Screen } from '../Controller';
+import { Controller } from '../Controller';
 import { MainMenuScreenType } from '../ScreenType';
-import { EventDispatcher } from '../../../util/event';
-import { SoundKey } from '../../../engine/sound/SoundKey';
-import { ChannelType } from '../../../engine/sound/ChannelType';
 import { MusicType } from '../../../engine/sound/Music';
+import type { MenuPage } from '../../shell/MenuPage';
+import type { WorldMap } from '../../shell/world';
 export class MainMenuController extends Controller {
     private mainMenu: any;
-    private sound?: any;
     private music?: any;
-    private uiSoundSuppressionDepth: number = 0;
     private rerenderQueue: Promise<void> = Promise.resolve();
     /** What each screen was opened with. Map selection and score cannot be drawn again without it. */
     private enterParams = new Map<number, any>();
-    constructor(mainMenu: any, sound?: any, music?: any) {
+    /** All pages are being left for another one. */
+    private isClearing = false;
+    constructor(mainMenu: any, _sound?: any, music?: any) {
         super();
         this.mainMenu = mainMenu;
-        this.sound = sound;
         this.music = music;
         console.log('[MainMenuController] Initialized');
     }
-    private async withUiSoundSuppressed(task: () => Promise<void> | void): Promise<void> {
-        this.uiSoundSuppressionDepth += 1;
-        try {
-            await task();
-        }
-        finally {
-            this.uiSoundSuppressionDepth = Math.max(0, this.uiSoundSuppressionDepth - 1);
-        }
+    /** The map behind all pages. */
+    get world(): WorldMap {
+        return this.mainMenu.world;
     }
-    private shouldPlayUiSound(): boolean {
-        return this.uiSoundSuppressionDepth === 0;
+    /** Shows a page that is made for the frame of the menus. To be called again whenever something in it has changed. */
+    setPage(page: MenuPage): void {
+        this.mainMenu.showPage(page);
+    }
+    /** The foot says it for five seconds, whatever the pointer rests on: why something was refused, what has just happened. */
+    say(text: string): void {
+        this.mainMenu.say(text);
     }
     async goToScreenBlocking(screenType: MainMenuScreenType, params?: any): Promise<void> {
-        return super.goToScreenBlocking(screenType, params);
+        this.mainMenu.passPages?.(true);
+        this.isClearing = true;
+        try {
+            await super.goToScreenBlocking(screenType, params);
+        }
+        finally {
+            this.isClearing = false;
+            this.mainMenu.passPages?.(false);
+        }
     }
     goToScreen(screenType: MainMenuScreenType, params?: any): void {
         return super.goToScreen(screenType, params);
     }
     async pushScreen(screenType: MainMenuScreenType, params?: any): Promise<void> {
+        this.isClearing = false;
+        this.mainMenu.passPages?.(false);
+        this.mainMenu.beginVisit?.('in');
         this.setMainComponent();
-        this.setSidebarTitle("");
+        // The page may need a while to fetch its contents. Its title is known before.
+        this.setSidebarTitle(this.screens.get(screenType)?.title ?? '');
         this.enterParams.set(screenType, params);
         await super.pushScreen(screenType, params);
         const screen = this.screens.get(screenType);
@@ -59,8 +69,13 @@ export class MainMenuController extends Controller {
         }
     }
     async popScreen(params?: any): Promise<void> {
+        if (!this.isClearing && !this.hasPreviousScreen && this.screens.has(MainMenuScreenType.Home)) {
+            // The way out of a match has led straight to this page. Without a page below it the window would be empty.
+            return this.goToScreenBlocking(MainMenuScreenType.Home);
+        }
+        this.mainMenu.beginVisit?.('back');
         this.setMainComponent();
-        this.setSidebarTitle("");
+        this.setSidebarTitle(this.screenStack[this.screenStack.length - 1]?.screen.title ?? '');
         const left = this.getCurrentScreenType();
         await super.popScreen(params);
         if (left !== undefined) {
@@ -80,9 +95,6 @@ export class MainMenuController extends Controller {
     showSidebarButtons(): void {
         console.log('[MainMenuController] Showing sidebar buttons');
         if (this.mainMenu && this.mainMenu.isSidebarCollapsed && this.mainMenu.isSidebarCollapsed()) {
-            if (this.sound && this.shouldPlayUiSound()) {
-                this.sound.play(SoundKey.GUIMoveInSound, ChannelType.Ui);
-            }
             if (this.mainMenu.showButtons) {
                 this.mainMenu.showButtons();
             }
@@ -91,9 +103,6 @@ export class MainMenuController extends Controller {
     async hideSidebarButtons(): Promise<void> {
         console.log('[MainMenuController] Hiding sidebar buttons');
         if (this.mainMenu && this.mainMenu.isSidebarCollapsed && !this.mainMenu.isSidebarCollapsed()) {
-            if (this.sound && this.shouldPlayUiSound()) {
-                this.sound.play(SoundKey.GUIMoveOutSound, ChannelType.Ui);
-            }
             return new Promise((resolve) => {
                 if (this.mainMenu && this.mainMenu.onSidebarToggle) {
                     const handler = () => {
@@ -160,8 +169,8 @@ export class MainMenuController extends Controller {
     getSidebarPreviewSize(): any {
         return this.mainMenu.getSidebarPreviewSize();
     }
-    rerenderCurrentScreen(silent: boolean = false): void {
-        console.log('[MainMenuController] Rerendering current screen', { silent });
+    rerenderCurrentScreen(): void {
+        console.log('[MainMenuController] Rerendering current screen');
         const currentScreen = this.getCurrentScreen();
         const currentScreenType = this.getCurrentScreenType();
         if (currentScreen && currentScreenType !== undefined) {
@@ -171,15 +180,8 @@ export class MainMenuController extends Controller {
                 if (this.getCurrentScreen() !== currentScreen || this.getCurrentScreenType() !== currentScreenType) {
                     return;
                 }
-                const rerender = async () => {
-                    await currentScreen.onLeave();
-                    await currentScreen.onEnter(this.enterParams.get(currentScreenType));
-                };
-                if (silent) {
-                    await this.withUiSoundSuppressed(rerender);
-                    return;
-                }
-                await rerender();
+                await currentScreen.onLeave();
+                await currentScreen.onEnter(this.enterParams.get(currentScreenType));
             })
                 .catch((error) => {
                 console.error('[MainMenuController] Failed to rerender current screen', error);

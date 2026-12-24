@@ -17,6 +17,7 @@ import {
     aiUiNames,
 } from '@/game/gameopts/constants';
 import { LobbyType, SlotOccupation, PlayerStatus, SlotType as UiSlotType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
+import type { LobbyFormModel } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobbyForm';
 import { SlotType as NetSlotType, SlotInfo } from '@/network/gameopt/SlotInfo';
 import { MapDigest } from '@/engine/MapDigest';
 import { findIndexReverse } from '@/util/array';
@@ -318,7 +319,7 @@ export class PregameController {
         return names;
     }
 
-    createLobbyFormProps(options: PregameLobbyFormOptions): any {
+    createLobbyFormProps(options: PregameLobbyFormOptions): LobbyFormModel & Pick<PregameLobbyFormOptions, 'selectedGameServer' | 'messages' | 'localUsername' | 'channels' | 'chatHistory' | 'onSendMessage'> {
         const gameOpts = this.requireGameOpts();
         const slotsInfo = this.requireSlotsInfo();
         const mpDialogSettings = this.getEffectiveMpDialogSettings(gameOpts.gameMode);
@@ -341,9 +342,12 @@ export class PregameController {
             ]),
             availablePlayerCountries: [RANDOM_COUNTRY_NAME, OBS_COUNTRY_NAME].concat(this.getAvailablePlayerCountries()),
             availablePlayerColors: this.getSelectablePlayerColors(playerSlots),
+            playerColors: [...this.rules.getMultiplayerColors()].map(([name, color]) => ({ name, code: color.asHexString() })),
             availableAiNames: this.buildAvailableAiNames(),
             availableStartPositions: this.getSelectableStartPositions(playerSlots, gameOpts.maxSlots),
             maxTeams: 4,
+            mapTitle: gameOpts.mapTitle,
+            maxSlots: gameOpts.maxSlots,
             lobbyType: options.lobbyType,
             mpDialogSettings,
             selectedGameServer: options.selectedGameServer,

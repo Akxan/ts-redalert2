@@ -2,10 +2,9 @@ import * as THREE from 'three';
 import { createSolidMesh, skipMeasuring, type SolidMaterial } from '../material/SolidMaterial';
 import { signTurn } from '../model/afloat';
 import type { Figure } from '../model/Figure';
-import { packShares, packSoot } from '../model/figureNumbers';
+import { packShares, packSoot, packState } from '../model/figureNumbers';
 import type { LoadedModel, LoadedPack, Painted } from '../model/ModelLibrary';
 import type { Level, Range } from '../model/ModelPack';
-import { packSickness } from '../model/sicknessShader';
 import type { AfterImage, Phase } from './Phase';
 import { PHASE_FIELDS } from './phase.glsl';
 const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore', ...PHASE_FIELDS];
@@ -46,7 +45,7 @@ export class PhaseBatch {
         at = put(values, at, figure.rust, packSoot(figure), figure.mud, packShares(figure.snow, figure.ice));
         at = put(values, at, figure.team, number, figure.flash, figure.built);
         // The view shows things that are out of time as if they were made of glass. These fall into cubes instead.
-        at = put(values, at, 1, (figure.hasPower ? 1 : 0) + packSickness(figure), slot, packShares(figure.wet, figure.dust));
+        at = put(values, at, 1, packState(figure), slot, packShares(figure.wet, figure.dust));
         at = put(values, at, image ? 0 : phase.gone, phase.cube, phase.seed, image?.strength ?? 0);
         at = put(values, at, phase.charge, phase.frost, phase.glare, 0);
         at = put(values, at, core.x, core.y, core.z, 0);

@@ -19,9 +19,11 @@ import { LocalPrefs, StorageKey } from './LocalPrefs';
 import type { Viewport, ViewportRect } from './gui/Viewport';
 import { Gui, type MenuRoute } from './Gui';
 import { BasicErrorBoxApi } from './gui/component/BasicErrorBoxApi';
+import { showStopPage } from './gui/component/StopPage';
 import { askForContext, isBlock } from './engine/gfx/recovery/askForContext';
-import { showBlockedPage } from './gui/recovery/GraphicsNotice';
+import { listWaysOut, openWhenAllowed } from './gui/recovery/GraphicsNotice';
 import { MainMenuScreenType } from './gui/screen/ScreenType';
+import { RouteHelper } from './RouteHelper';
 import { TEST_MENU_ROUTE } from './gui/screen/mainMenu/main/testTools';
 import { Engine } from './engine/Engine';
 import { ResourceLoader } from './engine/ResourceLoader';
@@ -46,6 +48,8 @@ const optionalDevModuleImporters = import.meta.glob<any>([
     './tools/TestToolSupport.ts',
 ]);
 
+/** As long as in shell.css. */
+const SPLASH_FADE_MS = 240;
 export type SplashScreenUpdateCallback = (props: ComponentProps<typeof SplashScreenComponent> | null) => void;
 class MockLocalPrefs extends LocalPrefs {
     constructor(storage: Storage) {
@@ -470,9 +474,7 @@ export class Application {
         }
         catch (e: any) {
             console.error("Global library check failed:", e);
-            const errorMsg = this.strings.get("TS:DownloadFailed");
-            const errorBox = new BasicErrorBoxApi(this.viewport, this.strings, this.rootEl!);
-            await errorBox.show(errorMsg, true);
+            this.showStop(`${this.strings.get("TS:import_load_files_failed")}\n\n${this.strings.get("TS:DownloadFailed")}`, { error: e });
             return;
         }
         this.runtimeVars = new MockConsoleVars();
@@ -492,7 +494,7 @@ export class Application {
         }
         let gameResConfig = this.loadGameResConfig(this.localPrefs);
         try {
-            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "res/", this.sentry);
+            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.config, "res/", this.sentry);
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
             if (configToPersist) {
                 if (configToPersist.isCdn()) {
@@ -531,9 +533,25 @@ export class Application {
             await this.handleGameResLoadError(e as Error, this.strings, true);
             return;
         }
+        // Without it the window would be empty until the first page stands.
+        this.rootEl.dataset.splash = 'over';
+        this.splashScreenUpdateCallback?.({
+            width: this.viewport.value.width,
+            height: this.viewport.value.height,
+            parentElement: this.rootEl,
+            loadingText: this.strings.get("gui:loadingex")
+        });
         this.initRouting();
-        if (this.splashScreenUpdateCallback) {
-            this.splashScreenUpdateCallback(null);
+    }
+    /** The first page stands behind it: it fades. */
+    private endSplash(): void {
+        const { dataset } = this.rootEl!;
+        if (dataset.splash === 'over') {
+            dataset.splash = 'end';
+            setTimeout(() => {
+                delete dataset.splash;
+                this.splashScreenUpdateCallback?.(null);
+            }, SPLASH_FADE_MS);
         }
     }
     private loadGameResConfig(prefs: LocalPrefs): GameResConfig | undefined {
@@ -569,14 +587,31 @@ export class Application {
             const isShutOut = isBlock(error.reason);
             if (isShutOut || this.localPrefs.getBool(StorageKey.HadPicture)) {
                 // The machine is good enough, so this is the end of an accident with the graphics card.
-                showBlockedPage(this.rootEl!, this.strings, isShutOut);
+                this.showStop(`${this.strings.get('TS:GraphicsBlocked')}\n\n${this.strings.get('TS:GraphicsBlockedWhy')}`, {
+                    // Chrome goes on refusing if the page reloads itself too early, see GraphicsNotice.ts.
+                    error, canReload: false, steps: [...isShutOut ? [this.strings.get('TS:GraphicsWaitPage')] : [], ...listWaysOut(this.strings, isShutOut), this.strings.get('TS:GraphicsUpdate')],
+                    onShown: isShutOut ? (page) => void openWhenAllowed(page.querySelector('.stop-what'), this.strings) : undefined,
+                });
                 return;
             }
+        }
+        else if (Engine.getActiveMod()) {
+            // Its name in the address would bring every new start to the same end.
+            void new BasicErrorBoxApi(this.strings).show(this.strings.get('TS:ModLoadError'), this.strings.get('GUI:UnloadMod')).then(() => {
+                const url = new URL(window.location.href);
+                url.searchParams.delete(RouteHelper.modQueryStringName);
+                window.location.href = url.href;
+            });
+            return;
         }
         const message = error instanceof RendererError
             ? `${this.strings.get('TS:RendererInitError')}\n\n${this.strings.get('TS:RendererInitHint')}`
             : this.strings.get('TS:StartFailed');
-        void new BasicErrorBoxApi(this.viewport, this.strings, this.rootEl!).show(message, true);
+        this.showStop(message, { error });
+    }
+    /** @returns when the player goes on without what is missing, if `other` offers that */
+    private showStop(message: string, more: Parameters<typeof showStopPage>[2]): Promise<void> {
+        return showStopPage(this.strings, message, { version: this.getVersion(), ...more });
     }
     private initRouting(): void {
         let currentHandler: any = null;
@@ -601,14 +636,16 @@ export class Application {
                 this.sentry?.captureException(error);
                 this.showStartError(error);
             }
+            this.endSplash();
             currentHandler = this;
         };
         /** Opens a test page. It is the current one from the start: whoever leaves while it loads closes it. */
-        const openTester = async (name: string, run: (tester: any) => Promise<void>) => {
-            if (!Engine.vfs) {
+        const openTester = async (name: string, run: (tester: any) => Promise<void>, needsFiles = true) => {
+            if (needsFiles && !Engine.vfs) {
                 throw new Error("Original game files must be provided.");
             }
             console.log(`[Application] Initializing ${name}`);
+            this.endSplash();
             const ownVisit = visit, tester = (await this.importOptionalDevModule(`./tools/${name}`))[name];
             if (ownVisit === visit) {
                 currentHandler = tester;
@@ -618,7 +655,9 @@ export class Application {
         /** The models of units, buildings and pieces. */
         const openShowRoom = (page: string) => openTester('ShowRoomTester', (tester) => tester.main(page, this.runtimeVars, this.createTestToolContext()));
         this.routing.addRoute("/", () => openMenu());
-        this.routing.addRoute(TEST_MENU_ROUTE, ([group]) => openMenu({ screenType: MainMenuScreenType.TestEntry, params: { group } }));
+        this.routing.addRoute(TEST_MENU_ROUTE, ([group, sheet]) => (group === 'parts'
+            ? openTester('PartsTester', (tester) => tester.main(this.rootEl!, this.strings, sheet), false)
+            : openMenu({ screenType: MainMenuScreenType.TestEntry, params: { group } })));
         this.routing.addRoute("/vxltest", () => openShowRoom('vxl'));
         this.routing.addRoute("/buildtest", () => openShowRoom('building'));
         this.routing.addRoute("/inftest", () => openShowRoom('infantry'));
@@ -739,21 +778,8 @@ export class Application {
             (wrappedError as any).cause = error;
             this.sentry?.captureException(wrappedError);
         }
-        if (this.gui && this.gui.getRootController()) {
-            try {
-                const messageBoxApi = this.gui.getMessageBoxApi();
-                await messageBoxApi.alert(errorMessage, strings.get("GUI:OK"));
-            }
-            catch (e) {
-                console.error("Failed to show error dialog:", e);
-                const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-                await errorBox.show(errorMessage, fatal);
-            }
-        }
-        else {
-            const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-            await errorBox.show(errorMessage, fatal);
-        }
+        // Whoever has files of their own can choose them now.
+        await this.showStop(errorMessage, { error, other: fatal ? undefined : strings.get("TS:ChooseFiles") });
     }
     private async handleGameResImportError(error: Error, strings: Strings): Promise<void> {
         let errorMessage = strings.get("ts:import_failed");
@@ -825,13 +851,13 @@ export class Application {
             }
             catch (e) {
                 console.error("Failed to show error dialog:", e);
-                const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-                await errorBox.show(errorMessage, false);
+                const errorBox = new BasicErrorBoxApi(strings);
+                await errorBox.show(errorMessage);
             }
         }
         else {
-            const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-            await errorBox.show(errorMessage, false);
+            const errorBox = new BasicErrorBoxApi(strings);
+            await errorBox.show(errorMessage);
         }
     }
 }

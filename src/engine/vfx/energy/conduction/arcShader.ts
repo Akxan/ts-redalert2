@@ -1,4 +1,6 @@
 import { SURFACE_INPUT } from "@/engine/view3d/material/surface.glsl";
+/** World units that something has to be nearer to hide the light by itself. Only the clouds of a storm are that high, and they are no solid things. */
+export const HEADROOM = "700.0";
 /** Numbers without a pattern, and a grain that goes with the world when the camera moves. */
 export const CHANCE_GLSL = `
 float hash(vec3 p) {
@@ -92,7 +94,7 @@ void main() {
     vLength = size;
     float deep = -dot(from - uEye.xyz, uBack);
     vDeep = vec2(deep, deep - dot(way, uBack));
-    gl_Position = projectionMatrix * viewMatrix * vec4(from + uRight * off.x + uUp * off.y, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(from + uRight * off.x + uUp * off.y + uBack * ${HEADROOM}, 1.0);
 }`;
 /**
  * A piece of an arc: a white channel of whole pixels in a blue glow with a violet edge. The glow is the sum of the light of every bit of

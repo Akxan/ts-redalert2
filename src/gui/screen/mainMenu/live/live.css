@@ -1,0 +1,18 @@
+/* Before a battle with viewers: what they can do at the left, where they come from at the right. */
+#ra2web-root .live-rule { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(5.5rem, .4fr) minmax(0, 1.45fr); align-items: center; gap: 0 1rem; min-height: 0; border-bottom: 1px solid var(--line2); }
+#ra2web-root .live-rule-list { flex: 1 1 0; min-height: 0; display: grid; grid-auto-rows: minmax(0, 2.95rem); align-content: start; }
+#ra2web-root .live-rule > span { min-width: 0; display: flex; align-items: center; gap: .55rem; line-height: 1.25; }
+#ra2web-root .live-rule > span:first-child { color: var(--bright); font-weight: 600; }
+#ra2web-root .live-rule small { color: var(--amber2); font-size: var(--small); }
+#ra2web-root .live-rule-head { flex: none; height: 1.9rem; color: var(--dim); font-size: var(--small); }
+#ra2web-root .live-rule-head > span:first-child { color: inherit; font-weight: 500; }
+#ra2web-root .live-rule .th-chip { flex: none; width: calc(var(--px) * 7); height: calc(var(--px) * 7); }
+#ra2web-root .live-source p { margin: .9rem 0 0; }
+/* Two by two: one below the other they would leave nothing of the map in a low window. */
+#ra2web-root .live-access { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: .8rem 1rem; margin-top: .9rem; }
+#ra2web-root .live-access > .th-button { grid-column: 1 / -1; margin-top: .2rem; }
+#ra2web-root .live-state { display: flex; align-items: baseline; gap: .6rem; color: var(--text); }
+#ra2web-root .live-state::before { content: ""; flex: none; width: calc(var(--px) * 4); height: calc(var(--px) * 4); background: var(--dim); }
+#ra2web-root .live-state[data-state="on"]::before { background: var(--amber); }
+#ra2web-root .live-state[data-state="error"] { color: var(--bright); }
+#ra2web-root .live-state[data-state="error"]::before { background: var(--red, #d8452f); }

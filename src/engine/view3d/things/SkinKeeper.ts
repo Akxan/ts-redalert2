@@ -2,7 +2,6 @@ import type { Vector3, Vector3Like } from 'three';
 import type { RenderableManager } from '@/engine/RenderableManager';
 import type { ModelSource, Whirl } from '@/engine/vfx/core/ModelPlaces';
 import { Coords } from '@/game/Coords';
-import { OreOverlayTypes } from '@/game/map/OreOverlayTypes';
 import type { QualityProfile } from '@/performance/quality/VisualQuality';
 import type { Figure } from '../model/Figure';
 import type { LoadedModel } from '../model/ModelLibrary';
@@ -11,6 +10,7 @@ import type { Body } from './Body';
 import { BoulderSkin } from './BoulderSkin';
 import { BuildingSkin } from './BuildingSkin';
 import { Cover } from './Cover';
+import { DrillSkin } from './DrillSkin';
 import { hash } from './hash';
 import { findMuzzle, findWindow } from './muzzles';
 import { OreSkin } from './OreSkin';
@@ -214,10 +214,10 @@ export class SkinKeeper implements ModelSource {
             return new VehicleSkin(wardrobe, thing, drawn);
         }
         if (thing.isTerrain()) {
-            return new TreeSkin(wardrobe, thing, drawn, layers.terrainLayer);
+            return new (DrillSkin.fits(thing) ? DrillSkin : TreeSkin)(wardrobe, thing, drawn, layers.terrainLayer);
         }
-        // Gold is shown by `OreStones` and the painter of the land for all cells together.
-        if (thing.isOverlay() && thing.isTiberium() && !OreOverlayTypes.isCruentus(thing.overlayId)) {
+        // Ore is shown by `OreStones`, `GemStones` and the painter of the land for all cells together.
+        if (thing.isOverlay() && thing.isTiberium()) {
             return new OreSkin(wardrobe, thing, drawn, layers.overlayLayer);
         }
         if (thing.isOverlay() && !thing.rules.isRubble && !thing.isBridgePlaceholder()) {

@@ -53,8 +53,9 @@ test('all other texts of the menu, loading and score screens exist in both langu
     const files = [
         'src/gui/screen/game/loadingScreen/LoadingScreen.tsx',
         'src/gui/screen/game/loadingScreen/LoadingTips.tsx',
-        'src/gui/screen/mainMenu/backdrop/MenuBackdrop.tsx',
-        'src/gui/screen/mainMenu/score/ScoreTable.tsx',
+        'src/gui/screen/mainMenu/score/ResultPage.tsx',
+        'src/gui/screen/mainMenu/score/resultWord.ts',
+        'src/gui/screen/mainMenu/score/ScoreScreen.ts',
     ];
     const keys = files.flatMap(file => [...source(file).matchAll(/["'](TS:\w+)["']/g)].map(match => match[1].toLowerCase()));
     expect(keys.length).toBeGreaterThan(30);

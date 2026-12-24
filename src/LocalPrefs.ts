@@ -31,7 +31,11 @@ export enum StorageKey {
     /** Special controls that the player has tried. */
     KnownControls = "_r_knownControls",
     /** The player has read that a fallen cliff can be blasted into a way. */
-    KnowsBreach = "_r_knowsBreach"
+    KnowsBreach = "_r_knowsBreach",
+    /** The first click also fills the screen. */
+    StartFullScreen = "_r_startFullScreen",
+    /** The button for all sounds in the menus. */
+    Muted = "_r_muted"
 }
 export class LocalPrefs {
     protected storage: Storage;

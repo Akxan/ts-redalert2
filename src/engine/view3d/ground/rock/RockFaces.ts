@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 import { createSolidMesh, SolidMaterial } from '../../material/SolidMaterial';
-import { createFaceGeometry, type FaceArrays, FaceBuffer, type Stretch } from './FaceBuffer';
+import { createFaceGeometry, Face, type FaceArrays, FaceBuffer, type Stretch } from './FaceBuffer';
 import { type Entry, meetTriangles, type ShotWay, shownWalls } from '@/engine/vfx/breach/shots/RockTargets';
-import { heightIn, type RockPlace, RockRim, SIDES, TILE } from './RockRim';
+import { CORNERS, heightIn, type RockPlace, RockRim, SIDES, TILE } from './RockRim';
 import { ROCK_FRAGMENT_SHADER, ROCK_VERTEX_SHADER } from './rockShader';
 import { type RockDetail, WallBuilder } from './WallBuilder';
 /** Cells along one side of a piece of the walls. What is not in the picture is not drawn. */
@@ -17,6 +17,10 @@ const ABOVE = 1e6;
 const REACH = 2;
 /** World units that a wall can be away from where it was measured while the ground moves. */
 const MOVING_ROOM = 600;
+/** World units between two heights that nobody sees. */
+const LEAST_STEP = 1;
+/** What closes the gap between two cells begins so far below the upper one: where both are equally high it has no height at all. */
+const TUCK = 0.25;
 /** Boards with a ragged edge for the weakest cards, which draw everything else in large pixels as well. */
 const PLAIN: RockDetail = { layer: 209, folds: 3, extras: 0, hasLayers: false, hasFringe: false };
 const FINE: RockDetail = { layer: 62, folds: 8, extras: 1, hasLayers: true, hasFringe: true };
@@ -31,6 +35,8 @@ const DETAILS: Record<QualityTier, RockDetail> = {
 interface BuiltWall extends Stretch {
     /** Heights of the corners of its upper cell when it was built. */
     readonly upper: readonly number[];
+    /** How high it was at both ends then. */
+    readonly high: readonly [from: number, to: number];
 }
 interface Piece {
     readonly left: number;
@@ -41,10 +47,10 @@ interface Piece {
     detail?: RockDetail;
     mesh?: THREE.Mesh;
 }
-/** Old walls of ground that is going down. */
+/** An old wall of ground that is going down, with the numbers of the piece that had it. */
 interface Sinking {
-    readonly mesh: THREE.Mesh;
-    readonly cells: readonly number[];
+    readonly wall: BuiltWall;
+    readonly arrays: FaceArrays;
 }
 /** Heights of the corners of a cell as the map had them in the beginning. */
 export type FirstGround = (index: number, target: number[]) => void;
@@ -62,7 +68,10 @@ export class RockFaces {
     private readonly buffer = new FaceBuffer();
     private readonly builder: WallBuilder;
     private readonly pieces: Piece[] = [];
-    private readonly sinking = new Set<Sinking>();
+    /** Old walls of cells that still move, numbered as in `Piece`, the mesh of all of them, and whether that has to be made again. */
+    private readonly sinking = new Map<number, Sinking>();
+    private falling?: THREE.Mesh;
+    private hasFallen = false;
     /** Pieces that no longer fit the ground, and those that only have the wrong detail. */
     private readonly broken = new Set<Piece>();
     private readonly outdated = new Set<Piece>();
@@ -71,6 +80,8 @@ export class RockFaces {
     /** Cells at the edge or at the foot of a wall, and those of them whose edge has to stay where it is. */
     private readonly edges = new Set<number>();
     private readonly held = new Set<number>();
+    private readonly upper = [0, 0, 0, 0];
+    private readonly lower = [0, 0, 0, 0];
     private version = -1;
     private detail = FINE;
     private hasAll = false;
@@ -126,7 +137,7 @@ export class RockFaces {
      * @returns Cells whose edge has moved because something was built there or has gone. The land has to follow
      */
     update(): readonly number[] {
-        const { ground: { version, motion }, broken, outdated, sinking } = this, moved = version === this.version ? [] : this.findHeld();
+        const { ground: { version }, broken, outdated } = this, moved = version === this.version ? [] : this.findHeld();
         if (moved.length) {
             this.rim.forget(moved);
             this.spoil(moved);
@@ -147,11 +158,7 @@ export class RockFaces {
             }
             this.hasAll = true;
         }
-        for (const old of sinking) {
-            if (!old.cells.some((index) => motion.isMovingAt(index))) {
-                this.drop(old);
-            }
-        }
+        this.fall();
         return moved;
     }
     /** Where a way that comes straight at a wall meets it. */
@@ -165,7 +172,7 @@ export class RockFaces {
             shownWalls.owner = undefined;
         }
         this.group.clear();
-        this.sinking.forEach((old) => this.drop(old));
+        this.falling?.geometry.dispose();
         this.pieces.forEach(({ mesh }) => mesh?.geometry.dispose());
         this.material.dispose();
     }
@@ -225,7 +232,7 @@ export class RockFaces {
                     if (!old && !wall) {
                         continue;
                     }
-                    const upper = old ? old.upper : [0, 0, 0, 0];
+                    const upper = old ? old.upper : [0, 0, 0, 0], high = old ? old.high : [wall!.highFrom - wall!.lowFrom, wall!.highTo - wall!.lowTo] as const;
                     if (old) {
                         buffer.append(arrays!, old);
                     }
@@ -233,7 +240,7 @@ export class RockFaces {
                         builder.build(wall!, detail);
                         ground.corners(index, upper as number[]);
                     }
-                    walls.set(key, { vertex, vertexCount: buffer.vertexCount - vertex, index: first, indexCount: buffer.indexCount - first, upper });
+                    walls.set(key, { vertex, vertexCount: buffer.vertexCount - vertex, index: first, indexCount: buffer.indexCount - first, upper, high });
                 }
             }
         }
@@ -256,44 +263,97 @@ export class RockFaces {
             this.group.add(piece.mesh);
         }
     }
-    /** The match has taken the ground from under these walls already. One still sees them go down with it, see `aDrop` in the shader. */
+    /**
+     * The match has taken the ground from under these walls already. One still sees them go down with it, see `aDrop` in the shader. What
+     * hits the same ground once more before it lies still takes nothing away from them: they go on from where they are.
+     */
     private sink(cells: readonly number[]): void {
-        const { ground, pieces, buffer, sinking } = this, { width, motion } = ground, now = [0, 0, 0, 0], drops: number[] = [];
-        const moving = cells.filter((index) => motion.isMovingAt(index));
-        sinking.forEach((old) => old.cells.some((index) => moving.includes(index)) && this.drop(old));
-        buffer.clear();
-        for (const index of moving) {
+        const { ground, pieces, sinking } = this, { width, motion } = ground, now = [0, 0, 0, 0];
+        this.hasFallen ||= motion.isMoving;
+        for (const index of cells) {
+            if (!motion.isMovingAt(index)) {
+                continue;
+            }
             const rx = index % width, ry = Math.floor(index / width);
             const { walls, arrays } = pieces.find(({ left, top }) => rx >= left && rx < left + PIECE && ry >= top && ry < top + PIECE)!;
             ground.corners(index, now);
             for (let side = 0; side < SIDES.length; side++) {
-                const wall = walls.get(4 * index + side);
-                if (!wall || wall.upper.every((height, corner) => height - now[corner] < 1)) {
-                    continue;
-                }
-                const first = buffer.vertexCount;
-                buffer.append(arrays!, wall);
-                for (let i = first; i < buffer.vertexCount; i++) {
-                    const u = Math.min(1, Math.max(0, buffer.positions[3 * i] / TILE - rx)), v = Math.min(1, Math.max(0, buffer.positions[3 * i + 2] / TILE - ry));
-                    const drop = heightIn(wall.upper, u, v) - heightIn(now, u, v);
-                    buffer.positions[3 * i + 1] -= drop;
-                    drops.push(Math.max(1, drop));
+                const key = 4 * index + side, wall = walls.get(key);
+                if (wall && !sinking.has(key) && wall.upper.some((height, corner) => height - now[corner] >= LEAST_STEP)) {
+                    sinking.set(key, { wall, arrays: arrays! });
                 }
             }
         }
-        if (buffer.indexCount) {
-            const geometry = createFaceGeometry(buffer.finish());
-            geometry.setAttribute('aDrop', new THREE.Float32BufferAttribute(drops, 1));
+    }
+    /** Makes the mesh of all that goes down, and takes it away when the ground lies still. */
+    private fall(): void {
+        const { ground: { motion }, sinking, falling } = this;
+        for (const key of sinking.keys()) {
+            if (!motion.isMovingAt(key >> 2)) {
+                sinking.delete(key);
+            }
+        }
+        if (motion.isMoving && !this.hasFallen) {
+            return;
+        }
+        this.hasFallen = false;
+        falling?.removeFromParent();
+        falling?.geometry.dispose();
+        this.falling = undefined;
+        if (motion.isMoving) {
+            const geometry = this.createFalling();
             geometry.boundingSphere!.radius += MOVING_ROOM;
-            const mesh = createSolidMesh(geometry, this.material);
-            mesh.frustumCulled = true;
-            this.group.add(mesh);
-            sinking.add({ mesh, cells: moving });
+            this.falling = createSolidMesh(geometry, this.material);
+            this.falling.frustumCulled = true;
+            this.group.add(this.falling);
         }
     }
-    private drop(old: Sinking): void {
-        old.mesh.removeFromParent();
-        old.mesh.geometry.dispose();
-        this.sinking.delete(old);
+    private createFalling(): THREE.BufferGeometry {
+        const { ground, buffer, sinking } = this, { width, motion } = ground, now = [0, 0, 0, 0], drops: number[] = [];
+        buffer.clear();
+        for (const [key, { wall, arrays }] of sinking) {
+            const index = key >> 2, rx = index % width, ry = Math.floor(index / width), first = buffer.vertexCount;
+            ground.corners(index, now);
+            buffer.append(arrays, wall);
+            for (let i = first; i < buffer.vertexCount; i++) {
+                const u = Math.min(1, Math.max(0, buffer.positions[3 * i] / TILE - rx)), v = Math.min(1, Math.max(0, buffer.positions[3 * i + 2] / TILE - ry));
+                const drop = heightIn(wall.upper, u, v) - heightIn(now, u, v);
+                buffer.positions[3 * i + 1] -= drop;
+                drops.push(Math.max(1, drop));
+            }
+        }
+        for (const index of motion.moving) {
+            for (let side = 0; side < SIDES.length; side++) {
+                const { dx, dz } = SIDES[side], other = this.rim.indexOf(index % width + dx, Math.floor(index / width) + dz);
+                if (other >= 0) {
+                    this.close(index, side, other, drops);
+                    // The neighbour does the same if it moves itself.
+                    motion.isMovingAt(other) || this.close(other, (side + 2) % 4, index, drops);
+                }
+            }
+        }
+        const geometry = createFaceGeometry(buffer.finish());
+        geometry.setAttribute('aDrop', new THREE.Float32BufferAttribute(drops, 1));
+        return geometry;
+    }
+    /** Two cells that go down at different times would leave a gap to look through, and so would an old wall whose foot sinks faster than itself. */
+    private close(index: number, side: number, below: number, drops: number[]): void {
+        const { ground, buffer, upper, lower } = this, { dx, dz, from, to, otherFrom, otherTo } = SIDES[side];
+        ground.corners(index, upper);
+        ground.corners(below, lower);
+        if (upper[from] - lower[otherFrom] >= LEAST_STEP || upper[to] - lower[otherTo] >= LEAST_STEP) {
+            // The new wall is there already, and its edge goes with the ground above.
+            return;
+        }
+        const rx = index % ground.width, ry = Math.floor(index / ground.width), old = this.sinking.get(4 * index + side), first = buffer.vertexCount;
+        Object.assign(buffer, { rx, ry, outX: dx, outZ: dz });
+        for (const [corner, otherCorner, end] of [[from, otherFrom, 0], [to, otherTo, 1]]) {
+            const [cx, cz] = CORNERS[corner], y = upper[corner] - Math.max(TUCK, old ? old.wall.high[end] : 0);
+            for (const rise of [1, 0]) {
+                buffer.vertex((rx + cx) * TILE, y, (ry + cz) * TILE, 0.8, 0.5, Face.Gap, rise, 1);
+                drops.push(lower[otherCorner] - y);
+            }
+        }
+        buffer.quad(first, first + 1, first + 3, first + 2);
     }
 }

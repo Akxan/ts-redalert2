@@ -18,7 +18,7 @@ import { PcxFile } from '../../data/PcxFile';
 import { ImageUtils } from '../gfx/ImageUtils';
 import { RgbaBitmap } from '../../data/Bitmap';
 import { CanvasUtils } from '../gfx/CanvasUtils';
-import { GameResBoxApi } from '../../gui/component/GameResBoxApi';
+import { ImportScreen } from '../../gui/shell/import/ImportScreen';
 import { GameResSource } from './GameResSource';
 import { ServerMaps } from '../ServerMaps';
 import { RealFileSystem } from '../../data/vfs/RealFileSystem';
@@ -32,7 +32,6 @@ import { IOError } from '../../data/vfs/IOError';
 import { GameResImporter, type ImportProgressCallback } from './GameResImporter';
 import type { Strings } from '../../data/Strings';
 import SplashScreen from '../../gui/component/SplashScreen';
-import type { Viewport } from '../../gui/Viewport';
 import type { Config } from '../../Config';
 import { RealFileSystemDir } from '../../data/vfs/RealFileSystemDir';
 interface FsAccessLibrary {
@@ -67,11 +66,10 @@ export class GameRes {
     private strings: Strings;
     private rootEl: HTMLElement;
     private splashScreen: any;
-    private viewport: Viewport;
     private appConfig: Config;
     private appResPath: string;
     private sentry?: any;
-    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any) {
+    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, appConfig: Config, appResPath: string, sentry?: any) {
         this.appVersion = appVersion;
         this.modName = modName;
         this.fsAccessLib = fsAccessLib;
@@ -79,7 +77,6 @@ export class GameRes {
         this.strings = strings;
         this.rootEl = rootEl;
         this.splashScreen = splashScreen;
-        this.viewport = viewport;
         this.appConfig = appConfig;
         this.appResPath = appResPath;
         this.sentry = sentry;
@@ -200,7 +197,8 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
-        const gameResBoxApi = new GameResBoxApi(this.viewport, this.strings, this.rootEl, this.fsAccessLib as any);
+        const importScreen = new ImportScreen(this.strings, this.localPrefs, this.fsAccessLib as any);
+        this.splashScreen = importScreen.over(this.splashScreen);
         let archiveUrlFallback = this.appConfig.gameResArchiveUrl;
         while (!resourcesLoadedSuccessfully) {
             console.log('[GameRes] Resources not loaded successfully, prompting user for game files');
@@ -210,8 +208,7 @@ export class GameRes {
                 URL.revokeObjectURL(createdBlobUrl);
                 createdBlobUrl = undefined;
             }
-            console.log('[GameRes] Calling gameResBoxApi.promptForGameRes');
-            const userSelection = await gameResBoxApi.promptForGameRes(archiveUrlFallback, !!this.appConfig.gameresBaseUrl && !this.modName);
+            const userSelection = await importScreen.ask(archiveUrlFallback, !!this.appConfig.gameresBaseUrl && !this.modName);
             console.log('[GameRes] User selection from prompt:', userSelection);
             currentConfig = new GameResConfig(this.appConfig.gameresBaseUrl ?? "");
             configRequiresSave = true;
@@ -298,6 +295,7 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
+        importScreen.close();
         if (createdBlobUrl)
             URL.revokeObjectURL(createdBlobUrl);
         return { configToPersist: configRequiresSave ? currentConfig : undefined, cdnResLoader: cdnResourceLoader };

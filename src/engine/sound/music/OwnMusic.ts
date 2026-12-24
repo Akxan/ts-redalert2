@@ -6,6 +6,7 @@ const ONCE: ReadonlySet<MusicUse> = new Set<MusicUse>(["victory", "defeat"]);
 export interface OwnItem {
     readonly name: string;
     readonly label: string;
+    readonly seconds: number;
 }
 interface OwnMusicOptions {
     loadPieces(): Promise<MusicPiece[]>;
@@ -61,7 +62,7 @@ export class OwnMusic {
         try {
             this.pieces = await this.options.loadPieces();
             const language = this.options.getLanguage();
-            this.list = this.pieces.map((piece) => ({ name: `own:${piece.id}`, label: getTitle(piece, language) }));
+            this.list = this.pieces.map((piece) => ({ name: `own:${piece.id}`, label: getTitle(piece, language), seconds: piece.seconds }));
         }
         catch (error) {
             console.warn("There is no music of our own", error);

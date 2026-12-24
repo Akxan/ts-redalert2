@@ -1,9 +1,10 @@
 import React from 'react';
+import { Plate } from '../shell/parts';
 interface NoticePanelProps {
     title: string;
     text: string;
 }
-export const NoticePanel: React.FC<NoticePanelProps> = ({ title, text }) => (<div className="fc-plate notice-panel">
-      <div className="fc-titlebar">{title}</div>
+/** Stands where a page has nothing to show. */
+export const NoticePanel: React.FC<NoticePanelProps> = ({ title, text }) => (<Plate title={title} className="th-message">
       <p>{text}</p>
-    </div>);
+    </Plate>);

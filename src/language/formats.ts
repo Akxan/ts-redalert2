@@ -21,6 +21,14 @@ export function formatTime(time: Date | number | string): string {
 export function formatRecent(time: Date | number | string): string {
     return new Date(time).toLocaleString(getDateLocale(), { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
+/** The same with the year, for lists of what is older. */
+export function formatMoment(time: Date | number | string): string {
+    return new Date(time).toLocaleString(getDateLocale(), { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+/** The day and the time in few letters, for the narrow place beside a photo. */
+export function formatBrief(time: Date | number | string): string {
+    return new Date(time).toLocaleString(getDateLocale(), { dateStyle: 'short', timeStyle: 'short' });
+}
 export function formatDecimal(value: number, digits: number): string {
     return value.toLocaleString(getLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }

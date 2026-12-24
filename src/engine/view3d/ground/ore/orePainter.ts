@@ -1,5 +1,6 @@
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { SUN_DIRECTION } from '../../light/Sun';
+import { GEM_PAINTER } from './gemPainter';
 import { WORN } from './OreField';
 import { LODE_LEAST, LODE_MORE, ORE_LODES } from './oreNoise';
 /**
@@ -107,6 +108,7 @@ void chipIn(vec2 p, float size, int seed, float share, inout Chip chip) {
         }
     }
 }
+${GEM_PAINTER}
 /** Light on a side of a stone, 0..1. The light of the view only knows the ground as painted. */
 float litSide(vec3 normal) {
     return clamp(dot(normal, SUN_RAY) * 0.72 + 0.28 + 0.1 * normal.y, 0.0, 1.0);
@@ -128,14 +130,16 @@ void paintOre(vec2 p, Ore ore, float wet, int kind, inout Ground base) {
         dusty *= 0.45 * landFine.g;
     }
     cover = max(cover, dusty);
+    // Belts, wheels and boots press the stones into the earth and grind them small.
+    float rolled = smoothstep(0.5, 0.95, length(landLie));
     // Relief of trodden earth: the light sides of clods.
-    float clods = (lumps.b - 0.5) * 1.7 + (fine.b - 0.5) * 1.5;
+    float clods = ((lumps.b - 0.5) * 1.7 + (fine.b - 0.5) * 1.5) * (1.0 - 0.6 * rolled);
 #if DETAIL > 0
     // The heaps are low mounds, bright towards the sun.
     clods += 2.6 * ore.rich * (ore.lode - lodeAt(p + SUNWARD * 48.0));
 #endif
-    float tone = 3.1 + 1.5 * ore.rich * (ore.lode - 0.25) + clods * (0.7 + 0.5 * ore.rich) + (landFine.g - 0.5) * 1.1 + grain * 0.8 - 1.3 * wet;
-    vec3 earth = blend(isGems ? GEM_ROCK : ORE_EARTH, tone);
+    float tone = 3.1 + 1.5 * ore.rich * (ore.lode - 0.25) + clods * (0.7 + 0.5 * ore.rich) + (landFine.g - 0.5) * 1.1 + grain * 0.8 - 1.3 * wet - 0.85 * rolled;
+    vec3 earth = isGems ? gemRock(p, ore.rich, fine, clods, grain, wet) : blend(ORE_EARTH, tone);
     // Rust is not spread evenly: in between lies ordinary earth, and yellow clay.
     earth = isGems ? earth : mix(earth, blend(EARTH, tone + 0.3), 0.75 * smoothstep(0.45, 0.85, lumps.g * 0.6 + landFine.r * 0.4));
     // In the desert it is sand that the metal has coloured.
@@ -159,9 +163,9 @@ void paintOre(vec2 p, Ore ore, float wet, int kind, inout Ground base) {
 #else
     float dust = 0.2 + 0.6 * noiseAt(p, 330.0).a;
 #endif
-    base.color = isGems ? base.color : mix(base.color, blend(GOLD, 4.0 + 3.0 * grain), 0.8 * smoothstep(0.88 - 0.4 * ore.rich * (0.3 + ore.lode), 1.02, dust) * cover);
-    // What nobody wanted is left behind: crumbs, here more and there fewer.
-    float loose = max(ore.rich * 0.95 + 0.1 * cover, (0.14 + 1.2 * lumps.g * fine.a) * raw);
+    base.color = isGems ? base.color : mix(base.color, blend(GOLD, 4.0 + 3.0 * grain), 0.8 * smoothstep(0.88 - 0.4 * ore.rich * (0.3 + ore.lode) - 0.1 * rolled, 1.02, dust) * cover);
+    // Crystals bring their own rubble along. What nobody wanted is left behind: crumbs, here more and there fewer.
+    float loose = max(ore.rich * (isGems ? 0.34 : 0.95) + 0.1 * cover, (0.14 + 1.2 * lumps.g * fine.a) * raw) * (1.0 - 0.6 * rolled);
 #if DETAIL == 0
     // Two looks at grains instead of solid stones.
     float grit = noiseAt(p, 1700.0).a - 1.0 + 0.4 * loose, sunny = noiseAt(p + SUNWARD * 6.0, 1700.0).a - 1.0 + 0.4 * loose;
@@ -185,7 +189,7 @@ void paintOre(vec2 p, Ore ore, float wet, int kind, inout Ground base) {
         float light = litSide(chip.normal), sort = fract(chip.chance.x * 13.0 + chip.chance.w * 7.0);
         float share = isGems ? 0.0 : (0.1 + 0.5 * ore.lode) * smoothstep(0.02, 0.4, ore.rich);
         base.color = sort < share ? blend(GOLD, 0.6 + 4.7 * light - 0.8 * wet)
-            : sort < 0.7 ? blend(isGems ? GEM_ROCK : ORE_EARTH, 1.0 + 3.0 * light + 2.0 * fract(sort * 9.0) - 1.2 * wet) : blend(ROCK, 0.4 + 3.6 * light + fract(sort * 9.0) - 1.0 * wet) * vec3(1.05, 0.92, 0.78);
+            : isGems || sort < 0.7 ? blend(isGems ? GEM_ROCK : ORE_EARTH, 1.0 + 3.0 * light + 2.0 * fract(sort * 9.0) - 1.2 * wet) : blend(ROCK, 0.4 + 3.6 * light + fract(sort * 9.0) - 1.0 * wet) * vec3(1.05, 0.92, 0.78);
         base.normal = normalize(chip.normal + vec3(0.0, 0.6, 0.0));
         base.gloss = max(sort < share ? 0.42 : 0.0, wet * 0.5);
         base.lift = chip.lift;

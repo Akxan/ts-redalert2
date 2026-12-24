@@ -18,7 +18,10 @@ in vec4 aMark;
 /** Way out of the wall along x and z, how much of it has broken in the match. */
 in vec4 aSide;
 in vec2 aCell;
-/** World units that the match has taken the ground down from under this old wall, 0 if it stands. */
+/**
+ * World units that the match has taken the ground down from under this old wall, 0 if it stands.
+ * At a gap: units from here to the ground of the next cell when all lies still.
+ */
 in float aDrop;
 out vec3 vPoint;
 /** Openness, height between foot and edge, how much is broken. */
@@ -43,14 +46,20 @@ void main() {
         at.xz += way * (crack * crack * 26.0 * (aMark.y - 0.35) * (1.0 - end * end) * smoothstep(0.0, 0.2, aMark.w) * smoothstep(1.0, 0.8, aMark.w));
     }
     vRest = vec2(position.y + aDrop, -1.0);
-    if (aDrop > 0.0) {
+    int kind = int(aMark.z * 255.0 + 0.5);
+    if (kind == ${Face.Gap}) {
+        // From the cell above down to where the next one is right now. If that is not lower there is no gap and nothing to see.
+        at.y += aMark.w > 0.5 ? above : min(above, below + aDrop);
+        vRest.x = at.y - above;
+    }
+    else if (aDrop > 0.0) {
         at.y += above;
         vRest.y = 1.0 - clamp(above / aDrop, 0.0, 1.0);
     }
     else {
         // The edge goes with the ground above, the foot with rubble that rises before it. Ground that sinks there only bares the wall.
         at.y += aMark.w * above + (1.0 - aMark.w) * min(0.0, below);
-        at.y -= int(aMark.z * 255.0 + 0.5) == ${Face.Fringe} ? max(0.0, aMark.x * ${(FRINGE_UP + FRINGE_DOWN).toFixed(1)} - ${FRINGE_DOWN.toFixed(1)}) * smoothstep(0.0, ${LAST_SINKING.toFixed(1)}, below) : 0.0;
+        at.y -= kind == ${Face.Fringe} ? max(0.0, aMark.x * ${(FRINGE_UP + FRINGE_DOWN).toFixed(1)} - ${FRINGE_DOWN.toFixed(1)}) * smoothstep(0.0, ${LAST_SINKING.toFixed(1)}, below) : 0.0;
     }
     vPoint = at;
     vState = vec3(aMark.x, aMark.w, aSide.z);
@@ -144,7 +153,7 @@ void main() {
     float gloss = 0.0, snows = 0.0;
     int id = ${ROCK_ID};
     // A wall that goes down loses one block after the other. What is behind them has crumbled: there is never a hole to look through.
-    if (vRest.y > 0.0 && face != ${Face.Fringe} && dice(ivec2(floor(vec2(along + 0.4 * high, high) / vec2(54.0, 40.0))) + 977).x < vRest.y * 1.35 - 0.2) {
+    if (face == ${Face.Gap} || vRest.y > 0.0 && face != ${Face.Fringe} && dice(ivec2(floor(vec2(along + 0.4 * high, high) / vec2(54.0, 40.0))) + 977).x < vRest.y * 1.35 - 0.2) {
         float tone = 2.3 + (fine.g - 0.5) * 1.8 + (grain - 0.5) * 1.6;
         color = mix(ink(EARTH, tone), ink(STONE, tone + 0.6), 0.55 * smoothstep(0.35, 0.7, fine.r));
 #if DETAIL > 0

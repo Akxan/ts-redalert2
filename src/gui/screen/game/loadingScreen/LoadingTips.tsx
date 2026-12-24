@@ -57,7 +57,7 @@ interface LoadingTipsProps {
 /** A few tips in turn. The change is a style sheet animation, because loading keeps the main thread busy. */
 export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings }) => {
     const [tips] = useState(() => pickTips(SHOWN, !!window.matchMedia?.("(pointer: coarse)")?.matches));
-    return (<div className="loading-plate loading-tips">
+    return (<div className="loading-tips">
       <div className="loading-tips-title">{strings.get("TS:LoadingTip")}</div>
       <div className="loading-tips-list">
         {tips.map((tip, i) => (<p key={tip} style={{ animationDelay: `${(i - SHOWN) * SECONDS_EACH}s` }}>{tipCommands[tip] ? strings.get(tip, commandKeys.get(tipCommands[tip]) ?? "?") : strings.get(tip)}</p>))}

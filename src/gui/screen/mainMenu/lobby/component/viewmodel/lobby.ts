@@ -18,3 +18,8 @@ export enum PlayerStatus {
     Ready = 2,
     Host = 3
 }
+/** Something a player can do with a seat besides filling it: take it, hand over the room, send somebody out. */
+export interface SlotAction {
+    label: string;
+    run(): void;
+}

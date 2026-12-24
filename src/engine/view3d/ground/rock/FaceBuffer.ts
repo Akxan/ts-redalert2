@@ -11,7 +11,9 @@ export enum Face {
     /** Fine stones at the foot. */
     Scree = 4,
     /** A stone of its own. */
-    Stone = 5
+    Stone = 5,
+    /** What closes the gap between two cells while they go down at different times, see `aDrop` in the shader. */
+    Gap = 6
 }
 /** Numbers per vertex in `marks`: how open it is to the sky, the number of its block, what it is, its height between the foot (0) and the edge (255). */
 export const MARKS = 4;
@@ -113,6 +115,12 @@ export class FaceBuffer {
         cells[2 * at] = this.rx;
         cells[2 * at + 1] = this.ry;
         return at;
+    }
+    /** Four corners against the clock as seen from outside, also if they have no area yet. */
+    quad(a: number, b: number, c: number, d: number): void {
+        this.indices = grow(this.indices, this.indexCount + 6);
+        this.indices.set([a, b, c, a, c, d], this.indexCount);
+        this.indexCount += 6;
     }
     /** Counter-clockwise as seen from outside. What has no area is left out. */
     triangle(a: number, b: number, c: number): void {

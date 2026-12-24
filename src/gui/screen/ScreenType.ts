@@ -17,12 +17,14 @@ export enum MainMenuScreenType {
     ReplaySelection = 10,
     ModSelection = 11,
     Score = 12,
-    PatchNotes = 14,
     Options = 16,
     OptionsSound = 17,
     OptionsKeyboard = 18,
     OptionsStorage = 19,
     TestEntry = 20,
     LanSetup = 21,
-    Online = 22
+    Online = 22,
+    Start = 23,
+    About = 24,
+    Live = 25
 }

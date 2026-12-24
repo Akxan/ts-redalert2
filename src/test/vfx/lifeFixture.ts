@@ -79,7 +79,7 @@ export function startLife({ localPlayer, players = [], allies = [], theater, ter
     const objects: any[] = [];
     const game = {
         events, currentTick: 0, map, rules: { general: { buildupTime: 0.06 } },
-        getWorld: () => ({ getAllObjects: () => objects }), getAllPlayers: () => players,
+        getWorld: () => ({ getAllObjects: () => objects, onObjectSpawned: { subscribe() { }, unsubscribe() { } } }), getAllPlayers: () => players,
         mapShroudTrait: { getPlayerShroud: () => ({ getShroudType: () => (shroud.isDark ? ShroudType.Unexplored : ShroudType.Explored) }) },
         alliances: { haveSharedIntel: (a: any, b: any) => a === b || (allies.includes(a) && allies.includes(b)) },
     };

@@ -5,6 +5,7 @@ import { WEATHERING } from '../material/weathering.glsl';
 import { STAINS } from '../material/stains.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SITE_FRAGMENT, SITE_VERTEX } from '../things/site/blocks';
+import { GEM_RAMPS } from '../ground/ore/gemShader';
 import { SUN_DIRECTION } from '../light/Sun';
 import { PHASE_CORNER, PHASE_LOOK, PHASE_VERTEX } from '../phase/phase.glsl';
 import { RAMP_START } from './MasterPalette';
@@ -18,7 +19,7 @@ import { SICKNESS, WITHERING } from './sicknessShader';
  * aTurn   rotation as a quaternion
  * aWear   rust, soot (see `packSoot`), mud, snow and ice (see `packShares`, below 0 = as on everything around)
  * aLook   row of the player's colour, number for the outline, white flash, share that is built (1 = finished)
- * aMore   share that can be seen, power + how sick it is / 64 (see `packSickness`: what withers does not rust, its share stands there), number of the first part in the poses, water and dust
+ * aMore   share that can be seen, power + 2 * share of crystals in the ore that it carries, 0..31, + how sick it is / 64 (see `packSickness`: what withers does not rust, its share stands there), number of the first part in the poses, water and dust
  *
  * With PIECE it draws pieces that were cut out of a model. The last byte of `aPart` says what they show there:
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
@@ -77,6 +78,9 @@ flat out uvec4 vMarks;
 #ifdef PIECE
 /** What it shows there, half of its heat, and the share that a fire has eaten, a byte for each. */
 flat out uint vPiece;
+#else
+/** Share of crystals in the ore that it carries, 0..31. */
+flat out uint vHold;
 #endif
 #ifdef IRON
 ${IRON_VERTEX}
@@ -144,13 +148,16 @@ ${PHASE_CORNER}
     vPlace = vec4(own.xyz * aPlace.w, local.y);
     vGround = place.xz;
     // Snow piles up around the feet of what stands. What was thrown over has none, and neither has what swims or flies: signTurn has marked it.
-    uint bits = (aMore.y > 0.5 ? 1u : 0u) | (aTurn.x * aTurn.x + aTurn.z * aTurn.z < 0.1 && aTurn.w > 0.0 ? 2u : 0u);
+    uint held = uint(aMore.y + 0.002), bits = (held & 1u) | (aTurn.x * aTurn.x + aTurn.z * aTurn.z < 0.1 && aTurn.w > 0.0 ? 2u : 0u);
 #ifdef PIECE
     vec2 fire = unpack(aLook.w, vec2(0.0));
     vPiece = four(vec4(float(aPart.w) / 255.0, fire.x * 0.5, fire.y, 0.0));
 #elif defined(SITE)${SITE_VERTEX.main}
 #else
     bits |= aLook.w < 1.0 ? 4u : 0u;
+#endif
+#ifndef PIECE
+    vHold = held >> 1;
 #endif
     bits |= uint(fract(aMore.y) * 64.0 + 0.5) << 3;
     // The shadow has the holes of what withers too.
@@ -193,6 +200,8 @@ ${PHASE_LOOK}
 #endif
 #ifdef PIECE
 flat in uint vPiece;
+#else
+flat in uint vHold;
 #endif
 float corner(vec3 cell) {
     return fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
@@ -224,6 +233,10 @@ const int SURFACE_CAST = ${SURFACE_NUMBER.cast}, SURFACE_GRAIN = ${SURFACE_NUMBE
 #ifdef PIECE
 const int BREAK_METAL = ${RAMP_START.steel}, BREAK_STONE = ${RAMP_START.stone}, BREAK_WOOD = ${RAMP_START.timber}, FLESH = ${RAMP_START.red}, BONE = ${RAMP_START.cream};
 #endif
+#ifndef PIECE
+${GEM_RAMPS}
+const int ORE = ${RAMP_START.gold >> 3};
+#endif
 const vec3 SUN = vec3(${SUN_DIRECTION.toArray().map((part) => part.toFixed(4)).join(', ')});
 /** World units per pixel from which on nothing of the fine structure is left, and below which all of it is there. */
 const float TOO_FINE = 2.6, ALL_FINE = 1.8;
@@ -238,6 +251,24 @@ vec3 unfolded(vec2 shares) {
 }
 ${POISON_COLOR}
 ${SICKNESS}
+#ifndef PIECE
+/** Ore in a hold with crystals in between: leaning pieces of the colours that a field of gems has, each with a light side and dark gaps around it. */
+vec3 crystals(vec3 ore, vec3 p, float share) {
+    // Every clump of them lies in another direction.
+    vec3 clump = floor(vec3(p.x + 0.4 * p.z, p.y, p.z - 0.35 * p.x) / 21.0);
+    float way = 6.2832 * fract(sin(dot(clump, vec3(26.651, 4.137, 61.733))) * 9743.137);
+    vec2 level = mat2(cos(way), -sin(way), sin(way), cos(way)) * p.xz;
+    vec3 q = vec3(level.x + p.y * 0.5, p.y - level.x * 0.3, level.y + p.y * 0.35) / vec3(8.0, 13.0, 15.0);
+    q.z += 0.5 * mod(floor(q.x), 2.0);
+    vec3 cell = floor(q), inside = q - cell;
+    cell += clump * 7.0;
+    vec2 dice = fract(sin(vec2(dot(cell, vec3(12.9898, 78.233, 37.719)), dot(cell, vec3(39.346, 11.135, 83.155)))) * 43758.5453);
+    float light = clamp(dot(ore, vec3(0.45, 0.45, 0.1)) * 1.5 - 0.15, 0.0, 1.0);
+    float tone = clamp(light * 1.6 + (inside.x > 0.35 + 0.3 * dice.y ? 0.55 : -0.25) - 0.9 * step(0.86, max(inside.x, inside.z)), 0.0, 2.0);
+    int hue = int(dice.y * 3.999) * 4;
+    return dice.x < share ? mix(mix(TONES[hue], TONES[hue + 1], min(tone, 1.0)), TONES[hue + 2], max(tone - 1.0, 0.0)) : ore;
+}
+#endif
 /** Weights of four texels for a place between them. */
 vec4 weigh(vec2 share) {
     return vec4(1.0 - share.x, share.x, 1.0 - share.x, share.x) * vec4(1.0 - share.yy, share.yy);
@@ -329,6 +360,10 @@ void main() {
             fabric = kind == 3 && fabric == SURFACE_CLOTH ? SURFACE_GRAIN : fabric;
         }
     }
+#ifndef PIECE
+    // Soft and golden is only the ore of the miners.
+    color = vHold > 0u && (made & 7) == 4 && index >> 3 == ORE ? crystals(color, vPlace.xyz, float(vHold) / 31.0) : color;
+#endif
     // Neither old bronze nor what a fire has left has borders between its colours.
     color = kind == 6 || (kind == 5 && fabric == SURFACE_CAST) ? paints * soft : color;
 #ifdef PIECE

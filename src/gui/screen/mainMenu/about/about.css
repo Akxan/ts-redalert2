@@ -1,0 +1,15 @@
+/* Information: parts of the page at the left, a text beside them. */
+#ra2web-root .about { flex: 1 1 0; min-height: 0; display: flex; gap: 1rem; }
+#ra2web-root .about > .th-tabs { flex: none; width: 12.5rem; }
+#ra2web-root .about > .th-plate { min-width: 0; }
+#ra2web-root .about-text { flex: 1 1 0; min-height: 0; margin-top: .4rem; line-height: 1.55; }
+#ra2web-root .about-text :is(p, ul) { max-width: 42rem; margin: 0 0 .9rem; }
+#ra2web-root .about-text p { white-space: pre-line; }
+#ra2web-root .about-text h3 { margin: 0 0 .25rem; color: var(--bright); font: 600 1.12rem/1.6 var(--face); }
+#ra2web-root .about-text ul { padding: 0; list-style: none; }
+#ra2web-root .about-text li { position: relative; margin: 0 0 .3rem; padding-left: 1.1rem; }
+#ra2web-root .about-text li::before { content: ""; position: absolute; left: 0; top: .62em; width: calc(var(--px) * 2); height: calc(var(--px) * 2); background: var(--amber); }
+#ra2web-root .about-text pre { max-width: 46rem; margin: 0; color: var(--text); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+#ra2web-root .about-words { max-width: 42rem; margin: 1rem 0 0; }
+#ra2web-root .about-frame { flex: 1 1 0; width: 100%; border: 0; background: none; }
+#ra2web-root :is(.about, .about-side) .th-setting > span:last-child { justify-self: end; color: var(--bright); text-align: right; }

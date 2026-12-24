@@ -12,7 +12,6 @@ export enum ScreenType {
     ReplaySelection = 10,
     ModSelection = 11,
     Score = 12,
-    PatchNotes = 14,
     Options = 16,
     OptionsSound = 17,
     OptionsKeyboard = 18,

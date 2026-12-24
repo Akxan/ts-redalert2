@@ -13,6 +13,19 @@ export enum OreKind {
     Gold = 0,
     Gems = 1,
 }
+/** A stone of the field as it is seen right now. */
+export interface SeenStone {
+    /** Its highest point in the world. */
+    x: number;
+    y: number;
+    z: number;
+    /** Largest width in world units. */
+    size: number;
+    /** 0 to 1, how much light it throws back: the share of metal in it, 1 for a crystal. */
+    shine: number;
+    /** Colour of a crystal, see `gemPlaces`. */
+    look: number;
+}
 export interface OreCell {
     readonly rx: number;
     readonly ry: number;

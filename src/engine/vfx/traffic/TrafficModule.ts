@@ -1,6 +1,7 @@
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { Treading } from "../ore/Treading";
 import { Airflow } from "./Airflow";
 import { Dirt, passDirt } from "./Dirt";
 import { Downdraft } from "./Downdraft";
@@ -40,6 +41,7 @@ export class TrafficModule implements VfxModule {
     private airflow!: Airflow;
     private flight!: Flight;
     private harvest!: Harvest;
+    private treading!: Treading;
     private litter!: Litter;
     private dirt!: Dirt;
     private world?: VfxWorld;
@@ -61,6 +63,7 @@ export class TrafficModule implements VfxModule {
         this.airflow = new Airflow(ctx);
         this.flight = new Flight(kit);
         this.harvest = new Harvest(kit);
+        this.treading = new Treading(kit);
         this.litter = new Litter(kit);
         ctx.source.settings.gore.onChange.subscribe(this.handleGore);
         this.dirt = new Dirt(ctx, kit.footing, (unit, amount, dampness) =>
@@ -135,6 +138,7 @@ export class TrafficModule implements VfxModule {
                 this.splashes.update(mover);
             }
         }
+        this.harvest.step(dt);
         this.kit.prints.update(dt);
         if (this.world) {
             this.dirt.update(dt, time, this.getUnits);
@@ -148,6 +152,7 @@ export class TrafficModule implements VfxModule {
         this.ctx.traction.clear();
         this.roster.clear();
         this.guests.clear();
+        this.harvest.dispose();
         this.kit.dispose();
     }
     private trace(mover: Mover, dt: number): void {
@@ -157,13 +162,15 @@ export class TrafficModule implements VfxModule {
             case Drive.Tracks:
             case Drive.Wheels:
                 this.treads.update(mover);
+                this.treading.drive(mover);
                 this.struggle.update(mover);
                 this.engine.update(mover);
-                this.harvest.update(mover);
+                this.harvest.update(mover, dt);
                 break;
             case Drive.Legs:
             case Drive.Paws:
                 this.steps.update(mover);
+                this.treading.walk(mover);
                 this.struggle.stumble(mover);
                 break;
             case Drive.Boots:
@@ -202,6 +209,7 @@ export class TrafficModule implements VfxModule {
         }
         else if (!mover.parachuting) {
             this.steps.update(mover);
+            this.treading.walk(mover);
             this.struggle.stumble(mover);
         }
     }

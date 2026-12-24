@@ -9,7 +9,6 @@ import { SidebarMenu } from "@/gui/screen/game/component/hud/SidebarMenu";
 import { UiObject } from "@/gui/UiObject";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { EventDispatcher } from "@/util/event";
-import { GameMenuContentArea } from "@/gui/screen/game/component/hud/GameMenuContentArea";
 import { SidebarPower } from "@/gui/screen/game/component/hud/SidebarPower";
 import { SidebarCredits } from "@/gui/screen/game/component/hud/SidebarCredits";
 import { SidebarRadar } from "@/gui/screen/game/component/hud/SidebarRadar";
@@ -131,9 +130,6 @@ export class Hud extends UiObject {
     private lineBadge?: any;
     private fightAlarms?: FightAlarms;
     private describeVictim: (victim: any) => { name: string; cameo: string } = ({ name }) => ({ name, cameo: "" });
-    private menuContentContainer?: any;
-    private menuContentContainerInner?: any;
-    private menuContent?: any;
     constructor(sideType: SideType, viewport: Viewport, images: Map<string, any>, palettes: Map<string, any>, cameoFilenames: string[], sidebarModel: SidebarModel, messageList: any, chatHistory: any, debugTextValue: any, debugTextEnabled: any, localPlayer: any, players: any, stalemateDetectTrait: any, countdownTimer: any, jsxRenderer: any, strings: any, commandBarButtonTypes: CommandBarButtonType[], persistentHoverTags: any) {
         super(new THREE.Object3D(), new HtmlContainer());
         this.sideType = sideType;
@@ -563,19 +559,7 @@ export class Hud extends UiObject {
             onNews: (fight: Fight) => this._onAlarm.dispatch(this, fight),
             onSignClick: (fight: Fight) => this._onAlarmClick.dispatch(this, fight),
             ref: (ref: FightAlarms) => (this.fightAlarms = ref),
-        }) : [], jsx.jsx(GameMenuContentArea, {
-            hidden: true,
-            screenSize: this.viewport,
-            viewport: {
-                x: this.viewport.x,
-                y: this.viewport.y,
-                width: sidebarBounds.x,
-                height: actionBarY,
-            },
-            images: this.images,
-            ref: (ref: any) => (this.menuContentContainer = ref.getUiObject()),
-            innerRef: (ref: any) => (this.menuContentContainerInner = ref),
-        }))));
+        }) : [])));
     }
     /** Only in a match over a network. */
     showLine(line: LineInfo): void {
@@ -609,17 +593,16 @@ export class Hud extends UiObject {
         this.sidebarTop?.setVisible(false);
         this.sidebarRadar?.hide();
         this.commandBarButtons?.forEach((button) => button.getUiObject().setVisible(false));
-        this.messages.getUiObject().setVisible(false);
-        this.debugText.hide();
-        this.superWeaponTimers.getUiObject().setVisible(false);
-        this.replayStatsOverlay?.getUiObject().setVisible(false);
-        this.weatherBadge?.getUiObject().setVisible(false);
-        this.controlHints?.getUiObject().setVisible(false);
-        this.matchNotice?.getUiObject().setVisible(false);
-        this.unitRosterBar?.getUiObject().setVisible(false);
-        this.lineBadge?.setVisible(false);
-        this.fightAlarms?.getUiObject().setVisible(false);
-        coverMobileTouchControls(this, true);
+        this.setCovered(true);
+    }
+    /** The menu lies over the battle: what stands on the battlefield would be in the way of its words. */
+    setCovered(isCovered: boolean): void {
+        for (const part of [this.messages, this.superWeaponTimers, this.replayStatsOverlay, this.weatherBadge, this.controlHints, this.matchNotice, this.unitRosterBar, this.fightAlarms]) {
+            part?.getUiObject().setVisible(!isCovered);
+        }
+        isCovered ? this.debugText.hide() : this.debugText.show();
+        this.lineBadge?.setVisible(!isCovered);
+        coverMobileTouchControls(this, isCovered);
     }
     hideSidebarMenu(): void {
         this.sideCameoRepeaters.setVisible(true);
@@ -630,29 +613,7 @@ export class Hud extends UiObject {
         this.sidebarTop?.setVisible(true);
         this.sidebarRadar?.show();
         this.commandBarButtons?.forEach((button) => button.getUiObject().setVisible(true));
-        this.messages.getUiObject().setVisible(true);
-        this.debugText.show();
-        this.superWeaponTimers.getUiObject().setVisible(true);
-        this.replayStatsOverlay?.getUiObject().setVisible(true);
-        this.weatherBadge?.getUiObject().setVisible(true);
-        this.controlHints?.getUiObject().setVisible(true);
-        this.matchNotice?.getUiObject().setVisible(true);
-        this.unitRosterBar?.getUiObject().setVisible(true);
-        this.lineBadge?.setVisible(true);
-        this.fightAlarms?.getUiObject().setVisible(true);
-        coverMobileTouchControls(this, false);
-    }
-    setMenuContentComponent(component: any): void {
-        const container = this.menuContentContainerInner;
-        if (this.menuContent) {
-            container.remove(this.menuContent);
-            this.menuContent.destroy();
-            this.menuContent = undefined;
-        }
-        if (component) {
-            container.add(component);
-            this.menuContent = component;
-        }
+        this.setCovered(false);
     }
     setMinimap(minimap: any): void {
         this.sidebarRadar.setMinimap(minimap);
@@ -685,9 +646,6 @@ export class Hud extends UiObject {
     private makeRoomAbove(height: number): void {
         this.controlHints!.setBottom(this.viewport.y + this.viewport.height - this.actionBarHeight - CORNER_MARGIN - height);
         raiseMobileTouchControls(this, this.actionBarHeight + height);
-    }
-    toggleMenuContentVisibility(visible: boolean): void {
-        this.menuContentContainer.setVisible(visible);
     }
     private renderCommandBarButtons(aggregatedImageData: any, buttonTypes: CommandBarButtonType[], buttonWidth: number, maxButtons: number): any[] {
         let xOffset = 0;

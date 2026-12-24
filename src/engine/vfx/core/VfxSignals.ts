@@ -107,6 +107,19 @@ export interface RockShot extends Place {
     /** Where the place is now, if it can move. */
     readonly locate?: () => { readonly x: number; readonly y: number; readonly z: number; readonly outX: number; readonly outY: number; readonly outZ: number } | undefined;
 }
+/** Something happens to ore on the ground. */
+export interface OreEvent extends Place {
+    /**
+     * A miner digs it up with a drum or pours it out, both about five times a second as long as it goes on. A shovel goes into it,
+     * a track grinds it, the ground opens above ore that grows, stones that were thrown up come down.
+     */
+    what: "dig" | "pour" | "scoop" | "crush" | "crack" | "fall";
+    /** 0 to 1. */
+    strength: number;
+    isGem?: boolean;
+    /** Of the miner. */
+    id?: number;
+}
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
     /** The air claps together or bursts apart. It pushes and shakes like an explosion, but nothing burns and nobody is hurt. */
@@ -160,6 +173,7 @@ export class VfxSignals {
     readonly rockShot = new Signal<RockShot>();
     /** The ground trembles without any explosion. `strength` 1 = as next to a tank that blows up. */
     readonly tremor = new Signal<{ x: number; y: number; z: number; strength: number; seconds: number }>();
+    readonly ore = new Signal<OreEvent>();
     clear(): void {
         this.blast.clear();
         this.gust.clear();
@@ -191,6 +205,7 @@ export class VfxSignals {
         this.rock.clear();
         this.rockShot.clear();
         this.tremor.clear();
+        this.ore.clear();
     }
 }
 /** A tornado: everything within `radius` world units is drawn to it. `strength` 0 to 1. */

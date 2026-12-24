@@ -3,21 +3,23 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { MedianPing } from './MedianPing';
 import { ScreenType, MainMenuScreenType } from '@/gui/screen/ScreenType';
 import { sleep } from '@puzzl/core/lib/async/sleep';
+import { hearOut, MatchCurtain } from '@/gui/screen/MatchCurtain';
+import type { ScoreScreenParams } from '@/gui/screen/mainMenu/score/ScoreScreen';
+import { resultWord } from '@/gui/screen/mainMenu/score/resultWord';
+import { summarizeScore } from '@/gui/screen/mainMenu/score/scoreSummary';
 import { GameStatus } from '@/game/Game';
 import { GameTurnManager } from '@/game/GameTurnManager';
 import { ActionFactory } from '@/game/action/ActionFactory';
 import { ActionQueue } from '@/game/action/ActionQueue';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
-import { GameResultPopup, GameResultType } from '@/gui/screen/game/component/GameResultPopup';
-import { getResultWords } from '@/gui/screen/game/component/ResultTitle';
-import { jsx } from '@/gui/jsx/jsx';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
 import { BreachLesson } from './BreachLesson';
 import { StorageKey } from '@/LocalPrefs';
 import { CombatantUi } from '@/gui/screen/game/CombatantUi';
 import { ObserverUi } from '@/gui/screen/game/ObserverUi';
 import { GameMenu } from '@/gui/screen/game/GameMenu';
+import type { MatchMenuKit } from '@/gui/screen/game/gameMenu/MatchMenuKit';
 import { WorldView } from '@/gui/screen/game/WorldView';
 import { Eva } from '@/engine/sound/Eva';
 import { EvaSpecs } from '@/engine/sound/EvaSpecs';
@@ -65,6 +67,7 @@ import { ActionsApi } from '@/game/api/ActionsApi';
 import { OrderType } from '@/game/order/OrderType';
 import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { Coords } from '@/game/Coords';
+import { addKeptNote, explainCrash, explainMapError, explainStartError } from './matchErrors';
 import { ReplaySnapshot } from '@/gui/replay/ReplaySnapshot';
 import { PictureLossCare } from './PictureLossCare';
 import { SoundKey } from '@/engine/sound/SoundKey';
@@ -82,6 +85,8 @@ const matchOverTexts = new Map<MatchOverReason, string>([
     [MatchOverReason.TooLate, 'TS:NetOverTooLate'],
     [MatchOverReason.LineLost, 'TS:NetOverLineLost'],
 ]);
+/** So long the word for the end of a match stands over the battle, longer only for the announcer. */
+const SIGN_MS = 2200;
 export class GameScreen extends RootScreen {
     private disposables = new CompositeDisposable();
     private avgPing = new MedianPing();
@@ -114,15 +119,14 @@ export class GameScreen extends RootScreen {
     private debugMapFile?: any;
     /** Only without other people in the match. */
     private pace?: MatchPace;
+    /** What this match was started with. */
+    private enterParams?: any;
     private gameEndHandled = false;
-    constructor(private workerHostApi: any, private gservCon: any, private wgameresService: any, private wolService: any, private mapTransferService: any, private engineVersion: string, private engineModHash: string, private errorHandler: any, private gameMenuSubScreens: any, private loadingScreenApiFactory: any, private gameOptsParser: any, private gameOptsSerializer: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private lockstepLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private mapDir: any, private mapList: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private tauntsEnabled: any, private speedCheat: any, private sentry: any, private battleControlApi: any) {
+    private isEndReported = false;
+    constructor(private workerHostApi: any, private gservCon: any, private wgameresService: any, private wolService: any, private mapTransferService: any, private engineVersion: string, private engineModHash: string, private errorHandler: any, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: any, private gameOptsParser: any, private gameOptsSerializer: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private lockstepLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private mapDir: any, private mapList: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private tauntsEnabled: any, private speedCheat: any, private sentry: any, private battleControlApi: any) {
         super();
         this.onGservClose = (error: any) => {
-            if (this.replay) {
-                this.replay.finish(this.game.currentTick);
-                this.saveReplay(this.replay);
-            }
-            this.handleError(error, this.strings.get('TXT_YOURE_DISCON'));
+            void this.reportEnd(error, this.strings.get('TXT_YOURE_DISCON'));
             if (this.game) {
                 this.sendGameRes(this.game, {
                     disconnect: true,
@@ -140,7 +144,7 @@ export class GameScreen extends RootScreen {
         return !this.isSinglePlayer && !this.matchSession;
     }
     async onEnter(params: any): Promise<void> {
-        this.gameEndHandled = false;
+        this.gameEndHandled = this.isEndReported = false;
         this.pointer.lock();
         this.pointer.setVisible(false);
         await this.music?.play(MusicType.Loading);
@@ -153,6 +157,7 @@ export class GameScreen extends RootScreen {
         const gameId = match?.gameId ?? params.gameId;
         const timestamp = match?.timestamp ?? params.timestamp;
         this.returnTo = params.returnTo;
+        this.enterParams = params;
         this.isTournament = params.tournament;
         const playerName = this.playerName = match?.gameOpts.humanPlayers[match.localSlot].name ?? params.playerName;
         const isSinglePlayer = this.isSinglePlayer = params.create && params.singlePlayer;
@@ -213,7 +218,7 @@ export class GameScreen extends RootScreen {
             }
         }
         catch (error) {
-            this.handleMapLoadError(error, gameOpts.mapName);
+            this.handleMapLoadError(error, gameOpts);
             return;
         }
         const loadingScreenType =
@@ -271,11 +276,7 @@ export class GameScreen extends RootScreen {
             uiInitResult = this.loadUi(game, theater, localPlayer, hudSide, cameoFilenames);
         }
         catch (error) {
-            const errorMessage = error.message?.match(/memory|allocation/i)
-                ? this.strings.get('TS:GameInitOom')
-                : this.strings.get('TS:GameInitError') +
-                    (game.gameOpts.mapOfficial ? '' : '\n\n' + this.strings.get('TS:CustomMapCrash'));
-            this.handleGameError(error, errorMessage, game);
+            this.handleError(error, explainStartError(this.strings, error, game.gameOpts));
             return;
         }
         const actionFactory = new ActionFactory();
@@ -336,11 +337,7 @@ export class GameScreen extends RootScreen {
                     this.onGameStart(localPlayer, game, uiInitResult, actionQueue, actionFactory, replay, hudSide);
                 }
                 catch (error) {
-                    const errorMessage = error.message?.match(/memory|allocation/i)
-                        ? this.strings.get('TS:GameInitOom')
-                        : this.strings.get('TS:GameInitError') +
-                            (game.gameOpts.mapOfficial ? '' : '\n\n' + this.strings.get('TS:CustomMapCrash'));
-                    this.handleGameError(error, errorMessage, game);
+                    this.handleError(error, explainStartError(this.strings, error, game.gameOpts));
                 }
             }
         };
@@ -445,11 +442,7 @@ export class GameScreen extends RootScreen {
 
     /** The match is over for this computer although the battle is not. */
     private endMatch(reason: MatchOverReason): void {
-        if (this.replay && this.game) {
-            this.replay.finish(this.game.currentTick);
-            this.saveReplay(this.replay);
-        }
-        this.handleError(new Error(`Match over: ${MatchOverReason[reason]}`), this.strings.get(matchOverTexts.get(reason) ?? 'TS:NetOverLineLost'));
+        void this.reportEnd(new Error(`Match over: ${MatchOverReason[reason]}`), this.strings.get(matchOverTexts.get(reason) ?? 'TS:NetOverLineLost'));
     }
 
     async onLeave(): Promise<void> {
@@ -589,34 +582,57 @@ export class GameScreen extends RootScreen {
         };
         this.errorHandler.handle(error, message, skipGoToMenu ? undefined : () => {
             cleanup();
-            this.controller?.goToScreen(ScreenType.MainMenuRoot, this.matchSession && this.returnTo ? { route: this.returnTo } : undefined);
+            this.controller?.goToScreen(ScreenType.MainMenuRoot, this.returnTo ? { route: this.returnTo } : undefined);
         });
         if (skipGoToMenu) {
             cleanup();
             this.playerUi?.dispose();
         }
     }
-    private saveReplay(replay: any): void {
-        if (!this.replayManager?.saveReplay) {
-            console.warn('[GameScreen.saveReplay] replayManager.saveReplay is unavailable');
+    /** A battle that has begun cannot go on. What has been played is kept, and the player hears of it in the same message. */
+    private async reportEnd(error: any, message: string, isCritical?: boolean): Promise<void> {
+        const { game, replay } = this;
+        // The page of the result is on its way.
+        if (this.gameEndHandled) {
+            console.error(error);
             return;
         }
+        // It would report the same error again with every picture.
+        this.gameTurnMgr?.setErrorState();
+        if (replay && game) {
+            if (this.isEndReported) {
+                return;
+            }
+            this.isEndReported = true;
+            replay.finish(game.currentTick);
+            message = await addKeptNote(this.strings, message, this.saveReplay(replay));
+        }
+        if (this.game === game) {
+            this.handleError(error, message, isCritical);
+        }
+    }
+    /** @returns whether the recording is stored */
+    private async saveReplay(replay: any): Promise<boolean> {
+        if (!this.replayManager?.saveReplay) {
+            console.warn('[GameScreen.saveReplay] replayManager.saveReplay is unavailable');
+            return false;
+        }
         const { replaySnapshot } = this;
-        (async () => {
+        try {
+            await this.replayManager.saveReplay(replay);
+        }
+        catch (error) {
+            console.error(error);
             try {
-                await this.replayManager.saveReplay(replay);
-                await replaySnapshot?.drop();
+                this.toastApi?.push?.(this.strings.get('GUI:SaveReplayError'));
             }
-            catch (error) {
-                console.error(error);
-                try {
-                    this.toastApi?.push?.(this.strings.get('GUI:SaveReplayError'));
-                }
-                catch (toastError) {
-                    console.error('[GameScreen.saveReplay] failed to report replay save error', toastError);
-                }
+            catch (toastError) {
+                console.error('[GameScreen.saveReplay] failed to report replay save error', toastError);
             }
-        })();
+            return false;
+        }
+        await replaySnapshot?.drop().catch((error: unknown) => console.error(error));
+        return true;
     }
     private async connectToServerInstance(params: any, credentials: any, cancellationToken: any): Promise<any> {
         let messageBoxShown = false;
@@ -1177,10 +1193,7 @@ export class GameScreen extends RootScreen {
             skipFrames: true,
             skipBudgetMillis: 8,
             waitsForPicture: this.isSinglePlayer,
-            onError: this.config.devMode ? undefined : (error: any, isCritical?: boolean) => this.handleError(error, this.strings.get('TS:GameCrashed') +
-                (isCritical || game.gameOpts.mapOfficial
-                    ? ''
-                    : '\n\n' + this.strings.get('TS:CustomMapCrash')), isCritical)
+            onError: this.config.devMode ? undefined : (error: any, isCritical?: boolean) => void this.reportEnd(error, explainCrash(this.strings, isCritical, game.gameOpts), isCritical)
         });
         this.uiAnimationLoop.stop();
         this.gameAnimationLoop.start();
@@ -1196,7 +1209,7 @@ export class GameScreen extends RootScreen {
         soundHandler.init?.();
         this.disposables.add(soundHandler);
         this.uiScene.add(hud);
-        const menu = this.menu = new GameMenu(this.gameMenuSubScreens, game, localPlayer, chatHistory, this.gservCon, this.isSinglePlayer, this.isTournament, this.matchSession);
+        const menu = this.menu = new GameMenu(this.matchMenu, { game, localPlayer, chatHistory, isSinglePlayer: this.isSinglePlayer, isTournament: this.isTournament, matchSession: this.matchSession });
         menu.init(hud);
         this.initGameMenuEvents(menu, eva, game, localPlayer, actionQueue, actionFactory);
         this.disposables.add(menu, () => this.menu = undefined);
@@ -1220,9 +1233,9 @@ export class GameScreen extends RootScreen {
         this.initPace(game, messageList);
         this.disposables.add(new BreachLesson({ game, player: localPlayer, strings: this.strings, messageList, localPrefs: this.localPrefs }));
         if (this.matchSession) {
-            const { strings, uiScene, jsxRenderer, viewport } = this;
+            const { strings } = this;
             const notices = this.matchNotices = new MatchNotices(this.matchSession, this.gameTurnMgr, game, {
-                strings, uiScene, jsxRenderer, viewport, messageList, audioSystem: this.sound.audioSystem,
+                strings, messageList, audioSystem: this.sound.audioSystem,
             });
             notices.init(hud);
             this.disposables.add(notices, () => this.matchNotices = undefined);
@@ -1283,6 +1296,7 @@ export class GameScreen extends RootScreen {
             }
             this.pointer.lock();
             this.pointer.setVisible(false);
+            const curtain = new MatchCurtain();
             this.playerUi.dispose();
             if (this.matchSession) {
                 // The battle goes on for the others; here it stops, and the picture stays for the farewell.
@@ -1308,9 +1322,10 @@ export class GameScreen extends RootScreen {
                 }
             }
             this.gameTurnMgr.dispose();
+            let recorded: Promise<boolean> | undefined;
             if (this.replay) {
                 this.replay.finish(this.game.currentTick);
-                this.saveReplay(this.replay);
+                recorded = this.saveReplay(this.replay);
             }
             if (this.usesServerConnection()) {
                 this.sendGameRes(game, {
@@ -1320,24 +1335,28 @@ export class GameScreen extends RootScreen {
                     finished: false
                 });
             }
-            console.log('[Quit] waiting before navigate');
-            await sleep(2000);
-            console.log('[Quit] navigating to Score');
-            this.controller?.goToScreen(ScreenType.MainMenuRoot, {
-                route: new MainMenuRoute(MainMenuScreenType.Score, {
-                    game,
-                    localPlayer,
-                    singlePlayer: this.isSinglePlayer,
-                    tournament: this.isTournament,
-                    playedSeconds,
-                    returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined)
-                })
-            });
+            await hearOut(localPlayer.isObserver ? undefined : eva, 300, 2500);
+            await curtain.close();
+            this.showScore(game, localPlayer, recorded, playedSeconds);
         });
         menu.onObserve.subscribe(() => {
             this.pointer.lock();
             this.playerUi.worldInteraction.setEnabled(true);
             actionQueue.push(actionFactory.create(ActionType.ObserveGame));
+        });
+        menu.onRestart.subscribe(() => {
+            if (!this.controller || this.gameEndHandled) {
+                return;
+            }
+            this.gameEndHandled = true;
+            this.pointer.setVisible(false);
+            this.gameTurnMgr.setErrorState();
+            if (this.replay) {
+                this.replay.finish(game.currentTick);
+                this.saveReplay(this.replay);
+            }
+            // The same settings, but another draw of lots.
+            this.controller.goToScreen(ScreenType.Game, { ...this.enterParams, timestamp: Date.now() });
         });
         menu.onCancel.subscribe(() => {
             this.pointer.lock();
@@ -1352,8 +1371,6 @@ export class GameScreen extends RootScreen {
         this.gameEndHandled = true;
         const playedSeconds = this.pace?.playedSeconds;
 
-        let gameResultPopup: any;
-
         try {
             const isObserver = Boolean(localPlayer?.isObserver);
             const isVictory = !localPlayer?.defeated ||
@@ -1367,17 +1384,6 @@ export class GameScreen extends RootScreen {
                 gservConAvailable: Boolean(this.gservCon)
             });
 
-            if (this.jsxRenderer && this.viewport) {
-                const words = getResultWords(this.strings, isVictory, isObserver);
-                [gameResultPopup] = this.jsxRenderer.render(jsx(GameResultPopup, {
-                    type: (isObserver ? words !== undefined : isVictory)
-                        ? GameResultType.MpVictory
-                        : GameResultType.MpDefeat,
-                    words,
-                    viewport: this.viewport.value
-                }));
-            }
-
             this.pointer?.setVisible(false);
             this.gameTurnMgr?.setErrorState?.();
             this.gameAnimationLoop?.stop?.();
@@ -1388,17 +1394,17 @@ export class GameScreen extends RootScreen {
                 this.gservCon.close();
             }
 
-            if (gameResultPopup) {
-                this.uiScene?.add(gameResultPopup);
-            }
+            const { text, tone } = resultWord(localPlayer && summarizeScore(game, localPlayer).result);
+            const curtain = new MatchCurtain({ word: this.strings.get(text), tone, bar: this.hud?.sidebarWidth });
 
             if (!isObserver) {
                 eva?.playFinal?.(isVictory ? 'EVA_YouAreVictorious' : 'EVA_YouHaveLost');
             }
 
+            let recorded: Promise<boolean> | undefined;
             if (replay) {
                 replay.finish(game?.currentTick ?? 0);
-                this.saveReplay(replay);
+                recorded = this.saveReplay(replay);
             }
 
             if (this.usesServerConnection() && game) {
@@ -1410,36 +1416,26 @@ export class GameScreen extends RootScreen {
                 });
             }
 
-            await sleep(5000);
-
-            if (gameResultPopup) {
-                this.uiScene?.remove(gameResultPopup);
-                gameResultPopup.destroy?.();
-            }
-
-            const route = localPlayer
-                ? new MainMenuRoute(MainMenuScreenType.Score, {
-                    game,
-                    localPlayer,
-                    singlePlayer: this.isSinglePlayer,
-                    tournament: this.isTournament,
-                    playedSeconds,
-                    returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined)
-                })
-                : new MainMenuRoute(MainMenuScreenType.Home, undefined);
-
-            this.controller?.goToScreen(ScreenType.MainMenuRoot, { route });
+            await hearOut(isObserver ? undefined : eva, SIGN_MS, 5000);
+            await curtain.close();
+            this.showScore(game, localPlayer, recorded, playedSeconds);
         }
         catch (error) {
             console.error('[GameScreen] onGameEnd failed', error);
-            if (gameResultPopup) {
-                this.uiScene?.remove(gameResultPopup);
-                gameResultPopup.destroy?.();
-            }
-            this.controller?.goToScreen(ScreenType.MainMenuRoot, {
-                route: new MainMenuRoute(MainMenuScreenType.Home, undefined)
-            });
+            this.controller?.goToScreen(ScreenType.MainMenuRoot, { route: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined) });
         }
+    }
+    private showScore(game: any, localPlayer: any, recorded?: Promise<boolean>, playedSeconds?: number): void {
+        const params: ScoreScreenParams = {
+            game,
+            localPlayer,
+            singlePlayer: this.isSinglePlayer,
+            tournament: this.isTournament,
+            playedSeconds,
+            returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined),
+            recorded,
+        };
+        this.controller?.goToScreen(ScreenType.MainMenuRoot, { route: new MainMenuRoute(MainMenuScreenType.Score, params) });
     }
     private handleGservConError(error: any): void {
         if (error instanceof OperationCanceledError) {
@@ -1454,48 +1450,17 @@ export class GameScreen extends RootScreen {
         }
         this.handleError(error, errorMessage);
     }
-    private handleMapLoadError(error: any, mapName: string): void {
+    private handleMapLoadError(error: any, gameOpts: any): void {
         if (error instanceof OperationCanceledError || error instanceof IrcConnection.SocketError) {
             return;
         }
-        let errorMessage = this.strings.get('TXT_MAP_ERROR');
-        const message = typeof error === 'string' ? error : error.message;
-        if (message?.match(/memory|allocation/i)) {
-            errorMessage = this.strings.get('TS:GameInitOom');
-        }
-        else if (error?.name === 'DownloadError') {
-            errorMessage = this.strings.get('TXT_DOWNLOAD_FAILED');
-        }
-        this.handleError(error, errorMessage);
+        this.handleError(error, explainMapError(this.strings, error, gameOpts));
     }
     private handleGameLoadError(error: any, params: any, gameOpts: any): void {
         if (error instanceof OperationCanceledError || error instanceof IrcConnection.SocketError) {
             return;
         }
-        let errorMessage = this.strings.get('TS:GameInitError');
-        const message = typeof error === 'string' ? error : error.message;
-        if (message?.match(/memory|allocation/i)) {
-            errorMessage = this.strings.get('TS:GameInitOom');
-        }
-        else if (!gameOpts.mapOfficial) {
-            errorMessage += '\n\n' + this.strings.get('TS:CustomMapCrash');
-        }
-        this.handleError(error, errorMessage);
-    }
-    private handleGameError(error: any, message: string, game: any, debugDataProvider?: () => Promise<any>, isCustomMap?: boolean): void {
-        const replay = this.replay;
-        if (replay) {
-            this.saveReplay(replay);
-        }
-        this.handleError(error, message, isCustomMap);
-        if (error === 'desync_error' && this.usesServerConnection()) {
-            this.sendGameRes(game, {
-                disconnect: false,
-                desync: true,
-                quit: false,
-                finished: false
-            });
-        }
+        this.handleError(error, explainStartError(this.strings, error, gameOpts));
     }
     private sendDebugInfo(error: any, { gameId, replay, map, official }: {
         gameId?: string;

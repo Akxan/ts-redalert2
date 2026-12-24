@@ -6,9 +6,9 @@ import { MOST_NODES, type CurrentTree } from "./CurrentTree";
 const FLOATS = 12;
 /** After smoke and light, before health bars and the shroud. */
 const ORDER = 8.6;
-/** What is additive and leaves the marks of the picture alone. */
+/** What is additive and leaves the marks of the picture alone. Each shader looks itself for what stands in front, the depth test is there for clouds, see `HEADROOM`. */
 export const ADDED_LIGHT: THREE.MaterialParameters = {
-    transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending,
+    transparent: true, depthTest: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending,
     blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
 };
 /** How a strike looks at a moment, see `ARC_VERTEX`. */

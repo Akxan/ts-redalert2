@@ -9,14 +9,14 @@ import { GLOW_FRAGMENT, GLOW_VERTEX } from "./glowShader";
 import type { VoltContext } from "./tools";
 import { REACH } from "./Wetland";
 const TILE = 256;
-/** Points of the picture of the light along a side, and what they cover: the cells that a current reaches and a little more. */
+/** Points of the picture of the light along a side, and what they cover: the cells that a current reaches and a little more, for its soft edge. */
 const SIDE = 64;
-const COVER = (REACH * 2 + 2.25) * TILE;
+const COVER = (REACH * 2 + 2.75) * TILE;
 const TEXEL = COVER / SIDE;
 /** Below the arcs. */
 const ORDER = 8.4;
 /** Share of the edge of what the current reaches that goes on to the next point. */
-const SOFT = 0.42;
+const SOFT = 0.62;
 /** Chance of a spark in every cell of the grid. */
 const SPARKS = 0.1;
 const near = new Float32Array(SIDE * SIDE), reached = new Float32Array(SIDE * SIDE);

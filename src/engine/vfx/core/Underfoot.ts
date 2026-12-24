@@ -1,6 +1,6 @@
 /** What a sole, a wheel or a track touches. The picture and the sound of a step both go by it. */
 export type Underfoot =
-    "earth" | "grass" | "sand" | "paved" | "rock" | "mud" | "puddle" | "water" | "snow" | "slush" | "blood" | "wood" | "metal";
+    "earth" | "grass" | "sand" | "gravel" | "paved" | "rock" | "mud" | "puddle" | "water" | "snow" | "slush" | "blood" | "wood" | "metal";
 /** A foot, a paw or the leg of a machine touches the ground. */
 export interface Footfall {
     x: number;

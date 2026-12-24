@@ -2,7 +2,7 @@ import { Coords } from "@/game/Coords";
 import { disposeWithShader } from "./disposeWithShader";
 import { dugGround, dugGroundShader } from "./dugGround";
 import { paletteShaderLib } from "./paletteShaderLib";
-import { SNOW_LIGHT, SnowHold, snowCover, snowCoverShader } from "./snowCover";
+import { SNOW_LIGHT, SNOW_ON_STONES, SnowHold, snowCover, snowCoverShader } from "./snowCover";
 import { shade, shadeShader } from "../lighting/shade";
 import { shareSway } from "../sway/sway";
 import { swayShader } from "../sway/swayShader";
@@ -150,7 +150,8 @@ export class PaletteBasicMaterial extends THREE.MeshBasicMaterial {
         if (snowHold !== SnowHold.None) {
             this.defines = this.defines || {};
             this.setWeathering(getWeatheredDefine());
-            this.defines.SNOW_LIGHT = snowHold === SnowHold.Leaves ? SNOW_LIGHT.leaves : SNOW_LIGHT.roofs;
+            this.defines.SNOW_LIGHT = snowHold === SnowHold.Leaves ? SNOW_LIGHT.leaves : snowHold === SnowHold.Stones ? SNOW_LIGHT.stones : SNOW_LIGHT.roofs;
+            this.defines.SNOW_SHARE = (snowHold === SnowHold.Stones ? SNOW_ON_STONES : 1).toFixed(2);
             this.defines.SNOW_PIXELS = (1 / Coords.ISO_WORLD_SCALE).toFixed(6);
         }
         if (sways) {
@@ -180,7 +181,7 @@ export class PaletteBasicMaterial extends THREE.MeshBasicMaterial {
     /** Without weathering everything gets the snow of the trees. */
     private setWeathering(level: ReturnType<typeof getWeatheredDefine>): void {
         this.defines.WEATHERED = level;
-        this.defines.CATCHES_SNOW = level && this.snowHold !== SnowHold.Leaves ? false : '';
+        this.defines.CATCHES_SNOW = level && this.snowHold !== SnowHold.Leaves && this.snowHold !== SnowHold.Stones ? false : '';
     }
     copy(source) {
         super.copy(source);

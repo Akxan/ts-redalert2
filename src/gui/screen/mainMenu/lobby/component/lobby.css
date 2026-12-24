@@ -1,0 +1,57 @@
+/* Forms of a match: players, rules, battlefield. The same alone and in a room. */
+/* Where not all has room the players give way and scroll, the rules never. */
+#ra2web-root .lobby-players { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 1rem .8rem; }
+#ra2web-root .lobby-players > .th-table { flex: 0 1 auto; min-height: 8rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #6d83a8 transparent; }
+/* The picture says who watches: it takes the place of a flag. */
+#ra2web-root .lobby-eye { flex: none; display: grid; place-items: center; width: 2.2rem; color: var(--dim); }
+#ra2web-root .th-option .lobby-act { color: var(--amber); }
+/* Something that is done, not somebody who sits there: apart from the others. */
+#ra2web-root .th-option:not(:first-child):has(> .lobby-act) { border-top: 1px solid var(--line2); }
+#ra2web-root .th-option:has(> .lobby-act) + .th-option:has(> .lobby-act) { border-top: 0; }
+/* The list of a person belongs to all of the cell, his delay stands in it. */
+#ra2web-root .lobby-seat { position: relative; display: grid; min-width: 0; }
+#ra2web-root .lobby-seat > small { position: absolute; right: 2.6rem; top: 0; bottom: 0; display: flex; align-items: center; color: var(--dim); font-size: 1rem; font-weight: 500; pointer-events: none; }
+#ra2web-root .lobby-seat > .th-select.delayed { padding-right: .8rem; }
+#ra2web-root .lobby-seat > .th-select.delayed > span { margin-right: 4.6rem; }
+#ra2web-root .lobby-seat > .th-select > .th-icon:first-child { color: var(--amber); }
+#ra2web-root .lobby-rules { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: .55rem; padding: .95rem 1.25rem .5rem; margin-top: 1rem; }
+#ra2web-root .lobby-gauges,
+#ra2web-root .lobby-lamps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1.6rem; }
+#ra2web-root .lobby-gauges { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; }
+#ra2web-root .lobby-weather > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ra2web-root .lobby-weather > .th-select { width: 100%; }
+/* Rows share the room that is left; a high window does not tear them apart. */
+#ra2web-root .lobby-lamps { flex: 1 1 auto; min-height: min-content; max-height: 11.5rem; grid-auto-rows: minmax(min-content, 1fr); align-items: center; }
+#ra2web-root .lobby-rules.many .lobby-lamps { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 .8rem; }
+#ra2web-root .lobby-rules.many .th-lamp { gap: .6rem; padding-right: 0; }
+#ra2web-root .lobby-field { flex: 0 1 auto; min-height: 0; }
+/* In a low window the photo gets lower, and its flags stay on it. */
+#ra2web-root .lobby-field > .th-photo { max-height: 100%; }
+#ra2web-root .lobby-card { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4.4rem; padding: .7rem .7rem .7rem 1rem; }
+#ra2web-root .lobby-card > div { min-width: 0; }
+#ra2web-root .lobby-card :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ra2web-root .lobby-card > div > b { color: var(--bright); font-size: 1.32rem; font-weight: 600; line-height: 1.25; }
+#ra2web-root .lobby-card > .th-button { flex: none; }
+#ra2web-root .lobby-nation { position: absolute; left: 0; top: 0; max-width: 100%; text-shadow: 0 1px 2px var(--ink); }
+#ra2web-root .lobby-nation > p { margin: .5rem 0 0; color: var(--bright); font-weight: 600; }
+#ra2web-root .lobby-nation b { margin-right: .8em; color: var(--amber2); }
+@media (max-aspect-ratio: 3 / 2) {
+    #ra2web-root .lobby-players { padding: 0 .7rem .6rem; }
+    #ra2web-root .lobby-rules { padding: .7rem .9rem .3rem; gap: .3rem; }
+    #ra2web-root .lobby-rules .lobby-gauges { gap: 0 1.2rem; }
+    #ra2web-root .lobby-rules .lobby-lamps { gap: 0 .6rem; }
+    #ra2web-root .lobby-lamps > .th-lamp { gap: .5rem; padding-right: 0; }
+}
+/* Low windows: closer together, so that eight players and nine rules stand in 720 lines, and thirteen in 768. */
+@media (max-height: 800px) {
+    #ra2web-root .lobby-players { padding-bottom: .3rem; }
+    #ra2web-root .lobby-players .th-names { height: 1.9rem; }
+    #ra2web-root .lobby-rules { gap: .2rem; margin-top: .6rem; padding-top: .5rem; padding-bottom: .3rem; }
+}
+#ra2web-root .lobby-bots { margin: .9rem 0; border-top: 1px solid var(--line2); }
+#ra2web-root .lobby-bots > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 1rem; padding: .35rem 0; border-bottom: 1px solid var(--line2); }
+#ra2web-root .lobby-bots b { overflow: hidden; color: var(--bright); font-weight: 600; text-overflow: ellipsis; }
+#ra2web-root .lobby-bots span { color: var(--dim); }
+#ra2web-root .lobby-no-bots { color: var(--dim); }
+#ra2web-root .lobby-bot-said { margin-top: .9rem; color: var(--green); }
+#ra2web-root .lobby-bot-said.wrong { color: var(--red); }

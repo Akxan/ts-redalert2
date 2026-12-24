@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { dugGround } from "@/engine/gfx/material/dugGround";
 import { snowCover } from "@/engine/gfx/material/snowCover";
 import { setSpare } from "@/engine/gfx/rehearsal/cues";
 import { BrokenGround } from "@/engine/renderable/entity/map/BrokenGround";
@@ -192,6 +193,7 @@ export class TerrainModule implements VfxModule {
         ctx.terrain.install();
         ctx.ground.relief = ctx.ground.pool = undefined;
         snowCover.value = 0;
+        dugGround.dugSoaked.value = 0;
         ctx.root.remove(this.ground, this.canvas.cover);
         this.craters?.dispose();
         this.strikes?.clear();
@@ -260,6 +262,7 @@ export class TerrainModule implements VfxModule {
         snowCover.value = snow;
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;
+        dugGround.dugSoaked.value = Math.max(0.55 * wetness, climate.mud);
         // Pages at rest have to notice that something changes.
         const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8)].join();
         if (state !== this.lastWeather) {

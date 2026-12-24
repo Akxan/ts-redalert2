@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Engine } from '@/engine/Engine';
-import { LobbyForm } from '@/gui/screen/mainMenu/lobby/component/LobbyForm';
+import { RulesPlate } from '@/gui/screen/mainMenu/lobby/component/RulesPlate';
 import { LobbyType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
 import { PregameController } from '@/gui/screen/mainMenu/lobby/PregameController';
 import { createRoomFormProps } from '@/gui/screen/mainMenu/lobby/roomForm';
@@ -25,17 +25,17 @@ async function openLobby(storage = new Map<string, string>()): Promise<PregameCo
     return lobby;
 }
 /** The switch as it is drawn: is it on, and can this player use it? */
-function findSwitch(props: any): { checked: boolean; disabled: boolean; hint?: string } {
-    const html = renderToStaticMarkup(createElement(LobbyForm, props)), [input] = html.match(/<input[^>]*name="conduction"[^>]*>/) ?? [''];
-    expect(html).toContain('<span>TS:Conduction</span>');
-    return { checked: input.includes('checked=""'), disabled: input.includes('disabled=""'), hint: html.slice(0, html.indexOf(input)).match(/data-r-tooltip="([^"]*)"><label>$/)?.[1] };
+function findSwitch(form: any): { checked: boolean; disabled: boolean } {
+    const html = renderToStaticMarkup(createElement(RulesPlate, { form })), [lamp] = html.match(/<button[^>]*aria-label="TS:Conduction"[^>]*>/) ?? [''];
+    expect(lamp).toContain('role="checkbox"');
+    return { checked: lamp.includes('aria-checked="true"'), disabled: lamp.includes('aria-disabled="true"') };
 }
 
 describe.skipIf(!hasGameFiles)('the switch for current in water', () => {
     test('is on in the skirmish lobby, and what the player chooses is still there the next time', async () => {
         const storage = new Map<string, string>(), lobby = await openLobby(storage);
         const form = (from = lobby) => from.createLobbyFormProps({ lobbyType: LobbyType.Singleplayer, activeSlotIndex: 0 } as any);
-        expect(findSwitch(form())).toEqual({ checked: true, disabled: false, hint: 'TS:ConductionHint' });
+        expect(findSwitch(form())).toEqual({ checked: true, disabled: false });
         form().onToggleConduction(false);
         expect(findSwitch(form()).checked).toBe(false);
         expect(lobby.getSnapshot().gameOpts.conduction).toBe(false);
