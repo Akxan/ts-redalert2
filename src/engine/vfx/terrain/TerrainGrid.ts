@@ -1,7 +1,9 @@
+import { Loose } from "@/game/breach/GroundPlan";
 import type { GroundModel } from "../core/GroundModel";
 import { Paving, Surface } from "../core/GroundModel";
 import { Fluid, type TerrainSurface } from "../core/Terrain";
 import type { VfxRandom } from "../core/VfxRandom";
+import type { RoadBed } from "../breach/road/RoadBed";
 import { findCoast } from "./crater/coast";
 import { Digging } from "./crater/Digging";
 import { fillUp } from "./crater/foothold";
@@ -63,6 +65,8 @@ export class TerrainGrid implements TerrainSurface {
     time = 0;
     /** Set as soon as the pictures of the tiles are known: the map takes beaches, dirt and meadows for the same. */
     look?: GroundLook;
+    /** Ground that shells have broken out of the rock. It keeps its craters when it moves. */
+    road?: RoadBed;
     /** The picture shows craters without depth, so what is in them stands close to the surface. */
     isFlat = false;
     /** Tells the picture about new and removed pages. */
@@ -91,7 +95,9 @@ export class TerrainGrid implements TerrainSurface {
     }
     dig(x: number, z: number, radius: number, depth: number = radius / 3, isOld: boolean = false): void {
         const pool = this.waterAt(x, z);
+        ({ x, z, radius } = this.road?.strike(x, z, radius, depth) ?? { x, z, radius });
         this.digging.dig(x, z, radius, depth);
+        this.road?.crush(x, z, radius);
         if (isOld) {
             this.slides.settle(x, z, radius * SLIDE_REACH);
             this.digging.age(x, z, radius);
@@ -234,13 +240,42 @@ export class TerrainGrid implements TerrainSurface {
             }
             page.include(column, row, column + TILE_CELLS - 1, row + TILE_CELLS - 1);
         }
+        this.road?.level(rx, ry);
         fillUp(this, x, z);
+    }
+    /** The ground of these cells has moved. What lay on it is gone where it has broken, and the pages copy the map again. */
+    reshape(cells: readonly number[]): void {
+        const { ground } = this, touched = new Set<TerrainPage>();
+        for (const index of cells) {
+            const rx = index % ground.width, ry = Math.floor(index / ground.width);
+            // The floor of loose ground is on its way already, see `RoadBed`.
+            if (ground.looseOf(index) && !this.road) {
+                this.level(rx, ry);
+            }
+            // A page also holds the outermost cells of its neighbours.
+            for (let pz = Math.floor((ry * TILE - CELL) / PAGE_SIZE); pz * PAGE_SIZE < (ry + 1) * TILE + CELL; pz++) {
+                for (let px = Math.floor((rx * TILE - CELL) / PAGE_SIZE); px * PAGE_SIZE < (rx + 1) * TILE + CELL; px++) {
+                    const page = this.pages.get(this.key(px, pz));
+                    if (page) {
+                        const column = (rx - px * PAGE_TILES) * TILE_CELLS + 1, row = (ry - pz * PAGE_TILES) * TILE_CELLS + 1;
+                        this.readMap(page, column, row, column + TILE_CELLS - 1, row + TILE_CELLS - 1);
+                        touched.add(page);
+                    }
+                }
+            }
+        }
+        touched.forEach((page) => {
+            // Rubble in the water is land, and where it has gone the sea is back.
+            this.findCoast(page);
+            this.touch(page);
+        });
     }
     /** Tells what the picture of every tile shows, and where. */
     setParts(parts: TileParts): void {
         this.parts = parts;
         for (const page of this.pages.values()) {
             this.readMap(page);
+            this.findCoast(page);
             page.dirty = true;
         }
     }
@@ -303,7 +338,7 @@ export class TerrainGrid implements TerrainSurface {
     }
     /** What most of a tile is. */
     kindOf(index: number): Surface {
-        return this.look ? this.look.kindOf(index) : this.ground.surfaceOf(index);
+        return this.parts && this.ground.looseOf(index) ? this.parts.kinds[index] : this.look ? this.look.kindOf(index) : this.ground.surfaceOf(index);
     }
     /** Whether a shell has torn up the ground, in contrast to wheels. */
     isDug(x: number, z: number): boolean {
@@ -318,6 +353,7 @@ export class TerrainGrid implements TerrainSurface {
         for (const page of all) {
             page.moving = false;
         }
+        this.road?.update(dt);
         if (all.length && this.climate.rain && !this.climate.frozen && this.random.chance(this.climate.rain * SLIPS * dt)) {
             this.slip(this.random.pick(all));
         }
@@ -374,7 +410,7 @@ export class TerrainGrid implements TerrainSurface {
                 }
             }
         }
-        if (!page.lively && page.isUntouched) {
+        if (!page.lively && page.isUntouched && !page.rubble) {
             this.remove(page);
         }
     }
@@ -406,7 +442,7 @@ export class TerrainGrid implements TerrainSurface {
     }
     /** Height of the map without craters. */
     heightAt(x: number, z: number): number {
-        return this.ground.mapY(x, z);
+        return this.ground.levelY(x, z);
     }
     /** Pages that can still be opened without giving up another one. */
     get freePages(): number {
@@ -500,6 +536,9 @@ export class TerrainGrid implements TerrainSurface {
             }
         }
     }
+    openPage(px: number, pz: number): TerrainPage | undefined {
+        return this.open(px, pz);
+    }
     /** The page at these page coordinates, a new one if there is room. */
     private open(px: number, pz: number): TerrainPage | undefined {
         const key = this.key(px, pz);
@@ -515,8 +554,10 @@ export class TerrainGrid implements TerrainSurface {
         page.slot = slot;
         page.steppedAt = page.touchedAt = this.time;
         this.readMap(page);
+        this.findCoast(page);
         this.pages.set(key, page);
         this.onPage?.(page, true);
+        this.road?.open(page);
         return page;
     }
     private hasGround(px: number, pz: number): boolean {
@@ -534,7 +575,7 @@ export class TerrainGrid implements TerrainSurface {
         let oldest: TerrainPage | undefined;
         let lowest = Infinity;
         for (const page of this.pages.values()) {
-            const value = page.touchedAt + (page.dug ? 600 : 0);
+            const value = page.touchedAt + (page.dug ? 600 : 0) + (page.rubble ? 3600 : 0);
             if (value < lowest) {
                 lowest = value;
                 oldest = page;
@@ -551,17 +592,21 @@ export class TerrainGrid implements TerrainSurface {
         this.freeSlots.push(page.slot);
         this.onPage?.(page, false);
     }
-    private readMap(page: TerrainPage): void {
-        for (let i = 0; i < page.base.length; i++) {
-            const x = page.px * PAGE_SIZE + ((i % STRIDE) - 0.5) * CELL;
-            const z = page.pz * PAGE_SIZE + (Math.floor(i / STRIDE) - 0.5) * CELL;
-            const noise = hollowNoise(x, z);
-            page.base[i] = this.ground.mapY(x, z) + BUMPS * noise;
-            page.hollow[i] = this.hollowAt(x, z, noise);
-            page.firmness[i] = this.firmnessAt(x, z, noise);
+    /** All of a page, or only some of its columns and rows. */
+    private readMap(page: TerrainPage, left = 0, top = 0, right = STRIDE - 1, bottom = STRIDE - 1): void {
+        for (let row = Math.max(0, top); row <= Math.min(STRIDE - 1, bottom); row++) {
+            for (let column = Math.max(0, left); column <= Math.min(STRIDE - 1, right); column++) {
+                const i = column + row * STRIDE, x = page.px * PAGE_SIZE + (column - 0.5) * CELL, z = page.pz * PAGE_SIZE + (row - 0.5) * CELL;
+                const noise = hollowNoise(x, z);
+                page.base[i] = this.ground.levelY(x, z) + BUMPS * noise;
+                page.hollow[i] = this.hollowAt(x, z, noise);
+                page.firmness[i] = this.firmnessAt(x, z, noise);
+                page.bed[i] = this.getBed(page, i);
+            }
         }
+    }
+    private findCoast(page: TerrainPage): void {
         page.coast = findCoast(page.px, page.pz, (x, z) => this.kindAt(x, z));
-        this.readBeds(page);
     }
     private readBeds(page: TerrainPage): void {
         for (let i = 0; i < page.bed.length; i++) {
@@ -576,6 +621,9 @@ export class TerrainGrid implements TerrainSurface {
             return Bed.Drain;
         }
         const kind = this.kindAt(x, z);
+        if (this.ground.looseOf(index) === Loose.Rubble) {
+            return Bed.Hard;
+        }
         // A picture may show stones in a meadow as well. Only cliffs stay as they are.
         const surface = kind === Surface.Rock ? this.ground.surfaceOf(index) : kind;
         switch (surface) {

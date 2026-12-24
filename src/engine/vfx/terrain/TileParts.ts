@@ -97,6 +97,19 @@ export function getTileParts(...sources: Parameters<typeof readTileParts>): Tile
     return parts;
 }
 /**
+ * Ground that has broken shows nothing of the old picture any more. Rock, roads and water have become bare earth. A meadow and a beach
+ * stay what they are, with nothing left of their cover where the ground has moved, see `RoadBed`: its border is no border of tiles.
+ */
+export function breakParts({ kinds, numbers }: TileParts, ground: GroundModel, cells: Iterable<number>): void {
+    for (const index of cells) {
+        if (ground.looseOf(index)) {
+            const kind = kinds[index];
+            kinds[index] = kind === Surface.Grass || kind === Surface.Sand ? kind : ground.isSnowy ? Surface.Snow : Surface.Soil;
+            numbers[index * 2] = numbers[index * 2 + 1] = 0;
+        }
+    }
+}
+/**
  * A tile is only one thing for the map, but its picture may show a road between meadows, a coast or
  * a dirt patch. This sorts the pixels of all pictures by their colours, see `GroundColors`.
  */
@@ -151,7 +164,9 @@ export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pi
         numbers[index * 2] = mask;
         numbers[index * 2 + 1] = mask >> 8;
     });
-    return { kinds, numbers, ...join(masks) };
+    const parts = { kinds, numbers, ...join(masks) };
+    breakParts(parts, ground, kinds.keys());
+    return parts;
 }
 /** What plain ground is on this map. */
 function findUsual(ground: GroundModel, tiles: readonly MapTile[]): Surface {
