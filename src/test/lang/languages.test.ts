@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { formatDecimal, formatLabel, formatRecent, formatValue } from '@/language/formats';
+import { formatDate, formatDecimal, formatLabel, formatRecent, formatValue } from '@/language/formats';
 import { getLocale, languages, matchLocale, pickLocale, setLocale, startLanguage, switchLanguage } from '@/language/languages';
 import { LocalPrefs, StorageKey } from '@/LocalPrefs';
+import { MemoryStorage } from '@/platform/fillGaps';
 
 const root = path.resolve(import.meta.dir, '../../..');
 const names = ['window', 'navigator', 'document', 'location', 'localStorage'] as const;
@@ -53,6 +54,7 @@ describe('choice of the language', () => {
         ['a link with nonsense', '?lang=klingon', { _r_language: 'es-ES' }, ['en'], 'es-ES'],
         ['a link with a trap', '?lang=constructor', {}, ['en'], 'en-US'],
         ['Chinese for whoever played before there was a choice', '', { _r_hadPicture: 'true' }, ['en-US'], 'zh-CN'],
+        ['the browser again after a choice nobody knows', '', { _r_language: 'klingon', _r_hadPicture: 'true' }, ['es-MX', 'en'], 'es-ES'],
         ['a browser with one language only', '', {}, undefined, 'es-ES'],
     ];
     test.each(cases)('%s', (_name, search, stored, spoken, expected) => {
@@ -87,6 +89,13 @@ describe('choice of the language', () => {
         expect(calls).toEqual(['https://game.example/?lang=es-ES#/', 'reload']);
     });
 
+    test('a switch goes into the address where a stand-in takes the place of the storage', () => {
+        const { calls } = openPage('', {}, ['en']);
+        put('window', Object.assign(Object.create(window), { localStorage: new MemoryStorage() }));
+        switchLanguage({ setItem: () => true }, 'es-ES');
+        expect(calls).toEqual(['https://game.example/?lang=es-ES#/', 'reload']);
+    });
+
     test('numbers and dates follow the language', () => {
         const day = new Date(2026, 11, 24, 17, 5);
         expect(formatDecimal(1234.5, 2)).toBe('1,234.50');
@@ -101,5 +110,19 @@ describe('choice of the language', () => {
         setLocale('zh-CN');
         expect(formatRecent(day)).toBe('12/24 17:05');
         expect(formatLabel('地图')).toBe('地图：');
+    });
+
+    test('dates follow the country of the player where the browser speaks the chosen language', () => {
+        const day = new Date(2026, 6, 6, 17, 5);
+        const inLocale = (locale: 'en-US' | 'es-ES', spoken: string[] | undefined) => {
+            openPage('', {}, spoken);
+            setLocale(locale);
+            return formatDate(day);
+        };
+        expect(inLocale('en-US', ['en-GB', 'en-US'])).toBe('6 Jul 2026');
+        expect(inLocale('en-US', ['de-DE', 'en'])).toBe('Jul 6, 2026');
+        expect(inLocale('en-US', ['de-DE'])).toBe('Jul 6, 2026');
+        expect(inLocale('en-US', undefined)).toBe('Jul 6, 2026');
+        expect(inLocale('es-ES', ['en-GB'])).toBe('6 jul 2026');
     });
 });

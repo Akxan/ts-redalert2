@@ -98,6 +98,13 @@ describe('loadStrings', () => {
         }
     });
 
+    test('what is no text in a damaged table counts as missing', async () => {
+        const from = sources(), damaged = { a: null, b: 7, c: 'C' } as unknown as Record<string, string>;
+        const strings = await loadStrings('es-ES', { ...from, loadTable: async (locale) => locale === 'es-ES' ? damaged : from.loadTable(locale) });
+        expect(read(strings)).toEqual(['A', 'B', 'C']);
+        expect(strings.locale).toBe('es-ES');
+    });
+
     test('without any table the start fails', async () => {
         await expect(loadStrings('en-US', sources(['en-US']))).rejects.toThrow();
         await expect(loadStrings('zh-CN', sources(['zh-CN', 'en-US']))).rejects.toThrow();

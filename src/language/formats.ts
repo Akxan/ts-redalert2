@@ -1,17 +1,25 @@
 import { getLocale } from './languages';
+/**
+ * Whoever plays in the language of his browser reads dates as in his own country: 6/7/2026 is June in America and July in
+ * Great Britain.
+ */
+function getDateLocale(): string {
+    const [language] = getLocale().split('-');
+    return globalThis.navigator?.languages?.find((own) => own.split('-')[0] === language) ?? getLocale();
+}
 /** Dates, numbers and the order of names as the chosen language writes them. */
 export function formatDateTime(time: Date | number | string): string {
-    return new Date(time).toLocaleString(getLocale());
+    return new Date(time).toLocaleString(getDateLocale());
 }
 export function formatDate(time: Date | number | string): string {
-    return new Date(time).toLocaleDateString(getLocale(), { dateStyle: 'medium' });
+    return new Date(time).toLocaleDateString(getDateLocale(), { dateStyle: 'medium' });
 }
 export function formatTime(time: Date | number | string): string {
-    return new Date(time).toLocaleTimeString(getLocale(), { timeStyle: 'short' });
+    return new Date(time).toLocaleTimeString(getDateLocale(), { timeStyle: 'short' });
 }
 /** Day, month, hour and minute, for lists of what happened lately. */
 export function formatRecent(time: Date | number | string): string {
-    return new Date(time).toLocaleString(getLocale(), { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return new Date(time).toLocaleString(getDateLocale(), { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 export function formatDecimal(value: number, digits: number): string {
     return value.toLocaleString(getLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits });

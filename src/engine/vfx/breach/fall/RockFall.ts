@@ -14,6 +14,8 @@ const SPREADING = 1300, LATEST = 0.4;
 const UNSEEN = 0.42;
 /** Share of the columns that lean out as a whole. The others lose their hold and drop. */
 const LEANING = 0.62;
+/** A nuclear strike or a truck full of explosives gives blocks more than this speed. It grinds this share of them to dust, and the others hold together this much less. */
+const GRINDING = 350, GROUND = 0.6, WEAKENED = [0.1, 0.5] as const;
 /** Seconds after the front from which on what is behind it follows. */
 const BEHIND = [0.22, 0.5] as const;
 /** World units of a wall that count as one block along it and up, to tell how many there will be. */
@@ -116,15 +118,18 @@ export class RockFall implements Heavy {
      * @param hitAt World units along the wall to the place where it was hit
      */
     breakWall(wall: FallingWall, cover: Coat, hitAt: number, shock: Shock, detail: FallDetail): void {
-        const { random } = this, expected = wall.length * (wall.top - wall.low) / BLOCK_AREA * (detail.isDeep ? 1.7 : 1);
+        const { random } = this, isGround = shock.speed > GRINDING, expected = wall.length * (wall.top - wall.low) / BLOCK_AREA * (detail.isDeep ? 1.7 : 1) * (isGround ? 1 - GROUND : 1);
         const coarse = detail.coarse * Math.max(1, Math.sqrt(expected / detail.most));
         this.prepare(detail);
-        const blocks = breakWall(wall, cover, random, { ...detail, coarse });
+        const blocks = breakWall(wall, cover, random, { ...detail, coarse }).filter(() => !isGround || !random.chance(GROUND));
         const crumbs = blocks.flatMap((block) => Array.from({ length: random.round(detail.crumbs) }, () => this.chipOff(block)));
         const { x, z, outX, outZ, topAt } = wall;
         const batch = this.addBatch(blocks.map(({ fragments }) => fragments), crumbs, (px, pz) => topAt((pz - z) * outX - (px - x) * outZ));
         if (!batch) {
             return;
+        }
+        if (isGround) {
+            batch.stones.forEach((stone) => (stone.breaksAt *= random.range(...WEAKENED)));
         }
         const columns = new Map<string, { block: WallBlock; stone: FallingStone }[]>();
         blocks.forEach((block, i) => {

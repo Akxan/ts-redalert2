@@ -11,8 +11,8 @@
             return null;
         }
     }
-    var played = read('_r_hadPicture');
-    var wishes = [new URLSearchParams(location.search).get('lang'), read('_r_language'), played === 'true' || played === '1' ? 'zh' : null]
+    var chosen = read('_r_language'), played = read('_r_hadPicture');
+    var wishes = [new URLSearchParams(location.search).get('lang'), chosen, chosen === null && (played === 'true' || played === '1') ? 'zh' : null]
         .concat(navigator.languages || [navigator.language]);
     var language = 'en';
     for (var i = 0; i < wishes.length; i++) {

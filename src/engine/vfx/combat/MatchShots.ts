@@ -89,8 +89,8 @@ export class MatchShots {
         const object = projectile.target?.obj;
         const towards = { dx: shot.dx, dz: shot.dz };
         aim(shot, goal, towards);
-        const flight = { at: goal, ...towards, fromAbove: false, target: object };
-        const { x, y, z } = projectile.fromWeapon?.projectileRules?.inviso ? this.hits.findOnce(projectile, flight) : this.hits.find(flight);
+        const weapon = projectile.fromWeapon, flight = { at: goal, ...towards, fromAbove: false, isBullet: weapon?.warhead?.rules?.bullets, target: object };
+        const { x, y, z } = weapon?.projectileRules?.inviso ? this.hits.findOnce(projectile, flight) : this.hits.find(flight);
         return { x, y: object?.isInfantry() ? y + CHEST_HEIGHT : y, z };
     }
     /** Follows the muzzle while the shooter drives and turns. */

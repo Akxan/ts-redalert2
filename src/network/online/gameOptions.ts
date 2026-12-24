@@ -1,6 +1,7 @@
 import { NO_TEAM_ID, OBS_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_COUNTRY_ID, RANDOM_START_POS } from '@/game/gameopts/constants';
 import { AiDifficulty, type AiPlayerInfo, type GameOpts, type HumanPlayerInfo } from '@/game/gameopts/GameOpts';
 import { GameSpeed } from '@/game/GameSpeed';
+import { isWeatherMode, type WeatherMode } from '@/game/weather/WeatherMode';
 import { ProtocolError } from './ByteStream';
 import { MAX_PLAYERS } from './matchMessages';
 
@@ -113,6 +114,8 @@ export function cleanRoomOptions(raw: unknown): RoomOptions {
         noDogEngiKills: from.noDogEngiKills === true,
         burningTrees: from.burningTrees === true,
         breakableTerrain: from.breakableTerrain === true,
+        conduction: from.conduction === true,
+        weather: asWeather(from.weather),
         instantCapture: from.instantCapture === true,
         delayedOils: from.delayedOils === true,
         balanceChanges: from.balanceChanges === true,
@@ -188,6 +191,17 @@ export function asInteger(raw: unknown, min: number, max: number, field: string)
         throw new ProtocolError(`${field} is out of range`);
     }
     return raw as number;
+}
+
+/** A host with an older version does not name one, then every display makes its own. */
+function asWeather(raw: unknown): WeatherMode | undefined {
+    if (raw === undefined) {
+        return undefined;
+    }
+    if (!isWeatherMode(raw)) {
+        throw new ProtocolError('weather is unknown');
+    }
+    return raw;
 }
 
 function asChoice(raw: unknown, unset: number, max: number, field: string): number {

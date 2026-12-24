@@ -236,7 +236,9 @@ html:-moz-full-screen body {
     font-size: 12px;
     text-overflow: ellipsis;
     overflow: hidden;
-    max-height: 71px;
+    /* Not left to the font: Latin letters have lower lines than Chinese ones, and the name of the map would lie on the frame. */
+    line-height: 16px;
+    max-height: 76px;
 }
 
 #ra2web-root .menu-mp-slot-icon {

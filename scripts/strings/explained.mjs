@@ -22,6 +22,10 @@ const EXPLAINED = [
     { file: /ChannelUser/, text: /RANK_LABELS/, words: fixed(), why: 'RANK_LABELS of RankIndicator, followed there' },
     { file: /SidebarTabs/, text: /Tip:Tab/, words: numbered('Tip:Tab', 4), why: 'number of a tab' },
     { file: /KeyOpts/, text: /labelOrFunc/, words: fixed(), why: 'configurableCmds, followed; what is left goes through other methods called get' },
+    { file: /ControlHints/, text: /^title$/, words: fixed(), why: 'titles of the pages in the same file, followed there' },
+    { file: /MatchNotice/, text: /^key$/, words: fixed(), why: 'handed to write() in the same file, followed there' },
+    { file: /TooltipHandler/, text: /invitation\.text/, words: fixed(), why: 'TS:Offer… of the orders, followed there' },
+    { file: /PointerCaption/, text: /^name$/, words: fixed(), why: 'names of the modes that show a caption, followed there' },
     { file: /Credits\.tsx/, text: /^key$/, words: ({ credits }) => credits, why: 'words in braces in creditscd.txt' },
     { file: /customGame|quickGame/, text: /TXT_LOB_/, words: numbered('TXT_LOB_', 10), why: 'number of a lobby' },
 ];

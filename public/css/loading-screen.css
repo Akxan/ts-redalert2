@@ -191,6 +191,12 @@
 #ra2web-root .loading-screen .player-team {
     flex: none;
     width: 3.4em;
+    white-space: nowrap;
+}
+
+/* "Equipo A" is longer than "A队" and "Team A"; in two lines it would lie on the next player. */
+#ra2web-root .loading-screen:lang(es) .player-team {
+    width: 4.5em;
 }
 
 #ra2web-root .player-bar {

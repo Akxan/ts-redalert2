@@ -82,6 +82,7 @@ const WRITTEN = [
     { file: /index\.html/, text: /^ts-redalert2 ·/, key: 'TS:PageTitle' },
     { file: /index\.html/, text: /^(ts-redalert2 是|Open-source)/, key: 'TS:PageDescription' },
     { file: /index\.html/, text: /JavaScript/, key: 'TS:PageNeedsScript' },
+    { file: /index\.html/, text: /^(游戏打不开|可能是网络|The connection may|Puede que se haya)/, stays: 'for browsers that cannot read the program: stands there in all three languages at once' },
     { file: /own\.html/, text: /^用自己/, key: 'TS:PageOwnTitle' },
     { file: /own\.html/, text: /./, key: 'TS:PageOwnText' },
     { file: /play\.html/, text: /^试玩$/, key: 'TS:PageTrialTitle' },
@@ -106,6 +107,7 @@ const WRITTEN = [
     { file: /BotSandbox/, text: /^File too large/, key: 'GUI:BotUpload:FileTooLarge' },
     { file: /BotSandbox/, text: /^Too many/, key: 'GUI:BotUpload:TooMany' },
     { file: /BotSandbox/, text: /^Total size/, key: 'GUI:BotUpload:TotalTooLarge' },
+    { file: /bareHead/, text: / helmet$/, stays: 'name of a model inside the program, nobody sees it' },
     { file: /BuiltInBotAdapter/, text: /./, stays: 'only in the register of bots and in the console, the lobby says GUI:AINormal' },
 ];
 /** Messages of exceptions that a player reads as they are. */

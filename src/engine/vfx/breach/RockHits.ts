@@ -61,14 +61,13 @@ export class RockHits {
                 (outX * random.range(0.35, 1) - outZ * side) * speed * PACE, random.range(-20, isLarge ? 420 : 640) * strength * PACE, (outZ * random.range(0.35, 1) + outX * side) * speed * PACE, -1, row);
         }
     }
-    /** A bullet: some grit, and a breath of dust. */
+    /** A bullet. In a long burst not each of them is shown. */
     graze({ x, y, z, nx, nz }: RockShot): void {
         if (this.grit < 1 || !this.ctx.view.contains(x, y, z, 100)) {
             return;
         }
         this.grit--;
-        this.dust.burst(x + nx * 6, y, z + nz * 6, nx, nz, 0.3, 1.3);
-        this.scatter({ x, y, z, outX: nx, outZ: nz, force: 0.1 }, 0.7);
+        this.dust.powder(x, y, z, nx, nz);
     }
     private strike(blast: Blast): void {
         const { power, kind, x, y, z } = blast, { ground, view } = this.ctx;

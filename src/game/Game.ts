@@ -47,6 +47,8 @@ import { NotifyObjectTraitAdd } from "./trait/interface/NotifyObjectTraitAdd";
 import { RadarOnOffEvent } from "./event/RadarOnOffEvent";
 import type { TreeFireTrait } from "./trait/TreeFireTrait";
 import type { BreachTrait } from "./breach/BreachTrait";
+import type { ConductionTrait } from "./trait/ConductionTrait";
+import type { WeatherPlan } from "./weather/WeatherPlan";
 export enum GameStatus {
     NotStarted = 0,
     Started = 1,
@@ -91,6 +93,9 @@ export class Game {
     public stalemateDetectTrait: any;
     public treeFireTrait?: TreeFireTrait;
     public breachTrait?: BreachTrait;
+    public conductionTrait?: ConductionTrait;
+    /** Undefined in matches that were recorded before the weather was a part of the match. */
+    public weather?: WeatherPlan;
     get onEnd() {
         return this._onEnd.asEvent();
     }

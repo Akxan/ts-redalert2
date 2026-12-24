@@ -64,8 +64,9 @@ export class Strings {
             this.fallback[key.toLowerCase()] = this.sanitizeValue(jsonData[key]);
         }
     }
-    private sanitizeValue(value: string): string {
-        return value.replace(/%hs/g, "%s");
+    /** A damaged table must not stop the game: what is no text counts as missing. */
+    private sanitizeValue(value: unknown): string {
+        return typeof value === 'string' ? value.replace(/%hs/g, "%s") : "";
     }
     /** An empty text counts as missing and does not hide one that is there. */
     public setValue(key: string, value: string): void {

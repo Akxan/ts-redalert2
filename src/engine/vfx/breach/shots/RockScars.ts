@@ -8,7 +8,7 @@ import { RockSort } from '../fall/breakBoulder';
 /** Scars on the whole map. The oldest one gives way to a new one. */
 const MOST = 320;
 /** Half the side of the square that holds a scar, in world units, and how far it lies above the rock. */
-const HALF = [7, 12] as const, ABOVE = 1.1;
+const HALF = [3.6, 7.4] as const, ABOVE = 0.9;
 /** Colours of broken rock, for each `RockSort`: the scar, and its middle. */
 const FRESH = [LAND_TONES.ROCK, MASTER_COLORS.slice(RAMP_START.sand, RAMP_START.sand + 8), MASTER_COLORS.slice(RAMP_START.terracotta, RAMP_START.terracotta + 8), LAND_TONES.ROCK];
 const colors = (tone: number) => FRESH.map((ramp) => ramp[tone]).map((color) => `vec3(${[color >> 16, (color >> 8) & 255, color & 255].map((part) => (part / 255).toFixed(3)).join(', ')})`).join(', ');
@@ -29,19 +29,20 @@ in vec3 vOut;
 in vec4 vScar;
 /** Snow, wetness, rain, snowfall. */
 uniform vec4 uClimate;
-const vec3 PALE[4] = vec3[4](${colors(7)});
+const vec3 PALE[4] = vec3[4](${colors(6)});
 const vec3 DEEP[4] = vec3[4](${colors(3)});
 void main() {
-    // Knocked out along the grain of the rock, never round.
-    float angle = atan(vScar.y, vScar.x), luck = vScar.w * 40.0;
-    float rim = 0.66 + 0.2 * sin(angle * 3.0 + luck) + 0.14 * sin(angle * 7.0 + luck * 2.3), far = length(vScar.xy) / rim;
+    // Knocked out along the grain of the rock: longer than wide, with a ragged edge.
+    float luck = vScar.w * 40.0;
+    vec2 place = vScar.xy * vec2(1.0, 1.25 + 0.5 * sin(luck * 3.7));
+    float angle = atan(place.y, place.x), rim = 0.8 + 0.09 * sin(angle * 2.0 + luck) + 0.07 * sin(angle * 5.0 + luck * 2.3) + 0.04 * sin(angle * 11.0 + luck * 5.1), far = length(place) / rim;
     if (far > 1.0) {
         discard;
     }
 #ifndef SHADOW
     int sort = int(vScar.z + 0.5);
-    float deep = 1.0 - smoothstep(0.16, 0.42, far);
-    vec3 color = mix(PALE[sort], DEEP[sort], deep) * (1.0 - 0.25 * uClimate.y);
+    float deep = 1.0 - smoothstep(0.2, 0.55, far);
+    vec3 color = mix(PALE[sort] * (0.86 + 0.14 * fract(luck)), DEEP[sort], 0.75 * deep) * (1.0 - 0.25 * uClimate.y);
     writeSurface(color, normalize(vOut + 0.35 * vec3(vScar.x, 0.0, vScar.y) * far), 0.0, 0.0, 0);
 #endif
 }`;

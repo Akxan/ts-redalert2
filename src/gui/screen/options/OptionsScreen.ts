@@ -46,10 +46,15 @@ interface JsxRenderer {
         any
     ];
 }
+/** @property isWeatherGiven The player cannot choose the weather of this match */
+interface OptionsScreenParams {
+    isWeatherGiven?: boolean;
+}
 export class OptionsScreen {
     private controller!: ScreenController;
     private savedOptionsStr: string = "";
     private stopWatching?: () => void;
+    private params?: OptionsScreenParams;
     public title: string;
     constructor(private strings: Strings, private jsxRenderer: JsxRenderer, private options: GeneralOptions, private localPrefs: LocalPrefs, private fullScreen: FullScreen, private inGame: boolean, private storageOptsEnabled: boolean) {
         this.title = this.strings.get("GUI:Options");
@@ -57,7 +62,8 @@ export class OptionsScreen {
     setController(controller: ScreenController): void {
         this.controller = controller;
     }
-    onEnter(): void {
+    onEnter(params?: OptionsScreenParams): void {
+        this.params = params;
         this.savedOptionsStr = this.options.serialize();
         this.stopWatching = whenPageIsLeft(window, this.save);
         if (this.controller instanceof MainMenuController) {
@@ -114,6 +120,7 @@ export class OptionsScreen {
                 fullScreen: this.fullScreen,
                 strings: this.strings,
                 inGame: this.inGame,
+                isWeatherGiven: params?.isWeatherGiven,
                 localPrefs: this.localPrefs,
                 onLanguage: (locale: Locale) => {
                     this.save();
@@ -139,6 +146,6 @@ export class OptionsScreen {
         await this.onLeave();
     }
     onUnstack(): void {
-        this.onEnter();
+        this.onEnter(this.params);
     }
 }

@@ -20,7 +20,8 @@ const LINE_GAP = 7;
 const MARGIN = 6;
 /** Signs at least this opaque count as painted, everything below is the soft edge of the font. */
 const EDGE = 105;
-const FONTS = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Heiti SC", "Arial Black", sans-serif';
+/** Latin letters in the type of the interface, as on the loading page; the Chinese signs come from the fonts of the system. */
+const FONTS = '"Fira Sans Condensed", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", "Heiti SC", "Arial Black", sans-serif';
 const OUTLINE: readonly [number, number][] = [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1], [-1, -1], [1, -1], [-1, 1], [1, 2], [2, 2], [2, 3]];
 const OUTLINE_COLOR = "#060404";
 /** What to say at the end, if the language of the interface has own words for it. Without them the title pictures are shown. */
@@ -50,7 +51,7 @@ export function paintTitlePicture(image: ShpFile, palette: Palette, frame: numbe
     ctx.putImageData(target, 0, 0);
     return canvas;
 }
-/** The same in the language of the interface: letters of the system, cut into big pixels and lit from above. */
+/** The same in the language of the interface: letters cut into big pixels and lit from above. */
 export function paintTitleWords({ line, word }: ResultWords, isVictory: boolean): HTMLCanvasElement {
     const small = cutText(line, LINE_SIZE);
     const large = cutText(word, WORD_SIZE);

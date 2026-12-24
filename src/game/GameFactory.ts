@@ -32,6 +32,10 @@ import { GameOptRandomGen } from './gameopts/GameOptRandomGen';
 import { MapLightingTrait } from './trait/MapLightingTrait';
 import { TreeFireTrait } from './trait/TreeFireTrait';
 import { BreachTrait } from './breach/BreachTrait';
+import { ConductionTrait } from './trait/ConductionTrait';
+import { WeatherTrait } from './trait/WeatherTrait';
+import { createWeatherSeed } from './weather/WeatherDice';
+import { getWeatherTicks, WeatherPlan } from './weather/WeatherPlan';
 import { Prng } from './Prng';
 import { Ai } from './ai/Ai';
 import { BotFactory } from './bot/BotFactory';
@@ -147,6 +151,14 @@ export class GameFactory {
         if (gameOpts.breakableTerrain) {
             game.breachTrait = new BreachTrait();
             game.traits.add(game.breachTrait);
+        }
+        if (gameOpts.conduction) {
+            game.conductionTrait = new ConductionTrait();
+            game.traits.add(game.conductionTrait);
+        }
+        if (gameOpts.weather !== undefined) {
+            game.weather = new WeatherPlan(createWeatherSeed(game.id, game.startTimestamp), gameMap.getTheaterType(), gameOpts.weather, getWeatherTicks(gameOpts.gameSpeed));
+            game.traits.add(new WeatherTrait(game.weather));
         }
     }
     private static createPlayers(game: Game, allPlayers: (HumanPlayerInfo | AiPlayerInfo)[], playerFactory: PlayerFactory, multiplayerCountries: MultiplayerCountry[], multiplayerColors: string[], rules: Rules, generatedCountries: Map<PlayerInfo, string>, generatedColors: Map<PlayerInfo, string>, generatedStartLocations: Map<PlayerInfo, number>): void {

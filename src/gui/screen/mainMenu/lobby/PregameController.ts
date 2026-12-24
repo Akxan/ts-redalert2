@@ -24,6 +24,7 @@ import { PreferredHostOpts } from '@/gui/screen/mainMenu/lobby/PreferredHostOpts
 import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
+import type { WeatherMode } from '@/game/weather/WeatherMode';
 
 interface Rules {
     getMultiplayerCountries(): any[];
@@ -133,6 +134,8 @@ function cloneGameOpts(gameOpts: GameOpts): GameOpts {
         noDogEngiKills: gameOpts.noDogEngiKills,
         burningTrees: gameOpts.burningTrees,
         breakableTerrain: gameOpts.breakableTerrain,
+        conduction: gameOpts.conduction,
+        weather: gameOpts.weather,
         instantCapture: gameOpts.instantCapture,
         delayedOils: gameOpts.delayedOils,
         balanceChanges: gameOpts.balanceChanges,
@@ -361,6 +364,8 @@ export class PregameController {
             noDogEngiKills: gameOpts.noDogEngiKills,
             burningTrees: gameOpts.burningTrees ?? false,
             breakableTerrain: gameOpts.breakableTerrain ?? false,
+            conduction: gameOpts.conduction ?? false,
+            weather: gameOpts.weather,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
             unitCount: gameOpts.unitCount,
@@ -431,6 +436,14 @@ export class PregameController {
             },
             onToggleBreakableTerrain: (value: boolean) => {
                 this.applyGameOption((opts) => (opts.breakableTerrain = value));
+                onStateChange();
+            },
+            onToggleConduction: (value: boolean) => {
+                this.applyGameOption((opts) => (opts.conduction = value));
+                onStateChange();
+            },
+            onSelectWeather: (value: WeatherMode) => {
+                this.applyGameOption((opts) => (opts.weather = value));
                 onStateChange();
             },
             onChangeGameSpeed: (value: number) => {
@@ -550,6 +563,8 @@ export class PregameController {
             noDogEngiKills: preferredOpts.noDogEngiKills,
             burningTrees: preferredOpts.burningTrees,
             breakableTerrain: preferredOpts.breakableTerrain,
+            conduction: preferredOpts.conduction,
+            weather: preferredOpts.weather,
             humanPlayers: [
                 {
                     name: this.playerName,

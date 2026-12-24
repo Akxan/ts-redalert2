@@ -35,11 +35,12 @@ export function describeRoom(strings: Strings, room: RoomState, memberId: string
             notes.push({ tone: 'warn', text: strings.get('TS:OnlineMapProgress', name, mapPercent) });
         }
         else if (isSelf ? map.state === 'missing' : online && hasMap === false && room.options.mapOfficial) {
-            notes.push({ tone: 'bad', text: strings.get('TS:OnlineMapMissing', name) });
+            notes.push({ tone: 'bad', text: isSelf ? strings.get('TS:OnlineMapMissingSelf') : strings.get('TS:OnlineMapMissing', name) });
             advice.add('TS:OnlineMapAdvice');
         }
         if (differences.length) {
-            notes.push({ tone: 'bad', text: strings.get('TS:NetDiffers', name, list(differences.map((part) => strings.get(`TS:NetPart:${part}`)))) });
+            const parts = list(differences.map((part) => strings.get(`TS:NetPart:${part}`)));
+            notes.push({ tone: 'bad', text: isSelf ? strings.get('TS:NetDiffersSelf', parts) : strings.get('TS:NetDiffers', name, parts) });
             advice.add(differences.includes('program') ? 'TS:OnlineReloadAdvice' : 'TS:OnlineFilesAdvice');
         }
     }

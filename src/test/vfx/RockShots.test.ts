@@ -8,6 +8,9 @@ import { RockScars } from '@/engine/vfx/breach/shots/RockScars';
 import { meetTriangles, RockTargets, shownWalls } from '@/engine/vfx/breach/shots/RockTargets';
 import type { RockShot } from '@/engine/vfx/core/VfxSignals';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
+import { HitFinder } from '@/engine/vfx/combat/HitFinder';
+import { HitMaterial } from '@/engine/vfx/combat/ImpactFx';
+import { PoseTexture } from '@/engine/view3d/model/PoseTexture';
 import { BreachCause } from '@/game/breach/groundTypes';
 import { TerrainBreachEvent } from '@/game/event/TerrainBreachEvent';
 import { createPools } from './fixture';
@@ -56,6 +59,15 @@ describe('bullets that hit rock', () => {
         const { targets } = createRocks();
         shownWalls.owner = { meet: (cell, _outX, outZ) => (expect([cell, outZ]).toEqual([6 + (EDGE - 1) * 16, 1]), { distance: TILE - 40, nx: 0, ny: 0.3, nz: 0.95 }) };
         expect(targets.find({ at: at(6, EDGE), dx: 0, dz: -1, fromAbove: false, isBullet: true })!.z).toBeCloseTo(EDGE * TILE + 40);
+    });
+    test('chip it, while a shell goes off right at it', () => {
+        const { targets, ground } = createRocks(), hits = new HitFinder(ground, new VfxRandom(3), { findAt: () => [] } as any, undefined, undefined, targets);
+        const flight = { at: at(4, 12), dx: 1, dz: 0, fromAbove: false }, bullet = hits.find({ ...flight, isBullet: true }), shell = hits.find(flight);
+        expect(bullet).toMatchObject({ material: HitMaterial.Stone, rock: { rx: 4, ry: 12 } });
+        expect(shell.material).toBe(HitMaterial.Ground);
+        expect(shell.rock).toBeUndefined();
+        expect(shell.x).toBeLessThan(4.5 * TILE);
+        expect(hits.find({ ...flight, at: at(9, 13), isBullet: true }).rock).toBeUndefined();
     });
     test('meet the nearest triangle from outside', () => {
         const wall = (z: number) => [0, 0, z, 10, 0, z, 0, 10, z], positions = new Float32Array([...wall(0), ...wall(5)]), indices = new Uint16Array([0, 1, 2, 3, 4, 5]);
@@ -140,5 +152,22 @@ describe('a shell that breaks a rock', () => {
         const { speed, jets } = shatter(20000);
         expect(speed).toBeUndefined();
         expect(jets).toBeGreaterThan(10);
+    });
+});
+describe('the pieces of a cracked boulder', () => {
+    test('are handed over even if the frame in which they moved was never drawn', () => {
+        const poses = new PoseTexture(), { value: texture } = poses.uniform, draw = () => { texture.onUpdate?.(texture as any); texture.clearUpdateRanges(); };
+        const first = poses.allocate(300), rows = () => texture.updateRanges.map(({ start }) => start / (256 * 12));
+        poses.flush();
+        draw();
+        poses.write(first, new Float32Array(12));
+        poses.flush();
+        poses.write(first + 256, new Float32Array(12));
+        poses.flush();
+        expect(rows().sort()).toEqual([0, 1]);
+        draw();
+        poses.write(first + 256, new Float32Array(12));
+        poses.flush();
+        expect(rows()).toEqual([1]);
     });
 });

@@ -98,9 +98,9 @@ const RoomRow: React.FC<{
 }> = ({ strings, room, isSelected, onSelect, onJoin }) => (
     <ListItem className="online-room" selected={isSelected} disabled={!isRoomOpen(room)} onClick={onSelect} onDoubleClick={onJoin}>
         <span className={classNames('online-lock', { locked: room.locked })} data-r-tooltip={room.locked ? strings.get('TS:OnlineLocked') : undefined}/>
-        <strong>{room.title}</strong>
-        <span>{room.hostName}</span>
-        <span>{getMapTitle(room, strings)}</span>
+        <strong data-r-tooltip={room.title}>{room.title}</strong>
+        <span data-r-tooltip={room.hostName}>{room.hostName}</span>
+        <span data-r-tooltip={getMapTitle(room, strings)}>{getMapTitle(room, strings)}</span>
         <span>{room.players}/{room.seats}</span>
         <span>{room.delayMillis === undefined ? '' : <Delay strings={strings} millis={room.delayMillis}/>}</span>
         <span>{strings.get(room.phase === 'match' ? 'TS:OnlineRoomMatch' : isRoomOpen(room) ? 'TS:OnlineRoomOpen' : 'TS:OnlineRoomFull')}</span>

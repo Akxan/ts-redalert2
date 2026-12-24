@@ -172,8 +172,8 @@ export class RoadShape {
                     continue;
                 }
                 const y = ground.levelY(x, z);
-                let ax = x + (BEND_X.at(x, z) - 0.5) * 2 * BENDS + (LAP_X.at(x, z) - 0.5) * 2 * LAPS + (FRAY_X.at(x, z) - 0.5) * 2 * FRAYS;
-                let az = z + (BEND_Z.at(x, z) - 0.5) * 2 * BENDS + (LAP_Z.at(x, z) - 0.5) * 2 * LAPS + (FRAY_Z.at(x, z) - 0.5) * 2 * FRAYS;
+                let ax = x + swing(BEND_X.at(x, z)) * BENDS + swing(LAP_X.at(x, z)) * LAPS + (FRAY_X.at(x, z) - 0.5) * 2 * FRAYS;
+                let az = z + swing(BEND_Z.at(x, z)) * BENDS + swing(LAP_Z.at(x, z)) * LAPS + (FRAY_Z.at(x, z) - 0.5) * 2 * FRAYS;
                 if (Math.abs(ground.levelY(ax, az) - y) > ELSEWHERE) {
                     ax = x;
                     az = z;
@@ -348,3 +348,5 @@ export class RoadShape {
         return level < 0 ? -DEEPEST_PIT * (1 - Math.exp(level / DEEPEST_PIT)) : Math.min(level, 24);
     }
 }
+/** From a noise, which is near its middle most of the time, to a way aside of -1 to 1, which seldom is. */
+const swing = (noise: number): number => Math.min(1, Math.max(-1, (noise - 0.5) * 2.9));

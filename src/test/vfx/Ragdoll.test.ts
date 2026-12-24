@@ -104,8 +104,8 @@ describe.skipIf(!hasPeople)('a body that nothing holds', () => {
                     const rest = body.fall(), { gap, depth, lying, fastest } = body.strain, { middle, floor, isAfloat } = body.doll;
                     const isSteep = world === 'edge' || world === 'step' || world === 'wall';
                     expect([what, rest > 0.8 && rest < 12]).toEqual([what, true]);
-                    // World units: no joint stretches, and nothing sinks in where one would see it. A foot may stick in an upright wall.
-                    expect([what, gap < 2.5, isSteep || isAfloat || depth < 14, isSteep || isAfloat || lying < 1.5, fastest < 1000]).toEqual([what, true, true, true, true]);
+                    // World units: no joint stretches, and nothing sinks in where one would see it. A foot may stick in an upright wall. The hand of one who tumbles over an edge gets fastest: about 20 m/s.
+                    expect([what, gap < 2.5, isSteep || isAfloat || depth < 14, isSteep || isAfloat || lying < 1.5, fastest < 1100]).toEqual([what, true, true, true, true]);
                     expect([what, middle.y - floor < 34 || isAfloat]).toEqual([what, true]);
                 }
             }

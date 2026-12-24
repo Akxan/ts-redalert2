@@ -29,6 +29,8 @@ const SINKING = 70, WATER_DRAG = 5;
 const BURYING = 9, BURYING_SECONDS = 18;
 /** Seconds from one look for stones whose heap has sunk away below them to the next, from which gap on they follow it and from which on they fall, and how fast they follow, in world units. */
 const SAGGING = 0.25, HANGING = 9, UNHELD = 36, FOLLOWING = 15;
+/** Stones that one frame looks at for that. */
+const SAG_WORK = 45;
 /** Seconds in which a stone that has settled goes along with ground that moves. Afterwards it finds its place again. */
 const RIDING = 2.2;
 /** Share of the stones that stay for good, as much of them as people and tracks can step over, and how unlike they are in that. */
@@ -63,7 +65,7 @@ export class FallingStone {
     /** World units from the ground to its middle when it had settled. */
     above = 0;
     /** Speed towards the ground that it does not stand. */
-    readonly breaksAt: number;
+    breaksAt: number;
     /** 0..1, its own number: whether it stays and how much of it looks out then. */
     own: number;
     /**
@@ -117,8 +119,9 @@ export class StoneFall {
     /** Something that others lay on has gone or goes down, and the seconds since that was looked at. */
     private isPileStale = false;
     private sagged = 0;
-    /** Those that a heap is made of, the lowest first. */
+    /** Those that the heaps are made of, the lowest first, and how many of them have been looked at. */
     private readonly heap: FallingStone[] = [];
+    private seen = 0;
     constructor(private readonly ground: StoneGround, private readonly random: VfxRandom, private readonly listener: FallListener) { }
     get isBusy(): boolean {
         return this.stones.length > 0;
@@ -135,7 +138,8 @@ export class StoneFall {
     }
     update(dt: number): void {
         const steps = Math.ceil(dt / (this.falling.length > CROWD ? CROWD_STEP : STEP)), h = dt / Math.max(1, steps);
-        if ((this.sagged += dt) > SAGGING && this.isPileStale) {
+        this.sagged += dt;
+        if (this.heap.length || (this.sagged > SAGGING && this.isPileStale)) {
             this.sag();
         }
         for (let step = 0; step < steps; step++) {
@@ -162,17 +166,27 @@ export class StoneFall {
     /** Heaps go down as a whole when the stones in them do: none is left hanging in the air. */
     private sag(): void {
         const { ground, heap } = this;
-        this.isPileStale = false;
-        this.sagged = heap.length = 0;
-        ground.clearAll();
-        for (const stone of this.stones) {
-            (stone.state === State.Lying || stone.state === State.Burying) && heap.push(stone);
+        if (!heap.length) {
+            this.isPileStale = false;
+            this.seen = 0;
+            for (const stone of this.stones) {
+                (stone.state === State.Lying || stone.state === State.Burying) && heap.push(stone);
+            }
+            heap.sort((a, b) => a.body.y - b.body.y);
+            ground.startAnew();
         }
-        heap.sort((a, b) => a.body.y - b.body.y);
-        for (const stone of heap) {
-            const gap = stone.state === State.Lying ? -this.findDepth(stone.body) : 0;
+        for (const end = Math.min(heap.length, this.seen + SAG_WORK); this.seen < end; this.seen++) {
+            const stone = heap[this.seen], isLying = stone.state === State.Lying;
+            if (!isLying && stone.state !== State.Burying) {
+                continue;
+            }
+            const gap = isLying ? -this.findDepth(stone.body, true) : 0;
             stone.isHanging = gap > HANGING;
-            gap > UNHELD ? this.rouse(stone) : ground.pile(stone.body);
+            gap > UNHELD ? this.rouse(stone) : ground.pile(stone.body, true);
+        }
+        if (this.seen === heap.length) {
+            ground.finishAnew();
+            this.sagged = heap.length = 0;
         }
     }
     /** The ground of these cells has moved again: whatever lies there falls anew. */
@@ -197,7 +211,7 @@ export class StoneFall {
     }
     clear(): void {
         this.stones.forEach((stone) => this.listener.removed(stone));
-        this.stones.length = this.columns.length = this.falling.length = 0;
+        this.stones.length = this.columns.length = this.falling.length = this.heap.length = 0;
         this.settled.clear();
     }
     /** Lets the top of a stone look out that has sunk in deep enough, if there is loose ground around it. @returns Whether it stays */
@@ -259,11 +273,12 @@ export class StoneFall {
             }
         }
     }
-    private findDepth(body: StoneBody): number {
+    /** @param isAnew See `StoneGround.startAnew` */
+    private findDepth(body: StoneBody, isAnew = false): number {
         let depth = -Infinity;
         for (let i = 0; i < body.corners.length; i += 3) {
             const y = body.y + body.cornerY(i);
-            depth = Math.max(depth, this.ground.floorAt(body.x + body.cornerX(i), body.z + body.cornerZ(i), y) - y);
+            depth = Math.max(depth, this.ground.floorAt(body.x + body.cornerX(i), body.z + body.cornerZ(i), y, isAnew) - y);
         }
         return depth;
     }

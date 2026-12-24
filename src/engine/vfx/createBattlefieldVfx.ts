@@ -7,6 +7,7 @@ import { VfxSystem, type MatchView } from "./core/VfxSystem";
 import { DropModule } from "./drop/DropModule";
 import { GripModule } from "./grip/GripModule";
 import { EnergyModule } from "./energy/EnergyModule";
+import { ConductionModule } from "./energy/conduction/ConductionModule";
 import { ExposureModule } from "./exposure/ExposureModule";
 import { FireModule } from "./fire/FireModule";
 import { GoreModule } from "./gore/GoreModule";
@@ -51,6 +52,7 @@ function createModules(): VfxModule[] {
         new StormModule(),
         motion,
         new HitsModule(surfaces, motion),
+        new ConductionModule(),
         new ExposureModule(),
         new DropModule(),
         new GripModule(),
@@ -63,9 +65,10 @@ function createModules(): VfxModule[] {
     ];
 }
 export function createBattlefieldVfx(match: MatchView, settings: VfxSettings): VfxSystem {
+    const { game } = match;
     const system = new VfxSystem({
-        map: match.game.map, theater: match.theater.type, lighting: match.lighting, scene: match.worldScene,
-        speed: match.game.speed, settings,
+        map: game.map, theater: match.theater.type, lighting: match.lighting, scene: match.worldScene,
+        speed: game.speed, settings, weather: game.weather && { plan: game.weather, get tick() { return game.currentTick; } },
     });
     createModules().forEach((module) => system.add(module));
     system.connect(match);

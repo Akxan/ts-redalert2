@@ -121,7 +121,9 @@ describe('PieceHeap', () => {
         const { heap, rows, add } = createHeap(), figure = add(30, 5);
         heap.update(figure, true, true);
         rows.flush();
-        const { version } = rows.uniform.value;
+        const { value: texture } = rows.uniform, { version } = texture;
+        // It has been drawn, so the graphics card has it all.
+        texture.onUpdate!(texture);
         heap.update(figure, true, true);
         rows.flush();
         expect(rows.uniform.value.version).toBe(version);

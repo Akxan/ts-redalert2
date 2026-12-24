@@ -249,7 +249,12 @@ export class TerrainModule implements VfxModule {
         const { weather, wind } = this.ctx;
         const { rain, snowfall, wetness, snow, heat, parched, gale } = weather;
         const { climate } = this.grid;
-        this.mud.update(dt, weather, Math.hypot(wind.x, wind.z));
+        if (weather.soil) {
+            this.mud.copy(weather.soil);
+        }
+        else {
+            this.mud.update(dt, weather, Math.hypot(wind.x, wind.z));
+        }
         Object.assign(climate, { rain, snowfall, wetness, snow, heat, parched, gale });
         this.grid.turf.sun = getSunshine(weather.kind) * (1 - rain) * (1 - snowfall);
         snowCover.value = snow;

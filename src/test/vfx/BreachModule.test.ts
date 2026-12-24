@@ -176,6 +176,18 @@ describe('rock that breaks in a match', () => {
         run(1);
         expect(kinds()).toContain('split');
     });
+    test('keeps the scars of bullets where they hit a wall, also in its hollows, until it falls', () => {
+        for (const [tier, more] of [[EffectsQuality.High, 1], [EffectsQuality.Minimal, 0]] as [QualityTier, number][]) {
+            const { ctx, fall, run, stones, system } = createCliffScene({ tier }), scars = () => (system.find('breach') as any).scene.scars, before = stones();
+            const shot = { x: 13.5 * TILE, y: 60, z: EDGE * TILE - 30, nx: 0, ny: 0, nz: 1, rx: 13, ry: EDGE - 1 };
+            ctx.signals.rockShot.emit(shot);
+            expect(stones() - before).toBe(more);
+            expect(scars()?.count ?? 0).toBe(more);
+            fall();
+            run(0.1);
+            expect(scars()?.count ?? 0).toBe(0);
+        }
+    });
     test('works on every device and in the classic view, with solid stones only where there is room for them', () => {
         for (const tier of [EffectsQuality.Minimal, EffectsQuality.Low, EffectsQuality.Medium, EffectsQuality.High, EffectsQuality.Ultra] as QualityTier[]) {
             for (const is3D of [true, false]) {

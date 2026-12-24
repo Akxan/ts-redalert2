@@ -14,6 +14,8 @@ import { NO_TEAM_ID, OBS_TEAM_ID, OBS_COUNTRY_NAME, aiUiTooltips } from "@/game/
 import { Select } from "@/gui/component/Select";
 import { Option } from "@/gui/component/Option";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
+import { WeatherSelect } from "@/gui/component/WeatherSelect";
+import { WeatherMode } from "@/game/weather/WeatherMode";
 import { RankIndicator } from "@/gui/screen/mainMenu/lobby/component/RankIndicator";
 interface LobbyFormProps {
     strings: any;
@@ -32,6 +34,9 @@ interface LobbyFormProps {
     noDogEngiKills: boolean;
     burningTrees: boolean;
     breakableTerrain: boolean;
+    conduction: boolean;
+    /** Undefined in the room of a host whose version does not know it yet. */
+    weather?: WeatherMode;
     gameSpeed: number;
     credits: number;
     unitCount: number;
@@ -61,6 +66,8 @@ interface LobbyFormProps {
     onToggleNoDogEngiKills?: (checked: boolean) => void;
     onToggleBurningTrees?: (checked: boolean) => void;
     onToggleBreakableTerrain?: (checked: boolean) => void;
+    onToggleConduction?: (checked: boolean) => void;
+    onSelectWeather?: (weather: WeatherMode) => void;
     onChangeGameSpeed: (value: number) => void;
     onChangeCredits: (value: number) => void;
     onChangeUnitCount: (value: number) => void;
@@ -212,6 +219,12 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
                 <span>{strings.get("TS:BreakableTerrain")}</span>
               </label>
             </div>
+            <div data-r-tooltip={strings.get("TS:ConductionHint")}>
+              <label>
+                <input type="checkbox" name="conduction" checked={props.conduction} onChange={(e) => this.props.onToggleConduction?.(e.target.checked)} disabled={!isHost}/>{" "}
+                <span>{strings.get("TS:Conduction")}</span>
+              </label>
+            </div>
           </div>
           
           <div className={"game-options-right" + (isHost ? "" : " all-disabled")}>
@@ -226,6 +239,10 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
             <div className="slider-item">
               <span className="label">{strings.get("GUI:UnitCount")}</span>
               <Slider name="unitCount" min={mpDialogSettings.minUnitCount} max={mpDialogSettings.maxUnitCount} value={"" + props.unitCount} data-r-tooltip={strings.get("STT:HostSliderUnit")} onChange={(e) => this.props.onChangeUnitCount(Number(e.target.value))} disabled={!isHost}/>
+            </div>
+            <div className="slider-item weather-item" data-r-tooltip={strings.get("STT:HostWeather")}>
+              <span className="label">{strings.get("TS:GfxWeather")}</span>
+              <WeatherSelect strings={strings} weather={props.weather ?? WeatherMode.Random} disabled={!isHost} onSelect={(weather) => this.props.onSelectWeather?.(weather)}/>
             </div>
             <div className="checkbox-item" data-r-tooltip={strings.get("STT:HostCBoxBuildOffAlly")}>
               <label>

@@ -93,6 +93,7 @@ function createStage({ spec, theater = TheaterType.Temperate, isRevealed = () =>
     module.connect({
         sound, worldSound, isRevealed,
         on: (type: EventType, handler: (event: any) => void) => type === EventType.ObjectDestroy && (destroy = handler),
+        scan: { vehicles: [], infantry: [], aircraft: [], buildings: [] },
     } as unknown as VfxWorld);
     const { ctx } = system;
     /** @param watch Is called after each frame */

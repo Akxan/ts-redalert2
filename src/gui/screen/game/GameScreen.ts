@@ -70,6 +70,7 @@ import { PictureLossCare } from './PictureLossCare';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { PauseReason, type MatchPace } from './pace/MatchPace';
 import { PaceControl, refusePaceKeys } from './pace/PaceControl';
+import { followWeatherSetting } from './followWeatherSetting';
 import * as THREE from 'three';
 import { getMapTitle } from '@/gui/mapTitle';
 const matchOverTexts = new Map<MatchOverReason, string>([
@@ -156,7 +157,7 @@ export class GameScreen extends RootScreen {
         const playerName = this.playerName = match?.gameOpts.humanPlayers[match.localSlot].name ?? params.playerName;
         const isSinglePlayer = this.isSinglePlayer = params.create && params.singlePlayer;
         if (isSinglePlayer) {
-            gameOpts = params.gameOpts;
+            gameOpts = { ...params.gameOpts, weather: this.generalOptions.graphics.weather.value };
         }
         else if (matchSession) {
             gameOpts = match!.gameOpts;
@@ -297,6 +298,7 @@ export class GameScreen extends RootScreen {
         this.disposables.add(() => this.replayRecorderInstance = undefined);
         if (this.isSinglePlayer) {
             this.gameTurnMgr = new SoloPlayTurnManager(game, localPlayer, actionQueue, this.actionLogger, replayRecorder);
+            this.disposables.add(followWeatherSetting(this.generalOptions.graphics.weather, actionFactory, actionQueue));
         }
         else if (matchSession) {
             this.gameTurnMgr = new NetworkTurnManager(game, actionQueue, actionFactory, matchSession, this.actionLogger, replayRecorder);

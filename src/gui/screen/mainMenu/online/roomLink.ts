@@ -1,10 +1,11 @@
 const ROOM_PARAMETER = 'room';
 const MAX_ROOM_ID_LENGTH = 32;
 
-/** The address of this page with everything it was opened with, so a guest starts with the same mod. */
+/** The address of this page with everything it was opened with, so a guest starts with the same mod. Each reads his own language. */
 export function createRoomLink(pageUrl: string, roomId: string): string {
     const url = new URL(pageUrl);
     url.hash = '';
+    url.searchParams.delete('lang');
     url.searchParams.set(ROOM_PARAMETER, roomId);
     return url.href;
 }

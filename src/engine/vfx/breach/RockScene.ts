@@ -138,12 +138,12 @@ export class RockScene {
     }
     /** A bullet throws up a little dust and some splinters, and leaves a pale spot. */
     private chip(shot: RockShot): void {
-        const { random, ground, models: { stage } } = this.ctx, { x, y, z, rx, ry } = shot;
+        const { random, models: { stage } } = this.ctx, { x, z, rx, ry } = shot;
         if (!this.isRevealed(x, z)) {
             return;
         }
         this.hits.graze(shot);
-        if (this.detail && this.fall && stage && y > ground.groundY(x, z)) {
+        if (this.detail && this.fall && stage) {
             (this.scars ??= new RockScars(stage)).add(shot, shot.locate ? this.sortAt(rx, ry) : RockSort.Cliff, random.next(), random.next(), random.next());
         }
     }

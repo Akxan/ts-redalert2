@@ -61,6 +61,7 @@ export class LifeModule implements VfxModule {
         ctx.signals.blast.on((blast) => this.nature.startle(blast));
         ctx.signals.shock.on(({ x, y, z, strength }) => this.nature.startle({ x, y, z, power: strength * SHOT_POWER, kind: "shell" }));
         ctx.signals.fire.on(({ x, z, size }) => this.nature.frighten(x, z, FIRE_RADIUS * (1 + size)));
+        ctx.signals.fright.on(({ x, z, radius }) => this.nature.frighten(x, z, radius));
         ctx.signals.surge.on(({ x, z, radius, seconds }) => this.running.shock(x, z, radius, seconds));
         stage.applyQuality(ctx.quality);
     }

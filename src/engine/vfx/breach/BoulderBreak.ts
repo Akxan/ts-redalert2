@@ -18,7 +18,9 @@ const SMALL_SHELL = 60, MOST_FORCE = 6;
 /** From this force on nothing is left but grit. */
 const GRINDING = 4.6;
 /** World units per second that a small shell gives to the pieces, and how fast that grows with the force. A rocket throws them some cells far. */
-const SPEED = 115, FASTER = 1.9, MOST_SPEED = 1050;
+const SPEED = 115, FASTER = 1.8, MOST_SPEED = 850;
+/** World units below the middle of a boulder from where its pieces are thrown. */
+const DEEP = 45;
 /** Volume of the largest stones that a small shell leaves of a boulder, in world units, and how fast they get smaller with the force. */
 const LARGEST = 2.9e5, SMALLER = 1.6;
 /** The same for one that rolls down with a cliff. */
@@ -120,7 +122,12 @@ export class BoulderBreak {
     }
     private shockOf(event: TerrainBreachEvent, at: { x: number; y: number; z: number }): Shock {
         const shock = findShock({ ...event, direction: NOWHERE }, at, this.scene.blasts.find(at.x, at.z));
-        return event.cause === BreachCause.Rock ? { ...shock, speed: Math.min(MOST_SPEED, SPEED * forceOf(event.power) ** FASTER) } : shock;
+        if (event.cause !== BreachCause.Rock) {
+            return shock;
+        }
+        // It goes off in the middle of it, and all pieces feel it.
+        const force = forceOf(event.power);
+        return { ...shock, y: at.y - DEEP, speed: Math.min(MOST_SPEED, SPEED * force ** FASTER), reach: TILE * (0.5 + 0.5 * force) };
     }
     /** Rocky ground is blown out of its cell, and a boulder that has no model. */
     private throwUp(event: TerrainBreachEvent, x: number, z: number, detail: FallDetail): void {

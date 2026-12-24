@@ -59,12 +59,17 @@ const CREEP_STEP = 46;
 const CREEP_CLIMB = 70;
 /** Electricity that runs over water and wet ground, as far as it is wet. */
 export class Creep implements Act {
+    /** Shows it instead, if it can: the current of a match runs farther than this one, see `ConductionModule`. */
+    static standIn?: (center: Point, reach: number) => boolean;
     private age = 0;
     private seed: number;
     constructor(private center: Point, private reach: number, private branches: number, private colors: BeamColors = ELECTRIC) {
         this.seed = Math.round(center.x * 3 + center.z);
     }
     play(stage: Stage, dt: number): boolean {
+        if (!this.age && Creep.standIn?.(this.center, this.reach)) {
+            return false;
+        }
         this.age += dt;
         if (this.age >= CREEP_SECONDS) {
             return false;

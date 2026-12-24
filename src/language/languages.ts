@@ -1,4 +1,5 @@
 import { LocalPrefs, StorageKey } from '../LocalPrefs';
+import { MemoryStorage } from '../platform/fillGaps';
 /** The languages of the game, each named in itself. */
 export const languages = [
     { locale: 'zh-CN', name: '简体中文' },
@@ -33,11 +34,12 @@ export function pickLocale(wishes: readonly (string | null | undefined)[]): Loca
  * public/language.js decides in the same way for the pages that come before the game.
  */
 export function readWishes(prefs: LocalPrefs): (string | undefined)[] {
+    const chosen = prefs.getItem(StorageKey.Language);
     return [
         new URLSearchParams(window.location.search).get('lang') ?? undefined,
-        prefs.getItem(StorageKey.Language),
-        // Whoever played here before there was a choice has seen Chinese, whatever the browser speaks.
-        prefs.getBool(StorageKey.HadPicture) ? 'zh-CN' : undefined,
+        chosen,
+        // Whoever played here before there was a choice has seen Chinese, whatever the browser speaks. A choice nobody knows was one, too.
+        chosen === undefined && prefs.getBool(StorageKey.HadPicture) ? 'zh-CN' : undefined,
         ...(navigator.languages ?? [navigator.language]),
     ];
 }
@@ -58,7 +60,8 @@ export function startLanguage(prefs: LocalPrefs): Locale {
 /** Texts are read when a screen is built, and many are painted into pictures: only a new start changes all of them. */
 export function switchLanguage(prefs: Pick<LocalPrefs, 'setItem'>, locale: Locale): void {
     const url = new URL(window.location.href);
-    if (prefs.setItem(StorageKey.Language, locale)) {
+    // A stand-in for a forbidden storage takes everything and has lost it when the page starts anew.
+    if (prefs.setItem(StorageKey.Language, locale) && !(window.localStorage instanceof MemoryStorage)) {
         // A link that asked for a language has had its say.
         url.searchParams.delete('lang');
     }

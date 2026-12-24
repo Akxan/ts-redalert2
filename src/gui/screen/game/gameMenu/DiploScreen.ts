@@ -4,6 +4,7 @@ import { DiploForm } from '@/gui/screen/game/gameMenu/DiploForm';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { GameMenuScreen } from '@/gui/screen/game/GameMenuScreen';
 import type { MatchSession } from '@/network/online/MatchSession';
+import type { WeatherMode } from '@/game/weather/WeatherMode';
 import { describeConnections } from './describeConnections';
 import { getMapTitle } from '@/gui/mapTitle';
 interface Strings {
@@ -49,6 +50,10 @@ interface Game {
         noDogEngiKills: boolean;
         burningTrees?: boolean;
         breakableTerrain?: boolean;
+        conduction?: boolean;
+    };
+    weather?: {
+        readonly mode: WeatherMode;
     };
     rules: {
         mpDialogSettings: {
@@ -221,6 +226,7 @@ export class DiploScreen extends GameMenuScreen {
                 playerInfos: this.buildPlayerInfos(game, localPlayer),
                 localPlayer: localPlayer,
                 gameOpts: game.gameOpts,
+                weather: game.weather?.mode,
                 gameModes: this.gameModes,
                 taunts: isSinglePlayer ? undefined : this.taunts.value,
                 singlePlayer: isSinglePlayer,

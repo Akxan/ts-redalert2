@@ -10,6 +10,8 @@ const DUSTS = {
     town: [0x4b4b4e, 0x666668, 0x838280, 0x9f9d99, 0xb8b5ae, 0xcfcbc3, 0xe4e0d8],
     desert: [0x6b5138, 0x89694a, 0xa6845e, 0xc09f75, 0xd6b98d, 0xe8d2a9, 0xf5e8c8],
 };
+/** Fresh splinters of any rock: a bullet breaks off so little that none of it is dark. */
+const CHIPS = [0x8f8a82, 0xa49f97, 0xb8b3aa, 0xcac5bb, 0xdad5cb, 0xe8e4db, 0xf3f0e9];
 /** In the classic view every puff has its own light and shade. Hundreds of them side by side would look like popcorn, so their shades lie closer together there: this share of the difference is left. */
 const SOFT = 0.42;
 const soften = (shades: readonly number[]): number[] => {
@@ -62,6 +64,7 @@ export class RockDust {
     private readonly thread: ParticleType;
     private readonly rows: Record<keyof typeof DUSTS, number>;
     private readonly softRows: Record<keyof typeof DUSTS, number>;
+    private readonly chips: number;
     private readonly waves: Wave[] = [];
     private readonly palls: Pall[] = [];
     /** Places that are about to disappear in dust: x, z, seconds until then, strength. */
@@ -70,6 +73,7 @@ export class RockDust {
         const { palette, kit: { sprites } } = ctx, spare = palette.row('dust');
         const row = (name: keyof typeof DUSTS) => palette.addRamp(`rock:${name}`, DUSTS[name]) ?? spare;
         this.rows = { rock: row('rock'), snowy: row('snowy'), town: row('town'), desert: row('desert') };
+        this.chips = palette.addRamp('rock:chips', CHIPS) ?? this.rows.rock;
         const soft = (name: keyof typeof DUSTS) => palette.addRamp(`rock:${name}:soft`, soften(DUSTS[name])) ?? this.rows[name];
         this.softRows = { rock: soft('rock'), snowy: soft('snowy'), town: soft('town'), desert: soft('desert') };
         const cloud = { sprite: sprites.puff, palettes: [this.rows.rock], cloud: CloudKind.Puff };
@@ -109,6 +113,17 @@ export class RockDust {
         for (let i = this.ctx.amount(count * (weather.snow > 0.5 ? 0.8 : 1.4)); i > 0; i--) {
             const speed = random.range(80, 420) * size;
             particles.spawn(this.crumb, x, y, z, outX * speed + random.spread(170 * size), random.range(40, 460) * size, outZ * speed + random.spread(170 * size), random.chance(0.3) ? 2 : 1, row);
+        }
+    }
+    /** A bullet hits rock: a breath of its powder, and some fine splinters. */
+    powder(x: number, y: number, z: number, outX: number, outZ: number): void {
+        const { random, particles, ground } = this.ctx, rows = this.isClassic ? this.softRows : this.rows;
+        if (random.chance(0.8 * this.dry)) {
+            this.cloud(this.jet, x + outX * 8, y, z + outZ * 8, outX * 60 + random.spread(20), random.range(5, 45), outZ * 60 + random.spread(20), random.range(0.22, 0.4), ground.isSnowy ? rows.snowy : rows.rock);
+        }
+        for (let i = this.ctx.amount(1.7); i > 0; i--) {
+            const speed = random.range(60, 260), side = random.spread(0.9);
+            particles.spawn(this.crumb, x + outX * 4, y, z + outZ * 4, (outX - outZ * side) * speed, random.range(20, 330), (outZ + outX * side) * speed, random.range(0.45, 0.8), this.chips);
         }
     }
     /** A thin thread of dust that sinks along rock. */

@@ -20,7 +20,7 @@ export function createOptions(map?: Uint8Array): RoomOptions {
     return {
         gameMode: 1, gameSpeed: 6, credits: 10000, unitCount: 10, shortGame: true, superWeapons: true, buildOffAlly: true,
         mcvRepacks: true, cratesAppear: true, hostTeams: false, destroyableBridges: true, multiEngineer: false,
-        noDogEngiKills: false, instantCapture: false, delayedOils: false, balanceChanges: false, burningTrees: false, breakableTerrain: false,
+        noDogEngiKills: false, instantCapture: false, delayedOils: false, balanceChanges: false, burningTrees: false, breakableTerrain: false, conduction: false,
         mapName: map ? "own.map" : "official.map", mapTitle: "Test", mapDigest: map ? digestMap(map) : "ab12",
         mapSizeBytes: map?.length ?? 1000, maxSlots: 4, mapOfficial: !map,
     };

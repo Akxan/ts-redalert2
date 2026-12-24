@@ -305,8 +305,8 @@ describe.skipIf(!hasPeople)('the figures of the dead', () => {
             stage.see(1 / 60);
             const canopies = findCanopies();
             expect(canopies).toHaveLength(1);
-            // The cords end between his shoulders and the top of his head, however he swings.
-            const [{ place, turn }] = canopies, end = new THREE.Vector3(0, 104, 0).applyQuaternion(turn).add(place);
+            // The straps, 168 cm above the feet of who hangs in them, lie on his shoulders, however he swings.
+            const [{ place, turn }] = canopies, end = new THREE.Vector3(0, 86, 0).applyQuaternion(turn).add(place);
             expect(end.y - victim.y).toBeGreaterThan(20);
             expect(end.distanceTo(new THREE.Vector3(victim.x, victim.y, victim.z))).toBeLessThan(48);
         }

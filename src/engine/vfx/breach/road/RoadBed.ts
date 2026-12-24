@@ -317,7 +317,7 @@ function blend(page: TerrainPage, sheet: RoadSheet, step: number, part: number):
         soot[i] += (sheet.soot[i] - soot[i]) * step;
         packed[i] += (sheet.packed[i] - packed[i]) * step;
         damp[i] = Math.max(damp[i], FRESH * (1 - sheet.grit[i]));
-        cover[i] *= 1 - step;
+        cover[i] += Math.min(0, 1 - sheet.soil[i] - cover[i]) * step;
         stir[i] = 0;
         // What has lain there is buried.
         for (const field of gone) {
@@ -331,6 +331,8 @@ function blend(page: TerrainPage, sheet: RoadSheet, step: number, part: number):
         relief[i] += sheet.relief[i] * part;
         firm[i] = Math.min(firm[i], relief[i] - 1);
         soil[i] += Math.max(0, sheet.soil[i] - soil[i]) * step;
+        // No snow lies on it either: the border of the cells that have moved is not to be seen.
+        cover[i] += Math.min(0, 1 - sheet.soil[i] - cover[i]) * step;
         // Loose ground is painted anew up to its end, or one sees which cells have moved. Holes keep what they have brought to light.
         const isNew = sheet.owner[i] === STILL && relief[i] > -HOLE;
         grit[i] += (isNew ? sheet.grit[i] - grit[i] : Math.max(0, sheet.grit[i] - grit[i])) * step;
@@ -339,7 +341,7 @@ function blend(page: TerrainPage, sheet: RoadSheet, step: number, part: number):
     for (let n = 0; n < dusty; n++) {
         const i = cells[n];
         dust[i] += Math.max(0, sheet.dust[i] - dust[i]) * step;
-        if (n >= moved && sheet.dust[i] > 0.05) {
+        if (sheet.dust[i] > 0.05) {
             cover[i] = Math.min(cover[i], 1 - 0.3 * sheet.dust[i]);
         }
     }

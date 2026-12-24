@@ -1016,7 +1016,7 @@
     "ts:gfxeffectsultra": "极高",
     "ts:gfxeffectsminimal": "最低（老设备）",
     "ts:gfxweather": "天气",
-    "stt:gfxweather": "只影响画面，不影响对局结果",
+    "stt:gfxweather": "一个人玩时，这就是比赛的天气，随时可以换。下雨后地面会积水，积水会导电",
     "ts:weatherrandom": "随机变化",
     "ts:weatherclear": "晴朗",
     "ts:weathercloudy": "多云",
@@ -1462,6 +1462,7 @@
     "ts:onlinemapprogress": "正在把地图传给 %s：%d%%",
     "ts:onlinemapreceiving": "正在接收地图：%d%%",
     "ts:onlinemapmissing": "%s 没有这张地图",
+    "ts:onlinemapmissingself": "你没有这张地图",
     "ts:onlinemaplost": "房间里已经没有人有这张地图，请房主换一张。",
     "ts:onlinemapadvice": "服务器不传送原版地图。请换一张地图，或者让缺少地图的人导入完整的游戏文件。",
     "ts:onlinereloadadvice": "请这些玩家重新加载页面，或者由房主重新加载，座位会保留。",
@@ -2047,6 +2048,7 @@
     "ts:netsplit": "各台电脑计算的战局已经不一致，从现在起大家看到的战场会不同。不一致的玩家：%s。\n\n请保存报告，它有助于找到原因。",
     "ts:netsavereport": "保存报告",
     "ts:netdiffers": "%s 与房主不一致：%s",
+    "ts:netdiffersself": "你的游戏与房主不一致：%s",
     "ts:netpart:program": "游戏程序版本",
     "ts:netpart:rules": "游戏规则",
     "ts:netpart:art": "美术定义",
@@ -2192,5 +2194,11 @@
     "ts:offernoroom": "现在上不去：没有空位或者正在移动",
     "ts:offerdock": "点击开进去",
     "ts:offerrepair": "点击修理",
-    "ts:offerclosed": "现在进不去"
+    "ts:offerclosed": "现在进不去",
+    "stt:hostweather": "这场比赛的天气，所有人看到的都一样。下雨后地面会积水，积水会导电",
+    "stt:weathergiven": "天气由比赛决定，人人一样。电脑慢可以不显示雨雪，积水照样导电",
+    "ts:weatherasgiven": "按比赛设定",
+    "ts:weatherhidden": "不显示雨雪",
+    "ts:conduction": "水会导电",
+    "ts:conductionhint": "磁暴武器和闪电击中水面或积水时，电流会顺水扩散，电伤附近水里的所有单位，不分敌我。"
 }

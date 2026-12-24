@@ -26,7 +26,7 @@ function collapse(isLake = false) {
     ground.reshape(cells.map(({ tile }) => tile) as any);
     return { ground, walls: findFallingWalls(cells, ground) };
 }
-function fall(seed: number, { isLake = false, detail = DETAIL, loose = Loose.None } = {}) {
+function fall(seed: number, { isLake = false, detail = DETAIL, loose = Loose.None, speed = 210 } = {}) {
     const { ground, walls } = collapse(isLake), shown = new Set<number>(), told = { loosened: 0, hit: 0, broke: 0, splashed: 0, settled: 0 }, released: number[] = [];
     let made = 0;
     const count = (what: keyof typeof told) => () => void told[what]++;
@@ -35,7 +35,7 @@ function fall(seed: number, { isLake = false, detail = DETAIL, loose = Loose.Non
         add: (stones) => (made += stones.length) - stones.length, place: (stone) => shown.add(stone), hide: (stone) => shown.delete(stone), release: (first) => released.push(first),
     }, new VfxRandom(seed), { loosened: count('loosened'), hit: count('hit'), broke: count('broke'), splashed: count('splashed'), settled: count('settled') });
     const [wall] = walls, middle = wall.length / 2;
-    rocks.breakWall(wall, Coat.Meadow, middle, { x: wall.x - wall.outZ * middle, y: 120, z: wall.z + wall.outX * middle, speed: 210, reach: 260 }, detail);
+    rocks.breakWall(wall, Coat.Meadow, middle, { x: wall.x - wall.outZ * middle, y: 120, z: wall.z + wall.outX * middle, speed, reach: 260 }, detail);
     return { rocks, ground, walls, shown, told, released, count: () => made, run: (seconds: number) => { for (let i = 0; i < seconds * 60; i++) rocks.update(1 / 60); } };
 }
 const volumeOf = (stones: readonly Parameters<typeof weighStone>[0][]) => stones.reduce((sum, stone) => sum + weighStone(stone).volume, 0);
@@ -132,6 +132,18 @@ describe('a cliff that falls', () => {
         const { rocks, run } = fall(7, { detail: { ...DETAIL, settled: 12 } });
         run(60);
         expect(rocks.isBusy).toBe(false);
+    });
+    test('is ground to fewer and smaller pieces by a nuclear strike', () => {
+        const sizes = (speed: number) => {
+            const { rocks, run } = fall(4, { detail: { ...DETAIL, stay: 60 }, speed });
+            run(9);
+            return rocks.stones.map(({ body }) => Math.cbrt(body.volume)).filter((size) => size > 30);
+        };
+        const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length, shell = sizes(210), nuke = sizes(527);
+        const all = (values: number[]) => values.reduce((sum, value) => sum + value ** 3, 0);
+        expect(all(nuke)).toBeLessThan(all(shell) * 0.65);
+        expect(mean(nuke)).toBeLessThan(mean(shell) * 0.95);
+        expect(Math.max(...nuke)).toBeLessThan(Math.max(...shell));
     });
     test('splashes into a lake and goes down in it', () => {
         const { run, told, rocks } = fall(8, { isLake: true });

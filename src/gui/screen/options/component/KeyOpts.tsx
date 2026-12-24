@@ -164,7 +164,7 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
           </div>
         </div>
         <fieldset className="key-opts-ch-assign-warn">
-          <legend>{strings.get("TS:Warning").toLocaleUpperCase()}</legend>
+          <legend>{strings.get("TS:Warning")}</legend>
           {strings.get("TS:HotKeyFSWarning")}
         </fieldset>
       </div>

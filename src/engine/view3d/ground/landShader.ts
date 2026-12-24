@@ -556,7 +556,7 @@ void main() {
         color = mix(color, vec3(0.42, 0.405, 0.385) * (0.86 + 0.28 * grain), 0.72 * ash);
         gloss *= 1.0 - ash;
     }
-    color = churned.a > 0.02 && !isBare ? dustOver(p, color, churned.a, max(wet, mud)) : color;
+    color = churned.a > 0.02 && (!isBare || lies > 0.0) ? dustOver(p, color, churned.a, max(wet, mud)) : color;
     float stained = stands ? 0.0 : smoothstep(0.0, 0.12, m.a - 0.08 - 0.55 * clump);
     color = stained > 0.0 ? mix(color, pick(${Tone.Stain}, 3.4 + (grain - 0.5)), stained) : color;
     if (oil > 0.08) {

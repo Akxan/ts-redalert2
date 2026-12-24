@@ -1,4 +1,5 @@
 import type { Matrix4 } from "three";
+import type { MudClimate } from "@/game/weather/MudClimate";
 import type { WeatherKind } from "../WeatherInfo";
 import type { Surface } from "./GroundModel";
 import { Signal } from "./Signal";
@@ -143,6 +144,10 @@ export class VfxSignals {
     readonly shock = new Signal<{ x: number; y: number; z: number; strength: number }>();
     /** Radiation eats into something. `strength` 1 = a desolator poisons the land around him, less than that = drops, bodies. */
     readonly corrode = new Signal<{ x: number; y: number; z: number; strength: number }>();
+    /** A charged coil at rest spits a small spark into the damp air. `size` 1 = a Tesla coil. */
+    readonly sputter = new Signal<{ x: number; y: number; z: number; size: number }>();
+    /** Something bright and loud that breaks nothing: whatever has wings flies up. `radius` in world units. */
+    readonly fright = new Signal<{ x: number; z: number; radius: number }>();
     /** Somebody on the screen makes a step. */
     readonly step = new Signal<Footfall>();
     /** A unit on the screen drives or swims. Comes about five times a second as long as it moves. */
@@ -177,6 +182,8 @@ export class VfxSignals {
         this.farAction.clear();
         this.shock.clear();
         this.corrode.clear();
+        this.sputter.clear();
+        this.fright.clear();
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();
@@ -219,4 +226,8 @@ export interface WeatherState {
     whirl?: Whirl;
     /** 0 to 1, how far a gust has built up at a place. */
     gustAt?: (x: number, z: number) => number;
+    /** 0 to 1, share of the drops, flakes and hailstones that the player wants to see fall. All of them where nothing is given. */
+    falling?: number;
+    /** How soaked the ground is in the weather of the match. Undefined where every display makes a weather of its own. */
+    soil?: MudClimate;
 }

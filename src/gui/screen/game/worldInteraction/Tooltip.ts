@@ -43,6 +43,10 @@ export function getMeasureContext(): CanvasRenderingContext2D {
     }
     return measureContext;
 }
+/** Prices, times and numbers stand in pixel digits. The pixel letters are capitals and wide, so words come from the font of the interface. */
+export function isWrittenInPixels(text: string): boolean {
+    return hasPixelGlyphs('regular', text) && !/\p{L}{2}/u.test(text);
+}
 /** Beside the pointer, on the other side when there is no room, and never outside the viewport. */
 export function placeTooltip(pointer: Point, viewport: Point & Size, size: Size, lowerEdge?: number): Point {
     const right = viewport.x + viewport.width;
@@ -105,7 +109,7 @@ export class Tooltip extends UiObject {
         }
     }
     private measureRowText(row: TooltipRow, measure: (text: string) => number): number {
-        return hasPixelGlyphs('regular', row.text) ? measurePixelText('regular', row.text) * 2 : Math.ceil(measure(row.text));
+        return isWrittenInPixels(row.text) ? measurePixelText('regular', row.text) * 2 : Math.ceil(measure(row.text));
     }
     private paint(theme: HudTheme): void {
         const { ctx, width, height } = this.layer;
@@ -145,7 +149,7 @@ export class Tooltip extends UiObject {
         const color = this.getToneColor(row.tone, theme);
         drawPixelIcon(ctx, row.icon, x, y + Math.floor((14 - row.icon.length * 2) / 2), 2, [color, steel[4]]);
         const textX = x + row.icon[0].length * 2 + ICON_SPACING;
-        if (hasPixelGlyphs('regular', row.text)) {
+        if (isWrittenInPixels(row.text)) {
             drawPixelText(ctx, row.text, textX, y, { font: 'regular', color });
         }
         else {

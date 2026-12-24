@@ -30,6 +30,7 @@ export enum EventType {
     InflictDamage = 28,
     HealthChange = 29,
     WarheadDetonate = 30,
+    Conduction = 67,
     PlayerDefeated = 31,
     PlayerResigned = 32,
     PlayerDropped = 33,

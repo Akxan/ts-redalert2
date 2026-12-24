@@ -69,7 +69,7 @@ export class RoomHost {
         const { id, title, seats, options, phase, members } = this.room.describe();
         const delays = [...this.sessions.values()].flatMap(({ delayMillis }) => delayMillis ?? []);
         return {
-            id, title, phase, hostName: members[0].name, mapTitle: options.mapTitle, players: members.length,
+            id, title, phase, hostName: members[0].name, mapName: options.mapName, mapTitle: options.mapTitle, players: members.length,
             seats: members.length + seats.filter((seat) => seat.kind === 'open').length,
             locked: this.guard.isLocked, delayMillis: delays.length ? Math.max(...delays) : undefined,
         };

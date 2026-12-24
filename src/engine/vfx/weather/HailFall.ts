@@ -30,7 +30,8 @@ export class HailFall implements WeatherPart {
             this.last = air.hail;
             this.density += (target - this.density) * (1 - Math.exp(-dt / FOLLOW_SECONDS));
         }
-        this.stones.update(dt, (this.density > 0.01 ? this.density : 0) * STONES * this.ctx.quality.weatherDensity, x * PACE * WIND_SHARE, y * PACE * WIND_SHARE);
+        const { quality, weather: { falling = 1 } } = this.ctx;
+        this.stones.update(dt, (this.density > 0.01 ? this.density : 0) * falling * STONES * quality.weatherDensity, x * PACE * WIND_SHARE, y * PACE * WIND_SHARE);
         this.cover.update(ground.hailstones);
     }
     dispose(): void {

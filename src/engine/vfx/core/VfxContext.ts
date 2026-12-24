@@ -24,6 +24,7 @@ import type { VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
 import type { VfxSignals, WeatherState } from "./VfxSignals";
 import type { LiveOreField } from "@/engine/view3d/ground/ore/LiveOreField";
+import type { MatchWeather } from "../weather/WeatherDirector";
 import type { ViewWindow } from "./ViewWindow";
 import type { WeatherCovers } from "./WeatherCover";
 import type { WeatherPose } from "./WeatherPose";
@@ -43,6 +44,8 @@ export interface VfxSource {
     /** Match speed, 2 is the usual one and almost 0 means paused. */
     speed: { readonly value: number };
     settings: VfxSettings;
+    /** The weather that everybody in the match has. Without one the effects make their own, as `settings` wants it. */
+    weather?: MatchWeather;
 }
 /** Tools shared by all effect modules. */
 export interface VfxContext {
