@@ -1,3 +1,4 @@
+import { LAG_SHADER } from '@/engine/vfx/core/GroundMotion';
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { LEAST_GRIT } from '@/engine/vfx/terrain/crater/strata';
 import { LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
@@ -8,15 +9,20 @@ import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage'
 import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/engine/vfx/terrain/terrainShader';
 import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
+import { CRACK_SHADER } from './crackShader';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
+import { RIM_SHADER } from './rock/rimShader';
 import { SNOW_COVER } from './snowShader';
 export const LAND_VERTEX_SHADER = `
 in vec3 position;
 in vec2 aTile;
 in vec2 aSlope;
+in float aRim;
 out vec3 vPoint;
 out vec2 vSlope;
+/** How close the edge of a wall is, see RockRim.outline. */
+out float vRim;
 flat out vec2 vTile;
 uniform highp sampler2D uPages;
 #ifdef SHADOW
@@ -27,6 +33,7 @@ invariant gl_Position;
 void main() {
     vPoint = position;
     vSlope = aSlope;
+    vRim = aRim;
     vTile = aTile;
     ivec2 at = ivec2(aTile + 0.5) >> 2;
     vec4 known = floor(texelFetch(uPages, ivec2(at.x * 2, at.y), 0) * 255.0 + 0.5);
@@ -39,7 +46,7 @@ void main() {
 #endif
 }`;
 /** The changes of the ground (craters, tracks, puddles, blood), read from the pages of the terrain grid. */
-const PAGES = `
+export const PAGES = `
 uniform highp sampler2DArray uGround;
 uniform highp sampler2DArray uMarks;
 uniform highp sampler2DArray uMuds;
@@ -102,6 +109,7 @@ export const LAND_FRAGMENT_SHADER = `
 const bool HAS_PITS = PITS == 1;
 in vec3 vPoint;
 in vec2 vSlope;
+in float vRim;
 flat in vec2 vTile;
 #ifdef SHADOW
 flat in float vHoles;
@@ -129,6 +137,7 @@ ${PAGES}
 ${PIT_PAINTER}
 ${COVER_PAINTER}
 ${SNOW_COVER}
+${RIM_SHADER}
 #ifdef SHORE
 uniform highp sampler2D uShore;
 uniform vec4 uField;
@@ -279,6 +288,7 @@ void main() {
     int kind = surface == ${Surface.Snow} && lies <= 0.0 ? ${Surface.Soil} : surface;
     vec2 ragged = (textureLod(uNoise, p / 420.0, 0.0).rg - 0.5) * 70.0;
     float soil = max(g.b, smoothstep(0.3, 0.62, builtAt(p + ragged)));
+    soil = vRim != 0.0 ? max(soil, bareAt(p, vRim)) : soil;
 #if DETAIL > 0
     // Also what stands in front of it may lie, as far as grass is high.
     landLie = pressAt(p);
@@ -457,6 +467,7 @@ void main() {
             color *= 1.0 - 0.45 * stone.shade * smoothstep(12.0, 4.0, base.lift - floorAt);
         }
     }
+    color *= vRim > 1.0 ? splitAt(p, vRim) : 1.0;
     gl_FragDepth = gl_FragCoord.z - (height + base.lift) * uNearer;
     // What is white already does not get whiter by the light of a lamp, or all its forms would be lost.
     vec3 light = info.rgb * 1.99;
@@ -468,17 +479,25 @@ void main() {
 export const WALL_VERTEX_SHADER = `
 in vec3 position;
 in vec3 aOut;
+in vec2 aCell;
+in float aHigh;
 out vec3 vPoint;
 flat out vec3 vOut;
+flat out vec2 vCell;
+${LAG_SHADER}
 void main() {
     vPoint = position;
+    // While the ground moves, the upper edge goes with the cell above and the foot with the one below.
+    vPoint.y += mix(lagAt(aCell + aOut.xz, position.xz), lagAt(aCell, position.xz), aHigh);
     vOut = aOut;
-    gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+    vCell = aCell;
+    gl_Position = projectionMatrix * viewMatrix * vec4(vPoint, 1.0);
 }`;
 /** Sides of plateaus: layers of rock. */
 export const WALL_FRAGMENT_SHADER = `
 in vec3 vPoint;
 flat in vec3 vOut;
+flat in vec2 vCell;
 int kindAt(vec2 p) {
     return ${Surface.Rock};
 }
@@ -487,6 +506,7 @@ vec2 beside(vec2 p, vec2 way) {
 }
 uniform vec4 uClimate;
 ${LAND_PAINTER}
+${CRACK_SHADER}
 void main() {
 #ifndef SHADOW
     landPlain = true;
@@ -505,6 +525,7 @@ void main() {
     Ground rock = paintRock(vec2(along, high * 1.7), uClimate.y);
     vec3 color = rock.color * (0.82 + own * 0.3) * (edge < 3.5 ? 0.62 : 1.0) * (inside.y > 0.8 ? 1.12 : 1.0);
     color *= 0.86 + 0.28 * fine.g;
+    color = paintCracks(color, rockAt(vCell, vOut, vPoint), along, high, edge, own, fine);
     vec3 lean = vec3((own - 0.5) * 0.5, inside.y > 0.72 ? 0.55 : 0.08, (own - 0.5) * 0.5);
     float snow = uClimate.x * step(0.7, inside.y) * step(0.35, fine.r + 0.2);
     color = mix(color, vec3(0.93, 0.95, 0.99), snow);

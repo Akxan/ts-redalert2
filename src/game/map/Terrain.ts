@@ -148,7 +148,7 @@ export class Terrain {
     private getGraphKey(speedType: SpeedType, isInfantry: boolean): string {
         return speedType + '_' + Number(isInfantry);
     }
-    private invalidateTiles(tiles: Tile[]): void {
+    invalidateTiles(tiles: Tile[]): void {
         if (!tiles.length)
             return;
         [...this.passabilityGraphs.keys()].forEach(graphKey => {
@@ -377,6 +377,9 @@ export class Terrain {
                 return;
             }
             bridge = neighborBridge = undefined;
+        }
+        if (!bridge && !neighborBridge && this.tiles.brokenGround?.isWallBetween(tile, neighborTile)) {
+            return;
         }
         const neighborNodeId = this.getNodeId(neighborTile, !!neighborBridge);
         let neighborNode = graph.getNode(neighborNodeId);

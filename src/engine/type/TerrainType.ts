@@ -10,5 +10,8 @@ export enum TerrainType {
     Dirt = 12,
     Clear = 13,
     Rough = 14,
-    Cliff = 15
+    Cliff = 15,
+    /** Coarse stones of a cliff that broke down in the match. No map file has this and the next one. */
+    Rubble = 16,
+    Gravel = 17
 }

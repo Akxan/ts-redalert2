@@ -118,6 +118,18 @@ export class RenderableManager {
             renderable.setPosition(worldPosition);
         }
     }
+    /** Shows something higher than the match has it, because the ground below it is still on its way down. */
+    lift(gameObject: GameObject, height: number): void {
+        const renderable = this.renderablesByGameObject.get(gameObject);
+        if (renderable) {
+            const { x, y, z } = this.glide?.placeOf(renderable as any) ?? gameObject.position.worldPosition;
+            renderable.setPosition({ x, y: y + height, z });
+        }
+    }
+    /** See `UnitGlide.rebase`. */
+    rebase(gameObject: GameObject, levelAt: (x: number, z: number) => number): void {
+        this.glide?.rebase(this.renderablesByGameObject.get(gameObject) as any, levelAt);
+    }
     removeAndDisposeRenderable(renderable: Renderable, gameObject: GameObject): void {
         const container = gameObject.isTechno() && gameObject.rules.isLightpost
             ? this.worldScene

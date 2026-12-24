@@ -2,6 +2,7 @@
 const CELLS_PER_TILE = 4;
 /** Edge of a cell in world units. */
 export const CELL_SIZE = 64;
+const TILE = CELLS_PER_TILE * CELL_SIZE;
 /** Burnt cells that are remembered at the same time. */
 const MAX_BURNT = 1800;
 /** The last changes that a reader can catch up with. */
@@ -98,6 +99,21 @@ export class GrassField implements GrassState {
             const cell = this.cellAt(x + ((corner % 2) - 0.5) * CELL_SIZE, z + (Math.floor(corner / 2) - 0.5) * CELL_SIZE);
             if (cell >= 0 && this.isGreen(cell)) {
                 this.burnDown(cell, seconds);
+            }
+        }
+    }
+    /** There is no grass any more on the tile around a place, and no ash of it. */
+    wipe(x: number, z: number): void {
+        for (let i = 0; i < CELLS_PER_TILE ** 2; i++) {
+            const cell = this.cellAt((Math.floor(x / TILE) * CELLS_PER_TILE + (i % CELLS_PER_TILE)) * CELL_SIZE,
+                (Math.floor(z / TILE) * CELLS_PER_TILE + Math.floor(i / CELLS_PER_TILE)) * CELL_SIZE);
+            const slot = cell < 0 || this.isGreen(cell) ? -1 : this.burnt.indexOf(cell);
+            if (cell >= 0) {
+                this.write(cell, 0, 0);
+                this.write(cell, 1, 0);
+            }
+            if (slot >= 0) {
+                this.burnt[slot] = -1;
             }
         }
     }

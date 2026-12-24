@@ -146,7 +146,7 @@ export class WeatherModule implements VfxModule {
         this.parts.forEach((part) => part.update(frame));
     }
     onContextRestored(): void {
-        this.stage.marks.invalidate();
+        this.stage.invalidate();
     }
     dispose(): void {
         this.ctx.source.settings.weather.onChange.unsubscribe(this.handleMode);

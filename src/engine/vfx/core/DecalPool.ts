@@ -264,6 +264,10 @@ export class DecalPool {
         if (this.weather.snow < 0.02) {
             this.melted = this.fallen;
         }
+        const { touched, turned } = this.ground.motion;
+        if (touched.length || turned.length) {
+            this.ride();
+        }
         this.refresh(Math.ceil((this.decals.length * dt) / REFRESH_SECONDS));
         if (this.fadeClock > FADE_SECONDS * FADE_STEP) {
             this.fadeClock = 0;
@@ -436,6 +440,31 @@ export class DecalPool {
             this.batch.setCoverage(index, decal.coverage * decal.shown * left);
             this.batch.upload(index, 1);
         }
+    }
+    /** Breaking ground takes along what lies on it. Its marks go with its surface, and loose things tumble over the rubble. */
+    private ride(): void {
+        const { ground, batch } = this;
+        this.decals.forEach((decal, index) => {
+            const { x, z, lying } = decal;
+            if (!decal.alive || decal.above === undefined) {
+                return;
+            }
+            const step = ground.motion.stepAt(x, z);
+            decal.y += step;
+            if (ground.breaksAt(x, z)) {
+                this.launch(index, this.onFall);
+                return;
+            }
+            if (step) {
+                if (lying) {
+                    this.settle(index, lying);
+                }
+                else {
+                    batch.lift(index, step, decal.nearer + ground.depthBelow(x, decal.y, z) * NEARER_PER_DEPTH);
+                    batch.upload(index, 1);
+                }
+            }
+        });
     }
     /** Lets marks sink into new craters, swim up with the water and disappear below snow. */
     private refresh(count: number): void {

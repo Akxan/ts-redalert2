@@ -1,3 +1,4 @@
+import { BreachModule } from "./breach/BreachModule";
 import { CombatModule } from "./combat/CombatModule";
 import type { VfxModule, VfxSettings } from "./core/VfxContext";
 import { VfxSystem, type MatchView } from "./core/VfxSystem";
@@ -25,6 +26,7 @@ function createModules(): VfxModule[] {
     const motion = new MotionModule();
     return [
         new TerrainModule(),
+        new BreachModule(),
         new WeatherModule(),
         new PatinaModule(),
         new CombatModule(surfaces),

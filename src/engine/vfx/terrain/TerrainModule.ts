@@ -12,7 +12,7 @@ import { MudClimate } from "./MudClimate";
 import { landAir } from "./paint/LandAir";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
-import { getTileParts } from "./TileParts";
+import { breakParts, getTileParts, type TileParts } from "./TileParts";
 import { LivingWater } from "./water/LivingWater";
 interface Detail {
     pages: number;
@@ -49,6 +49,7 @@ export class TerrainModule implements VfxModule {
     private mud!: MudClimate;
     private renderer?: { getWebGLRenderer?(): THREE.WebGLRenderer };
     private pitFx!: PitFx;
+    private parts?: TileParts;
     private detail!: Detail;
     private lastWeather = "";
     private lastLight = 0;
@@ -83,7 +84,7 @@ export class TerrainModule implements VfxModule {
     connect(world: VfxWorld): void {
         const { tileSets, isoPalette } = world.theater;
         try {
-            const parts = getTileParts(this.ctx.ground, world.game.map.tiles.getAll(), tileSets, isoPalette);
+            const parts = this.parts = getTileParts(this.ctx.ground, world.game.map.tiles.getAll(), tileSets, isoPalette);
             this.picture.setParts(parts);
             this.water.connect(world, parts);
             const look = new GroundLook(this.ctx.ground, this.ctx.source.map.tiles, this.ctx.ground.isSnowy);
@@ -113,6 +114,10 @@ export class TerrainModule implements VfxModule {
         this.mud.soak(mud);
     }
     update({ dt, time, realDt }: VfxFrame): void {
+        const { turned } = this.ctx.ground.motion;
+        if (turned.length) {
+            this.turn(turned);
+        }
         this.readWeather(dt);
         this.craters?.update(time);
         this.water.update(dt, time);
@@ -186,6 +191,14 @@ export class TerrainModule implements VfxModule {
             this.lastWeather = state;
             this.grid.wake();
         }
+    }
+    /** Ground has broken: other earth lies there from now on, without the marks of the old one. */
+    private turn(cells: readonly number[]): void {
+        if (this.parts) {
+            breakParts(this.parts, this.ctx.ground, cells);
+        }
+        this.picture.turn(cells);
+        this.grid.reshape(cells);
     }
     private handleOccupation = ({ type, tiles, object }: OccupationChange): void => {
         if (type === "added" && object.isBuilding()) {

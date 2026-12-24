@@ -96,6 +96,15 @@ export function getTileParts(...sources: Parameters<typeof readTileParts>): Tile
     }
     return parts;
 }
+/** Ground that has broken shows nothing of the old picture any more: it is all of one kind, as the match has it. */
+export function breakParts({ kinds, numbers }: TileParts, ground: GroundModel, cells: Iterable<number>): void {
+    for (const index of cells) {
+        if (ground.looseOf(index)) {
+            kinds[index] = ground.surfaceOf(index);
+            numbers[index * 2] = numbers[index * 2 + 1] = 0;
+        }
+    }
+}
 /**
  * A tile is only one thing for the map, but its picture may show a road between meadows, a coast or
  * a dirt patch. This sorts the pixels of all pictures by their colours, see `GroundColors`.
@@ -151,7 +160,9 @@ export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pi
         numbers[index * 2] = mask;
         numbers[index * 2 + 1] = mask >> 8;
     });
-    return { kinds, numbers, ...join(masks) };
+    const parts = { kinds, numbers, ...join(masks) };
+    breakParts(parts, ground, kinds.keys());
+    return parts;
 }
 /** What plain ground is on this map. */
 function findUsual(ground: GroundModel, tiles: readonly MapTile[]): Surface {
