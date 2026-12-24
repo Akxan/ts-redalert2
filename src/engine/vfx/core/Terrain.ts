@@ -38,6 +38,12 @@ export interface TerrainSurface {
      * @param depth World units that the water gives way
      */
     wade(x: number, z: number, radius: number, depth: number): void;
+    /**
+     * Moving air drives blood and oil over wet ground and over pools.
+     * @param wayX, wayZ World units to where it gets
+     * @param share How much of it goes along, 0 to 1
+     */
+    drift(x: number, z: number, wayX: number, wayZ: number, share: number): void;
     /** Removes all blood at once, for players who switch it off. */
     wipeBlood(): void;
     /** How much the ground was lowered (negative, in a crater) or raised (its rim). */
@@ -62,6 +68,7 @@ const UNTOUCHED: TerrainSurface = {
     press: () => { },
     burden: () => { },
     wade: () => { },
+    drift: () => { },
     wipeBlood: () => { },
     reliefAt: () => 0,
     waterAt: () => 0,
@@ -95,6 +102,9 @@ export class Terrain implements TerrainSurface {
     }
     wade(x: number, z: number, radius: number, depth: number): void {
         this.surface.wade(x, z, radius, depth);
+    }
+    drift(x: number, z: number, wayX: number, wayZ: number, share: number): void {
+        this.surface.drift(x, z, wayX, wayZ, share);
     }
     wipeBlood(): void {
         this.surface.wipeBlood();

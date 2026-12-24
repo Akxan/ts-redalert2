@@ -28,6 +28,8 @@ interface Coat {
     seenAt: number;
 }
 const coats = new WeakMap<object, Coat>();
+/** Houses with mud on the foot of their walls. */
+const walls = new WeakSet<object>();
 /** How much of the lower part of a unit of the match is covered with mud, 0 to 1. */
 export function dirtOf(unit: object): number {
     return coats.get(unit)?.amount ?? 0;
@@ -35,6 +37,19 @@ export function dirtOf(unit: object): number {
 /** 1 = the mud on it is fresh and dark, 0 = it has dried to light dust. */
 export function dampnessOf(unit: object): number {
     return coats.get(unit)?.dampness ?? 0;
+}
+/** Something has thrown fresh mud at it. @param share Of what is still clean of its lower part, 0 to 1 */
+export function spatter(unit: object, share: number): void {
+    const coat = coats.get(unit);
+    if (coat) {
+        coat.amount += (1 - coat.amount) * share;
+        coat.dampness = 1;
+    }
+}
+/** The same for a house. Its walls keep it until the rain has washed them. */
+export function spatterWall(house: object, share: number): void {
+    walls.add(house);
+    spatter(house, share);
 }
 /** Shows the dirt of a unit in its picture. */
 export type DirtPainter = (unit: any, amount: number, dampness: number) => void;
@@ -53,7 +68,7 @@ export class Dirt {
         for (; this.due >= 1; this.due--) {
             if (this.cursor >= this.units.length) {
                 this.cursor = 0;
-                this.units = getUnits().filter((unit) => unit.isVehicle?.() || unit.isInfantry?.());
+                this.units = getUnits().filter((unit) => unit.isVehicle?.() || unit.isInfantry?.() || walls.has(unit));
             }
             const unit = this.units[this.cursor++];
             if (unit?.isSpawned) {
@@ -70,17 +85,21 @@ export class Dirt {
         const seconds = time - coat.seenAt;
         const way = seconds > FORGOTTEN_SECONDS ? 0 : Math.hypot(x - coat.x, z - coat.z);
         const before = coat.amount;
-        this.change(coat, x, y, z, way, Math.min(seconds, FORGOTTEN_SECONDS));
+        this.change(coat, x, y, z, way, Math.min(seconds, FORGOTTEN_SECONDS), walls.has(unit));
         coat.x = x;
         coat.z = z;
         coat.seenAt = time;
         if (before || coat.amount) {
             this.paint(unit, coat.amount, coat.dampness);
         }
+        else {
+            walls.delete(unit);
+        }
     }
-    private change(coat: Coat, x: number, y: number, z: number, way: number, seconds: number): void {
+    private change(coat: Coat, x: number, y: number, z: number, way: number, seconds: number, isWall: boolean): void {
         const { rain } = this.ctx.weather;
-        const inTheAir = this.footing.heightOf(x, y, z) > FORD;
+        // Only the rain gets to a wall.
+        const inTheAir = isWall || this.footing.heightOf(x, y, z) > FORD;
         const { mud, water, puddle } = this.footing.read(x, y, z);
         const soiled = inTheAir ? 0 : 1 - Math.exp((-way * mud) / SOILING_WAY);
         coat.amount += (1 - coat.amount) * soiled;

@@ -115,6 +115,9 @@ uniform sampler2D uPalette;
 uniform int uCoarsest;
 /** World units per pixel. */
 uniform vec2 uPixel3;
+uniform float uTime;
+uniform vec4 uWind;
+uniform vec4 uClimate;
 /** From this many texels per pixel on, the finer one of two pictures has more in a pixel than four samples can catch. */
 const float COARSER = 1.8;
 vec4 bytes(uint four) {

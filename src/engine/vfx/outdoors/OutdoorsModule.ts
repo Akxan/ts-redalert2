@@ -20,6 +20,7 @@ import { Flyers } from "./loose/Flyers";
 import { describeLoose } from "./loose/looseKinds";
 import { OutdoorsStage } from "./OutdoorsStage";
 import { OutdoorsTypes } from "./OutdoorsTypes";
+import { Showers } from "./Showers";
 import { Smoulder } from "./Smoulder";
 import { Sunlight } from "./Sunlight";
 import { Landmarks } from "./landmarks/Landmarks";
@@ -46,6 +47,7 @@ export class OutdoorsModule implements VfxModule {
     trees!: TreeWeather;
     landmarks!: Landmarks;
     wires!: Wires;
+    showers!: Showers;
     private weather!: RoofWeather;
     private smoke?: ChimneySmoke;
     private tarps!: Tarps;
@@ -84,7 +86,8 @@ export class OutdoorsModule implements VfxModule {
         this.drifts = new Drifts(ctx, stage, types);
         this.trees = new TreeWeather(ctx, air, this.flyers, kinds, types);
         this.whirls = new CornerWhirls(ctx, air, this.flyers, kinds);
-        const wires = (this.wires = new Wires(ctx, air, stage, types, motion));
+        this.showers = new Showers(ctx, air, types);
+        const wires = (this.wires = new Wires(ctx, air, stage, types, motion, this.showers));
         this.lamps = new StreetLamps(ctx, air, stage, types, motion);
         this.straps = new Straps(ctx, air, stage, types);
         this.smoulder = new Smoulder(ctx);
@@ -127,6 +130,7 @@ export class OutdoorsModule implements VfxModule {
             part.update(dt, landmarks.visible);
         }
         this.snow.update(dt, houses.list);
+        this.showers.update(dt, landmarks.visible, houses.list);
         stage.end();
     }
     onQualityChange(profile: QualityProfile): void {

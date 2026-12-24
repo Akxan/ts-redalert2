@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
+import { blownWater } from '@/engine/vfx/air/wet/BlownWater';
+import { squall } from '@/engine/vfx/air/wet/Squall';
+import { tremors } from '@/engine/vfx/air/wet/Tremors';
 import { landAir } from '@/engine/vfx/terrain/paint/LandAir';
 import { landCovers } from '@/engine/vfx/terrain/paint/LandCovers';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
@@ -59,6 +62,8 @@ export class Ground3D {
         terrain.isDrawnIn3D = true;
         landAir.clear();
         landAir.isUsed = true;
+        blownWater.picture = this.press;
+        squall.uniforms.uLandNoise.value = picture.uniforms.uNoise.value;
         this.group.matrixAutoUpdate = false;
         const layer = terrain.water.layer;
         const { uTime, uPixel3, uView, uReach, uNearer, uClimate } = view;
@@ -69,6 +74,7 @@ export class Ground3D {
             uniforms: {
                 ...picture.uniforms, ...(layer && { uShore: layer.uniforms.uShore, uField: layer.uniforms.uField }), ...own,
                 uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
+                ...blownWater.uniforms, uSquall: squall.uniforms.uSquall, uSquallWay: squall.uniforms.uSquallWay, ...tremors.uniforms,
             },
         });
         this.land = createLand(0);
@@ -96,7 +102,7 @@ export class Ground3D {
             layer.tiles.forEach((index) => (isWater[index] = 1));
             const bankAt = (x: number, z: number) => ({ distance: shoreAt(field, x, z), softness: softnessAt(field, x, z) });
             this.water = new SolidMaterial({
-                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own },
+                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own, ...landAir.uniforms },
                 defines: { WATER_DETAIL: 1, WATER_RAIN: '', WATER_SOFT: '', ...(ground.isSnowy && { WATER_ICE: 1 }) },
             });
             for (let top = 0; top < ground.height; top += CHUNK) {
@@ -138,6 +144,9 @@ export class Ground3D {
         this.terrain.isDrawnIn3D = false;
         landAir.isUsed = false;
         landAir.clear();
+        blownWater.clear();
+        blownWater.picture = undefined;
+        squall.clear();
         landCovers.clear();
         this.group.clear();
         this.geometries.forEach((geometry) => geometry.dispose());

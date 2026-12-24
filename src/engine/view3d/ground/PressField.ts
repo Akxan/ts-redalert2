@@ -134,6 +134,18 @@ export class PressField {
             this.press(x + Math.cos(angle) * at, z - Math.sin(angle) * at, halfWidth, strength, isDriving ? angle : undefined);
         }
     }
+    /**
+     * The two free channels of the picture: what moving air has done to the water on the ground, see `BlownWater`. The land has no room for a
+     * picture more. @param column, row Texels from the origin of the world @param level, film Bytes that count from PRESS_ZERO
+     */
+    lay(column: number, row: number, level: number, film: number): void {
+        const { texels } = this, line = wrap(row), at = (line * SIZE + wrap(column)) * CHANNELS + 2;
+        if (texels[at] !== PRESS_ZERO + level || texels[at + 1] !== PRESS_ZERO + film) {
+            texels[at] = PRESS_ZERO + level;
+            texels[at + 1] = PRESS_ZERO + film;
+            this.changed[line] = 1;
+        }
+    }
     /** A vehicle: belts and wheels lay the grass flat in lanes, below its body it is only bent. @param angle See `Figure.face` */
     roll({ place: { x, z }, scale, model: { def } }: Pressing, angle: number): void {
         const chassis = findChassis(def), aheadX = Math.cos(angle), aheadZ = -Math.sin(angle);

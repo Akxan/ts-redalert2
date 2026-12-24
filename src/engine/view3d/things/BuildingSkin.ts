@@ -3,6 +3,7 @@ import { AnimationType } from '@/engine/renderable/entity/building/AnimationType
 import { DamageType } from '@/engine/renderable/entity/building/DamageType';
 import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
 import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObject3D';
+import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { Coords } from '@/game/Coords';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
@@ -111,6 +112,7 @@ export class BuildingSkin extends FigureSkin {
         this.build(figure, moment.dt);
         this.cover.update(moment.dt, { isSheltered: this.built < 1, warmth: isRuin ? 0 : figure.state === 'damaged' ? 0.3 : figure.hasPower && !unit.owner.isNeutral ? 0.1 : 0 });
         this.cover.apply(figure);
+        figure.mud = dirtOf(unit);
         this.move(figure, moment, isRuin);
         this.light(figure, moment, isRuin);
     }

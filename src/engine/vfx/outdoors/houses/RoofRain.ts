@@ -1,10 +1,15 @@
 import { GRAVITY } from "@/engine/view3d/things/proportions";
 import { weathering } from "@/engine/gfx/weathering/weathering";
+import { CloudKind } from "../../core/cloudShader";
+import { GroundRule, ParticleType } from "../../core/ParticlePool";
 import { PIXEL_RISE } from "../../core/SpriteBatch";
+import { createBlankSprite } from "../../core/SpriteBank";
 import { Fluid } from "../../core/Terrain";
 import type { VfxContext } from "../../core/VfxContext";
 import { VfxRandom } from "../../core/VfxRandom";
+import { viewFrame } from "../../core/ViewFrame";
 import type { Point } from "../../life/Facade";
+import type { Flow } from "../../terrain/paint/LandAir";
 import type { OutdoorsStage } from "../OutdoorsStage";
 import type { OutdoorsTypes } from "../OutdoorsTypes";
 import { FOAM_FRAMES, JET_LEAN, JET_LENGTH, JET_STAGES } from "../sprites/waterSprites";
@@ -26,6 +31,10 @@ const BENDING = 0.055;
 const SPILL_SECONDS = 0.5;
 const SPILL = 0.55;
 const FOAM_FPS = 13;
+/** The 3D view: pieces of water that leave a gutter in a second, share of the speed of the air that they have at once, and of them that make a puddle. */
+const GUSH = 21;
+const BLOWN = 0.13;
+const POURING = 0.12;
 /** Drops per second and house while it is wet. */
 const DRIPS = 5;
 /** The same from a warm roof with snow on it. */
@@ -45,7 +54,23 @@ export class RoofRain {
     private readonly jets = new WeakMap<HouseShape, readonly Jet[]>();
     private time = 0;
     private clock = 0;
-    constructor(private readonly ctx: VfxContext, private readonly stage: OutdoorsStage, private readonly types: OutdoorsTypes) { }
+    private readonly gush: ParticleType;
+    private readonly flow: Flow = { x: 0, y: 0, z: 0 };
+    constructor(private readonly ctx: VfxContext, private readonly stage: OutdoorsStage, private readonly types: OutdoorsTypes) {
+        const { palette, particles, random, terrain, kit } = ctx;
+        this.gush = new ParticleType({
+            sprite: createBlankSprite("outdoors:gush", 13, 4), palettes: [palette.row("water")], life: [3, 3], gravity: GRAVITY, drag: 0.25, wind: 0.3, streak: true,
+            cloud: CloudKind.Liquid, coverage: [0.85, 0.75, 0.6], ground: GroundRule.Die, nearer: 6, priority: 0,
+            onGround: (x, y, z) => {
+                if (random.chance(POURING)) {
+                    terrain.spill(Fluid.Water, x, z, SPILL / GUSH / POURING);
+                }
+                if (random.chance(0.35)) {
+                    particles.spawn(kit.ripple, x, y + ctx.ground.poolDepth(x, z, y) + 1, z, 0, 0, 0, 0.7);
+                }
+            },
+        });
+    }
     update(dt: number, houses: readonly House[]): void {
         const { ctx: { weather, random, quality } } = this;
         const water = weathering.flow.value.x * (1 - weather.ice);
@@ -69,7 +94,10 @@ export class RoofRain {
                 for (let i = Math.min(jets.length, MOST_JETS[quality.tier]) - 1; i >= 0; i--) {
                     const jet = jets[(first + i) % jets.length];
                     const strength = Math.min(1, (water - jet.starts) * 4);
-                    if (strength > 0) {
+                    if (strength > 0 && viewFrame.isSolid) {
+                        this.fall(house, jet, strength, dt);
+                    }
+                    else if (strength > 0) {
                         this.pour(house, jet, strength, spill);
                     }
                 }
@@ -126,6 +154,16 @@ export class RoofRain {
             if (random.chance(0.3)) {
                 particles.spawn(kit.ripple, spot.x, spot.y + ground.poolDepth(spot.x, spot.z, spot.y), spot.z, 0, 0, 0);
             }
+        }
+    }
+    /** In the 3D view the water really falls, and whatever blows there takes it along. */
+    private fall(house: House, { edge }: Jet, strength: number, dt: number): void {
+        const { ctx: { amount, random, particles, air }, flow } = this;
+        for (let i = amount(GUSH * strength * dt); i > 0; i--) {
+            const { x, y, z } = house.placeAtEdge(edge, 0, start), isLeft = house.facade.isLeft(edge.eave.left + edge.index);
+            air.at(x, y, z, flow);
+            particles.spawn(this.gush, x + random.spread(6), y - random.next() * 12, z + random.spread(6),
+                (isLeft ? 0 : LEAP) + flow.x * BLOWN + random.spread(14), random.range(-70, 0), (isLeft ? LEAP : 0) + flow.z * BLOWN + random.spread(14), 0.6 + 0.6 * strength);
         }
     }
     /** Where the water of a jet is after so many pixels of its way down. */

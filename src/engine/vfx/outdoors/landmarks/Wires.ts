@@ -6,6 +6,7 @@ import type { Point } from "../../life/Facade";
 import type { LocalAir } from "../LocalAir";
 import type { OutdoorsStage } from "../OutdoorsStage";
 import type { OutdoorsTypes } from "../OutdoorsTypes";
+import type { Showers } from "../Showers";
 import { getWireImage, WIRE_LENGTH, WireCover } from "../sprites/wireSprites";
 import { placeOnFigure, type Landmark } from "./Landmarks";
 const TILE = 256;
@@ -34,6 +35,8 @@ const ICICLES = 0.5;
 /** Drops and pieces of ice that fall per second. */
 const DROPS = 1.4;
 const ICE_CHIPS = 0.4;
+/** What comes down at once from one wire that is full of it, when it is shaken. */
+const HANGING = 34;
 /** How thick a wire is in the 3D view compared to its picture, with what clings to it. */
 const GIRTH: Record<WireCover, number> = { [WireCover.None]: 0.3, [WireCover.Snow]: 0.5, [WireCover.Glaze]: 0.45, [WireCover.Ice]: 0.6 };
 /** Tiles that the wave of a blast of power 1 reaches. */
@@ -71,7 +74,7 @@ export class Wires {
     private time = 0;
     constructor(private readonly ctx: VfxContext, private readonly air: LocalAir, private readonly stage: OutdoorsStage, private readonly types: OutdoorsTypes,
         /** Share of the swinging that is left for players who want less of it. */
-        private readonly motion: number) { }
+        private readonly motion: number, private readonly showers?: Showers) { }
     get count(): number {
         return this.spans.length;
     }
@@ -216,6 +219,12 @@ export class Wires {
         }
     }
     private shed(span: Span, dt: number): void {
+        const { showers } = this, { x, y, z } = span.wires[0].from;
+        for (let i = showers?.isStirred ? showers.shed(span, x, y, z, dt, HANGING * span.wires.length) : 0; i > 0; i--) {
+            const wire = this.ctx.random.pick(span.wires);
+            this.follow(span, wire.from, wire.to, this.ctx.random.range(0.05, 0.95), 0);
+            showers!.fall(node);
+        }
         const { types, ctx: { random, particles, quality, weather: { wetness, rain, ice, gale, heat } } } = this;
         const density = quality.weatherDensity * span.wires.length * dt;
         const drops = wetness > 0.06 ? wetness * (1 - ice) * (1 - 0.6 * rain) * DROPS : 0;

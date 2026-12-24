@@ -1,4 +1,5 @@
 import { calmSway, sway, SWAY_CELL, SWAY_CELLS, SWAY_RANGE } from "@/engine/gfx/sway/sway";
+import type { Flow } from "../air/AirField";
 import type { VfxContext } from "../core/VfxContext";
 import { toPlace, type Place } from "../weather/places";
 import { toGale, type LocalAir } from "./LocalAir";
@@ -18,6 +19,9 @@ const BYTES = 4;
 /** Wind in which flags wave as fast as the game shows them, and how much slower and faster they get. */
 const FRESH = 330;
 const FLAGS = [0.35, 2.4] as const;
+/** World units above the ground at which the wind gets hold of a tree, a sign or a flag: 5 m, half as high as they are. */
+const CROWN = 256;
+const flow: Flow = { x: 0, y: 0, z: 0 };
 /** Lets trees, signs and fences lean, swing back and shake. One spring for every place of the map in the view, see `sway`. */
 export class WindField {
     private readonly right = new Float32Array(SWAY_CELLS * SWAY_CELLS);
@@ -36,7 +40,7 @@ export class WindField {
         state.x += dt;
         state.y = weather.ice;
         toPlace(view.centerX, view.centerY, center);
-        const wind = this.air.at(center.x, center.z);
+        const wind = this.windAt(center.x, center.z);
         sway.breeze = Math.min(FLAGS[1], Math.max(FLAGS[0], Math.hypot(wind.x, wind.z) / FRESH));
         waited[0] += dt;
         waited[1] += dt;
@@ -49,6 +53,10 @@ export class WindField {
     }
     dispose(): void {
         calmSway();
+    }
+    private windAt(x: number, z: number): Readonly<Flow> {
+        const { air, ground } = this.ctx;
+        return air.at(x, ground.groundY(x, z) + CROWN, z, flow);
     }
     /** @param half 0 for the even rows, 1 for the odd ones */
     private updateRows(half: number): void {
@@ -69,7 +77,7 @@ export class WindField {
     }
     private swing(cell: number, x: number, z: number, dt: number, data: Uint8Array): void {
         const { right, down, rightSpeed, downSpeed, motion, ctx: { view } } = this;
-        const wind = this.air.at(x, z);
+        const wind = this.windAt(x, z);
         const speed = Math.hypot(wind.x, wind.z);
         // The pressure grows with the square of the speed, but the further it bends the less a tree holds against it.
         const pressure = (speed / BENDING) ** 2;

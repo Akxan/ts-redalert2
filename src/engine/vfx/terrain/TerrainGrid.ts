@@ -1,3 +1,4 @@
+import { blownWater } from "../air/wet/BlownWater";
 import type { GroundModel } from "../core/GroundModel";
 import { Paving, Surface } from "../core/GroundModel";
 import { Fluid, type TerrainSurface } from "../core/Terrain";
@@ -12,7 +13,7 @@ import { PoolWaves } from "./crater/PoolWaves";
 import { packDown } from "./crater/trench";
 import type { GroundLook } from "./GroundLook";
 import { getMud, LIP_CELLS, RUT_SOIL, sinkIn, squeezeOut, SOFT } from "./MudFlow";
-import { getPuddleDepth, getPuddleLevel, stepPage, type Climate } from "./TerrainFlow";
+import { getPuddleDepth, getPuddleLevel, PUDDLE_DEPTH, stepPage, type Climate } from "./TerrainFlow";
 import { Bed, CELL, getTileBit, PAGE, PAGE_SIZE, PAGE_TILES, reachesSide, SIDES, STRIDE, TerrainPage, TILE_CELLS, type Side } from "./TerrainPage";
 import { hollowNoise } from "./terrainNoise";
 import { getPartKind, type TileParts } from "./TileParts";
@@ -43,6 +44,8 @@ const SLIDE_REACH = 2.2;
 /** What clouds a pool per world unit by which somebody pushes its water aside, and how much further than the water moves. */
 const SILT = 0.2;
 const CLOUDS = 1.5;
+/** Blood and oil that are worth to be carried on. */
+const TRACE = 0.01;
 /** How far the ice of a pool breaks below a heavy tank in one place. It drives over several until it has passed. */
 const CRACKS = 0.17;
 /** Water is as brown as it can be from here on, and ice breaks into floes that still carry. Only a hit does more. */
@@ -67,8 +70,6 @@ export class TerrainGrid implements TerrainSurface {
     isFlat = false;
     /** Tells the picture about new and removed pages. */
     onPage?: (page: TerrainPage, exists: boolean) => void;
-    /** Something has just torn a hole into the ground. */
-    onBlast?: (x: number, z: number, radius: number) => void;
     readonly slides: Landslides;
     readonly waves = new PoolWaves(this);
     private digging: Digging;
@@ -97,7 +98,6 @@ export class TerrainGrid implements TerrainSurface {
             this.digging.age(x, z, radius);
             return;
         }
-        this.onBlast?.(x, z, radius);
         this.slides.start(x, z, radius * SLIDE_REACH);
         if (pool > 1) {
             this.waves.push(x, z, radius, depth * 0.4);
@@ -199,6 +199,23 @@ export class TerrainGrid implements TerrainSurface {
             this.churn(x, z, radius * CLOUDS, SILT * depth);
         }
     }
+    drift(x: number, z: number, wayX: number, wayZ: number, share: number): void {
+        const from = this.pageAt(x, z);
+        const at = from ? Math.floor(x / CELL) - from.px * PAGE + 1 + (Math.floor(z / CELL) - from.pz * PAGE + 1) * STRIDE : 0;
+        const blood = from ? from.blood[at] * share : 0, oil = from ? from.oil[at] * share : 0;
+        if (!from || blood + oil < TRACE) {
+            return;
+        }
+        this.stamp(x + wayX, z + wayZ, 0, (page, i) => {
+            if (page.bed[i] < Bed.Drain) {
+                from.blood[at] -= blood;
+                from.oil[at] -= oil;
+                page.blood[i] += blood;
+                page.oil[i] += oil;
+            }
+        });
+        this.touch(from);
+    }
     /** Clouds the water around a place, or breaks the ice there. */
     private churn(x: number, z: number, radius: number, strength: number): void {
         this.stamp(x, z, radius, (page, i, cx, cz) => {
@@ -266,8 +283,10 @@ export class TerrainGrid implements TerrainSurface {
             return 0;
         }
         const relief = page ? sample(page, x, z, page.relief) : 0;
-        const puddle = frozen ? 0 : getPuddleDepth(getPuddleLevel(this.climate), this.hollowAt(x, z), relief);
-        const water = page ? Math.max(sample(page, x, z, page.water), puddle) : puddle;
+        // Wind has driven some of it away, or here.
+        const blown = blownWater.levelAt(x, z);
+        const puddle = frozen ? 0 : getPuddleDepth(getPuddleLevel(this.climate) + blown, this.hollowAt(x, z), relief);
+        const water = page ? Math.max(sample(page, x, z, page.water) + Math.min(0, blown) * PUDDLE_DEPTH, puddle) : puddle;
         return this.isFlat ? Math.max(Math.min(water, WET), this.show(relief + water) - this.show(relief)) : water;
     }
     iceAt(x: number, z: number): number {

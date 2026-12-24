@@ -11,6 +11,7 @@ import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
 import { SNOW_COVER } from './snowShader';
+import { WET_AIR } from './wetAirShader';
 export const LAND_VERTEX_SHADER = `
 in vec3 position;
 in vec2 aTile;
@@ -129,6 +130,7 @@ ${PAGES}
 ${PIT_PAINTER}
 ${COVER_PAINTER}
 ${SNOW_COVER}
+${WET_AIR}
 #ifdef SHORE
 uniform highp sampler2D uShore;
 uniform vec4 uField;
@@ -230,12 +232,15 @@ void main() {
     float dip = uMud + churned.r + uWeather.z > 0.0 ? hollow(p) : 1.0;
     float mud = soaks ? clamp(uMud * (1.5 + 0.6 * g.b) - 0.8 * dip - 0.45 * steep + churned.r, 0.0, 1.0) : 0.0;
     float crust = churned.g * (1.0 - mud);
+    vec2 blown = uBlownOn > 0.5 ? blownAt(p) : vec2(0.0);
+    blown.x += uSquall.z > 0.0 && dip < 0.75 ? leanAt(p) : 0.0;
+    water = max(0.0, water + min(0.0, blown.x) * ${PUDDLE_DEPTH}.0);
     // The ground around a puddle is soaked, with a soft edge.
     float soaking = smoothstep(0.0, 1.2, water);
     if (uWeather.z > 0.0 && steep < 1.0 && surface <= ${Surface.Hard}) {
         // Sand swallows most of it.
         float share = surface == ${Surface.Grass} ? 0.7 : surface == ${Surface.Sand} ? 0.45 : 1.0;
-        float level = (uWeather.z - dip / share - steep) * ${PUDDLE_DEPTH}.0 - max(max(relief, -relief - 6.0), 0.0);
+        float level = (uWeather.z + blown.x - dip / share - steep) * ${PUDDLE_DEPTH}.0 - max(max(relief, -relief - 6.0), 0.0);
         water = max(water, level);
         soaking = max(soaking, smoothstep(-5.0 - 4.0 * g.b, 0.6, level));
     }
@@ -249,6 +254,12 @@ void main() {
     landFrost = uFrozen;
     landRain = uWeather.w;
     survey(p);
+    if (uBlownOn > 0.5) {
+        // Air dries a film of water in rays, first where nothing holds it.
+        float film = blown.y + (landFine.g - 0.5) * 0.5 * step(0.02, abs(blown.y));
+        wet = max(wet * (1.0 - 0.9 * smoothstep(0.12, 0.62, -film)), smoothstep(0.1, 0.55, film));
+    }
+    wet *= uSquall.z > 0.0 && wet > 0.0 && uWeather.w < 0.4 ? 1.0 - driedAt(p, slope) * (1.0 - 2.5 * uWeather.w) : 1.0;
     // Ice of freezing rain grows patch by patch. Where something has driven it is broken.
     float iced = uCovers.y > 0.0 ? clamp((uCovers.y + (landFine.r - 0.5) * 0.5) * 2.2 - 0.12, 0.0, 1.0) : 0.0;
     float broken = iced > 0.0 && uTrailed > 0.0 ? trailAt(p).r : 0.0;
@@ -282,7 +293,11 @@ void main() {
 #if DETAIL > 0
     // Also what stands in front of it may lie, as far as grass is high.
     landLie = pressAt(p);
-    landBlown = uRushCount > 0 ? rushAt(p) : vec2(0.0);
+    if (uRushCount > 0) {
+        landBlown = rushAt(p);
+        landWave = rushWave;
+        landVeil = rushVeil;
+    }
     float laid = length(landLie);
     landTrench = laid > 0.2 ? max(0.0, laid - length(pressAt(p + SUNWARD * 24.0))) : 0.0;
     landTrodden = max(laid, max(length(pressAt(p - uView * 28.0)), length(pressAt(p - uView * 56.0)))) > 0.03;
@@ -331,6 +346,10 @@ void main() {
             }
             if (landSnow > 0.0) {
                 base.color = dustedWith(p, base.color, landSnow);
+            }
+            if (landVeil > 0.0 && lies <= 0.0 && kind != ${Surface.Snow} && kind != ${Surface.Sand} && wet < 0.2 && mud < 0.2) {
+                // Dust runs over bare earth, and a thin film of it over roads and rock.
+                base.color = mix(base.color, blend(CRUST, 5.0 + 1.6 * landGrain), landVeil * (kind == ${Surface.Soil} ? 0.62 : 0.3));
             }
             // On ground that is white already the edge of a drift is hardly seen.
             base.color *= 1.0 - vec3(0.42, 0.37, 0.28) * snow.shade * (1.0 - 0.8 * min(1.0, 1.4 * landSnow));
@@ -383,7 +402,17 @@ void main() {
     if (film > 0.02) {
         shineWet(p, normal, film, kind == ${Surface.Hard}, color, gloss);
     }
+    if (film > 0.2 && uSquall.z > 0.0 && kind == ${Surface.Hard}) {
+        // Thin sheets of water race over it.
+        float chase = chaseAt(p) * film;
+        color += vec3(0.08, 0.095, 0.105) * chase;
+        gloss = max(gloss, 0.85 * chase);
+    }
     vec3 glow = isDeep ? embers(p, dug, water) : vec3(0.0);
+    // Rain comes in sheets with the gusts, and drums on the puddles in waves.
+    float falls = uSquall.w > 0.0 ? uWeather.w * mix(1.0, 0.25 + 1.2 * sheetAt(p), uSquall.w) : uWeather.w;
+    // Below a rotor hardly a drop comes down.
+    falls *= uRushCount > 0 ? 1.0 - 0.85 * smoothstep(0.15, 0.5, length(landBlown)) : 1.0;
     // Shallow water is only a wet place, and blades stand in it: the deeper it gets the fewer of them reach out.
     float rim = water - (isDeep ? 0.6 + 1.4 * clump : 0.25 + 0.5 * clump);
     bool isPool = rim > 0.0 && base.lift < water + (isDeep ? 24.0 : 3.0 + 30.0 * smoothstep(1.5, 11.0, water - 3.0 * clump)) && (!isFrozen || lies <= 0.0);
@@ -400,7 +429,7 @@ void main() {
         else if (isDeep && g.g > 0.004) {
             // Stirred up by a hit it is brown, later the silt settles.
             float murky = clamp(dug.b * 4.0 - 2.0, 0.0, 1.0) * (0.65 + 0.35 * clump), share = clamp(mixed * 3.6 + clump - 1.0, 0.0, 2.0);
-            float shine = drawPool(p, relief + water, water, tilt) - mixed * 0.9 + rings(p, uWeather.w) * 2.8;
+            float shine = drawPool(p, relief + water, water, tilt) - mixed * 0.9 + rings(p, falls) * 2.8;
             vec3 pool = pick(isSea ? ${Tone.Sea} : ${Tone.Pond}, shine);
             if (share > 0.0) {
                 int row = ${Tone.Water + 1} + int(share);
@@ -412,10 +441,10 @@ void main() {
             gloss = 0.9 - 0.5 * murky;
         }
         else {
-            float share = mixed * 3.6, shine = rings(p, uWeather.w) * 2.8 - min(water, 40.0) * 0.02;
+            float share = mixed * 3.6, shine = rings(p, falls) * 2.8 - min(water, 40.0) * 0.02;
             // The sky lies in it, and in front of its far bank what stands there.
             vec2 bank = p + uView * (12.0 + 22.0 * clump);
-            float beyond = max((uWeather.z - hollow(bank) / (surface == ${Surface.Grass} ? 0.7 : 1.0)) * ${PUDDLE_DEPTH}.0, ground(bank).g * ${(255 / WATER_SCALE).toFixed(1)});
+            float beyond = max((uWeather.z + blown.x - hollow(bank) / (surface == ${Surface.Grass} ? 0.7 : 1.0)) * ${PUDDLE_DEPTH}.0, ground(bank).g * ${(255 / WATER_SCALE).toFixed(1)});
             shine += 1.0 - 2.1 * smoothstep(1.6, 0.0, beyond) * (kind == ${Surface.Hard} ? 0.5 : 1.0);
             vec3 pool = poolColor(p, water * 0.05, clamp(max(g.b, mud), 0.0, 1.0), shine);
             if (share > 0.1) {
@@ -425,6 +454,23 @@ void main() {
             // At its edge the wet ground shows through.
             color = mix(color * (1.0 - 0.35 * min(1.0, rim)), pool, smoothstep(0.0, 0.9, rim) * min(1.0, 0.5 + water * 0.07 + mixed * 0.3));
             gloss = mix(gloss, 0.9, min(1.0, rim));
+        }
+        if (!isFrozen && uSquall.z > 0.0) {
+            vec2 chop = chopAt(p) * uSquall.z * smoothstep(0.0, 1.6, rim);
+            tilt -= uSquall.xy * chop.x * 0.32;
+            color *= 1.0 - 0.16 * uSquall.z - 0.1 * chop.x;
+            color += vec3(0.24, 0.27, 0.29) * chop.y;
+        }
+        if (!isFrozen && uTremorCount > 0) {
+            float ring = tremorAt(p, water);
+            tilt += uView * ring * 0.22;
+            color *= 1.0 + 0.2 * ring;
+        }
+        if (!isFrozen && uRushCount > 0) {
+            // The wash of a rotor drives small waves over it. The sky breaks on them.
+            tilt -= landBlown * rushRipple * 0.5;
+            color *= 1.0 - 0.22 * length(landBlown);
+            color += vec3(0.3, 0.33, 0.35) * smoothstep(0.25, 0.8, rushRipple);
         }
         normal = normalize(vec3(tilt.x, 1.0, tilt.y));
         base.lift = 0.0;

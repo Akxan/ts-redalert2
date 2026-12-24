@@ -5,11 +5,12 @@ import { Surface, type GroundObject, type OccupationChange } from "../core/Groun
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { PitFx } from "./crater/PitFx";
+import { blownWater } from "../air/wet/BlownWater";
 import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
 import { MapCraters } from "./MapCraters";
 import { MudClimate } from "./MudClimate";
-import { landAir } from "./paint/LandAir";
+import { getPuddleLevel } from "./TerrainFlow";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
 import { getTileParts } from "./TileParts";
@@ -66,7 +67,6 @@ export class TerrainModule implements VfxModule {
                 this.craters?.restore(page);
             }
         };
-        this.grid.onBlast = (x, z, radius) => landAir.blast(x, z, radius);
         this.updateDepth();
         this.pitFx = new PitFx(ctx, this.grid);
         this.grid.slides.onSlide = this.pitFx.slide;
@@ -180,6 +180,8 @@ export class TerrainModule implements VfxModule {
         snowCover.value = snow;
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;
+        blownWater.moisture.puddles = getPuddleLevel(climate);
+        blownWater.moisture.thawed = climate.frozen ? 0 : 1;
         // Pages at rest have to notice that something changes.
         const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8)].join();
         if (state !== this.lastWeather) {

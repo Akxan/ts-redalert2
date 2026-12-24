@@ -1,8 +1,10 @@
 import type { MapLighting } from "@/data/map/MapLighting";
 import { TheaterType } from "@/engine/TheaterType";
 import type { WeatherMode } from "@/performance/quality/VisualQuality";
+import type { AirSource } from "../air/AirField";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
+import { viewFrame } from "../core/ViewFrame";
 import { getTileParts } from "../terrain/TileParts";
 import { currentWeather, WeatherKind } from "../WeatherInfo";
 import type { Air } from "./climate";
@@ -37,6 +39,9 @@ const DISPLAY_STEPS = 20;
 const STIR = { vehicle: [430, 0.45], soldier: [300, 0.42], aircraft: [560, 0.7] } as const;
 /** An aircraft above this height does not reach the fog. */
 const HIGH_FLIGHT = 500;
+/** World units per second on the ground at which the wash of a rotor leaves no fog, and share of its reach in which it does that. */
+const CLEARING = 800;
+const CLEARED = 0.7;
 /** Seconds in which the own light gives way to a light effect of the game. */
 const YIELD_SECONDS = 1.2;
 /** When the game changes a colour of the light by this share, nothing is left of the own light. */
@@ -227,7 +232,13 @@ export class WeatherModule implements VfxModule {
                 }
             }
         }
+        if (viewFrame.isSolid) {
+            this.ctx.air.forEachWash(this.clearFog);
+        }
     }
+    /** The air of a rotor runs over the ground and takes the fog along. */
+    private readonly clearFog = ({ x, z, lagX, lagZ, reach, rush }: Readonly<AirSource>): void =>
+        this.view.field.stir(x + lagX, z + lagZ, reach * CLEARED, Math.min(1, rush / CLEARING));
 }
 /** Largest change of a colour, as a share. */
 function compareLight(usual: MapLighting, now: MapLighting): number {

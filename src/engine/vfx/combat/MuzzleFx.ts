@@ -1,3 +1,4 @@
+import { blowBack, blowMuzzle } from "../air/guns";
 import { PIXEL_RISE } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
 import { viewFrame } from "../core/ViewFrame";
@@ -75,6 +76,7 @@ export class MuzzleFx {
         }
         this.smoke(shot, look);
         this.pressGround(shot, look.pressure);
+        blowMuzzle(this.ctx.air, shot, look.pressure);
     }
     /** Bright line of a bullet that the match does not show. */
     trace(shot: Shot): void {
@@ -197,6 +199,7 @@ export class MuzzleFx {
                 rear.dx * speed + random.spread(spread), random.range(-30, 60), rear.dz * speed + random.spread(spread));
         }
         this.pressGround(rear, 0.4);
+        blowBack(ctx.air, rear, !!shot.byHand);
     }
     private spray(shot: Shot): void {
         const { random, particles, kit, weather } = this.ctx;

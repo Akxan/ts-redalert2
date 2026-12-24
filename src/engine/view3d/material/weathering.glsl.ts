@@ -1,7 +1,7 @@
 import { RAMP_START } from '../model/MasterPalette';
 import { SURFACE_NUMBER } from './surfacePicture';
 /**
- * Paints the weather onto a clean surface. Needs `uPalette`.
+ * Paints the weather onto a clean surface. Needs `uPalette`, and `uWind`, `uClimate`, `uTime` and `uPixel3` of the view.
  * more   own light, gloss, material and hold for snow of this colour, see `PaletteTexture`
  * color  of the clean surface
  * kind   see `MaterialKind`
@@ -130,9 +130,18 @@ Weathered weather(int index, vec4 more, vec3 color, int kind, int fabric, float 
         color = dusty > 0.0 ? mix(color, toneOf(${RAMP_START.sand}, 3.4 + bright * 2.4), dusty > 0.35 ? 0.82 : 0.45) : color;
         gloss *= dusty > 0.0 ? 0.3 : 1.0;
     }
-    float wet = cover.z * smoothstep(0.1, 0.5, open) * (normal.y > 0.5 ? 1.0 : 0.45 + 0.55 * step(9.0, order));
+    float side = 0.45 + 0.55 * step(9.0, order), running = 0.0;
+    if (normal.y < 0.5 && cover.z > 0.0 && uClimate.z > 0.0) {
+        // Wind drives the rain against what faces it, there it runs down in streaks, and the lee stays nearly dry.
+        float driven = smoothstep(0.55, 0.92, uWind.z) * min(1.0, uClimate.z * 2.0), facing = -dot(normal.xz, uWind.xy);
+        side = mix(side, smoothstep(-0.35, 0.45, facing), driven);
+        running = driven * smoothstep(0.1, 0.7, facing) * smoothstep(7.0, 3.0, uPixel3.x)
+            * smoothstep(0.5, 0.75, lumps(vec3(own.x / 8.0, own.y / 60.0 + uTime * 1.5, own.z / 8.0)) * 0.7 + lumps(vec3(own.x / 5.0, own.y / 34.0 + uTime * 2.3, own.z / 5.0) + 7.0) * 0.3);
+    }
+    float wet = cover.z * smoothstep(0.1, 0.5, open) * (normal.y > 0.5 ? 1.0 : side);
     color *= mix(vec3(1.0), vec3(0.66, 0.69, 0.76), wet * (1.0 - glow));
-    gloss = max(gloss, wet * (normal.y > 0.5 ? 0.9 : 0.5));
+    color = mix(color, color * 1.2 + vec3(0.035, 0.04, 0.045), running * wet);
+    gloss = max(gloss, wet * (normal.y > 0.5 ? 0.9 : 0.5 + 0.4 * running));
     if (cover.y > 0.0) {
         // Clear ice: smooth everywhere, white where it is thick at edges and corners.
         float glaze = cover.y * (0.45 + 0.55 * open), rim = smoothstep(8.5, 10.5, order) * smoothstep(0.0, 0.3, glaze - lumps(own / 7.0 + 3.0) * 0.8);
