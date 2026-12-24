@@ -20,6 +20,8 @@ export class RenderableManager {
     locateMuzzle?: (shooter: object, muzzle: { x: number; y: number; z: number }, isMissile: boolean) => boolean;
     /** True for animations that are only heard, because the effects show the same in a better way. */
     isPainted?: (name: string) => boolean;
+    /** The first of the two places that a weapon asks for, and the picture that marks it, until the player has chosen the second one. */
+    choice?: { readonly place: Readonly<Vector3Like>; readonly picture: { isOnlyHeard: boolean } };
     private world: World;
     private worldScene: WorldScene;
     private camera: Camera;

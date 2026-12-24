@@ -28,7 +28,7 @@ export class OutputScaleWatcher {
     init(): void {
         this.refresh();
         this.watchRatio();
-        this.profile.onChange.subscribe(this.handleChange);
+        this.profile.onChange.subscribe(this.check);
     }
     /** To be called whenever the size of the game changes, before anything is drawn for it. */
     refresh(): void {
@@ -36,7 +36,7 @@ export class OutputScaleWatcher {
     }
     dispose(): void {
         this.ratioQuery?.removeEventListener("change", this.handleRatioChange);
-        this.profile.onChange.unsubscribe(this.handleChange);
+        this.profile.onChange.unsubscribe(this.check);
         // The test pages that may follow draw one pixel per game pixel.
         current = 1;
     }
@@ -47,9 +47,10 @@ export class OutputScaleWatcher {
     private handleRatioChange = (): void => {
         // A query knows one ratio only.
         this.watchRatio();
-        this.handleChange();
+        this.check();
     };
-    private handleChange = (): void => {
+    /** Also to be called when the game keeps its size, but is shown larger or smaller on the page. */
+    readonly check = (): void => {
         const before = current;
         this.refresh();
         if (current !== before) {

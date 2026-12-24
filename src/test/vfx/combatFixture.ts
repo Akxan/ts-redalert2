@@ -60,6 +60,7 @@ export class TerrainRecorder implements TerrainSurface {
     craters: { x: number; z: number; radius: number; depth?: number }[] = [];
     scorches: { x: number; z: number; radius: number; strength: number }[] = [];
     water = 0;
+    mud = 0;
     relief = 0;
     dig(x: number, z: number, radius: number, depth?: number): void {
         this.craters.push({ x, z, radius, depth });
@@ -69,11 +70,18 @@ export class TerrainRecorder implements TerrainSurface {
     }
     spill(_fluid: Fluid): void { }
     press(): void { }
+    wipeBlood(): void { }
     reliefAt(): number {
         return this.relief;
     }
     waterAt(): number {
         return this.water;
+    }
+    iceAt(): number {
+        return 0;
+    }
+    mudAt(): number {
+        return this.mud;
     }
     snowAt(): number {
         return 0;
@@ -111,7 +119,7 @@ export function createCombat(spec?: (rx: number, ry: number) => TileSpec, theate
     system.update(time);
     return {
         ...world, system, ctx, combat, terrain, blasts, events, game, shroud, scene,
-        connect: () => system.connect({ game, localPlayer: {} } as unknown as MatchView),
+        connect: (view: Partial<MatchView> = {}) => system.connect({ game, localPlayer: {}, ...view } as unknown as MatchView),
         /** Lets the match and the screen go on. */
         advance(seconds: number): void {
             for (let left = seconds; left > 0; left -= FRAME_MS / 1000) {

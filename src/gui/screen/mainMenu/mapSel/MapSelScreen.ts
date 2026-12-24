@@ -108,6 +108,10 @@ export class MapSelScreen extends MainMenuScreen {
     private form?: any;
     private mapFileUpdateTask?: Task<void>;
     private changedMapFile?: VirtualFile;
+    private openedWith?: MapSelScreenParams;
+    private searchText = "";
+    /** The last choice whose map is really here. */
+    private safeChoice?: { gameMode: GameMode; mapName: string };
     constructor(strings: any, jsxRenderer: any, mapFileLoader: MapFileLoader, errorHandler: ErrorHandler, messageBoxApi: MessageBoxApi, localPrefs: LocalPrefs, mapList: MapList, gameModes: GameModes, mapDir: MapDirectory, fsAccessLib: FsAccessLib, sentry: Sentry) {
         super();
         this.strings = strings;
@@ -153,19 +157,38 @@ export class MapSelScreen extends MainMenuScreen {
         this.handleSelectSort = (sortType: SortType) => {
             this.localPrefs.setItem(StorageKey.LastSortMap, sortType);
         };
+        this.handleSearch = (searchText: string) => {
+            this.searchText = searchText;
+        };
     }
     private handleSelectMap: (mapName: string, doubleClick: boolean) => void;
     private handleSelectGameMode: (gameMode: GameMode) => void;
     private handleSelectSort: (sortType: SortType) => void;
-    onEnter({ gameOpts, usedSlots, lobbyType }: MapSelScreenParams): void {
-        this.changedMapFile = undefined;
+    private handleSearch: (searchText: string) => void;
+    onEnter(params: MapSelScreenParams): void {
+        const { gameOpts, usedSlots, lobbyType } = params;
         this.updateMapsAndModes();
-        this.selectedGameMode = this.availableGameModes!.find((mode) => mode.id === gameOpts.gameMode)!;
-        this.selectedMapName = gameOpts.mapName;
         this.lobbyType = lobbyType;
         this.computeUsedSlots = usedSlots;
+        // The page is drawn again with the same parameters when the size of the window changes.
+        const openedAnew = this.openedWith !== params;
+        if (openedAnew) {
+            this.openedWith = params;
+            this.selectedGameMode = this.availableGameModes!.find((mode) => mode.id === gameOpts.gameMode) ?? this.availableGameModes![0];
+            const maps = this.computeAvailableMaps();
+            // Whoever takes over a room may have come without its map.
+            const isMapHere = maps.some((map) => map.mapName === gameOpts.mapName);
+            this.selectedMapName = isMapHere ? gameOpts.mapName : maps[0].mapName;
+            this.safeChoice = isMapHere ? { gameMode: this.selectedGameMode, mapName: this.selectedMapName } : undefined;
+            this.searchText = "";
+            // The file of a map that was looked at, but not taken, must not go with the one that is taken now.
+            this.changedMapFile = undefined;
+        }
         this.initSidebar();
         this.initForm();
+        if (!this.changedMapFile && this.selectedMapName !== gameOpts.mapName) {
+            this.updateMapDeferred({ updatePreview: true });
+        }
     }
     private updateMapsAndModes(): void {
         const availableGameModes = this.gameModes
@@ -200,6 +223,8 @@ export class MapSelScreen extends MainMenuScreen {
                 onSelectMap: this.handleSelectMap,
                 onSelectGameMode: this.handleSelectGameMode,
                 onSelectSort: this.handleSelectSort,
+                initialSearchText: this.searchText,
+                onSearch: this.handleSearch,
             },
         }))[0]);
     }
@@ -247,6 +272,7 @@ export class MapSelScreen extends MainMenuScreen {
                 label: this.strings.get("GUI:Cancel"),
                 tooltip: this.strings.get("STT:ScenarioButtonCancel"),
                 isBottom: true,
+                isWayBack: true,
                 onClick: () => {
                     this.controller?.popScreen();
                 },
@@ -363,6 +389,12 @@ export class MapSelScreen extends MainMenuScreen {
     }
     private async submitMap(cancellationToken: CancellationToken): Promise<void> {
         let isFormHidden = false;
+        const stayHere = () => {
+            if (isFormHidden) {
+                this.form.show();
+                this.controller?.showSidebarButtons();
+            }
+        };
         if (this.mapFileUpdateTask) {
             this.form.hide();
             this.controller?.hideSidebarButtons();
@@ -372,26 +404,35 @@ export class MapSelScreen extends MainMenuScreen {
             }
             catch (error) {
             }
+            cancellationToken.throwIfCancelled();
+            // The map did not arrive: with the file of the one before it would only look chosen.
+            if (!this.changedMapFile) {
+                this.form.show();
+                this.controller?.showSidebarButtons();
+                return;
+            }
         }
         cancellationToken.throwIfCancelled();
         if (this.changedMapFile) {
+            let mapError: string | undefined;
             try {
-                const mapFile = new MapFile(this.changedMapFile);
-                const supportError = MapSupport.check(mapFile, this.strings);
-                if (supportError) {
-                    await this.messageBoxApi.alert(supportError, this.strings.get("GUI:Ok"));
-                    return;
-                }
+                mapError = MapSupport.check(new MapFile(this.changedMapFile), this.strings);
             }
             catch (error) {
                 console.error(error);
-                await this.messageBoxApi.alert(this.strings.get("TXT_MAP_ERROR"), this.strings.get("GUI:Ok"));
-                if (isFormHidden) {
-                    this.form.show();
-                    this.controller?.showSidebarButtons();
-                }
+                mapError = this.strings.get("TXT_MAP_ERROR");
+            }
+            if (mapError) {
+                await this.messageBoxApi.alert(mapError, this.strings.get("GUI:Ok"));
+                cancellationToken.throwIfCancelled();
+                stayHere();
                 return;
             }
+        }
+        else if (this.selectedMapName !== this.openedWith!.gameOpts.mapName) {
+            // Its file could not be read: the lobby would get the name of one map and the file of another.
+            stayHere();
+            return;
         }
         const selectedMap = this.allMaps!.find((map) => map.mapName === this.selectedMapName)!;
         const shouldProceed = this.computeUsedSlots!() <= selectedMap.maxSlots ||
@@ -404,9 +445,8 @@ export class MapSelScreen extends MainMenuScreen {
                 changedMapFile: this.changedMapFile,
             });
         }
-        else if (isFormHidden) {
-            this.form.show();
-            this.controller?.showSidebarButtons();
+        else {
+            stayHere();
         }
     }
     private computeAvailableMaps(): MapData[] {
@@ -432,6 +472,18 @@ export class MapSelScreen extends MainMenuScreen {
         this.disposables.dispose();
         await this.controller.hideSidebarButtons();
     }
+    /** One map that cannot be had is no reason to throw the player out of the list. */
+    private returnToSafeChoice(): void {
+        const { safeChoice } = this;
+        this.safeChoice = undefined;
+        if (safeChoice && safeChoice.mapName !== this.selectedMapName) {
+            this.handleSelectMap(safeChoice.mapName, false);
+            this.handleSelectGameMode(safeChoice.gameMode);
+        }
+        else {
+            this.controller?.popScreen();
+        }
+    }
     private updateMapDeferred({ updatePreview }: {
         updatePreview: boolean;
     }): void {
@@ -443,19 +495,19 @@ export class MapSelScreen extends MainMenuScreen {
                 this.controller.setSidebarPreview();
             }
             this.changedMapFile = undefined;
+            const choice = { gameMode: this.selectedGameMode, mapName: this.selectedMapName };
             let mapFile: VirtualFile;
             try {
                 mapFile = this.changedMapFile = await this.mapFileLoader.load(this.selectedMapName, cancellationToken);
             }
             catch (error) {
                 if (error instanceof DownloadError) {
-                    this.errorHandler.handle(error, this.strings.get("TXT_DOWNLOAD_FAILED"), () => {
-                        this.controller?.popScreen();
-                    });
+                    this.errorHandler.handle(error, this.strings.get("TXT_DOWNLOAD_FAILED"), () => this.returnToSafeChoice());
                     return;
                 }
                 throw error;
             }
+            this.safeChoice = choice;
             if (updatePreview && !cancellationToken.isCancelled()) {
                 const preview = new MapPreviewRenderer(this.strings).render(new MapFile(mapFile), this.lobbyType as any, this.controller.getSidebarPreviewSize());
                 this.controller.setSidebarPreview(preview);

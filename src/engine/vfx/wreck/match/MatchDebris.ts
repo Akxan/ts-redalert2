@@ -1,6 +1,7 @@
 import * as THREE from "three";
+import { EventType } from "@/game/event/EventType";
 import type { BodyType } from "../../core/BodyPool";
-import type { LoosePiece, PieceModel } from "../../core/pieces/LoosePiece";
+import type { LoosePiece, PieceLook, PieceModel } from "../../core/pieces/LoosePiece";
 import type { VfxWorld } from "../../core/VfxContext";
 import { HULL_PIECES, type DebrisTypes } from "../pieces/DebrisTypes";
 import type { WreckTools } from "../WreckTools";
@@ -26,6 +27,8 @@ interface Flight {
     /** World units per second. */
     readonly speed: THREE.Vector3;
     isSeen: boolean;
+    /** What was on the thing that it comes from. */
+    worn?: Pick<PieceLook, "mud" | "cover">;
     piece?: LoosePiece;
 }
 interface DebrisKind {
@@ -75,6 +78,7 @@ export class MatchDebris {
         const spawned = world.game.getWorld().onObjectSpawned;
         const add = world.guard((object: FlyingObject) => this.add(object));
         spawned.subscribe(add);
+        world.on(EventType.ObjectDestroy, ({ target }: { target: Pick<FlyingObject, "position"> }) => this.dress(target));
         world.onDispose(() => {
             spawned.unsubscribe(add);
             this.clear();
@@ -107,6 +111,18 @@ export class MatchDebris {
             this.flights.set(object, { kind: describeDebris(object.name.toUpperCase()), place: new THREE.Vector3(), speed: new THREE.Vector3(), isSeen: false });
         }
     }
+    /** The pieces of a thing come right before the match says that it is gone. Its snow, water, dust and mud are still on them. */
+    private dress(target: Pick<FlyingObject, "position">): void {
+        const figure = this.flights.size ? this.tools.ctx.models.find(target) : undefined;
+        if (figure) {
+            const { x, z } = target.position.worldPosition, { snow, ice, wet, dust, mud } = figure;
+            for (const [{ position: { worldPosition } }, flight] of this.flights) {
+                if (!flight.isSeen && Math.abs(worldPosition.x - x) + Math.abs(worldPosition.z - z) < 1) {
+                    flight.worn = { mud, cover: { snow, ice, wet, dust } };
+                }
+            }
+        }
+    }
     private follow(object: FlyingObject, flight: Flight, dt: number): void {
         const { ctx: { models, pieces, random } } = this.tools, { kind, place, speed } = flight;
         const drawn = this.find(object);
@@ -129,6 +145,9 @@ export class MatchDebris {
         else if (!flight.piece) {
             flight.piece = pieces.pick(kind.models);
             flight.piece?.toss(random, TOSS);
+            if (flight.worn) {
+                flight.piece?.wear(flight.worn.cover, flight.worn.mud ?? 0);
+            }
         }
         const { piece } = flight;
         if (piece) {

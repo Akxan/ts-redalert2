@@ -4,8 +4,10 @@ import { TheaterType } from '@/engine/TheaterType';
 import { getCraterRadius } from '@/engine/vfx/combat/blastClass';
 import { Trail } from '@/engine/vfx/combat/FlightFx';
 import { HitMaterial } from '@/engine/vfx/combat/ImpactFx';
+import type { ExplosionView, GroundView, MatchDetonation } from '@/engine/vfx/combat/matchTypes';
+import type { Point } from '@/engine/vfx/combat/Shot';
 import { WeaponClass } from '@/engine/vfx/combat/weaponClass';
-import type { GroundObject } from '@/engine/vfx/core/GroundModel';
+import { SIGHT_WAY, type GroundObject } from '@/engine/vfx/core/GroundModel';
 import { NEUTRAL_TINT } from '@/engine/vfx/core/LightGrid';
 import type { BlastKind } from '@/engine/vfx/core/VfxSignals';
 import { EventType } from '@/game/event/EventType';
@@ -18,6 +20,7 @@ import { EffectsQuality, getQualityProfile } from '@/performance/quality/VisualQ
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { createCombat, createObject, createWeapon, loadRules } from './combatFixture';
 import { createBuilding } from './fixture';
+import { createPictureFile, createTower, toScreen, TOWER } from './towerFixture';
 
 const rules = loadRules();
 const PLACE = { x: 1100, y: 0, z: 1100 };
@@ -79,6 +82,58 @@ describe('traces of explosions', () => {
         combat.explode(PLACE.x, PLACE.y, PLACE.z, 1, 'shell');
         expect(levels).toEqual([0, 20]);
         expect(terrain.craters).toHaveLength(2);
+    });
+
+    describe('in mud', () => {
+        const blow = (mud: number, water = 0, spec?: Parameters<typeof createCombat>[0]) => {
+            const { ctx, terrain, combat, advance } = createCombat(spec);
+            Object.assign(terrain, { mud, water });
+            const [bodies, particles, marks] = [spyOn(ctx.bodies, 'spawn'), spyOn(ctx.particles, 'spawn'), spyOn(ctx.decals, 'add')];
+            const types = combat['blasts']['types'];
+            const count = (kind: object) => particles.mock.calls.filter(([type]) => type === kind).length;
+            combat.explode(PLACE.x, PLACE.y, PLACE.z, 1, 'shell');
+            const steam = count(ctx.kit.steam);
+            advance(6);
+            return {
+                steam, dust: count(types.rollingDust), column: count(types.column[1]),
+                clods: bodies.mock.calls.filter(([type]) => type === types.clod || type === types.mudClod).length,
+                splats: marks.mock.calls.filter(([{ sprite }]) => sprite === types.sprites.splat).length,
+            };
+        };
+
+        test('throws up a brown fountain with lumps that stick where they land, instead of dust', () => {
+            const [dry, wet, liquid] = [0, 0.7, 1].map((mud) => blow(mud));
+            expect(dry).toMatchObject({ splats: 0, column: 0 });
+            expect(dry.dust).toBeGreaterThan(3);
+            expect(wet).toMatchObject({ dust: 0, column: 1 });
+            expect(wet.clods).toBeGreaterThan(dry.clods * 1.4);
+            expect(wet.splats).toBeGreaterThan(4);
+            expect(wet.splats).toBeLessThanOrEqual(wet.clods);
+            // In mud as soft as themselves they only sink in.
+            expect(liquid).toMatchObject({ splats: 0, column: 1 });
+        });
+
+        test('throws brown water out of a flooded crater, without a cloud of steam', () => {
+            const [clear, brown] = [0, 1].map((mud) => blow(mud, 20));
+            expect(brown.column).toBeGreaterThan(0);
+            expect(clear.steam).toBeGreaterThan(2);
+            expect(brown.steam).toBe(0);
+        });
+
+        test('changes nothing on a road, whatever the ground next to it is like', () => {
+            const { splats, column } = blow(1, 0, () => ({ terrainType: TerrainType.Pavement }));
+            expect({ splats, column }).toEqual({ splats: 0, column: 0 });
+        });
+
+        test('never fills the ground with splats', () => {
+            const { ctx, terrain, combat, advance } = createCombat();
+            terrain.mud = 0.7;
+            for (let i = 0; i < 60; i++) {
+                combat.explode(PLACE.x + (i % 8) * 40, 0, PLACE.z + (i % 5) * 40, 1, 'shell');
+                advance(0.2);
+            }
+            expect(ctx.decals.count).toBeLessThanOrEqual(ctx.quality.maxDecals * 0.1);
+        });
     });
 
     test('a crater is no reason to take a hit on the ground for one in the air', () => {
@@ -293,6 +348,14 @@ describe('shots of a match', () => {
         expect(combat.flight.count).toBe(0);
     });
 
+    test('a shell that lost its height explodes on the ground', () => {
+        const { connect, fire, detonate, blasts } = createCombat();
+        connect();
+        const shell = fire(tankGun, createObject('vehicle', [FAR.x, FAR.y, FAR.z]), FAR);
+        detonate(shell, { ...FAR, y: NaN });
+        expect(blasts).toEqual([expect.objectContaining(FAR)]);
+    });
+
     test('the tank is loaded again shortly before its next shot, as long as it is there', () => {
         for (const survives of [true, false]) {
             const { connect, fire, advance, ctx } = createCombat();
@@ -337,6 +400,15 @@ describe('shots of a match', () => {
         expect(ctx.particles.count).toBeGreaterThan(0);
     });
 
+    test('a shot without any distance to fly explodes on the ground', () => {
+        const { connect, fire, detonate, blasts, terrain } = createCombat();
+        connect();
+        detonate(fire(tankGun, createObject('vehicle', [FAR.x, 0, FAR.z]), FAR), { ...FAR, y: NaN });
+        expect(blasts).toHaveLength(1);
+        expect(blasts[0].y).toBe(0);
+        expect(terrain.craters).toHaveLength(1);
+    });
+
     test('a hit on a tank is seen on the side of the shooter and digs nothing', () => {
         const { connect, fire, detonate, blasts, terrain } = createCombat();
         connect();
@@ -360,6 +432,146 @@ describe('shots of a match', () => {
         expect(blasts[0].z).toBeGreaterThan(1408);
         expect(blasts[0].y).toBeGreaterThan(20);
         expect(terrain.craters).toEqual([]);
+    });
+
+    describe('at a slim tower on a wide foundation', () => {
+        const rocket = createWeapon(rules, 'Hellfire');
+        const centre = TOWER.position;
+        /** @returns Where the smoke ends, where it explodes and where the game shows its own explosion */
+        function hitTower(weapon: ReturnType<typeof createWeapon>, height: number, isGameFirst: boolean) {
+            const { connect, fire, detonate, advance, blasts, combat, events, place, ctx } = createCombat();
+            const tower = createTower();
+            place(tower as unknown as GroundObject, [[5, 5], [6, 5], [5, 6], [6, 6]], true);
+            const explosions: ExplosionView = {};
+            const shown: (Readonly<Point> | undefined)[] = [];
+            const show = (event: MatchDetonation) => void shown.push(explosions.locate!(event));
+            if (isGameFirst) {
+                events.subscribe(EventType.WarheadDetonate, show);
+            }
+            connect({ explosions, imageFinder: { tryFind: () => createPictureFile() } });
+            if (!isGameFirst) {
+                events.subscribe(EventType.WarheadDetonate, show);
+            }
+            const shooter = createObject('vehicle', [centre.x + 1400, 0, centre.z]);
+            const projectile = fire(weapon, shooter, centre, tower);
+            for (let i = 1; i <= 14; i++) {
+                const { worldPosition } = projectile.position;
+                Object.assign(worldPosition, { x: centre.x + 1400 - 100 * i, y: height });
+                advance(0.03);
+            }
+            const way = combat.flight.getWay(projectile);
+            detonate(projectile, centre, undefined, 'XGRYMED1');
+            advance(0.1);
+            return { way, blasts, shown, ctx };
+        }
+
+        test('smoke, explosion and the picture of the game are in one place on the tower', () => {
+            for (const isGameFirst of [true, false]) {
+                const { way, blasts, shown } = hitTower(rocket, 420, isGameFirst);
+                expect(way).toBeDefined();
+                expect(blasts).toHaveLength(1);
+                expect(shown).toHaveLength(1);
+                const { x, y, z } = blasts[0];
+                expect(shown[0]).toMatchObject({ x, y, z });
+                const at = toScreen({ x, y, z });
+                expect(Math.abs(at.x)).toBeLessThanOrEqual(TOWER.halfWidth);
+                // The smoke came level from the right: the explosion is where it goes into the picture.
+                const middle = toScreen({ ...centre, y: 420 });
+                expect(Math.abs(at.y - (middle.y + at.x / 2))).toBeLessThan(2);
+            }
+        });
+
+        test('a tank shell hits the tower too, and every shell another place', () => {
+            const places = Array.from({ length: 5 }, () => hitTower(tankGun, 60, true).blasts[0]);
+            for (const place of places) {
+                const at = toScreen(place);
+                expect(Math.abs(at.x)).toBeLessThanOrEqual(TOWER.halfWidth);
+                expect(at.y).toBeGreaterThanOrEqual(TOWER.top);
+                expect(at.y).toBeLessThanOrEqual(TOWER.bottom);
+            }
+        });
+    });
+
+    describe('in a crater', () => {
+        const DEPTH = 90;
+        /** @returns Where it explodes, and where the game shows its own explosion */
+        function hit(weapon: ReturnType<typeof createWeapon>, { water = 0, height = 0, victim = undefined as ReturnType<typeof createObject> | undefined } = {}) {
+            const { connect, fire, detonate, blasts, events, ctx } = createCombat();
+            const explosions: ExplosionView = {};
+            const shown: Readonly<Point>[] = [];
+            connect({ explosions });
+            events.subscribe(EventType.WarheadDetonate, (event: any) => void shown.push(explosions.locate!(event)!));
+            ctx.ground.relief = () => -DEPTH;
+            ctx.ground.pool = () => water;
+            const at = { ...FAR, y: height };
+            detonate(fire(weapon, createObject('vehicle', [1100, 0, 1100]), at, victim), at, undefined, 'XGRYMED1');
+            return { blast: blasts[0], shown: shown[0] };
+        }
+        /** The same place on the screen, but in front of the pictures of the flat map. */
+        const toFront = ({ x, z }: Point, depth: number) => ({ x: x + depth * SIGHT_WAY, y: 0, z: z + depth * SIGHT_WAY });
+
+        test('a shell goes off at the bottom or on the water there, and the picture of the game is in the same place on the screen', () => {
+            for (const victim of [undefined, createObject('infantry', [FAR.x, 0, FAR.z])]) {
+                for (const [water, depth] of [[0, DEPTH], [40, DEPTH - 40]]) {
+                    const { blast, shown } = hit(tankGun, { water, victim });
+                    expect(blast).toMatchObject({ x: FAR.x, y: -depth, z: FAR.z });
+                    expect(shown).toMatchObject(toFront(FAR, depth));
+                }
+            }
+        });
+
+        test('a tank is hit in the middle of its hull, also by the shell that destroys it', () => {
+            const { blast, shown } = hit(tankGun, { victim: createObject('vehicle', [FAR.x, 0, FAR.z]) });
+            expect(blast.y).toBe(34 - DEPTH);
+            expect(shown).toMatchObject(toFront(blast as Point, DEPTH - 34));
+        });
+
+        test('the entities find out where the ground is seen, as long as the match goes on', () => {
+            const { connect, ctx, system } = createCombat();
+            const drawings: GroundView = {};
+            connect({ renderableManager: drawings });
+            expect(drawings.locateGround!(FAR)).toEqual(FAR);
+            ctx.ground.relief = () => -DEPTH;
+            expect(drawings.locateGround!(FAR)).toMatchObject(toFront(FAR, DEPTH));
+            // On a bridge or in the air.
+            const above = { ...FAR, y: 400 };
+            expect(drawings.locateGround!(above)).toEqual(above);
+            system.dispose();
+            expect(drawings.locateGround).toBeUndefined();
+        });
+
+        test('a unit that blows itself up does it there too', () => {
+            const { blast, shown } = hit(createWeapon(rules, 'Demobomb', WeaponType.DeathWeapon));
+            expect(blast.y).toBe(-DEPTH);
+            expect(shown).toMatchObject(toFront(FAR, DEPTH));
+        });
+
+        test('so does whatever nobody has fired, like the rocket of a V3 or burning debris', () => {
+            const { connect, events, blasts, ctx } = createCombat();
+            const explosions: ExplosionView = {};
+            connect({ explosions });
+            ctx.ground.relief = () => -DEPTH;
+            const event: any = new WarheadDetonateEvent(tankGun.warhead, { ...FAR }, 'ANY', false);
+            events.dispatch(event);
+            expect(blasts[0]).toMatchObject({ ...FAR, y: -DEPTH });
+            expect(explosions.locate!(event)).toMatchObject(toFront(FAR, DEPTH));
+        });
+
+        test('bullets strike the ground there, each in another place', () => {
+            const places = Array.from({ length: 8 }, () => hit(rifle).shown);
+            const middle = toFront(FAR, DEPTH);
+            for (const { x, y, z } of places) {
+                expect(y).toBe(0);
+                expect(Math.max(Math.abs(x - middle.x), Math.abs(z - middle.z))).toBeLessThanOrEqual(32);
+            }
+            expect(new Set(places.map(({ x }) => x)).size).toBe(8);
+        });
+
+        test('what bursts in the air above it stays there', () => {
+            const { blast, shown } = hit(tankGun, { height: 400 });
+            expect(blast.y).toBe(400);
+            expect(shown).toMatchObject({ ...FAR, y: 400 });
+        });
     });
 
     test('energy weapons, tricks and bites are left to others', () => {

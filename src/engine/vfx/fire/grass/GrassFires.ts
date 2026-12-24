@@ -4,6 +4,7 @@ import { createNoise } from "../../core/IndexedCanvas";
 import type { VfxContext } from "../../core/VfxContext";
 import { getTinder } from "../../weather/tinder";
 import { WeatherKind } from "../../WeatherInfo";
+import { ASH_SECONDS } from "../../terrain/turf/turfRules";
 import { CELL_SIZE, type GrassField } from "./GrassField";
 const MAX_CELLS = 480;
 const MAX_FIRES = 8;
@@ -14,8 +15,8 @@ const BUDGETS = [0, 24, 50, 110, 170, 220];
 const BURNT_LIMITS = [0, 120, 300, 700, 1200, 1800];
 /** Seconds that a cell is in flames. */
 const BURN_SECONDS = [2, 4] as const;
-/** Until the grass has grown back. */
-const HEAL_SECONDS = [130, 220] as const;
+/** Until the ash of a place is gone and shoots hide what has burnt. */
+const HEAL_SECONDS = [ASH_SECONDS * 0.4, ASH_SECONDS * 0.55] as const;
 /** Seconds between two attempts of a burning cell to light one of its neighbours. */
 const STEP = 0.1;
 /** Neighbours lit by a cell per second in calm air. */
@@ -26,8 +27,10 @@ const BREEZE = 70;
 const DAMP = 0.35;
 /** A new fire this close to another one becomes part of it. */
 const JOIN_DISTANCE = 330;
-/** Grass does not grow on the slopes of a crater deeper than this. */
+/** The slopes of a crater deeper than this are too damp. */
 const CRATER = -16;
+/** Less grass than this does not feed a fire. */
+const THIN = 0.55;
 /** Grass on ground that is softer than this is too wet. */
 const SOAKED = 0.3;
 const DIRECTIONS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]].map(([x, z]) => {
@@ -216,7 +219,7 @@ export class GrassFires {
         // Grass grows up to the edge of a road or a path, in the middle of its tile.
         const isMeadow = surface === Surface.Grass || surface === Surface.Hard || surface === Surface.Soil || surface === Surface.Sand;
         return isMeadow && (this.ground.hasGrass(x, z) ?? surface === Surface.Grass) && !ground.hasRoof(x, z) && terrain.reliefAt(x, z) > CRATER &&
-            terrain.waterAt(x, z) <= 0 && terrain.mudAt(x, z) < SOAKED && terrain.snowAt(x, z) < 0.25 && this.ground.isFree(x, z);
+            terrain.turfAt(x, z) > THIN && terrain.waterAt(x, z) <= 0 && terrain.mudAt(x, z) < SOAKED && terrain.snowAt(x, z) < 0.25 && this.ground.isFree(x, z);
     }
     /** @returns A fire that burns here already or a new one, -1 if there are too many */
     private findFire(x: number, z: number): number {

@@ -14,6 +14,17 @@ export class Patch {
     get size(): number {
         return this.width * this.height;
     }
+    /** Number of the cell at a place. It has to be inside. */
+    indexAt(x: number, z: number): number {
+        return Math.floor(x / CELL) - this.left + (Math.floor(z / CELL) - this.top) * this.width;
+    }
+    /** Middle of a cell. */
+    xOf(index: number): number {
+        return (this.left + (index % this.width) + 0.5) * CELL;
+    }
+    zOf(index: number): number {
+        return (this.top + Math.floor(index / this.width) + 0.5) * CELL;
+    }
     contains(x: number, z: number): boolean {
         const column = Math.floor(x / CELL) - this.left;
         const row = Math.floor(z / CELL) - this.top;

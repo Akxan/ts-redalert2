@@ -1,5 +1,6 @@
 import { InfDeathType } from "@/game/gameobject/infantry/InfDeathType";
 import type { WarheadData, WeaponData } from "../../combat/weaponClass";
+import { Ring, type GroundZero } from "../../core/GroundZeros";
 /** What killed something, as far as it changes the way it breaks. */
 export type Cause = "shell" | "bomb" | "bullets" | "laser" | "tesla" | "fire" | "toxic" | "sonic" | "claws" | "nuke";
 export interface Blow {
@@ -9,6 +10,13 @@ export interface Blow {
     dirZ: number;
     /** Damage of the weapon compared to the hit points of its target, 0 to 1. */
     force: number;
+    /** One of the strongest explosions takes it, and this close to the centre it was. The push leads away from there. */
+    zero?: GroundZero;
+    ring?: Ring;
+}
+/** The explosion that leaves nothing of something standing, if it was one of those. */
+export function getRazing({ blow }: { blow?: Pick<Blow, "zero" | "ring"> }): GroundZero | undefined {
+    return (blow?.ring ?? Ring.None) >= Ring.Flat ? blow!.zero : undefined;
 }
 /** Shells and bombs this strong throw a tank over. */
 const HEAVY_DAMAGE = 190;

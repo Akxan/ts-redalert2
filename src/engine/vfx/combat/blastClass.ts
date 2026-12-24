@@ -8,8 +8,9 @@ export interface BlastClass {
 const NUCLEAR_ANIM = "NUKEANIM";
 /** Small mushroom clouds: demolition truck, terrorist, elite V3. */
 const SMALL_NUCLEAR_ANIMS = ["MININUKE", "DEMTEXP"];
-/** Power of a nuclear missile. */
+/** Power of a nuclear missile, and the damage it does. A reactor that blows up uses the same warhead with less of it. */
 export const NUKE_POWER = 12;
+const NUKE_DAMAGE = 600;
 /**
  * Power and look of an explosion, 1 = a tank that blows up.
  * Undefined for warheads that do not explode, such as bullets.
@@ -21,7 +22,7 @@ export function classifyBlast(warhead: WarheadData, damage: number, flak: boolea
     }
     const anims = (warhead.animList ?? []).map((name) => name.toUpperCase());
     if (anims.includes(NUCLEAR_ANIM)) {
-        return { power: NUKE_POWER, kind: "nuke" };
+        return { power: NUKE_POWER * Math.min(1, Math.pow(damage / NUKE_DAMAGE, 0.55)), kind: "nuke" };
     }
     const spread = Math.min(6, warhead.cellSpread ?? 0);
     const power = 0.04 * Math.pow(Math.min(damage, 1500), 0.55) * (1 + 0.45 * spread);
@@ -45,6 +46,9 @@ function getKind(warhead: WarheadData): BlastKind {
 }
 /** Damage of an explosion without a known weapon. Long lists of animations have one for every 25 points. */
 export function estimateDamage({ animList = [] }: WarheadData, anim: string | undefined): number {
+    if (animList.some((name) => name.toUpperCase() === NUCLEAR_ANIM)) {
+        return NUKE_DAMAGE;
+    }
     if (animList.length < 3) {
         return 300;
     }

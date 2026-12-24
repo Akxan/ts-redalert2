@@ -6,6 +6,8 @@ import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import type { Movement } from '@/engine/vfx/hits/body/movement';
+import { chargeOf } from '@/engine/vfx/radiation/Desolators';
+import { taintOf } from '@/engine/vfx/radiation/Sufferers';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { WATER_DROP } from '../ground/waterShader';
 import type { Figure } from '../model/Figure';
@@ -13,9 +15,12 @@ import { wadeAt } from './Bedding';
 import type { Body } from './Body';
 import { ClipPlayer } from './ClipPlayer';
 import type { Cover } from './Cover';
+import { Grime } from './Grime';
+import { Wear } from './look';
 import { findPersonScale } from './proportions';
-import type { Remains } from './Remains';
+import { char, type Remains } from './Remains';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
+import { lightTanks } from './tanks';
 /** How fast somebody turns round: share of the way per second. */
 const TURNING = 13;
 const FULL_TURN = Math.PI * 2;
@@ -46,13 +51,21 @@ const HALF_THICKNESS = 11;
 /** Percent of health that a hit has to cost for the brightest flash. */
 const HARDEST_HIT = 60;
 /** Snow that stays on helmets and shoulders before it is shaken off, and how much more walking shakes than driving. */
-const MOST_SNOW = 0.42;
+const MOST_SNOW = 0.6;
 const SHAKING = 2.4;
+/** Warmth of a body below its clothes, and how black the fight makes them compared with armour. */
+const WARMTH = 0.1;
+const SMOKE = 0.5;
 /** Soldiers and animals: their steps are as long as their way, and one movement flows into the next. */
 export class PersonSkin extends FigureSkin {
     private readonly number: number;
     private readonly player: ClipPlayer;
     private readonly cover: Cover;
+    private readonly wear = new Wear();
+    private readonly grime = new Grime();
+    private isBurnt = false;
+    /** Soot of the fire that he dies in. */
+    private char = 0;
     private readonly last = new THREE.Vector3();
     private angle?: number;
     /** World units that he is shown ahead of his place in the match. */
@@ -64,6 +77,8 @@ export class PersonSkin extends FigureSkin {
     private health = 100;
     private rest = 0;
     private isReleased = false;
+    /** What hits do to him on top of his movements. */
+    private layer?: Movement['layer'];
     /** World units per second. */
     private readonly pace: [x: number, z: number] = [0, 0];
     /** @param unit Infantry of the match, @param drawn its renderable */
@@ -72,6 +87,7 @@ export class PersonSkin extends FigureSkin {
         this.number = Math.abs(Number(unit.id) || 0);
         this.player = new ClipPlayer(this.number * 0.618 % 1);
         this.cover = wardrobe.expose(unit, false, MOST_SNOW);
+        wardrobe.covers.resume(unit, this.wear);
     }
     /** Somebody else shows how he dies, with the figure that he has. Undefined if nobody sees him or a picture shows him. */
     release(): Body | undefined {
@@ -91,7 +107,7 @@ export class PersonSkin extends FigureSkin {
         if (figure?.isVisible && unit.isDestroyed && unit.deathType !== DeathType.Temporal && unit.deathType !== DeathType.None) {
             this.fall(figure);
             this.figure = undefined;
-            this.remains.add(figure, this.player, undefined, this.cover);
+            this.remains.add(figure, this.player, undefined, this.cover, this.isBurnt);
         }
         super.dispose();
     }
@@ -117,14 +133,21 @@ export class PersonSkin extends FigureSkin {
         drawn.movement = undefined;
         figure.isVisible = drawn.get3DObject().visible;
         if (!figure.isVisible) {
+            this.cover.update(dt, { warmth: WARMTH });
             return;
         }
         figure.opacity = unit.warpedOutTrait.isActive() || unit.cloakableTrait?.isCloaked() ? 0.5 : 1;
         figure.team = this.wardrobe.figures.team(this.color);
+        figure.isAfloat = unit.zone === ZoneType.Air;
         figure.state = unit.stance === StanceType.Deployed ? 'deployed' : '';
         const health = unit.healthTrait?.health ?? 100;
         this.flash = Math.max(0, this.flash - dt / 0.12, Math.min(1, (this.health - health) / HARDEST_HIT));
         this.health = health;
+        this.wear.update(figure, health, moment);
+        // He looks after his weapon, but not after his clothes.
+        figure.rust = 0;
+        this.char = this.isBurnt ? char(this.char, dt) : 0;
+        figure.soot = Math.max(figure.soot * SMOKE, this.char);
         figure.flash = this.flash * 0.45;
         figure.scale = findPersonScale(figure.model);
         drawn.posWrap.updateWorldMatrix(true, false);
@@ -140,12 +163,13 @@ export class PersonSkin extends FigureSkin {
         place.z += beside.z;
         this.settle(figure);
         place.y += drawn.rise;
-        this.cover.update(dt, {
-            speed: unit.zone === ZoneType.Air ? Infinity : dt > 0 ? walked / dt * SHAKING : 0, warmth: 0.1, isInWater: unit.zone === ZoneType.Water,
-        });
+        const swims = unit.zone === ZoneType.Water;
+        this.cover.update(dt, { speed: unit.zone === ZoneType.Air ? Infinity : dt > 0 ? walked / dt * SHAKING : 0, warmth: WARMTH, isInWater: swims, isAwash: swims });
         this.cover.apply(figure);
         figure.mud = dirtOf(unit);
+        figure.taint = taintOf(unit);
         this.rest = dt > 0 && walked < STANDING * dt ? this.rest + dt : 0;
+        this.grime.soften(figure, dt);
         this.face(figure, dt, movement?.heading);
         figure.turn.premultiply(lean);
         if (movement?.roll) {
@@ -167,10 +191,17 @@ export class PersonSkin extends FigureSkin {
             pose.reset();
             this.player.apply(figure);
             this.kneel(figure);
+            const layer = this.layer = movement?.layer;
+            layer?.bend(figure);
             if (def.anims) {
                 pose.animate({ time: moment.time, way: 0 });
             }
             pose.compute();
+            layer?.finish(figure);
+        }
+        const charge = figure.isInView ? chargeOf(unit) : 0;
+        if (charge) {
+            lightTanks(figure, this.wardrobe.lamps, charge, unit.stance === StanceType.Deployed);
         }
     }
     /**
@@ -227,12 +258,12 @@ export class PersonSkin extends FigureSkin {
     }
     private fall(figure: Figure): void {
         if (this.death === undefined) {
+            // He falls from where the last blow has brought him.
+            this.layer?.recall(figure);
             const { infDeathType, zone } = this.unit;
             const ways = zone === ZoneType.Water ? DROWNING : DEATHS[infDeathType as InfDeathType] ?? DEATHS[InfDeathType.Gunfire]!;
             this.death = ways[this.number % ways.length];
-            if (infDeathType === InfDeathType.Fire || infDeathType === InfDeathType.Nuke) {
-                figure.soot = 0.8;
-            }
+            this.isBurnt = infDeathType === InfDeathType.Fire || infDeathType === InfDeathType.Nuke;
             this.player.play(figure, this.death);
         }
     }

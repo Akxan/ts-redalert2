@@ -22,6 +22,8 @@ export interface CutTree {
     /** Height at which the trunk breaks, and its radius there. 0 for poles, they give way at the foot. */
     readonly breaksAt: number;
     readonly radius: number;
+    /** Where that is on the ground, one for each tree of a group. */
+    readonly trunks: readonly Trunk[];
     /** From the ground to the top. */
     readonly height: number;
     /** What holds it up when it lies on the ground: its middle above the foot, and its radius. */
@@ -81,13 +83,15 @@ function cut(model: LoadedModel): CutTree {
     const [first, count] = model.range("", 'detail'), marks = attributes.aPart.array;
     for (let i = first; i < first + count; i += 3) {
         const corners = [0, 1, 2].map((k) => readCorner(attributes, pivots, index.array[i + k])), kind = marks[index.array[i] * 4 + 1], glow = findGlow(i);
+        // What was torn before stays as it is.
+        const old = source.base ? marks[index.array[i] * 4 + 3] : 0;
         if (kind === MaterialKind.None) {
-            const leaf = { corners, mark: markPiece(Surface.Clean, glow / 3) };
+            const leaf = { corners, mark: old || markPiece(Surface.Clean, glow / 3) };
             leaves.add(corners, kind, leaf.mark);
             foliage.push(leaf);
             continue;
         }
-        const rest = clip(corners, level, -1), mark = markPiece(Surface.Clean, glow);
+        const rest = clip(corners, level, -1), mark = old || markPiece(Surface.Clean, glow);
         trunk.add(clip(corners, level, 1).corners, kind, mark);
         stump.add(rest.corners, kind, mark);
         rest.edge && rims.push({ from: rest.edge[0], to: rest.edge[1], kind });
@@ -108,7 +112,7 @@ function cut(model: LoadedModel): CutTree {
             name, source: joinCorners(source, [stump, trunk, leaves, below]), tops: Float32Array.of(height), clip: () => undefined, range: (state) => parts[state as TreePart] ?? whole,
             def: { kind: def.kind, range: whole, states: parts, bounds: def.bounds, parts: [{ name: "body", parent: -1, pivot: [0, 0, 0] }] },
         },
-        breaksAt, radius, height, crown: findCrown(leaves, trunk, height), wood: Math.max(trunk.top, stump.top) / height,
+        breaksAt, radius, trunks, height, crown: findCrown(leaves, trunk, height), wood: Math.max(trunk.top, stump.top) / height,
     };
 }
 /** Embers glow in some places of burning wood. */
@@ -116,7 +120,7 @@ function findGlow(number: number): number {
     const luck = (Math.imul(number + 11, 0x9e3779b1) >>> 0) / 0xffffffff;
     return luck > 0.45 ? MOST_GLOW * luck : 0;
 }
-function readCorner({ position, aPart, aNormal, aTexel }: LoadedPack["attributes"], pivots: Float32Array, vertex: number): Corner {
+export function readCorner({ position, aPart, aNormal, aTexel }: LoadedPack["attributes"], pivots: Float32Array, vertex: number): Corner {
     const part = aPart.array[vertex * 4] * 3;
     return [
         ...[0, 1, 2].map((axis) => position.array[vertex * 4 + axis] * POSITION_STEP + pivots[part + axis]), ...[0, 1, 2].map((axis) => aNormal.array[vertex * 4 + axis]),
@@ -188,7 +192,7 @@ function turnDown([x, y, z, nx, ny, nz, ...rest]: Corner, middleX: number, rim: 
     ];
 }
 /** Where a trunk is cut. */
-interface Trunk {
+export interface Trunk {
     x: number;
     z: number;
     radius: number;

@@ -1,5 +1,6 @@
 import { PACE } from "@/engine/view3d/things/proportions";
 import type { BodyType } from "../../core/BodyPool";
+import { Ring, type Area, type GroundZero } from "../../core/GroundZeros";
 import type { ObjectLook, OwnerColor } from "../art/ArtSource";
 import type { BuildingArt } from "../art/buildingArt";
 import { locatePixel, type Footprint } from "../art/footprint";
@@ -7,8 +8,9 @@ import type { VehicleLook } from "../art/WreckArt";
 import type { Fabric } from "../sprites/rubbleSprites";
 import type { Glow } from "../solid/paints";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
-import type { Blow } from "./blow";
+import { getRazing, type Blow } from "./blow";
 import { COLLAPSES, type Collapse } from "./building/acts";
+import { leaveTrail, sweepAway, tearAway } from "./building/blastActs";
 import { BuildingScene } from "./building/BuildingScene";
 import { getCollapses, type Purpose } from "./building/fates";
 import { pileUp } from "./building/heaps";
@@ -22,6 +24,8 @@ const WAVE_SECONDS = 0.34;
 const LEVEL = 104.5;
 /** A building that is not finished so far has nothing yet that could fall. */
 const FINISHED = 0.9;
+/** How much further rubble flies that the strongest explosions throw. */
+const SWEPT = 4;
 /** What shines inside of a building when it is hot. */
 const GLOWS: Partial<Record<Collapse, Glow>> = { discharge: "electric", meltdown: "toxic" };
 export interface BuildingDeath extends Footprint {
@@ -32,6 +36,8 @@ export interface BuildingDeath extends Footprint {
     isPowered: boolean;
     /** The game itself shows a ruin afterwards. */
     leavesRuin: boolean;
+    /** Its place if it stands on earth that goes down into a hole after it, see `GroundZeros.burden`. Nothing can stay there then. */
+    load?: Area;
     /** False when its own weapon goes off and makes the explosion. */
     hasBlast: boolean;
     /** Model of the gun on top. */
@@ -59,6 +65,11 @@ export class BuildingCollapse {
     collapse(death: BuildingDeath): void {
         const { ctx, art, schedule } = this.tools;
         if (this.play(death)) {
+            return;
+        }
+        const zero = getRazing(death);
+        if (zero) {
+            this.raze(death, zero);
             return;
         }
         const { signals, terrain } = ctx;
@@ -95,8 +106,20 @@ export class BuildingCollapse {
         // The game takes the building off the map after this event.
         schedule.after(isSmall ? 0.15 : 0.45, () => {
             this.leaveRemains(death, tiles);
+            death.load && ctx.zeros.relieve(death.load);
             terrain.scorch(x, z, 90 + 60 * Math.sqrt(tiles), 0.6);
         });
+    }
+    /** The same for one that nobody sees or that cannot be cut to pieces here, near the centre of one of the strongest explosions. */
+    private raze(death: BuildingDeath, zero: GroundZero): void {
+        const { x, y, z, width, depth, blow } = death;
+        const tiles = getTiles(death);
+        if (this.tools.ctx.view.contains(x + width / 2, y, z + depth / 2, SEEN_MARGIN + tiles * 12)) {
+            this.throwRubble(death, tiles, undefined, undefined, zero);
+        }
+        if (blow!.ring === Ring.Flat) {
+            leaveTrail(this.tools, death, zero);
+        }
     }
     /** Takes the building down step by step. False if that is not possible here, then it simply falls to pieces. */
     private play(death: BuildingDeath): boolean {
@@ -106,10 +129,11 @@ export class BuildingCollapse {
         if (!look || !blow || !solids.canShowBuildings || !isSeen || (look.figure && look.figure.built < FINISHED)) {
             return false;
         }
-        const shell = art.getShell(look, death, fabric);
-        const way = shell && this.fates.choose(type, getCollapses(blow.cause, purpose, shell.isTower));
-        const row = way && art.takeRow(solids.palette, look, shell.paints, color, GLOWS[way]);
-        if (!way || row === undefined) {
+        const shell = art.getShell(look, death, fabric), zero = getRazing(death);
+        const way = shell && !zero ? this.fates.choose(type, getCollapses(blow.cause, purpose, shell.isTower)) : undefined;
+        const act = zero ? (scene: BuildingScene) => blow.ring === Ring.Core ? tearAway(scene, zero) : sweepAway(scene, zero) : way && COLLAPSES[way];
+        const row = shell && act ? art.takeRow(solids.palette, look, shell.paints, color, way ? GLOWS[way] : undefined) : undefined;
+        if (!shell || !act || row === undefined) {
             return false;
         }
         const scene = BuildingScene.create(this.tools, shell, row, { ...death, blow });
@@ -118,7 +142,7 @@ export class BuildingCollapse {
             return false;
         }
         this.waiting.push(() => {
-            scene.start(COLLAPSES[way]);
+            scene.start(act);
             solids.palette.release(row);
         });
         if (!shell.gun && !look.figure) {
@@ -153,20 +177,20 @@ export class BuildingCollapse {
             });
         });
     }
-    private throwRubble(death: BuildingDeath, tiles: number, fragments: BodyType | undefined, row: number | undefined): void {
+    /** @param zero It is thrown away from there */
+    private throwRubble(death: BuildingDeath, tiles: number, fragments: BodyType | undefined, row: number | undefined, zero?: GroundZero): void {
         const { ctx, schedule } = this.tools;
         const { random, bodies } = ctx;
-        const types = getFabricTypes(this.tools.debris, death.fabric);
+        const types = getFabricTypes(this.tools.debris, death.fabric, !!zero);
         const ownRow = this.tools.art.getPaintRow(death.color);
-        const middleX = death.x + death.width / 2;
-        const middleZ = death.z + death.depth / 2;
+        const { x: middleX, z: middleZ } = zero ?? { x: death.x + death.width / 2, z: death.z + death.depth / 2 };
         for (let wave = 0; wave < 3; wave++) {
             schedule.after(wave * 0.16, () => {
                 for (let n = ctx.amount((3 + tiles * 1.6) / (1 + wave * 0.5)); n > 0; n--) {
                     const place = this.pickPlace(death);
                     const flat = Math.hypot(place.x - middleX, place.z - middleZ) || 1;
-                    const speed = random.range(45, 265);
-                    const useImage = fragments && row !== undefined && random.chance(0.45);
+                    const speed = random.range(45, 265) * (zero ? SWEPT : 1);
+                    const useImage = fragments && row !== undefined && !zero && random.chance(0.45);
                     bodies.spawn(useImage ? fragments : random.pick(types), place.x, death.y + random.range(20, 90 * death.levels), place.z,
                         ((place.x - middleX) / flat) * speed, random.range(115, 520), ((place.z - middleZ) / flat) * speed, -1, useImage ? row : ownRow);
                 }

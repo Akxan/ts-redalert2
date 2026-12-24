@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { UiObject } from "@/gui/UiObject";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import type { UiComponentProps } from "@/gui/jsx/UiComponent";
+import type { Rect } from "@/gui/screen/game/alarm/alarmPlaces";
 import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 import { CanvasLayer, cropRectGeometry } from "@/engine/gfx/pixel/CanvasLayer";
@@ -106,6 +107,11 @@ export class WeatherBadge extends HudPart<WeatherBadgeProps> {
             this.read(currentWeather.value, now);
         }
         this.slide(now, currentWeather.value?.kind === this.kind && this.kind !== undefined);
+    }
+    /** On the screen. */
+    getBounds(): Rect | undefined {
+        const { x, y } = this.getUiObject().getPosition();
+        return this.badge.isVisible() ? { x, y, width: WEATHER_BADGE_WIDTH, height: HEIGHT } : undefined;
     }
     private read(weather: WeatherInfo | undefined, now: number): void {
         if (!weather || (weather.kind !== this.kind && this.openStep > 0)) {

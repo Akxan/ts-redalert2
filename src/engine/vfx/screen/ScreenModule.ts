@@ -36,6 +36,7 @@ export class ScreenModule implements VfxModule {
     init(ctx: VfxContext): void {
         this.ctx = ctx;
         ctx.signals.blast.on((blast) => this.react(blast));
+        ctx.signals.gust.on((gust) => this.react(gust));
         ctx.source.settings.pixelFilter.onChange.subscribe(this.applyFilter);
         this.applyFilter();
     }

@@ -22,8 +22,13 @@ export class BurningTree implements TreeState {
     fallZ = 0;
     private motion?: Toppling;
     private rest = 0;
+    /** Seconds that it lies there when nothing burns any more. */
+    private stay?: number;
     private isAlight = false;
     private target = 0;
+    /** The share that it reaches at once, and how fast, per second. */
+    private flare = 0;
+    private haste = 0;
     /**
      * @param x, y, z Foot of the trunk in world units
      * @param height In pixels of its picture
@@ -69,17 +74,25 @@ export class BurningTree implements TreeState {
         this.isAlight = true;
         this.target = Math.max(this.target, share);
     }
-    /** It lights up at once, as in the fire of an explosion. */
-    flareUp(share: number): void {
+    /** It lights up at once, as in the fire of an explosion. @param seconds Until the flames have run up to its top */
+    flareUp(share: number, seconds = 0): void {
         this.isAlight = true;
-        this.burnt = Math.max(this.burnt, share);
+        if (seconds > 0) {
+            this.flare = share;
+            this.haste = share / seconds;
+        }
+        else {
+            this.burnt = Math.max(this.burnt, share);
+        }
     }
     /**
      * @param dirX, dirZ Unit vector along the ground
      * @param push Radians per second
+     * @param stay Seconds until its remains crumble. If left out, it depends on whether it has burnt
      */
-    topple(dirX: number, dirZ: number, push: number): void {
+    topple(dirX: number, dirZ: number, push: number, stay?: number): void {
         if (!this.motion) {
+            this.stay = stay;
             this.fallX = dirX;
             this.fallZ = dirZ;
             this.motion = new Toppling(this.height * PIXEL_RISE, push);
@@ -93,7 +106,7 @@ export class BurningTree implements TreeState {
             return false;
         }
         if (this.isAlight) {
-            this.burnt = Math.min(1, this.burnt + dt / REST_OF_FIRE);
+            this.burnt = this.burnt < this.flare ? Math.min(this.flare, this.burnt + dt * this.haste) : Math.min(1, this.burnt + dt / REST_OF_FIRE);
         }
         if (!motion.hasLanded) {
             return motion.update(dt);
@@ -102,7 +115,7 @@ export class BurningTree implements TreeState {
             return false;
         }
         this.rest += dt;
-        this.crumbled = Math.min(1, Math.max(0, (this.rest - (this.isAlight ? LIE_SECONDS.black : LIE_SECONDS.green)) / CRUMBLE_SECONDS));
+        this.crumbled = Math.min(1, Math.max(0, (this.rest - (this.stay ?? (this.isAlight ? LIE_SECONDS.black : LIE_SECONDS.green))) / CRUMBLE_SECONDS));
         return false;
     }
 }

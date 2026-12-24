@@ -24,6 +24,8 @@ export class Footing {
     drag = 0;
     /** Share of its height that sinks in. */
     give = 0;
+    /** 0 firm .. 1 liquid earth. */
+    mud = 0;
     constructor(private readonly ground: GroundModel, private readonly terrain?: Pick<TerrainSurface, "mudAt" | "snowAt">) { }
     /** @param onRoof Flat and hard, whatever is below it */
     read(x: number, z: number, y: number, onRoof = false): this {
@@ -36,7 +38,7 @@ export class Footing {
         normal.set(-slope.x, 1, -slope.y).normalize();
         const [bounce, friction, drag, give] = SURFACES[this.surface];
         const isOpen = !onRoof && this.surface !== Surface.Hard && !!terrain;
-        const mud = isOpen ? terrain!.mudAt(x, z) : 0, snow = onRoof || !terrain ? 0 : terrain.snowAt(x, z);
+        const mud = this.mud = isOpen ? terrain!.mudAt(x, z) : 0, snow = onRoof || !terrain ? 0 : terrain.snowAt(x, z);
         this.bounce = bounce * (1 - 0.75 * mud) * (1 - 0.5 * snow);
         this.friction = friction * (1 + 0.5 * mud) * (1 - 0.25 * snow);
         this.drag = drag + 0.34 * mud + 0.2 * snow;

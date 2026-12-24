@@ -2,11 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { TheaterType } from '@/engine/TheaterType';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
-import type { Air } from '@/engine/vfx/weather/climate';
+import { getOutlook, getPhaseSeconds, type Air } from '@/engine/vfx/weather/climate';
 import { WeatherDirector } from '@/engine/vfx/weather/WeatherDirector';
 import { WeatherMode } from '@/performance/quality/VisualQuality';
 
-const { Clear, Cloudy, Rain, Storm, Fog, Snow, Sand } = WeatherKind;
+const { Clear, Cloudy, Rain, Storm, Fog, Snow, Sand, Gale, Hail, Blizzard, FreezingRain, Heat, SunShower, Tornado, Aurora } = WeatherKind;
 
 /** Follows the weather for a while and cuts it into steady and changing parts. */
 function watch(director: WeatherDirector, hours: number, step = 1) {
@@ -34,27 +34,29 @@ function create(theater: TheaterType, mode = WeatherMode.Random, seed = 7) {
 }
 
 describe('WeatherDirector', () => {
-    test('every kind lasts one to four minutes and goes over smoothly in 8 to 15 seconds', () => {
+    test('every kind has its time and goes over smoothly in about half a minute', () => {
         const { steady, changes, largestStep } = watch(create(TheaterType.Temperate), 6, 0.1);
         expect(steady.length).toBeGreaterThan(80);
-        for (const { seconds } of steady.slice(0, -1)) {
-            expect(seconds).toBeGreaterThan(59);
-            expect(seconds).toBeLessThan(241);
+        for (const { kind, seconds } of steady.slice(0, -1)) {
+            const [shortest, longest] = getPhaseSeconds(kind);
+            expect(shortest).toBeGreaterThan(30);
+            expect(longest).toBeLessThan(301);
+            expect(seconds).toBeWithin(shortest - 1, longest + 1);
         }
         for (const { seconds } of changes.slice(0, -1)) {
-            expect(seconds).toBeGreaterThan(7.5);
-            expect(seconds).toBeLessThan(15.5);
+            expect(seconds).toBeGreaterThan(27.5);
+            expect(seconds).toBeLessThan(50.5);
         }
         expect(Math.max(...steady.map(({ seconds }) => seconds)) - Math.min(...steady.slice(0, -1).map(({ seconds }) => seconds))).toBeGreaterThan(100);
         expect(largestStep).toBeLessThan(0.03);
     });
 
     test('a theater only gets weather that fits', () => {
-        const kindsOf = (theater: TheaterType) => new Set(watch(create(theater), 16).steady.map(({ kind }) => kind));
-        expect(kindsOf(TheaterType.Temperate)).toEqual(new Set([Clear, Cloudy, Rain, Storm, Fog, Snow]));
-        expect(kindsOf(TheaterType.NewUrban)).toEqual(new Set([Clear, Cloudy, Rain, Storm, Fog, Snow]));
-        expect(kindsOf(TheaterType.Snow)).toEqual(new Set([Clear, Cloudy, Snow, Fog]));
-        expect(kindsOf(TheaterType.Desert)).toEqual(new Set([Clear, Sand, Rain]));
+        const kindsOf = (theater: TheaterType) => new Set(watch(create(theater), 40).steady.map(({ kind }) => kind));
+        expect(kindsOf(TheaterType.Temperate)).toEqual(new Set([Clear, Cloudy, Rain, Storm, Fog, Snow, Gale, Hail, FreezingRain, Heat, SunShower, Tornado]));
+        expect(kindsOf(TheaterType.NewUrban)).toEqual(new Set([Clear, Cloudy, Rain, Storm, Fog, Snow, Gale, Hail, FreezingRain, Heat, SunShower, Tornado]));
+        expect(kindsOf(TheaterType.Snow)).toEqual(new Set([Clear, Cloudy, Snow, Fog, Gale, Blizzard, FreezingRain, Hail, Aurora]));
+        expect(kindsOf(TheaterType.Desert)).toEqual(new Set([Clear, Sand, Rain, Heat, Gale, Tornado, SunShower]));
         expect(kindsOf(TheaterType.Lunar)).toEqual(new Set([Clear]));
     });
 
@@ -69,15 +71,44 @@ describe('WeatherDirector', () => {
 
     test('is different in every match and never repeats a kind', () => {
         const starts = Array.from({ length: 300 }, (_, seed) => create(TheaterType.Temperate, WeatherMode.Random, seed));
-        expect(new Set(starts.map(({ kind }) => kind)).size).toBe(6);
+        expect(new Set(starts.map(({ kind }) => kind)).size).toBe(9);
         expect(new Set(starts.map(({ intensity }) => intensity)).size).toBeGreaterThan(290);
         const { steady } = watch(starts[0], 12);
         steady.forEach(({ kind }, i) => expect(kind).not.toBe(steady[i + 1]?.kind));
     });
 
+    test('special weather stays special and comes out of weather that leads to it', () => {
+        const before = new Map<WeatherKind, Set<WeatherKind>>();
+        for (const theater of [TheaterType.Temperate, TheaterType.Snow, TheaterType.Desert]) {
+            for (let seed = 0; seed < 60; seed++) {
+                const kinds = watch(create(theater, WeatherMode.Random, seed), 1.5).steady.map(({ kind }) => kind);
+                expect([Hail, SunShower, Tornado]).not.toContain(kinds[0]);
+                expect(kinds.filter((kind) => kind === Tornado).length).toBeLessThanOrEqual(1);
+                kinds.slice(1).forEach((kind, i) => before.set(kind, (before.get(kind) ?? new Set()).add(kinds[i])));
+            }
+        }
+        expect([Clear, Fog, Snow, SunShower].filter((kind) => before.get(Tornado)!.has(kind))).toEqual([]);
+        expect([Snow, Blizzard, FreezingRain].filter((kind) => before.get(Heat)!.has(kind))).toEqual([]);
+        expect([Storm, Heat].filter((kind) => before.get(FreezingRain)!.has(kind))).toEqual([]);
+        expect([Fog, SunShower, Blizzard].filter((kind) => before.get(Hail)!.has(kind))).toEqual([]);
+    });
+
+    test('hail falls out of a storm, the sun follows a shower and drifts a blizzard', () => {
+        const share = (theater: TheaterType, after: WeatherKind, kind: WeatherKind) => {
+            const outlook = getOutlook(theater, [after]);
+            return outlook.find(([other]) => other === kind)![1] / outlook.reduce((sum, [, weight]) => sum + weight, 0);
+        };
+        expect(share(TheaterType.Temperate, Storm, Hail)).toBeGreaterThan(share(TheaterType.Temperate, Clear, Hail) * 8);
+        expect(share(TheaterType.Temperate, SunShower, Clear)).toBeGreaterThan(0.6);
+        expect(share(TheaterType.Snow, Blizzard, Gale)).toBeGreaterThan(share(TheaterType.Snow, Snow, Gale) * 2);
+        expect(share(TheaterType.Snow, FreezingRain, Fog) + share(TheaterType.Snow, FreezingRain, Cloudy)).toBeGreaterThan(0.4);
+    });
+
     test('a pinned kind stays, only its strength changes', () => {
         for (const [mode, kind] of [
             [WeatherMode.Rain, Rain], [WeatherMode.Storm, Storm], [WeatherMode.Fog, Fog], [WeatherMode.Snow, Snow], [WeatherMode.Sand, Sand],
+            [WeatherMode.Gale, Gale], [WeatherMode.Hail, Hail], [WeatherMode.Blizzard, Blizzard], [WeatherMode.FreezingRain, FreezingRain],
+            [WeatherMode.Heat, Heat], [WeatherMode.SunShower, SunShower], [WeatherMode.Tornado, Tornado], [WeatherMode.Aurora, Aurora],
         ] as const) {
             const director = create(TheaterType.Temperate, mode);
             expect(director.kind).toBe(kind);

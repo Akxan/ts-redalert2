@@ -2,7 +2,8 @@ import { jsx } from '@/gui/jsx/jsx';
 import { HtmlView } from '@/gui/jsx/HtmlView';
 import { ReplaySel } from '@/gui/screen/replay/ReplaySel';
 import { Replay } from '@/network/gamestate/Replay';
-import { ScreenType } from '@/gui/screen/ScreenType';
+import { MainMenuScreenType, ScreenType } from '@/gui/screen/ScreenType';
+import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { KeepReplayBox } from '@/gui/screen/replay/KeepReplayBox';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { ReplayStorageError } from '@/gui/replay/ReplayStorageError';
@@ -120,7 +121,8 @@ export class ReplaySelScreen extends MainMenuScreen {
             this.loadReplayDetails(replay);
         }
     };
-    async onEnter(): Promise<void> {
+    /** @param params `replayId`: the recording that was just watched */
+    async onEnter(params?: { replayId?: string }): Promise<void> {
         this.availableReplays = [];
         this.controller?.toggleMainVideo(false);
         this.initForm();
@@ -136,7 +138,9 @@ export class ReplaySelScreen extends MainMenuScreen {
             this.handleError(error, this.strings!.get("GUI:ReplayListError"));
             return;
         }
-        this.selectedReplay = this.availableReplays[0];
+        this.selectedReplay = this.getSelectedReplayMeta()
+            ?? this.availableReplays.find(({ id }) => id === params?.replayId)
+            ?? this.availableReplays[0];
         this.form?.applyOptions((options: any) => {
             options.replays = this.availableReplays;
             options.selectedReplay = this.selectedReplay;
@@ -169,15 +173,16 @@ export class ReplaySelScreen extends MainMenuScreen {
         input.setAttribute("style", "display: none");
         document.body.appendChild(input);
         const handleChange = async (): Promise<void> => {
-            const file = this.fileInput?.files?.[0];
+            const file = input.files?.[0];
             if (!file)
                 return;
+            // Otherwise the browser does not report the same file a second time.
+            input.value = "";
             try {
+                const known = new Set(this.availableReplays.map(({ id }) => id));
                 await this.replayManager!.importReplay(file);
-                this.availableReplays = await this.replayManager!.loadList();
-                this.form?.applyOptions((options: any) => {
-                    options.replays = this.availableReplays;
-                });
+                const replays = await this.replayManager!.loadList();
+                this.showList(replays, replays.find(({ id }) => !known.has(id)) ?? this.selectedReplay);
             }
             catch (error: any) {
                 let message: string;
@@ -275,6 +280,7 @@ export class ReplaySelScreen extends MainMenuScreen {
                         return;
                     const confirmed = await this.messageBoxApi!.confirm(this.strings!.get("GUI:ConfirmDeleteReplay", replayMeta.name), this.strings!.get("GUI:Ok"), this.strings!.get("GUI:Cancel"));
                     if (confirmed) {
+                        const place = this.availableReplays.indexOf(replayMeta);
                         try {
                             await this.replayManager!.deleteReplay(replayMeta);
                         }
@@ -285,25 +291,34 @@ export class ReplaySelScreen extends MainMenuScreen {
                             this.errorHandler!.handle(error, message, () => { });
                             return;
                         }
-                        this.selectedReplay = undefined;
-                        this.availableReplays = await this.replayManager!.loadList();
-                        this.form?.applyOptions((options: any) => {
-                            options.replays = this.availableReplays;
-                            options.selectedReplay = undefined;
-                            options.selectedReplayDetails = undefined;
-                        });
-                        this.updateSidebarButtons();
+                        const replays = await this.replayManager!.loadList();
+                        this.showList(replays, replays[Math.min(place, replays.length - 1)]);
                     }
                 }
             },
             {
                 label: this.strings!.get("GUI:Back"),
                 isBottom: true,
-                onClick: () => {
-                    this.controller?.popScreen();
-                }
+                isWayBack: true,
+                // After a recording there is no page below this one. Where there is one, goToScreen would show it twice.
+                onClick: () => this.controller?.hasPreviousScreen
+                    ? this.controller.popScreen()
+                    : this.controller?.goToScreen(MainMenuScreenType.Home)
             }
         ]);
+    }
+    private showList(replays: ReplayMeta[], selectedReplay?: ReplayMeta): void {
+        this.availableReplays = replays;
+        this.selectedReplay = selectedReplay;
+        this.form?.applyOptions((options: any) => {
+            options.replays = replays;
+            options.selectedReplay = selectedReplay;
+            options.selectedReplayDetails = undefined;
+        });
+        if (selectedReplay) {
+            this.loadReplayDetails(selectedReplay);
+        }
+        this.updateSidebarButtons();
     }
     private async loadSelectedReplay(): Promise<void> {
         const replay = this.selectedReplay;
@@ -357,7 +372,8 @@ export class ReplaySelScreen extends MainMenuScreen {
                 return;
             }
             this.rootController!.goToScreen(ScreenType.Replay, {
-                replay: loadedReplay
+                replay: loadedReplay,
+                returnTo: new MainMenuRoute(MainMenuScreenType.ReplaySelection, { replayId: replay.id })
             });
         }
         else {

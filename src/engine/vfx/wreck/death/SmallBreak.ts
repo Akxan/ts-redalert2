@@ -1,4 +1,6 @@
 import { PACE } from "@/engine/view3d/things/proportions";
+import { Ring, type GroundZero } from "../../core/GroundZeros";
+import type { VfxRandom } from "../../core/VfxRandom";
 import type { ObjectLook, OwnerColor } from "../art/ArtSource";
 import { fillBoxes } from "../art/boxes";
 import type { Footprint } from "../art/footprint";
@@ -7,7 +9,8 @@ import { fromDirection, turnVector } from "../solid/rotation";
 import type { Part } from "../solid/Solid";
 import { VOXEL } from "../units";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
-import type { Cause } from "./blow";
+import { getRazing, type Blow, type Cause } from "./blow";
+import { slowDown, sweepOff, throwOut, type Flight } from "./blastThrow";
 import { getDustRow, getFabricTypes, getMaterial, type SmallFabric } from "./fabric";
 export interface SmallDeath extends Footprint {
     look?: ObjectLook;
@@ -17,6 +20,8 @@ export interface SmallDeath extends Footprint {
     links?: number;
     /** "crush" = something drove over it. */
     cause?: Cause | "crush";
+    /** What hit it, for those that the strongest explosions take. */
+    blow?: Pick<Blow, "zero" | "ring">;
 }
 /** How the pieces leave their place: world units per second along the ground and up, radians per second. The numbers are meant as `PACE` says. */
 interface Kick {
@@ -46,6 +51,10 @@ const PIECE_VOXELS = 90;
 const STUMP = 0.16;
 /** So many times higher than wide is a pole. */
 const SLENDER = 1.6;
+/** The strongest explosions tear it out and break it in the middle, into a few black pieces: they take many things at once. */
+const TORN = 0.5;
+const BLACK = 0.85;
+const TORN_PIECES = 3;
 /** Walls, fences and lamps: they break where they stand, without a fire or a collapse. */
 export class SmallBreak {
     constructor(private tools: WreckTools) { }
@@ -59,15 +68,19 @@ export class SmallBreak {
         if (!ctx.view.contains(x, y, z, SEEN_MARGIN)) {
             return;
         }
-        const isInPieces = this.breakUp(death, dirX, dirZ);
-        const pictures = look && art.getBuilding(look, true);
+        const isInPieces = this.breakUp(death, dirX, dirZ), zero = getRazing(death);
+        const pictures = look && !zero ? art.getBuilding(look, true) : undefined;
         const row = look && art.getRow(look, death.color);
         const height = Math.min(260, Math.max(30, death.levels * 60));
-        const types = fabric === "sand" ? [] : getFabricTypes(debris, fabric);
+        const types = fabric === "sand" ? [] : getFabricTypes(debris, fabric, !!zero);
         for (let n = ctx.amount(isInPieces ? 4 : 8); n > 0; n--) {
             const ofImage = pictures?.fragments && row !== undefined && (n > 3 || !types.length);
             const type = ofImage ? pictures.fragments : types.length ? random.pick(types) : undefined;
-            if (type) {
+            if (type && zero) {
+                const at = { x: x + random.spread(80), z: z + random.spread(80) }, { vx, vy, vz } = blast(zero, at, random, random.next());
+                bodies.spawn(type, at.x, y + random.range(10, height), at.z, vx, vy, vz, -1, ofImage ? row : -1);
+            }
+            else if (type) {
                 bodies.spawn(type, x + random.spread(80), y + random.range(10, height), z + random.spread(80),
                     dirX * random.range(35, 175) + random.spread(75), random.range(60, 245), dirZ * random.range(35, 175) + random.spread(75),
                     -1, ofImage ? row : -1);
@@ -84,8 +97,8 @@ export class SmallBreak {
     /** Takes the thing itself to pieces. The lower ones stay where they are. False without a picture or on slow devices. */
     private breakUp(death: SmallDeath, dirX: number, dirZ: number): boolean {
         const { solids, art, ctx: { random } } = this.tools;
-        const { look, color, fabric, links, cause = "shell" } = death;
-        if (!look || !solids.canShowBuildings) {
+        const { look, color, fabric, links, cause = "shell" } = death, zero = getRazing(death);
+        if (!look || !solids.canShowBuildings || (zero && solids.room < TORN_PIECES)) {
             return false;
         }
         const { figure } = look;
@@ -97,8 +110,8 @@ export class SmallBreak {
             return false;
         }
         const { speed, up, turn, heat = 0 } = KICKS[cause];
-        const wanted = Math.max(2, Math.min(PIECES[fabric], Math.round(whole.solid.size / PIECE_VOXELS)));
-        const stumpAt = STUMP * height - whole.center.z;
+        const wanted = Math.max(2, Math.min(zero ? TORN_PIECES : PIECES[fabric], Math.round(whole.solid.size / PIECE_VOXELS)));
+        const stumpAt = (zero ? TORN : STUMP) * height - whole.center.z;
         const glow = heat * 230;
         const { half } = whole.solid;
         const isPole = figure ? half[2] > SLENDER * Math.max(half[0], half[1]) : shell?.isTower;
@@ -116,17 +129,23 @@ export class SmallBreak {
             const top = Math.min(1, place.y / height);
             // Whatever is higher finds less that holds it.
             const kick = PACE * (0.1 + 0.9 * top * top) * random.range(0.6, 1.25);
+            const at = { x: foot.x + place.x * VOXEL, y: foot.y + place.y * VOXEL, z: foot.z + place.z * VOXEL };
             solids.palette.share(row);
             solids.add({
-                members: [{ solid, x: 0, y: 0, z: 0 }], row, rotation: rotation.slice(), material: getMaterial(fabric),
-                x: foot.x + place.x * VOXEL, y: foot.y + place.y * VOXEL, z: foot.z + place.z * VOXEL,
-                vx: dirX * speed * kick + random.spread(aside), vy: up * kick, vz: dirZ * speed * kick + random.spread(aside),
-                wx: dirZ * turn * kick + random.spread(sway), wy: random.spread(sway), wz: -dirX * turn * kick + random.spread(sway),
-                friction: 0.7, bounce: isWood ? 0.3 : 0.15, heat, soot: Math.min(1, heat * 0.3 + (figure?.soot ?? 0)), rust: figure?.rust, mud: figure?.mud, cover: figure,
+                members: [{ solid, x: 0, y: 0, z: 0 }], row, rotation: rotation.slice(), material: getMaterial(fabric), ...at, ...zero ? blast(zero, at, random, top) : {
+                    vx: dirX * speed * kick + random.spread(aside), vy: up * kick, vz: dirZ * speed * kick + random.spread(aside),
+                    wx: dirZ * turn * kick + random.spread(sway), wy: random.spread(sway), wz: -dirX * turn * kick + random.spread(sway),
+                },
+                friction: 0.7, bounce: isWood ? 0.3 : 0.15, heat, soot: zero ? BLACK : Math.min(1, heat * 0.3 + (figure?.soot ?? 0)), rust: figure?.rust, mud: figure?.mud, cover: figure,
                 burn: isWood && heat ? random.range(1.5, 4) : 0, keep: figure ? random.range(40, 75) : random.range(10, 17),
             });
         }
         solids.palette.release(row);
         return true;
     }
+}
+/** How that throws a piece of it. @param top 0 = from the ground, 1 = from its top */
+function blast(zero: GroundZero, at: { x: number; z: number }, random: VfxRandom, top: number): Flight {
+    return slowDown(zero.ringAt(at.x, at.z) === Ring.Core ? throwOut(zero, at, random, random.range(40, 700), random.range(1, 5))
+        : sweepOff(zero, at, random, 0.5 + 0.5 * top, random.range(40, 170), random.range(0.6, 2.4)));
 }

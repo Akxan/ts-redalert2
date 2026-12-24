@@ -3,7 +3,7 @@ import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { DayTime } from '@/gui/screen/mainMenu/backdrop/Atmosphere';
 import { BattlefieldScene, type SceneOptions } from '@/gui/screen/mainMenu/backdrop/BattlefieldScene';
 
-const WEATHERS = [WeatherKind.Clear, WeatherKind.Cloudy, WeatherKind.Rain, WeatherKind.Storm, WeatherKind.Fog, WeatherKind.Snow, WeatherKind.Sand];
+const WEATHERS = Object.values(WeatherKind).filter((kind) => typeof kind === 'number') as WeatherKind[];
 const TIMES = [DayTime.Dawn, DayTime.Day, DayTime.Dusk, DayTime.Night];
 
 // Hundreds of pictures are drawn here, which takes long on a slow or busy machine.

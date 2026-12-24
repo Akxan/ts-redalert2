@@ -1,4 +1,7 @@
 import { CommandBarButtonType } from "./CommandBarButtonType";
+const { AttackMove, Deploy, Guard, Beacon, Stop, PlanningMode } = CommandBarButtonType;
+/** What units can be told to do. */
+const orders = new Set([Deploy, Guard, Beacon, Stop, PlanningMode]);
 export class CommandBarButtonList {
     buttons: CommandBarButtonType[] = [];
     fromIni(iniSection: {
@@ -23,6 +26,15 @@ export class CommandBarButtonList {
             }
         }
         this.buttons = result;
+        this.addAttackMove();
         return this;
+    }
+    /** The files of the game leave it out, although it is the most important order. */
+    private addAttackMove(): void {
+        const { buttons } = this;
+        if (!buttons.includes(AttackMove)) {
+            const place = buttons.findIndex((type) => orders.has(type));
+            buttons.splice(place < 0 ? buttons.length : place, 0, AttackMove);
+        }
     }
 }

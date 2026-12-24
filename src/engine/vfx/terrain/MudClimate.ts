@@ -24,6 +24,10 @@ const STRONG_WIND = 600;
 const SUN: Partial<Record<WeatherKind, number>> = {
     [WeatherKind.Clear]: 1, [WeatherKind.Cloudy]: 0.4, [WeatherKind.Sand]: 0.8, [WeatherKind.Heat]: 1, [WeatherKind.SunShower]: 0.6,
 };
+/** @returns 0 below thick clouds to 1 */
+export function getSunshine(kind: WeatherKind): number {
+    return SUN[kind] ?? 0;
+}
 /** How much sooner the ground dries in great heat. */
 const HOT = 4;
 /** How soaked untouched ground is: slow in the rain, with the melting snow, and drying over minutes. */

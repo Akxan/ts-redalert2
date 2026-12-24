@@ -55,6 +55,7 @@ export class ExposureModule implements VfxModule {
         this.hats = new LostHats(this.kit);
         this.litter = new Litter(this.kit);
         ctx.signals.blast.on((blast: Blast) => this.blast(blast));
+        ctx.signals.gust.on((gust: Blast) => this.blast(gust));
     }
     connect(world: VfxWorld): void {
         const { renderableManager } = world;

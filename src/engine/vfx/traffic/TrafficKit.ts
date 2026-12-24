@@ -262,10 +262,10 @@ export class TrafficKit {
         }
     }
     /** Flame that keeps something in the air which moves with (vx, vy, vz). */
-    hover(x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    hover(x: number, y: number, z: number, vx: number, vy: number, vz: number, dirX = 0, dirY = -1, dirZ = 0): void {
         const { particles } = this.ctx;
         if (viewFrame.isSolid) {
-            particles.spawnAimed(this.engineFire, x, y, z, 0, -1, 0, vx, vy, vz, HOVER_FIRE);
+            particles.spawnAimed(this.engineFire, x, y, z, dirX, dirY, dirZ, vx, vy, vz, HOVER_FIRE);
         }
         else {
             particles.spawn(this.jet, x, y, z, vx, vy, vz);

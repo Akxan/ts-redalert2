@@ -40,6 +40,8 @@ const TUFTS: Record<keyof NatureSprites["tuft"], PieceModel[]> = {
     dry: ["PC_BRANCH_DRY", { model: "PC_BRANCH_DRY", size: 1.3 }],
     snowy: ["PC_BRANCH", { model: "PC_BRANCH", size: 0.75 }, "PC_BRANCH_DRY"],
 };
+/** Soot on what comes out of the fire of the strongest explosions: even the lightest of it is dark then. */
+const CHARRED = 1.15;
 /** Pieces cut out of a picture of the game are these. */
 export const HULL_PIECES: readonly PieceModel[] = [
     torn("PIECE", 0.7), torn("DARMOUR", 0.5), torn("DSKIRT", 0.7), torn("DENGINE", 0.4), torn("DPLATE", 0.6), torn("PC_SHEET", 0.45), torn("PC_SHEET_RIBBED", 0.5), torn("DHATCH", 0.4),
@@ -80,6 +82,8 @@ export class DebrisTypes {
     readonly burningPlank: BodyType;
     readonly splinter: BodyType;
     readonly log: BodyType;
+    /** What the strongest explosions throw around: black all over. */
+    readonly charred: Record<Fabric | "log", BodyType[]>;
     readonly tuft: Record<keyof NatureSprites["tuft"], BodyType>;
     readonly leaf: Record<keyof NatureSprites["leaf"], ParticleType>;
     /** Froth that stays on the water where something went under. */
@@ -133,6 +137,12 @@ export class DebrisTypes {
         this.burningPlank = this.create({ ...plank, hot: true }, { ...board, trail: fire, models: burnt(PLANKS) });
         this.splinter = this.create({ sprite: nature.splinter, palette: master, material: "wood" }, { radius: 20, weight: 0.35, floats: true, rest: 4, models: SPLINTERS });
         this.log = this.create({ sprite: nature.log, palette: master, material: "wood" }, { radius: 48, weight: 1.1, bounce: 0.2, floats: true, rest: 6, models: LOGS });
+        const char = (type: BodyType) => new BodyType({ ...type, models: burnt(type.looks ?? [], CHARRED) });
+        const chunk = char(this.chunk), brick = char(this.brick), beam = char(this.beam), wood = char(this.plank);
+        this.charred = {
+            concrete: [chunk, chunk, brick, brick, beam], steel: [beam, chunk, char(this.metal[0]), char(this.metal[1]), this.burningMetal[0]],
+            wood: [wood, wood, this.burningPlank, brick, char(this.splinter)], log: [char(this.log), wood, this.burningPlank],
+        };
         const tuft = (foliage: keyof NatureSprites["tuft"]) => this.create({ sprite: nature.tuft[foliage], palette: master, material: "wood" },
             { radius: 36, weight: 0.25, bounce: 0.12, drag: 1.6, floats: true, rest: 6, models: TUFTS[foliage] });
         this.tuft = { green: tuft("green"), dry: tuft("dry"), snowy: tuft("snowy") };

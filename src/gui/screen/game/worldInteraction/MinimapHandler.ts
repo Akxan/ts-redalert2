@@ -1,44 +1,28 @@
-import { IsoCoords } from '@/engine/IsoCoords';
-import { Coords } from '@/game/Coords';
-
+import { ViewGlide } from './ViewGlide';
+interface Point {
+    x: number;
+    y: number;
+}
 export class MinimapHandler {
-    constructor(public readonly minimap: any, private readonly map: any, private shroud: any, private readonly worldScene: any, private readonly mapPanningHelper: any) { }
+    private readonly glide: ViewGlide;
+    constructor(public readonly minimap: any, private readonly map: any, private shroud: any, private readonly worldScene: any, private readonly mapPanningHelper: any) {
+        this.glide = new ViewGlide(worldScene);
+    }
     setShroud(shroud: any): void {
         this.shroud = shroud;
     }
+    /** The view goes along with a pointer that is dragged over the minimap, up to its border. */
+    follow(pointer: Point): void {
+        const tile = this.minimap.getClosestTile(pointer);
+        if (tile) {
+            this.glide.to(this.mapPanningHelper.computeCameraPanFromTile(tile.rx, tile.ry));
+        }
+    }
+    dispose(): void {
+        this.glide.stop();
+    }
     panToTile(tile: any): void {
         this.worldScene.cameraPan.setPan(this.mapPanningHelper.computeCameraPanFromTile(tile.rx, tile.ry));
-    }
-    isTileWithinViewport(tile: any, padding: number = 2): boolean {
-        if (!tile) {
-            return false;
-        }
-        const pan = this.worldScene.cameraPan.getPan();
-        const viewport = this.worldScene.viewport;
-        const zoom = this.worldScene.cameraZoom?.getZoom?.() ?? 1;
-        const rig = this.worldScene.rig;
-        if (rig && !rig.isClassic) {
-            const { x, y } = this.mapPanningHelper.computeCameraPanFromTile(tile.rx, tile.ry);
-            const way = rig.panToScreen(x - pan.x, y - pan.y);
-            const margin = padding * Coords.ISO_TILE_SIZE;
-            return Math.abs(way.x) <= viewport.width / (2 * zoom) + margin && Math.abs(way.y) <= viewport.height / (2 * zoom) + margin;
-        }
-        const origin = this.mapPanningHelper.getScreenPanOrigin();
-        const visibleRect = {
-            x: origin.x + pan.x - viewport.width / (2 * zoom),
-            y: origin.y + pan.y - viewport.height / (2 * zoom),
-            width: viewport.width / zoom,
-            height: viewport.height / zoom,
-        };
-        const topLeft = IsoCoords.screenToScreenTile(visibleRect.x, visibleRect.y);
-        const bottomRight = IsoCoords.screenToScreenTile(
-            visibleRect.x + visibleRect.width,
-            visibleRect.y + visibleRect.height,
-        );
-        return tile.dx >= topLeft.x - padding &&
-            tile.dx <= bottomRight.x + padding &&
-            tile.dy >= topLeft.y - padding &&
-            tile.dy <= bottomRight.y + padding;
     }
     getHover(tile: any): any {
         return {

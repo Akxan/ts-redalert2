@@ -17,7 +17,7 @@ export class SonicWake implements Act {
         const { ctx } = stage;
         const { ground, kit, particles, random, weather } = ctx;
         if (!place) {
-            if (this.last) {
+            if (this.last && !stage.beams.isOn) {
                 stage.add(new RingWave(this.last, 40, 260, 0.4, SOUND, 1, 0.3));
             }
             return false;

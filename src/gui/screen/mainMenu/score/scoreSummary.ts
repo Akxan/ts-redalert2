@@ -74,15 +74,16 @@ function decideResult(game: ScoreGame, localPlayer: ScorePlayer, winners: readon
     }
     return winners.includes(localPlayer) ? WolGameReportResult.Win : undefined;
 }
-/** Playing time in seconds of real time, as the clock ran at the speed of the match. */
-function playedSeconds(game: ScoreGame): number {
+/** Playing time in seconds of real time, if the clock always ran at the speed the match ends with. */
+function estimateSeconds(game: ScoreGame): number {
     let speed = game.speed?.value ?? 1;
     if (speed < PAUSED) {
         speed = game.gameOpts?.gameSpeed !== undefined ? GameSpeed.computeGameSpeed(game.gameOpts.gameSpeed) : 1;
     }
-    return Math.floor(game.currentTime / 1000 / speed);
+    return game.currentTime / 1000 / speed;
 }
-export function summarizeScore(game: ScoreGame, localPlayer: ScorePlayer, report?: WolGameReport): ScoreSummary {
+/** @param playedSeconds as they were counted during the match, otherwise they are worked out from its speed */
+export function summarizeScore(game: ScoreGame, localPlayer: ScorePlayer, report?: WolGameReport, playedSeconds?: number): ScoreSummary {
     const players = game.getNonNeutralPlayers()
         .filter(player => !player.isObserver || player.defeated)
         .sort((a, b) => b.score - a.score);
@@ -94,7 +95,7 @@ export function summarizeScore(game: ScoreGame, localPlayer: ScorePlayer, report
     return {
         result: ownReport?.resultType ?? decideResult(game, localPlayer, winners),
         points: ownReport?.points ?? 0,
-        seconds: playedSeconds(game),
+        seconds: Math.floor(playedSeconds ?? estimateSeconds(game)),
         rows: players.map((player, i) => ({
             player,
             color: (typeof player.color === "string" ? player.color : player.color?.asHexString()) ?? "#fff",

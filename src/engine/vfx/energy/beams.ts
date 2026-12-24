@@ -93,38 +93,64 @@ function strokeGlints(strokes: PixelStrokes, colors: BeamColors, progress: numbe
         }
     }
 }
-/** Pixels between two swellings of the ray. */
-const PULSE = 26;
-/** A ray that swells in waves running to the target, with motes drifting out of it. */
+/** Pixels between two lumps of the ray, and how often per second it jumps to another shape. */
+const LUMP = 29;
+const SPUTTER = 22;
+const MAX_RAY_PIECES = 42;
+const MAX_SPITS = 24;
+/** Highest number of strokes that `strokeRadiation()` adds: edge, thorns, stream, core, two threads and what it spits out. */
+export const MAX_RAY_STROKES = 6 * MAX_RAY_PIECES + MAX_SPITS;
+/** Share of its time after which the ray tears. */
+const TEARING = 0.55;
+/**
+ * A ray of radiation is no clean line, it spits: a black edge with thorns, in it a stream full of lumps that tears and
+ * closes again, a core that is nearly white, two threads that whip around it, and splashes to all sides.
+ */
 export function strokeRadiation(strokes: PixelStrokes, from: Point, to: Point, colors: BeamColors, seconds: number, progress: number): void {
     line.set(from, to);
-    const pieces = Math.min(40, Math.max(2, Math.round(line.length / 6)));
-    const time = Math.floor(seconds * 20) / 20;
-    const fade = progress < 0.65 ? 1 : progress < 0.8 ? 0.6 : 0.3;
-    const wave = (t: number) => 0.5 + 0.5 * Math.sin((t * line.length / PULSE) * Math.PI * 2 - time * 26);
-    const sway = (t: number) => Math.sin(t * line.length / 17 + time * 9) * 1.6 * Math.sin(t * Math.PI);
-    for (let layer = 0; layer < 3; layer++) {
-        for (let piece = 0; piece < pieces; piece++) {
-            const t0 = piece / pieces;
-            const t1 = (piece + 1) / pieces;
-            const swell = wave((t0 + t1) / 2);
-            if (layer === 0) {
-                strokeAlong(strokes, t0, t1, 5 + Math.round(swell * 4), colors.dark, 0.5 * fade, sway(t0), sway(t1));
-            }
-            else if (layer === 1) {
-                strokeAlong(strokes, t0, t1, 1 + Math.round(swell * 3), swell > 0.6 ? colors.light : colors.bright, fade, sway(t0), sway(t1));
-            }
-            else if (swell > 0.55) {
-                strokeAlong(strokes, t0, t1, 1, colors.core, fade, sway(t0), sway(t1));
-            }
+    const { length } = line, pieces = Math.min(MAX_RAY_PIECES, Math.max(3, Math.round(length / 6)));
+    const beat = Math.floor(seconds * SPUTTER), time = beat / SPUTTER;
+    // Now and then it nearly fails.
+    const force = hash(beat, 31) < 0.17 ? 0.35 : 1, torn = Math.max(0, progress - TEARING) / (1 - TEARING);
+    const hold = (t: number) => Math.min(1, t * 9, (1 - t) * 9);
+    const jump = (i: number) => hold(i / pieces) * ((hash(i, beat) - 0.5) * 4.4 + Math.sin(i * 0.8 + time * 15) * 1.3);
+    // It tears where it comes from first, and then everywhere.
+    const isGone = (i: number) => torn > 0.18 + 0.5 * (i / pieces) + 0.32 * hash(i, 77);
+    const swell = (i: number) => 0.5 + 0.5 * Math.sin((i / pieces) * (length / LUMP) * Math.PI * 2 - time * 34 + hash(i, 5) * 1.4);
+    for (let i = 0; i < pieces; i++) {
+        if (isGone(i)) {
+            continue;
+        }
+        const t0 = i / pieces, t1 = (i + 1) / pieces, side0 = jump(i), side1 = jump(i + 1), thorn = hash(i, beat + 50);
+        strokeAlong(strokes, t0, t1, 4 + Math.round((swell(i) * 4 + thorn * 2) * (0.6 + 0.4 * force)), colors.dark, 1, side0, side1);
+        if (thorn > 0.84) {
+            const side = hash(i, beat + 51) < 0.5 ? -1 : 1;
+            strokeAlong(strokes, t0, Math.min(1, t1 + 5 / length), 3, colors.dark, 1, side0, side0 + side * (6 + 5 * hash(i, beat + 52)), 1);
         }
     }
-    const motes = Math.min(22, Math.ceil(line.length / 14));
-    for (let i = 0; i < motes; i++) {
-        const age = (seconds * (1.4 + hash(i, 3)) + hash(i, 4)) % 1;
-        const side = (hash(i, 5) - 0.5) * 6 + (hash(i, 6) - 0.5) * 16 * age;
-        strokeDot(strokes, hash(i, 7) + 0.04 * age, side, hash(i, 8) > 0.7 && age < 0.5 ? 2 : 1,
-            age < 0.4 ? colors.light : colors.bright, fade);
+    for (let i = 0; i < pieces; i++) {
+        if (!isGone(i) && hash(i, beat + 9) > 0.08 + 0.3 * torn) {
+            const lump = swell(i) * force;
+            strokeAlong(strokes, i / pieces, (i + 1) / pieces, 2 + Math.round(lump * 3), lump > 0.55 ? colors.light : colors.bright, 1, jump(i), jump(i + 1));
+        }
+    }
+    for (let i = 0; i < pieces && torn < 0.5; i++) {
+        if (!isGone(i) && hash(i, beat + 70) > 0.22) {
+            strokeAlong(strokes, i / pieces, (i + 1) / pieces, swell(i) * force > 0.5 ? 2 : 1, colors.core, 1, jump(i), jump(i + 1));
+        }
+    }
+    for (const sign of [-1, 1]) {
+        const whip = (i: number) => sign * hold(i / pieces) * Math.sin(i * 0.62 + time * 27 + sign) * (4 + 5 * hash(i >> 2, beat + 20 + sign));
+        for (let i = 0; i < pieces && torn < 0.7; i++) {
+            strokeAlong(strokes, i / pieces, (i + 1) / pieces, 1, sign < 0 ? colors.dark : colors.light, sign < 0 ? 1 : 0.8, whip(i), whip(i + 1));
+        }
+    }
+    const spits = Math.min(MAX_SPITS, Math.ceil(length / 13));
+    for (let i = 0; i < spits; i++) {
+        const age = (seconds * (2.2 + 1.6 * hash(i, 3)) + hash(i, 4)) % 1, way = (hash(i, 5) < 0.5 ? -1 : 1) * (3 + 17 * hash(i, 6) * age), at = hash(i, 7);
+        if (!isGone(Math.floor(at * pieces))) {
+            strokeAlong(strokes, at, Math.min(1, at + 3 / length), age < 0.4 ? 2 : 1, age < 0.35 ? colors.core : age < 0.7 ? colors.light : colors.bright, 1, way, way * 1.25, 1);
+        }
     }
 }
 /** Two waves that cross each other: bright where they meet, dark in between. */

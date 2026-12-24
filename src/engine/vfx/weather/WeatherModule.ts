@@ -86,6 +86,7 @@ export class WeatherModule implements VfxModule {
         ];
         settings.weather.onChange.subscribe(this.handleMode);
         ctx.signals.blast.on((blast) => this.blow(blast));
+        ctx.signals.gust.on((gust) => this.blow(gust));
         this.publish();
     }
     connect(world: VfxWorld): void {

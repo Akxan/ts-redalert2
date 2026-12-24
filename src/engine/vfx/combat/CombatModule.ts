@@ -2,6 +2,7 @@ import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import type { BlastKind } from "../core/VfxSignals";
 import type { HitSurfaces } from "../hits/HitSurfaces";
+import { Aftermath } from "./Aftermath";
 import { BlastFx, type HitBlast } from "./BlastFx";
 import { Budget } from "./Budget";
 import { BuildingEntry } from "./BuildingEntry";
@@ -39,6 +40,7 @@ export class CombatModule implements VfxModule {
     private muzzle!: MuzzleFx;
     private blasts!: BlastFx;
     private nuke!: NukeFx;
+    private aftermath!: Aftermath;
     private smoke!: SmokeSources;
     private timeline = new Timeline(MAX_PLANNED);
     private crowd = new Crowd();
@@ -64,6 +66,8 @@ export class CombatModule implements VfxModule {
         this.nuke = new NukeFx(ctx, types, this.timeline, this.fires, matter);
         this.blasts = new BlastFx(ctx, types, this.timeline, this.smoke, this.crowd, this.fires, this.nuke, matter);
         this.flight = new FlightFx(ctx, types, matter, MAX_FLYING, (x, z) => this.isRevealed(x, z));
+        this.aftermath = new Aftermath(ctx, types, this.timeline, this.fires, this.smoke);
+        ctx.zeros.onStrike.on((zero) => this.isRevealed(zero.x, zero.z) && this.aftermath.start(zero));
         this.onQualityChange(ctx.quality);
         ctx.signals.blast.on((blast) => {
             if (!this.closed) {
@@ -105,6 +109,7 @@ export class CombatModule implements VfxModule {
         this.fires.update(dt);
         this.smoke.update(dt, this.ctx.amount(100) / 100);
         this.nuke.update(dt);
+        this.aftermath.update(dt);
     }
     /** Fires a weapon: flash, smoke, light, tracers. */
     fire(shot: Shot): void {
@@ -153,5 +158,6 @@ export class CombatModule implements VfxModule {
         this.fires?.clear();
         this.smoke?.clear();
         this.nuke?.dispose();
+        this.aftermath?.clear();
     }
 }

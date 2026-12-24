@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { VfxRandom } from "../../core/VfxRandom";
+import type { WeatherCover } from "../../core/WeatherCover";
 import { CALM, type WeatherPose } from "../../core/WeatherPose";
 import type { Place } from "../../weather/places";
 import { Detail, getPressure } from "../Elements";
@@ -9,6 +10,7 @@ import type { Exposed } from "../Exposed";
 import type { ExposureKit } from "../ExposureKit";
 import { Act, Acts, type Situation } from "./Acts";
 import { Balance } from "./Balance";
+import { Drops } from "./Drops";
 import { readFigure, readUniform, type Figure } from "./Figure";
 import type { FigureCover } from "./FigureCover";
 import { Garb } from "./Garb";
@@ -29,6 +31,8 @@ const RETURN_FORCE = 26;
 const RETURN_DAMPING = 7.5;
 /** Pixels, further away health bar and shots would not fit any more. */
 const MOST_WAY = 22;
+/** What a dog that shakes itself throws off per second, more than any knock could: hardly any snow stays, and less than half of the water. */
+const SHAKING = 3;
 /** Share of his height somebody ducks in hail, under his arms, when he slips, and close to a tornado. */
 const DUCK_HAIL = 0.1;
 const DUCK_COVER = 0.2;
@@ -39,8 +43,12 @@ const SLIP_SPEED = 80;
 /** Seconds between two breaths, and those of a dog. */
 const BREATH_SECONDS = [2.2, 3.6] as const;
 const PANT_SECONDS = [0.5, 1.1] as const;
+/** World units from one picture to the next that nobody walks. */
+const FARTHEST = 200;
 /** Bears and apes, which the rules count among the humans. */
 const WILD = ["POLARB", "JOSH"];
+/** Those who shake themselves when their coat is full. A cow just stands there. */
+const SHAKERS = ["DOG", "ADOG", "POLARB", "JOSH"];
 /** World units of a person's height for a pixel of the picture. */
 const SOLID_PIXEL = 5.6;
 /** Size of a breath in the 3D view, where people have their real size. */
@@ -58,7 +66,9 @@ export class Person implements Exposed {
     private readonly posture: Posture;
     private readonly skin: Skin;
     private readonly garb: Garb;
+    private readonly drops: Drops;
     private readonly isAnimal: boolean;
+    private readonly shakes: boolean;
     private readonly situation: Situation;
     private readonly id: number;
     private wayX = 0;
@@ -66,6 +76,8 @@ export class Person implements Exposed {
     private speedX = 0;
     private speedZ = 0;
     private duck = 0;
+    private lastX = NaN;
+    private lastZ = NaN;
     private breath: number;
     constructor(readonly unit: any, readonly drawn: any, private readonly kit: ExposureKit, private readonly covers: FigureCover,
         private readonly hats: LostHats) {
@@ -77,6 +89,8 @@ export class Person implements Exposed {
         this.posture = new Posture(drawn);
         this.skin = new Skin(this.random);
         this.isAnimal = unit.rules?.isHuman === false || WILD.includes(unit.name);
+        this.shakes = SHAKERS.includes(unit.name);
+        this.drops = new Drops(kit);
         this.garb = new Garb(kit, this.traits, readUniform(this.builder, drawn.palette));
         this.breath = this.random.range(0, BREATH_SECONDS[1]);
         this.situation = {
@@ -108,7 +122,7 @@ export class Person implements Exposed {
         situation.whirl = elements.whirlAt(x, z);
         situation.isMoving = !!unit.isMoving;
         situation.hasHat = this.hats.isWorn(this.id, unit);
-        situation.burden = Math.max(this.skin.cover.wet * 0.8, this.skin.cover.snow);
+        situation.burden = this.shakes || !kit.isSolid ? Math.max(this.skin.cover.wet * 0.8, this.skin.cover.snow) : 0;
         situation.idle = unit.isMoving || unit.isFiring ? 0 : situation.idle + dt;
         if (!isFree && acts.current !== Act.None) {
             acts.stop();
@@ -141,6 +155,11 @@ export class Person implements Exposed {
         else {
             this.skin.step(dt, elements, !!unit.isMoving);
         }
+        if (own && elements.detail >= Detail.Gear && zone !== ZoneType.Water) {
+            this.shed(own, x, z, dt);
+        }
+        this.lastX = x;
+        this.lastZ = z;
         if (elements.detail >= Detail.Gear) {
             this.show(x, z, isUpright && !this.posture.isActive, isFree, speed, elements.turnOf(windX, windZ));
         }
@@ -252,9 +271,22 @@ export class Person implements Exposed {
         }
         skin.cover.wet *= 1 - 0.7 * elements.dt;
         skin.shakeOff(1.5 * elements.dt);
+        ctx.covers?.get(this.unit)?.shake(1 - Math.exp(-SHAKING * elements.dt));
+    }
+    /** What runs off his model and flies out of his clothes. */
+    private shed(own: WeatherCover, x: number, z: number, dt: number): void {
+        const model = this.kit.ctx.models.find(this.unit), way = Math.hypot(x - this.lastX, z - this.lastZ);
+        if (model && dt > 0) {
+            const share = way < FARTHEST ? 1 / dt : 0;
+            this.drops.update(model, own, share && (x - this.lastX) * share, share && (z - this.lastZ) * share);
+        }
     }
     private dropSnow(share: number): void {
         const { kit, skin, random } = this;
+        const own = kit.ctx.covers?.get(this.unit), model = own && kit.ctx.models.find(this.unit);
+        if (model) {
+            this.drops.beat(model, own, share);
+        }
         const lost = skin.shakeOff(share);
         const { elements: { detail }, ctx, lump } = kit;
         const figure = lost > 0.12 && detail >= Detail.Gear ? readFigure(this.builder) : undefined;

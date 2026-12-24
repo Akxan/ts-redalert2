@@ -406,7 +406,7 @@ export const COLLAPSES: Record<Collapse, (scene: BuildingScene) => void> = {
             // The glow swells and dies faster and faster.
             const pulse = 0.5 + 0.5 * Math.sin(progress * progress * 60);
             whole.heat(0.25 + pulse * (0.35 + 0.4 * progress));
-            scene.flash(scene.pickSurface(), 460, "toxic", 0.14, 0.35 + 0.5 * progress);
+            scene.flash(scene.pickSurface(), 460, "acid", 0.14, 0.35 + 0.5 * progress);
         });
         scene.during(seconds, 2.6, () => {
             const top = scene.pickSurface();
@@ -415,7 +415,7 @@ export const COLLAPSES: Record<Collapse, (scene: BuildingScene) => void> = {
         });
         scene.during(seconds, 16, () => {
             const { x, y, z, outX, outZ } = scene.pickWall();
-            particles.spawn(random.chance(0.5) ? kit.steam : kit.smoke, x, y, z, outX * 330, random.range(40, 260), outZ * 330, 1, random.chance(0.5) ? palette.row("toxic") : -1);
+            particles.spawn(random.chance(0.5) ? kit.steam : kit.smoke, x, y, z, outX * 330, random.range(40, 260), outZ * 330, 1, random.chance(0.5) ? palette.row("acid-fume") : -1);
         });
         scene.charges(seconds, 4, 0.3);
         fellSpires(scene, seconds * 0.4, seconds * 0.75);
@@ -432,8 +432,8 @@ export const COLLAPSES: Record<Collapse, (scene: BuildingScene) => void> = {
             scene.rollDust(1.3);
             scene.during(5, 7, (progress) => {
                 const { x, y, z } = scene.pickGround();
-                particles.spawn(kit.smoke, x, y + 40, z, 0, 260 * (1 - progress * 0.5), 0, 2, palette.row("toxic"), random.range(1.2, 2.4));
-                scene.flash(foot, 380, "toxic", 0.25, 0.5 * (1 - progress) + 0.1);
+                particles.spawn(kit.smoke, x, y + 40, z, 0, 260 * (1 - progress * 0.5), 0, 2, palette.row("acid-fume"), random.range(1.2, 2.4));
+                scene.flash(foot, 380, "acid", 0.25, 0.5 * (1 - progress) + 0.1);
             });
         });
         scene.settle(seconds + 0.5, 1.4);

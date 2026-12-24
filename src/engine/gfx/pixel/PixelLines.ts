@@ -9,7 +9,9 @@ export enum LineMark {
     /** Corner brackets: something to shoot at. */
     Brackets = 3,
     /** Square with a core: a point on a route. */
-    Node = 4
+    Node = 4,
+    /** Used by `addSign`. */
+    Sign = 5
 }
 export enum LineStyle {
     Dashed = 0,
@@ -35,7 +37,14 @@ export interface PixelLinesOptions extends Partial<PixelLinesLook> {
 }
 /** Screen pixels per art pixel. */
 const CELL = 2;
+/** Milliseconds in which the dashes go on by one art pixel. */
 const MARCH_INTERVAL = 70;
+/** Art pixels between the place a sign belongs to and the upper rim of its plate. */
+const SIGN_TOP = 14;
+/** Art pixels between two signs for the same place. */
+const SIGN_STEP = 9;
+/** Largest number on a sign, plus one. */
+const SIGN_NUMBERS = 100;
 const vertexShader = `
 attribute vec3 lineStart;
 attribute vec3 lineEnd;
@@ -59,16 +68,25 @@ void main() {
     bool isMark = lineShape.x > 0.5;
     vLength = isMark ? 0.0 : length(way);
     vDirection = vLength > 0.0 ? way / vLength : vec2(1.0, 0.0);
-    vOrigin = isMark ? (floor(start / ${CELL}.0) + 0.5) * ${CELL}.0 : start;
+    // The art pixels go along with what they belong to, in steps of the smallest pixel the screen has.
+    vOrigin = floor(start * pixelScale + 0.5) / pixelScale;
     vColor = lineColor;
     vShape = lineShape;
-    float reach = (isMark ? lineShape.y + 2.0 : 3.0) * ${CELL}.0;
+    float radius = lineShape.y;
+    if (lineShape.x > 4.5) {
+        radius = ${SIGN_TOP}.0 + 1.0;
+        vOrigin.x += floor(lineShape.y / ${SIGN_NUMBERS}.0) * ${SIGN_STEP * CELL}.0;
+    }
+    float reach = (isMark ? radius + 2.0 : 3.0) * ${CELL}.0;
     float side = position.x * 0.5 + 0.5;
     vec2 point = vOrigin + vDirection * (side * vLength + position.x * reach) + vec2(-vDirection.y, vDirection.x) * position.y * reach;
     float depth = mix(clipStart.z / clipStart.w, clipEnd.z / clipEnd.w, side);
     gl_Position = vec4((point * pixelScale - viewport.xy) / viewport.zw * 2.0 - 1.0, depth, 1.0);
 }`;
-/** Every fragment asks for the centre of its art pixel, so lines come out as hard 2x2 steps at any angle. */
+/**
+ * Every fragment asks for the centre of its art pixel, so lines come out as hard 2x2 steps at any angle.
+ * Only the ends of the dashes are as strong as they cover their art pixel, otherwise the dashes would march in jerks.
+ */
 const fragmentShader = `
 uniform vec3 outlineColor;
 uniform float outlineOpacity;
@@ -83,6 +101,9 @@ varying vec3 vColor;
 varying vec2 vShape;
 const float FILL = 2.0;
 const float OUTLINE = 1.0;
+const float PLATE = 0.8;
+/** Three columns and five rows for each digit, a bit for an art pixel. */
+const int DIGITS[10] = int[10](31599, 11415, 29671, 29647, 23497, 31183, 31215, 29257, 31727, 31695);
 float ring(float steps, float radius) {
     float gap = abs(steps - radius);
     return gap < 0.5 ? FILL : gap < 1.5 ? OUTLINE : 0.0;
@@ -102,36 +123,72 @@ float getMark(vec2 grid, float kind, float radius) {
     }
     return max(core, ring(far, radius));
 }
-float getLine(vec2 offset, float style) {
+bool isDigit(int digit, float column, float row) {
+    return column >= 0.0 && column < 3.0 && row >= 0.0 && row < 5.0 && ((DIGITS[digit] >> (14 - 3 * int(row) - int(column))) & 1) == 1;
+}
+/** Kind of the art pixel and how dark the plate is. Only the first sign at a place has a pole. */
+vec2 getSign(vec2 cell, int number, bool hasPole) {
+    float width = number > 9 ? 5.0 : 3.0;
+    float side = abs(cell.x);
+    float height = abs(cell.y - ${SIGN_TOP - 4}.0);
+    if (height > 5.5) {
+        return vec2(!hasPole || cell.y < 3.0 || cell.y > ${SIGN_TOP - 8}.5 || side > 1.5 ? 0.0 : side < 0.5 ? FILL : OUTLINE, 0.0);
+    }
+    if (side < width - 0.5 && height < 3.5) {
+        float row = ${SIGN_TOP - 2}.0 - cell.y;
+        bool isInk = number > 9 ? isDigit(number / 10, cell.x + 3.0, row) || isDigit(number % 10, cell.x - 1.0, row) : isDigit(number, cell.x + 1.0, row);
+        return isInk ? vec2(FILL, 0.0) : vec2(0.0, PLATE);
+    }
+    bool isRim = side < width + 0.5 && height < 4.5;
+    bool isCorner = side > width - 0.5 && height > 3.5;
+    bool isPole = hasPole && side < 0.5 && cell.y < ${SIGN_TOP - 8}.0;
+    return vec2(isPole || isRim && !isCorner ? FILL : side < width + 1.5 && !(side > width + 0.5 && height > 4.5) ? OUTLINE : 0.0, 0.0);
+}
+/** How much of the art pixel belongs to a dash and how much to a dash with its rim. */
+vec2 getDash(float along) {
+    float period = pattern.x + pattern.y;
+    float far = abs(mod(along - march - 0.5 * pattern.x + 0.5 * period, period) - 0.5 * period) - 0.5 * pattern.x;
+    return clamp(0.5 - vec2(far, far - ${CELL}.0) / ${CELL}.0, 0.0, 1.0);
+}
+vec2 getLine(vec2 offset, float style) {
     float along = dot(offset, vDirection);
     float across = abs(dot(offset, vec2(-vDirection.y, vDirection.x))) / max(abs(vDirection.x), abs(vDirection.y));
     bool isRim = style > 1.5 && style < 2.5;
     float overhang = isRim ? ${CELL}.0 : 0.0;
     if (across >= 3.0 || along < pattern.z - overhang || along > vLength - pattern.w + overhang) {
-        return 0.0;
+        return vec2(0.0);
     }
+    float core = across < 1.0 ? 1.0 : 0.0;
     if (isRim) {
-        return OUTLINE;
+        return vec2(0.0, 1.0);
     }
     if (style > 2.5) {
-        return across < 1.0 ? FILL : 0.0;
+        return vec2(core, 0.0);
     }
-    if (style < 0.5) {
-        float period = pattern.x + pattern.y;
-        float phase = mod(along - march, period);
-        if (phase > pattern.x) {
-            return phase < pattern.x + ${CELL}.0 || phase > period - ${CELL}.0 ? OUTLINE : 0.0;
-        }
-    }
-    return across < 1.0 ? FILL : OUTLINE;
+    vec2 dash = style < 0.5 ? getDash(along) : vec2(1.0);
+    return vec2(core * dash.x, dash.y);
 }
 void main() {
-    vec2 offset = (floor(gl_FragCoord.xy / pixelScale / ${CELL}.0) + 0.5) * ${CELL}.0 - vOrigin;
-    float state = vShape.x > 0.5 ? getMark(abs(floor(offset / ${CELL}.0 + 0.5)), vShape.x, vShape.y) : getLine(offset, vShape.y);
-    if (state < 0.5) {
+    // The middle of an art pixel lies on the origin, otherwise a line straight up would run between two of them.
+    vec2 cell = floor((gl_FragCoord.xy / pixelScale - vOrigin) / ${CELL}.0 + 0.5);
+    // How much of the pixel has the colour, and how dark the rest is.
+    float fill;
+    float ink;
+    if (vShape.x > 0.5) {
+        vec2 mark = vShape.x > 4.5 ? getSign(cell, int(mod(vShape.y + 0.5, ${SIGN_NUMBERS}.0)), vShape.y < ${SIGN_NUMBERS}.0) : vec2(getMark(abs(cell), vShape.x, vShape.y), 0.0);
+        fill = mark.x > 1.5 ? 1.0 : 0.0;
+        ink = mark.x > 0.5 ? outlineOpacity : mark.y;
+    }
+    else {
+        vec2 line = getLine(cell * ${CELL}.0, vShape.y);
+        fill = line.x;
+        ink = line.y * outlineOpacity;
+    }
+    float cover = fill + (1.0 - fill) * ink;
+    if (cover < 0.01) {
         discard;
     }
-    gl_FragColor = state > 1.5 ? vec4(vColor, opacity) : vec4(outlineColor, outlineOpacity * opacity);
+    gl_FragColor = vec4(mix(outlineColor, vColor, fill / cover), cover * opacity);
     #include <colorspace_fragment>
 }`;
 /**
@@ -191,6 +248,13 @@ export class PixelLines {
     addMark(at: THREE.Vector3, mark: LineMark, radius: number, color: THREE.Color): void {
         this.add(at, at, color, mark, radius);
     }
+    /**
+     * A number on a pole above its place.
+     * @param slot Number of signs that already stand there, this one gets the space beside them
+     */
+    addSign(at: THREE.Vector3, number: number, slot: number, color: THREE.Color): void {
+        this.add(at, at, color, LineMark.Sign, Math.min(SIGN_NUMBERS - 1, number) + slot * SIGN_NUMBERS);
+    }
     private add(from: THREE.Vector3, to: THREE.Vector3, color: THREE.Color, kind: number, detail: number): void {
         const offset = this.items.next();
         const { data } = this.items;
@@ -212,7 +276,7 @@ export class PixelLines {
     }
     animate(now: number, isMoving: boolean): void {
         const { march, pattern } = this.mesh.material.uniforms;
-        march.value = isMoving ? (Math.floor(now / MARCH_INTERVAL) * CELL) % (pattern.value.x + pattern.value.y) : 0;
+        march.value = isMoving ? (now / MARCH_INTERVAL * CELL) % (pattern.value.x + pattern.value.y) : 0;
     }
     dispose(): void {
         this.items.dispose();

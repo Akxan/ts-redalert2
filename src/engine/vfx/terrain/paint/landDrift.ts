@@ -1,20 +1,22 @@
 /** GLSL: loose sand and snow that the wind takes along. */
 export const LAND_DRIFT = `
 #ifdef GRADUAL
+/** What a rotor whirls up right here, 0..1. Set by the caller. */
+float landVeil = 0.0;
 /** Loose sand and snow creeps over the ground in veils: long soft streamers that run with the wind, thin out and gather again. 0..1 */
 float driftAt(vec2 p) {
 #if DETAIL > 1
     float force = smoothstep(0.3, 0.8, uWind.z);
     float gathered = force > 0.0 ? smoothstep(0.35, 0.8, airAt(p, 21.0, 1.0).g * 0.75 + 0.25 * uWind.w) : 0.0;
     if (gathered <= 0.0) {
-        return 0.0;
+        return 0.85 * landVeil;
     }
     // Drawn out along the wind, whichever way that turns.
     float veil = 0.0;
     for (int i = -3; i <= 3; i++) {
         veil += airAt(p + uWind.xy * (44.0 * float(i)), 431.0, 1.0).b;
     }
-    return force * gathered * smoothstep(0.5, 0.8, veil / 7.0 + 0.12 * (landGrain - 0.5)) * 0.6;
+    return max(0.85 * landVeil, force * gathered * smoothstep(0.5, 0.8, veil / 7.0 + 0.12 * (landGrain - 0.5)) * 0.6);
 #else
     return 0.0;
 #endif

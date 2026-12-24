@@ -18,10 +18,10 @@ import { Coords } from '@/game/Coords';
 import { createBuilding, createMap, createScene } from './fixture';
 
 const air = (kind: WeatherKind, strength = 0.5) => describeAir(kind, strength, TheaterType.Temperate);
-/** Seconds until `isDone`, at most ten minutes. */
+/** Seconds until `isDone`, at most half an hour. */
 function measure(step: (seconds: number) => void, isDone: () => boolean): number {
     let time = 0;
-    while (!isDone() && time < 600) {
+    while (!isDone() && time < 1800) {
         step(0.1);
         time += 0.1;
     }
@@ -29,18 +29,18 @@ function measure(step: (seconds: number) => void, isDone: () => boolean): number
 }
 
 describe('GroundWeather', () => {
-    test('the ground gets wet within 20 to 40 seconds of rain', () => {
+    test('the ground gets wet within half a minute to a good minute of rain', () => {
         for (const strength of [0.1, 0.5, 1]) {
             const ground = new GroundWeather(TheaterType.Temperate);
             const rain = air(WeatherKind.Rain, strength);
             const limit = Math.min(1, 0.55 + rain.rain);
             const seconds = measure((dt) => ground.update(dt, rain, 0), () => ground.wetness >= limit - 1e-6);
-            expect(seconds / limit).toBeGreaterThan(20);
-            expect(seconds / limit).toBeLessThan(41);
+            expect(seconds / limit).toBeGreaterThan(30);
+            expect(seconds / limit).toBeLessThan(76);
         }
     });
 
-    test('it dries within one to two minutes, faster in the sun and in the wind', () => {
+    test('it stays wet for minutes after the rain, less long in the sun and in the wind', () => {
         const dry = (kind: WeatherKind, wind: number, strength = 1) => {
             const ground = new GroundWeather(TheaterType.Temperate);
             ground.wetness = 1;
@@ -49,22 +49,22 @@ describe('GroundWeather', () => {
         const cloudy = dry(WeatherKind.Fog, 0);
         const sunny = dry(WeatherKind.Clear, 0, 0);
         const windy = dry(WeatherKind.Clear, 600, 0);
-        expect(cloudy).toBeLessThan(120);
-        expect(windy).toBeGreaterThan(55);
+        expect(cloudy).toBeLessThan(500);
+        expect(windy).toBeGreaterThan(200);
         expect(sunny).toBeLessThan(cloudy);
         expect(windy).toBeLessThan(sunny);
     });
 
-    test('snow settles in one to two minutes and leaves water when it melts', () => {
+    test('snow settles in some minutes and leaves water when it melts', () => {
         for (const strength of [0, 1]) {
             const ground = new GroundWeather(TheaterType.Temperate);
             const seconds = measure((dt) => ground.update(dt, air(WeatherKind.Snow, strength), 0), () => ground.snow === 1);
-            expect(seconds).toBeGreaterThan(59);
-            expect(seconds).toBeLessThan(121);
+            expect(seconds).toBeGreaterThan(149);
+            expect(seconds).toBeLessThan(301);
             expect(ground.wetness).toBe(0);
             measure((dt) => ground.update(dt, air(WeatherKind.Cloudy), 0), () => ground.snow < 0.4);
             expect(ground.wetness).toBeGreaterThan(0.2);
-            expect(measure((dt) => ground.update(dt, air(WeatherKind.Cloudy), 0), () => ground.snow === 0)).toBeLessThan(120);
+            expect(measure((dt) => ground.update(dt, air(WeatherKind.Cloudy), 0), () => ground.snow === 0)).toBeLessThan(200);
         }
     });
 
@@ -121,6 +121,27 @@ describe('WindModel', () => {
         expect(largestTurn).toBeWithin(0.1, 0.51);
         expect(largestStep).toBeLessThan(130);
         expect(speeds[2]).toBeLessThan(100);
+    });
+
+    test('no gust of a gale is weak, in a breeze some are', () => {
+        const readPeaks = (gusts: number) => {
+            const wind = new WindModel(new VfxRandom(2), 500);
+            const peaks: number[] = [];
+            let peak = 0;
+            for (let i = 0; i < 20 * 400; i++) {
+                wind.update(0.05, 500, gusts);
+                peak = Math.max(peak, wind.gust);
+                if (peak && !wind.gust) {
+                    peaks.push(peak);
+                    peak = 0;
+                }
+            }
+            return peaks;
+        };
+        const [breeze, gale] = [0, 1].map(readPeaks);
+        expect(gale.length).toBeGreaterThan(breeze.length);
+        expect(Math.min(...gale)).toBeGreaterThan(0.75);
+        expect(Math.min(...breeze)).toBeLessThan(0.6);
     });
 
     test('every match has its own wind and a pause does not change it', () => {
@@ -308,12 +329,16 @@ describe('TileMap', () => {
 });
 
 describe('PuddleMap', () => {
-    const isWet = (x: number, z: number) => x > 5000 && x < 6000 && z > 5000 && z < 6000;
+    const isInside = (x: number, z: number, from: number, to: number) => x > from && x < to && z > from && z < to;
+    const isHole = (x: number, z: number) => isInside(x, z, 5300, 5700);
+    const isWet = (x: number, z: number) => isInside(x, z, 5000, 6000) && !isHole(x, z);
     function createPuddles() {
         const scene = createScene();
         const view = new ViewWindow(scene);
         const terrain = new Terrain();
-        terrain.install({ ...terrain, waterAt: (x: number, z: number) => (isWet(x, z) ? 20 : 1) } as any);
+        terrain.install({
+            ...terrain, waterAt: (x: number, z: number) => (isInside(x, z, 5000, 6000) ? 20 : 1), reliefAt: (x: number, z: number) => (isHole(x, z) ? -30 : 0),
+        } as any);
         const look = (x: number, z: number) => {
             scene.camera.position.set(x, 0, z);
             view.update();
@@ -325,26 +350,30 @@ describe('PuddleMap', () => {
     function check(puddles: PuddleMap, view: ViewWindow) {
         const data = puddles.texture.image.data as Uint8Array;
         let wet = 0;
+        let holes = 0;
         let wrong = 0;
         for (let y = view.centerY - view.halfHeight + 4; y < view.centerY + view.halfHeight; y += PUDDLE_CELL_HEIGHT) {
             for (let x = view.centerX - view.halfWidth + 8; x < view.centerX + view.halfWidth; x += PUDDLE_CELL_WIDTH) {
                 const [column, row] = [Math.floor(x / PUDDLE_CELL_WIDTH), Math.floor(y / PUDDLE_CELL_HEIGHT)];
                 const place = toPlace((column + 0.5) * PUDDLE_CELL_WIDTH, (row + 0.5) * PUDDLE_CELL_HEIGHT);
-                const value = data[(column & (PUDDLE_CELLS - 1)) + (row & (PUDDLE_CELLS - 1)) * PUDDLE_CELLS];
-                wet += Number(value > 0);
-                wrong += Number(value > 0 !== isWet(place.x, place.z));
+                const index = ((column & (PUDDLE_CELLS - 1)) + (row & (PUDDLE_CELLS - 1)) * PUDDLE_CELLS) * 2;
+                const [depth, hole] = [data[index], data[index + 1]];
+                wet += Number(depth > 0);
+                holes += Number(hole > 0);
+                wrong += Number(depth > 0 !== isWet(place.x, place.z) || hole > 0 !== isHole(place.x, place.z));
             }
         }
-        return { wet, wrong };
+        return { wet, holes, wrong };
     }
 
-    test('finds standing water in the view, a film of water does not count', () => {
+    test('finds standing water in the view, a film of water and what lies deep in a crater do not count', () => {
         const { puddles, view } = createPuddles();
         for (let i = 0; i < 200; i++) {
             puddles.update(0.03, 450);
         }
-        const { wet, wrong } = check(puddles, view);
+        const { wet, holes, wrong } = check(puddles, view);
         expect(wet).toBeGreaterThan(50);
+        expect(holes).toBeGreaterThan(20);
         expect(wrong).toBe(0);
         puddles.dispose();
     });

@@ -1,10 +1,14 @@
+import { airField } from "../air/AirField";
 import * as THREE from "three";
 import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, getQualityProfile, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { EventType } from "@/game/event/EventType";
+import type { TerrainBreachEvent } from "@/game/event/TerrainBreachEvent";
 import { ShroudType } from "@/game/map/MapShroud";
 import { BodyPool } from "./BodyPool";
 import { DecalPool } from "./DecalPool";
 import { GroundModel } from "./GroundModel";
+import { GroundZeros } from "./GroundZeros";
 import type { LampBatches } from "./LampLight";
 import { LightGrid } from "./LightGrid";
 import { ModelPlaces } from "./ModelPlaces";
@@ -66,7 +70,9 @@ export class VfxSystem {
     private world?: MatchView;
     private scan?: SceneScan;
     private signals = new VfxSignals();
+    private zeros = new GroundZeros();
     private canvas?: HTMLCanvasElement;
+    private stopReshaping?: () => void;
     constructor(private source: VfxSource) {
         const random = new VfxRandom();
         const { bank, palette } = this;
@@ -104,9 +110,9 @@ export class VfxSystem {
         const quality = this.quality;
         this.ctx = {
             source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,
-            view: this.view, wind,
+            view: this.view, wind, air: airField,
             particles: this.particles, bodies: this.bodies, decals: this.decals, kit, root: this.root,
-            models, pieces: maker, traction: new Map(), signals: this.signals,
+            models, pieces: maker, traction: new Map(), signals: this.signals, zeros: this.zeros,
             weather: { kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0 },
             weatherPoses: new Map(),
             get quality() {
@@ -129,6 +135,9 @@ export class VfxSystem {
         this.canvas = match.renderer?.getCanvas?.();
         this.canvas?.addEventListener("webglcontextrestored", this.handleContextRestored);
         const getLocalPlayer = () => this.world?.localPlayer;
+        // Before all modules, so that each of them finds the new ground when it hears that it has moved.
+        this.stopReshaping = match.game.events.subscribe(EventType.TerrainBreach, ({ cells }: TerrainBreachEvent) =>
+            this.ground.reshape(cells.map(({ tile }) => tile)));
         const allObjects = match.game.getWorld();
         const scan = (this.scan = new SceneScan(() => allObjects.getAllObjects(), this.view, this.isRevealed));
         for (const slot of this.slots) {
@@ -202,7 +211,10 @@ export class VfxSystem {
         this.quality.profile.onChange.unsubscribe(this.applyQuality);
         this.canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
         this.closeAll();
+        this.stopReshaping?.();
+        airField.clear();
         this.signals.clear();
+        this.zeros.clear();
         for (const batch of [this.solid, this.glow, this.lights, this.marks]) {
             batch.dispose();
         }
@@ -220,11 +232,13 @@ export class VfxSystem {
         frame.time += frame.dt;
         this.view.update();
         this.scan?.update(realDt);
+        airField.update(frame.dt, this.ctx);
         for (const slot of this.slots) {
             if (!slot.failed && slot.module.update) {
                 this.run(slot, () => slot.module.update!(frame as VfxFrame));
             }
         }
+        this.zeros.update(frame.dt);
         if (frame.dt > 0) {
             const { weather } = this.ctx;
             this.decals.weather.snowfall = weather.snowfall;

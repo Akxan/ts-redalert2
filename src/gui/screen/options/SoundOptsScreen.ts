@@ -2,6 +2,7 @@ import { jsx } from "@/gui/jsx/jsx";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { SoundOpts } from "@/gui/screen/options/component/SoundOpts";
 import { StorageKey } from "@/LocalPrefs";
+import { whenPageIsLeft } from "@/gui/pageLeaving";
 interface ScreenController {
     setSidebarButtons(buttons: SidebarButton[]): void;
     showSidebarButtons(): void;
@@ -12,6 +13,7 @@ interface ScreenController {
 interface SidebarButton {
     label: string;
     isBottom?: boolean;
+    isWayBack?: boolean;
     onClick: () => void;
 }
 interface Strings {
@@ -33,7 +35,8 @@ interface JsxRenderer {
 }
 export class SoundOptsScreen {
     private controller!: ScreenController;
-    private initialSettings: string = "";
+    private savedSettings: string = "";
+    private stopWatching?: () => void;
     public title: string;
     constructor(private strings: Strings, private jsxRenderer: JsxRenderer, private mixer: Mixer, private music: Music, private localPrefs: LocalPrefs) {
         this.title = this.strings.get("GUI:Sound");
@@ -42,11 +45,13 @@ export class SoundOptsScreen {
         this.controller = controller;
     }
     onEnter(): void {
-        this.initialSettings = this.mixer.serialize();
+        this.savedSettings = this.mixer.serialize();
+        this.stopWatching = whenPageIsLeft(window, this.save);
         this.controller.setSidebarButtons([
             {
                 label: this.strings.get("GUI:Back"),
                 isBottom: true,
+                isWayBack: true,
                 onClick: () => {
                     this.controller?.leaveCurrentScreen();
                 },
@@ -65,15 +70,20 @@ export class SoundOptsScreen {
         }));
         this.controller.setMainComponent(component);
     }
-    async onLeave(): Promise<void> {
+    private readonly save = (): void => {
         const mixerSettings = this.mixer.serialize();
-        if (mixerSettings !== this.initialSettings) {
+        if (mixerSettings !== this.savedSettings) {
+            this.savedSettings = mixerSettings;
             this.localPrefs.setItem(StorageKey.Mixer, mixerSettings);
         }
         if (this.music) {
             const musicOptions = this.music.serializeOptions();
             this.localPrefs.setItem(StorageKey.MusicOpts, musicOptions);
         }
+    };
+    async onLeave(): Promise<void> {
+        this.stopWatching?.();
+        this.save();
         await this.controller.hideSidebarButtons();
     }
 }

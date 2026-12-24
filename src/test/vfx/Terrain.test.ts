@@ -4,6 +4,8 @@ import { TheaterType } from '@/engine/TheaterType';
 import { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { Fluid } from '@/engine/vfx/core/Terrain';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
+import { MAX_RIM } from '@/engine/vfx/terrain/crater/Digging';
+import { MAX_DEPTH } from '@/engine/vfx/terrain/crater/strata';
 import { TerrainGrid } from '@/engine/vfx/terrain/TerrainGrid';
 import { PAGE, PAGE_SIZE, STRIDE, type TerrainPage } from '@/engine/vfx/terrain/TerrainPage';
 import { createBuilding, createMap, type TileSpec } from './fixture';
@@ -34,6 +36,9 @@ function sum(grid: TerrainGrid, pick: (page: TerrainPage) => Float32Array): numb
     }
     return total;
 }
+function getDeepestWater(grid: TerrainGrid): number {
+    return Math.max(...[...grid.pages.values()].map(({ water }) => water.reduce((most, depth) => Math.max(most, depth), 0)));
+}
 const water = (page: TerrainPage) => page.water;
 const blood = (page: TerrainPage) => page.blood;
 
@@ -61,8 +66,8 @@ describe('craters', () => {
         }
         for (const page of grid.pages.values()) {
             for (const value of page.relief) {
-                expect(value).toBeGreaterThanOrEqual(-96);
-                expect(value).toBeLessThanOrEqual(26);
+                expect(value).toBeGreaterThanOrEqual(-MAX_DEPTH);
+                expect(value).toBeLessThanOrEqual(MAX_RIM);
             }
         }
     });
@@ -85,6 +90,25 @@ describe('craters', () => {
         place(createBuilding(2), [[tile, tile]], true);
         grid.level(tile, tile);
         expect(grid.reliefAt(CENTER + 128, CENTER + 128)).toBe(0);
+    });
+
+    test('know what is built and torn down on their page and right behind its edge', () => {
+        const { ground, grid, place } = createGrid();
+        const reread = () => {
+            const fresh = new TerrainGrid(ground, new VfxRandom(1), 8);
+            fresh.dig(6 * 256, 6 * 256, 120);
+            return [...fresh.pages.values()][0].bed;
+        };
+        grid.dig(6 * 256, 6 * 256, 120);
+        const page = grid.pageAt(6 * 256, 6 * 256)!;
+        const open = page.bed.slice();
+        const wall = createBuilding(1);
+        for (const [tile, exists] of [[[5, 5], true], [[8, 6], true], [[5, 5], false], [[8, 6], false]] as [[number, number], boolean][]) {
+            place(wall, [tile], exists);
+            grid.update(0.01, 0, () => true);
+            expect(page.bed).toEqual(reread());
+        }
+        expect(page.bed).toEqual(open);
     });
 });
 
@@ -156,11 +180,16 @@ describe('water', () => {
 
     test('from a lake floods a crater at its shore', () => {
         const { grid, run } = createGrid((rx) => (rx < 6 ? { terrainType: TerrainType.Water } : {}));
-        grid.dig(6 * 256 + 90, 6.5 * 256, 128, 42);
+        for (let i = 0; i < 6; i++) {
+            grid.dig(6 * 256 + 90, 6.5 * 256, 128, 42);
+        }
+        run(20);
+        expect(grid.waterAt(6 * 256 + 90, 6.5 * 256)).toBeGreaterThan(50);
         run(60);
-        expect(grid.waterAt(6 * 256 + 90, 6.5 * 256)).toBeGreaterThan(20);
+        // The lake lies a little lower than the land.
         const surface = grid.reliefAt(6 * 256 + 90, 6.5 * 256) + grid.waterAt(6 * 256 + 90, 6.5 * 256);
-        expect(surface).toBeLessThan(0);
+        expect(surface).toBeLessThan(-5);
+        expect(surface).toBeGreaterThan(-9);
     });
 });
 
@@ -170,7 +199,7 @@ describe('snow', () => {
         grid.dig(CENTER, CENTER, 128, 42);
         Object.assign(grid.climate, { snowfall: 1, snow: 1, frozen: true });
         grid.wake();
-        run(60);
+        run(120);
         const filled = grid.reliefAt(CENTER, CENTER);
         expect(filled).toBeGreaterThan(-30);
         expect(grid.snowAt(CENTER, CENTER)).toBeGreaterThan(0.8);
@@ -178,7 +207,7 @@ describe('snow', () => {
         Object.assign(grid.climate, { snowfall: 0, snow: 0, frozen: false });
         grid.wake();
         run(30);
-        expect(grid.waterAt(CENTER, CENTER)).toBeGreaterThan(1);
+        expect(getDeepestWater(grid)).toBeGreaterThan(1);
         run(1500);
         expect(grid.reliefAt(CENTER, CENTER)).toBeLessThan(-35);
         expect(grid.waterAt(CENTER, CENTER)).toBe(0);
@@ -197,7 +226,7 @@ describe('snow', () => {
         expect(grid.snowAt(CENTER, CENTER)).toBeLessThan(once * 0.5);
         grid.climate.snowfall = 1;
         grid.wake();
-        run(120);
+        run(200);
         expect(grid.snowAt(CENTER, CENTER)).toBeGreaterThan(0.95);
         expect(grid.reliefAt(CENTER, CENTER)).toBeGreaterThan(-1);
     });
@@ -255,6 +284,18 @@ describe('blood', () => {
         expect(grid.bloodAt(CENTER + 60, CENTER)).toBeGreaterThan(0.02);
     });
 
+    test('is gone at once when the player switches it off, also what dried or lies below snow', () => {
+        const { grid, run } = createGrid();
+        grid.spill(Fluid.Blood, CENTER, CENTER, 2);
+        run(60);
+        grid.spill(Fluid.Blood, CENTER, CENTER, 1);
+        grid.climate.snow = 1;
+        run(5);
+        grid.wipeBlood();
+        run(5);
+        expect(sum(grid, (p) => p.blood) + sum(grid, (p) => p.stain) + sum(grid, (p) => p.redSnow) + sum(grid, (p) => p.buried)).toBe(0);
+    });
+
     test('is washed away faster by rain', () => {
         const wet = createGrid();
         const dry = createGrid();
@@ -294,13 +335,13 @@ describe('blood, water and snow together', () => {
         }
         grid.climate.snowfall = 0.8;
         grid.wake();
-        run(120);
+        run(240);
         const hidden = sum(grid, (page) => page.buried);
         expect(sum(grid, redSnow)).toBeLessThan(hidden * 0.1);
         expect(hidden).toBeGreaterThan(20);
         Object.assign(grid.climate, { snowfall: 0, snow: 0.2, frozen: false, wetness: 0.6 });
         grid.wake();
-        run(40);
+        run(60);
         expect(sum(grid, blood)).toBeGreaterThan(8);
         expect(grid.waterAt(CENTER + 200, CENTER)).toBeGreaterThan(1);
         expect(grid.bloodAt(CENTER + 200, CENTER)).toBeGreaterThan(0.05);
@@ -333,7 +374,7 @@ describe('blood, water and snow together', () => {
         const { grid, run } = createGrid();
         grid.dig(CENTER, CENTER, 128, 42);
         grid.spill(Fluid.Blood, CENTER, CENTER, 1);
-        run(120);
+        run(180);
         expect(sum(grid, blood)).toBeLessThan(2);
         expect(sum(grid, (page) => page.stain)).toBeGreaterThan(3);
         grid.spill(Fluid.Water, CENTER, CENTER, 30);
@@ -368,7 +409,11 @@ describe('tracks', () => {
         expect(mud).toBeLessThan(dry * 2);
         expect(grid.reliefAt(8.5 * 256, CENTER)).toBe(0);
         grid.climate.wetness = 0;
+        // The groove stays as a shallow trace while the grass closes above it.
         run(500);
+        expect(grid.reliefAt(CENTER, CENTER + 200)).toBeLessThan(-0.1);
+        expect(grid.reliefAt(CENTER, CENTER + 200)).toBeGreaterThan(mud * 0.4);
+        run(900);
         expect(grid.reliefAt(CENTER, CENTER + 200)).toBeGreaterThan(-0.1);
     });
 

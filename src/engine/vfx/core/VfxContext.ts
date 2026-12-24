@@ -1,13 +1,21 @@
+import type { IEvent } from "@/util/event";
 import type * as THREE from "three";
 import type { BoxedVar } from "@/util/BoxedVar";
 import type { EventType } from "@/game/event/EventType";
 import type { PixelFilter, QualityProfile, WeatherMode } from "@/performance/quality/VisualQuality";
 import type { TheaterType } from "@/engine/TheaterType";
+import type { AirField } from "../air/AirField";
+import type { Traction } from "../traction/Traction";
 import type { BodyPool } from "./BodyPool";
 import type { DecalPool } from "./DecalPool";
 import type { GroundMap, GroundModel } from "./GroundModel";
+import type { GroundZeros } from "./GroundZeros";
+import type { LampBatches } from "./LampLight";
 import type { LightGrid, LightSource } from "./LightGrid";
+import type { ModelPlaces } from "./ModelPlaces";
+import type { OpenWater } from "./OpenWater";
 import type { ParticlePool, Wind } from "./ParticlePool";
+import type { PieceMaker } from "./pieces/PieceMaker";
 import type { SceneScan } from "./SceneScan";
 import type { SpriteBank } from "./SpriteBank";
 import type { Terrain } from "./Terrain";
@@ -16,6 +24,8 @@ import type { VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
 import type { VfxSignals, WeatherState } from "./VfxSignals";
 import type { ViewWindow } from "./ViewWindow";
+import type { WeatherCovers } from "./WeatherCover";
+import type { WeatherPose } from "./WeatherPose";
 export interface VfxSettings {
     weather: BoxedVar<WeatherMode>;
     gore: BoxedVar<boolean>;
@@ -27,8 +37,8 @@ export interface VfxSource {
     map: GroundMap;
     theater: TheaterType;
     lighting: LightSource;
-    /** `camera` and `viewport` of the world scene. */
-    scene: { camera: THREE.OrthographicCamera; viewport: { x: number; y: number; width: number; height: number } };
+    /** `camera` and `viewport` of the world scene, and what it calls in every frame when the camera is where it will be. */
+    scene: { camera: THREE.OrthographicCamera; viewport: { x: number; y: number; width: number; height: number }; onCameraUpdate?: IEvent<any, number> };
     /** Match speed, 2 is the usual one and almost 0 means paused. */
     speed: { readonly value: number };
     settings: VfxSettings;
@@ -43,18 +53,35 @@ export interface VfxContext {
     readonly ground: GroundModel;
     /** Craters, tracks, puddles, snow cover, blood. `ground` already contains its craters. */
     readonly terrain: Terrain;
+    /** Blood and oil on rivers, lakes and the sea, and what floats there. */
+    readonly water: OpenWater;
     readonly light: LightGrid;
+    /** Whoever has a batch for pools of light tells it to this. */
+    readonly lamps: LampBatches;
     readonly view: ViewWindow;
     /** World units per second. The weather sets it, particles with `wind` follow it. */
     readonly wind: Wind;
+    /** All the air of the battlefield: gusts, tornado, rotors, explosions, engines, fires. Ask it for the wind at a place. */
+    readonly air: AirField;
     readonly particles: ParticlePool;
     readonly bodies: BodyPool;
     readonly decals: DecalPool;
+    /** The models of the 3D view that stand for things of the match, what the weather has left on them, and what cuts them into pieces. */
+    readonly models: ModelPlaces;
+    /** Only where models show it, everybody else reckons on their own. */
+    covers?: WeatherCovers;
+    readonly pieces: PieceMaker;
+    /** How the units on the screen get on with the ground, by their id. The traffic module writes it, everyone may read it. */
+    readonly traction: Map<number, Traction>;
     /** Ready-made sprites and particle types. */
     readonly kit: VfxKit;
     /** Messages between modules, so that they need not know each other. */
     readonly signals: VfxSignals;
+    /** Where the strongest explosions hit, and what they do around that place. */
+    readonly zeros: GroundZeros;
     readonly weather: WeatherState;
+    /** How the weather bends and moves the units on the screen, by their id. */
+    readonly weatherPoses: Map<number, WeatherPose>;
     /** Parent for meshes of a module. */
     readonly root: THREE.Object3D;
     readonly quality: QualityProfile;
@@ -80,17 +107,20 @@ export interface VfxWorld {
     readonly lightingDirector: any;
     readonly renderableManager: any;
     readonly mapRenderable: any;
+    /** Draws the explosions of the game, the effects tell it where. */
+    readonly explosions?: any;
     readonly worldSound: any;
     readonly sound: any;
     readonly imageFinder: any;
     readonly palettes: any;
     readonly voxels: any;
+    readonly voxelAnims: any;
     /** Units and buildings on the screen. */
     readonly scan: SceneScan;
     /** Subscribes to a match event. An error in the handler switches the module off, never the match. */
     on(type: EventType, handler: (event: any) => void): void;
-    /** Wraps any other callback in the same way. */
-    guard<T extends unknown[]>(handler: (...args: T) => void): (...args: T) => void;
+    /** Wraps any other callback in the same way. After an error it answers `undefined`. */
+    guard<T extends unknown[], R>(handler: (...args: T) => R): (...args: T) => R | undefined;
     /** Runs when the match view is closed. */
     onDispose(cleanup: () => void): void;
     /** False where the local player sees only shroud. */

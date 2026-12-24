@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CLASSIC_PITCH, PIXEL_IN_WORLD, PIXEL_RISE, type ViewRig } from "@/engine/view3d/camera/ViewRig";
 import { SUN_DIRECTION } from "@/engine/view3d/light/Sun";
+import type { ViewPipeline } from "@/engine/view3d/pipeline/ViewPipeline";
 const PIXELS_PER_UNIT = 30 / 256;
 const UNITS_PER_TILE = 256;
 const back = new THREE.Vector3();
@@ -22,6 +23,8 @@ export class ViewFrame {
     private version = -1;
     /** The solid things of the 3D view, as `ViewPipeline.surfaceUniforms`: `uDepth` and, in `uEye.w`, what a depth of 1 is. */
     surfaces?: Readonly<Record<string, THREE.IUniform>>;
+    /** Where effects put solid and transparent things of their own, and what the shaders of the 3D view share. Undefined in the classic view. */
+    stage?: Pick<ViewPipeline, "solids" | "water" | "late" | "uniforms" | "lightState" | "prepareShaders">;
     /** For shaders, all share these. */
     readonly uniforms = {
         /** Pixels per tile: to the right along x and z, down along x and z. */

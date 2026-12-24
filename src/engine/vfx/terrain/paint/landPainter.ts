@@ -8,6 +8,8 @@ import { LAND_SNOW } from "./landSnow";
 import { LAND_THINGS } from "./landThings";
 import { LAND_TONES } from "./landTones";
 import { RAIN_RINGS } from "./rainRings";
+import { ASHES } from "../turf/turfRules";
+import { TURF_PIONEERS, TURF_STAGES } from "../turf/turfShader";
 /**
  * GLSL painter of all land surfaces, see `paintLand`. Expects `kindAt` of LAND_KINDS and the define
  * DETAIL: 0 still and simple, 1 with wind, 2 everything.
@@ -17,7 +19,9 @@ ${LAND_COMMON}
 ${RAIN_RINGS}
 ${LAND_THINGS}
 ${LAND_SNOW}
+${TURF_STAGES}
 ${LAND_GRASS}
+${TURF_PIONEERS}
 ${LAND_DRIFT}
 ${LAND_EARTH}
 ${LAND_HARD}
@@ -56,6 +60,19 @@ bool paintGuest(vec2 p, inout Meadow m, out float up, inout vec3 color) {
     if (!isBush && !isStone && (chance.w < 0.885 || landFrost > 0.5)) {
         return false;
     }
+    float bare = landHurt ? bareIn(turfAt(footOf(p, q))) : 0.0;
+    if (bare > 0.1 && !isStone && !isBush) {
+        return false;
+    }
+    if (isBush && bare > 0.0) {
+        // It shoots out again from its stump, slower than the grass around it.
+        float grown = (0.8 - bare) / 0.8;
+        if (grown <= 0.0) {
+            up = max(0.0, q.y);
+            return paintStump(q, chance, color);
+        }
+        q /= mix(0.3, 1.0, smoothstep(0.0, 1.0, grown));
+    }
     // Lower grass around it, and its shadow.
     vec2 size = isBush ? vec2(13.0, 9.0) : isStone ? vec2(10.0, 9.0) : vec2(9.0, 6.0);
     float near = smoothstep(0.7, 1.5, length((q - vec2(0.0, 3.0)) / size));
@@ -76,13 +93,13 @@ bool paintGuest(vec2 p, inout Meadow m, out float up, inout vec3 color) {
     up = max(0.0, q.y);
     return paintMushrooms(q, chance, color);
 }
-/** What stands on the ground and covers p: blades, flowers, stones. */
-bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
-    vec3 roots = vec3(growth(kind));
+bool findStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
+    vec3 roots = vec3(max(growth(kind), landWeeds));
+    landYoung = landDead = 0.0;
     g = Ground(vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0, 0.0);
 #if DETAIL > 0
     Meadow m = meadowAt(p, soil, mud);
-    if (!landPlain) {
+    if (!landPlain && landWeeds == 0.0) {
 #ifdef FINE_MEADOW
         float rise;
         vec2 step2 = bladeWay(m.lie * m.laid + landBlown, rise) * m.tall;
@@ -104,18 +121,28 @@ bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
     }
     float floorAt = 0.0;
     bool stands = false;
-    if (min(roots.x, roots.z) == 1.0 && soil < 0.3 && mud < 0.6) {
+    if (min(roots.x, roots.z) == 1.0 && !landDug) {
         stands = paintGuest(p, m, floorAt, g.color);
         floorAt = stands ? floorAt : 0.0;
         float head = m.tall * 0.72;
 #ifdef FINE_MEADOW
-        if (m.laid < 0.3 && head > floorAt && soil < 0.2 && landFrost < 0.5 && paintColony(p, m, head, g.color)) {
+        g.color = stands && landSick > 0.0 ? withered(g.color, 1.0 + 6.0 * dot(g.color, vec3(0.32, 0.5, 0.18)), 0.4) : g.color;
+        if (m.laid < 0.3 && head > floorAt && soil < 0.2 && landBare < 0.1 && landFrost < 0.5 && landSick < 0.5 && paintColony(p, m, head, g.color)) {
 #else
-        if (head > floorAt && soil < 0.2 && landFrost < 0.5 && paintColony(p, m, head, g.color)) {
+        if (head > floorAt && soil < 0.2 && landBare < 0.1 && landFrost < 0.5 && paintColony(p, m, head, g.color)) {
 #endif
             g.lift = head * landDepth / uReach;
             return true;
         }
+    }
+    float pioneers = landBare > 0.0 && landFrost < 0.5 && landSick < 0.5 && roots.x == 1.0 ? pioneersAt(landBare) : 0.0;
+#ifdef FINE_MEADOW
+    pioneers *= 1.0 - landMarsh;
+#endif
+    if (pioneers > 0.0 && !stands && paintPioneer(p, m, pioneers, g.color)) {
+        g.lift = 4.0 * landDepth / uReach;
+        landYoung = 1.0;
+        return true;
     }
     vec4 chance;
     float part;
@@ -127,7 +154,12 @@ bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
         // Mud splashes up to the lower half of the blades.
 #ifdef FINE_MEADOW
         tone = max(m.tone - 0.5, 0.6) + part * 1.9 + (chance.y - 0.5) * 1.3 + (part > 0.75 && chance.x > 0.9 ? 1.2 : 0.0);
-        g.color = mix(grassColor(m, tone, chance.x), blend(MUD, tone - 0.6), 0.75 * smoothstep(0.0, 0.3, mud * 0.8 - 0.25 - part));
+        g.color = grassColor(m, tone, chance.x);
+        if (m.rush > 0.0) {
+            g.color = landEar ? blend(STRAW, 0.7 + 1.3 * chance.y) : mix(g.color, blend(LEAF, 1.6 + part * 2.4 + (chance.y - 0.5)), 0.8 * m.rush);
+        }
+        g.color = mix(g.color, blend(MUD, tone - 0.6), 0.75 * smoothstep(0.0, 0.3, mud * 0.8 - 0.25 - part));
+        g.gloss = 0.22 * landWet * part;
 #else
         g.color = part < mud * 0.6 - 0.2 * chance.x ? ink(MUD, tone - 1.7) : grassColor(m, tone + (part > 0.8 && chance.x > 0.93 ? 1.7 : 0.0), chance.x);
 #endif
@@ -146,7 +178,8 @@ bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
         return true;
     }
     // Between the blades. Where many are missing the earth shows.
-    if (roots.x == 1.0 && m.gaps < 0.35 + 0.3 * landFine.a) {
+    if (roots.x == 1.0 && max(m.gaps, goneAt(landBare)) < 0.35 + 0.3 * landFine.a) {
+        landDead = landHurt ? deadAt(vec4(0.0, landBare, landAsh, landWithered), landGrain) : 0.0;
         g.color = grassColor(m, m.shade, 0.5);
 #ifdef FINE_MEADOW
         g.color = grassColor(m, min(m.shade + 0.2, m.tone - 0.7) + (landGrain - 0.5) * 0.7, landGrain);
@@ -166,14 +199,22 @@ bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
     }
     Meadow m = meadowAt(p, soil, mud);
     m.dry = kind == ${Surface.Grass} ? m.dry : max(m.dry, 0.7);
+    m.gaps = max(m.gaps, goneAt(landBare));
     float luck;
     g.color = paintLawn(p, m, luck);
-    if (landGrain > 0.985 && landFine.a > 0.7 && soil + mud + landFrost < 0.1) {
+    if (landGrain > 0.985 && landFine.a > 0.7 && soil + mud + landBare + landFrost < 0.1) {
         g.color = ink(PETAL, int(landFine.b * ${LAND_TONES.PETAL.length - 0.01}));
     }
     // The earth shows only where the grass is worn or thin.
     return (roots.x == 1.0 && m.gaps < 0.35) || luck > 1.0 - (1.0 - m.gaps) * roots.x;
 #endif
+}
+/** What stands on the ground and covers p: blades, flowers, stones. */
+bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
+    bool stands = findStanding(p, kind, soil, mud, g);
+    landYoung = stands ? landYoung : 0.0;
+    landSooted = stands ? max(landDead, smoothstep(${ASHES.grey.toFixed(2)}, ${ASHES.black.toFixed(2)}, landAsh)) : 1.0;
+    return stands;
 }
 /**
  * The soft kinds of ground themselves, below everything that stands on them.
@@ -191,6 +232,9 @@ Ground paintFloor(vec2 p, int kind, float soil, float mud, float wet, float lies
     }
     else {
         g = paintEarth(p, soil, mud, wet);
+        if (kind == ${Surface.Grass} && landBare > 0.0) {
+            growOver(p, g.color);
+        }
     }
     g.color = loose > 0.0 ? mix(g.color, isSnow ? ink(SNOW, 7) : ink(SAND, 7), 0.7 * loose) : g.color;
     return g;

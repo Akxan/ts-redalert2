@@ -5,7 +5,9 @@ import type { ClipDef } from "@/engine/view3d/model/ModelPack";
 import type { SolidPlace, SolidSize } from "../../core/BodyPool";
 import type { GroundModel } from "../../core/GroundModel";
 import type { ModelPlaces } from "../../core/ModelPlaces";
+import { getMuddy } from "../../core/pieces/mire";
 import type { VfxRandom } from "../../core/VfxRandom";
+import { landPoison } from "../../terrain/paint/LandPoison";
 import { Gesture } from "../dying/postures";
 import type { Limb } from "../figureCutter";
 import { bend } from "./bearings";
@@ -32,6 +34,8 @@ export interface Surroundings {
     readonly ground: GroundModel;
     /** @param place Where it is about to fall */
     admit(place: Readonly<Point>): boolean;
+    /** How soft the ground is there, 0..1. */
+    mudAt(x: number, z: number): number;
 }
 interface Point {
     x: number;
@@ -91,6 +95,17 @@ const BURNT_SOOT = 0.87;
 const COOLING_DOWN = 14;
 /** Bones shine while electricity runs through somebody. Those that are left of him later are pale: dust takes the light from them. More of it would hide the ribs. */
 const BONE_DUST = 0.82;
+/** Seconds in which the strongest radiation leaves only bones of somebody who lies in it, and in which it turns those to dust. */
+const ROTTING = 7;
+const CRUMBLING = 9;
+const DUSTING = 5;
+/** Share of him that has to be gone until one sees his bones below it, and what stays of animals: nobody knows their bones. */
+const LAID_BARE = 0.3;
+const MOST_ROTTEN = 0.8;
+/** Seconds until he does not glow any more. */
+const GLIMMERING = 11;
+/** As little as a figure can wither: bones glow all over. */
+const TRACE = 0.004;
 /** Who collapses touches the ground with one foot after the other: seconds without a contact until he is in the air, or world units above the ground. */
 const HOPPING = 0.25;
 const HIGH_UP = 90;
@@ -187,6 +202,14 @@ export class Doll implements Solid {
     private burntOut = 0;
     /** All that is left of him are bones. */
     private isBare = false;
+    /** What radiation has eaten of him, how much he glows, and how far his bones have turned to dust. */
+    private rotten = 0;
+    private taint = 0;
+    private brittle = 0;
+    /** His bones, while there is still some flesh on them. */
+    private inner?: Figure;
+    /** He has more or fewer parts than the other models of people. */
+    private isUnlike = false;
     private soot: number;
     private sunk = 0;
     private grave = DEPTH;
@@ -237,6 +260,7 @@ export class Doll implements Solid {
         this.hull = new Float64Array(getBones(skeleton).bones.length * PIECE);
         ({ x: this.x, y: this.y, z: this.z } = figure.place);
         this.soot = figure.soot;
+        this.taint = figure.taint;
         cover.most = MOST_SNOW;
         figure.opacity = 1;
         figure.state = "";
@@ -623,10 +647,18 @@ export class Doll implements Solid {
         this.isCharring = true;
         this.soot = isAtOnce ? 1 : this.soot;
     }
+    /** Radiation eats him. @param share 0..1, 1 = only bones are left @param taint How much he glows, 0..1 */
+    rot(share: number, taint: number): void {
+        this.taint = Math.max(this.taint, taint);
+        if (share > this.rotten) {
+            // Of an animal, or of somebody whose bones nobody has made a model of, something is left.
+            this.rotten = share <= MOST_ROTTEN || this.find(BONES) ? share : MOST_ROTTEN;
+        }
+    }
     /** @param isRest Whether his bones are all that is left of him, or one sees them only for a moment */
     showBones(isShown: boolean, isRest = false): void {
         this.isBare ||= isRest;
-        this.wear(isShown ? BONES : this.soot > BLACK && this.isCharring ? CHARRED : "");
+        this.wear(isShown || (this.isBare && this.rotten >= 1) ? BONES : this.soot > BLACK && this.isCharring ? CHARRED : "");
     }
     /** A vehicle has pressed him into the ground, or he falls to ashes. */
     flatten(seconds = PRESSING): void {
@@ -672,6 +704,11 @@ export class Doll implements Solid {
     }
     /** @param isSheltered Below a roof */
     update(dt: number, isSheltered = false): void {
+        this.dissolve(dt);
+        this.advance(dt, isSheltered);
+        this.fillWithBones();
+    }
+    private advance(dt: number, isSheltered: boolean): void {
         const { cover, exposure, was, figure: { place } } = this;
         this.age += dt;
         if (this.mode === Mode.Falling && this.isActing && this.fallShare > this.release) {
@@ -691,9 +728,18 @@ export class Doll implements Solid {
         this.burn(dt);
         const { figure } = this;
         cover.apply(figure);
+        if (this.isDown && !isSheltered && !exposure.isInWater) {
+            figure.mud = getMuddy(figure.mud, this.world.mudAt(this.x, this.z), dt);
+        }
         figure.soot = figure.model.name === CHARRED ? EMBER_SOOT + (BURNT_SOOT - EMBER_SOOT) * this.burntOut : this.soot;
         if (this.isBare) {
             figure.dust = Math.max(figure.dust, BONE_DUST);
+        }
+        figure.taint = this.taint;
+        const withered = figure.model.name !== BONES ? this.rotten : this.brittle > 1 ? this.flatness * MOST_ROTTEN : this.taint > 0 ? TRACE : 0;
+        if (withered > 0) {
+            figure.withered = withered;
+            figure.isBone = figure.model.name === BONES;
         }
         this.depth += (this.depthGoal - this.depth) * approach(dt, WETTING);
         figure.place.set(this.x, this.y - this.depth - this.sunk * this.grave, this.z);
@@ -752,6 +798,8 @@ export class Doll implements Solid {
         doll.isDown = this.isDown;
         doll.soot = this.soot;
         doll.isCharring = this.isCharring;
+        doll.rotten = this.rotten;
+        doll.taint = this.taint;
         doll.age = this.age;
         const { snow, ice, wet, dust } = this.cover;
         Object.assign(body.cover, { snow, ice, wet, dust });
@@ -975,6 +1023,40 @@ export class Doll implements Solid {
             multiply(tip, 0, root, 0, root, 0);
         }
     }
+    /** Who lies on land that glows rots while one looks at him, and in the end his bones fall to dust. */
+    private dissolve(dt: number): void {
+        const level = this.isDown && !this.isDrowning && !this.sunk ? landPoison.glowAt(this.x, this.z) : 0;
+        this.taint = Math.max(level * 0.8, this.taint - dt / GLIMMERING);
+        if (level > 0 && this.soot < BLACK) {
+            this.rot(Math.min(1, this.rotten + dt * level / ROTTING), 0);
+            this.brittle += this.rotten === 1 ? dt * level / CRUMBLING : 0;
+        }
+        if (this.rotten === 1 && !this.isBare) {
+            this.showBones(true, true);
+        }
+        if (this.brittle > 1 && !this.isPressed) {
+            this.flatten(DUSTING);
+        }
+    }
+    /** While flesh is still on them his bones lie in it as he does. */
+    private fillWithBones(): void {
+        const { figure, rotten } = this, isSeen = rotten > LAID_BARE && !this.isBare && figure === this.figures.get("");
+        const inner = isSeen ? this.inner ??= this.find(BONES) : this.inner;
+        if (!inner || inner === figure) {
+            return;
+        }
+        inner.isVisible = isSeen;
+        if (isSeen) {
+            inner.place.copy(figure.place);
+            inner.turn.copy(figure.turn);
+            inner.scale = figure.scale;
+            inner.taint = this.taint;
+            inner.withered = TRACE;
+            inner.isBone = true;
+            inner.pose.matrices.set(figure.pose.matrices);
+            inner.pose.needsUpload = true;
+        }
+    }
     private burn(dt: number): void {
         if (!this.isCharring) {
             return;
@@ -987,20 +1069,8 @@ export class Doll implements Solid {
     }
     /** Shows another model at the same place in the same pose. If there is none, he stays as he is. */
     private wear(name: string): void {
-        const { figure, figures, models } = this;
-        let next = figures.get(name);
-        if (!next) {
-            next = this.skeleton.isHuman ? models.make(name) : undefined;
-            if (!next) {
-                return;
-            }
-            if (next.model.def.parts.length !== this.skeleton.count) {
-                models.remove(next);
-                return;
-            }
-            figures.set(name, next);
-        }
-        if (next !== figure) {
+        const { figure } = this, next = this.find(name);
+        if (next && next !== figure) {
             next.place.copy(figure.place);
             next.turn.copy(figure.turn);
             next.scale = figure.scale;
@@ -1013,6 +1083,24 @@ export class Doll implements Solid {
             this.figure = next;
             this.isStill = false;
         }
+    }
+    /** Another figure with the same parts. Undefined if there is none. */
+    private find(name: string): Figure | undefined {
+        const { figures, models } = this;
+        let next = figures.get(name);
+        if (!next) {
+            next = this.skeleton.isHuman && !this.isUnlike ? models.make(name) : undefined;
+            if (!next) {
+                return undefined;
+            }
+            if (next.model.def.parts.length !== this.skeleton.count) {
+                models.remove(next);
+                this.isUnlike = true;
+                return undefined;
+            }
+            figures.set(name, next);
+        }
+        return next;
     }
 }
 /** How many of them there are. */

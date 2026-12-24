@@ -164,6 +164,7 @@ export function* beastMelts(victim: Victim, fx: DeathFx): Death {
     for (let i = random.int(3, 6); i > 0; i--) {
         victim.palette = i & 1 ? undefined : fx.props.slimy(victim);
         victim.shakeX = random.int(-1, 1);
+        victim.taint = Math.max(victim.taint, 1 / i);
         fx.body.fume(victim);
         yield 0.1;
     }

@@ -12,6 +12,7 @@ interface ScreenController {
 interface SidebarButton {
     label: string;
     isBottom?: boolean;
+    isWayBack?: boolean;
     onClick: () => void;
 }
 interface Strings {
@@ -29,7 +30,6 @@ interface JsxRenderer {
 }
 export class KeyboardScreen {
     private controller!: ScreenController;
-    private isDirty: boolean = false;
     public title: string;
     constructor(private strings: Strings, private jsxRenderer: JsxRenderer, private keyBinds: KeyBinds) {
         this.title = this.strings.get("GUI:KeyboardOptions");
@@ -38,11 +38,11 @@ export class KeyboardScreen {
         this.controller = controller;
     }
     onEnter(): void {
-        this.isDirty = false;
         this.controller.setSidebarButtons([
             {
                 label: this.strings.get("GUI:Back"),
                 isBottom: true,
+                isWayBack: true,
                 onClick: () => {
                     this.controller?.leaveCurrentScreen();
                 },
@@ -58,7 +58,8 @@ export class KeyboardScreen {
                 strings: this.strings,
                 onHotKeyChange: (commandType: KeyCommandType, hotKey: any) => {
                     this.keyBinds.changeHotKey(commandType, hotKey);
-                    this.isDirty = true;
+                    // At once: this goes into a file, when the page is closed it would be too late for that.
+                    this.keyBinds.save().catch((error) => console.error(error));
                 },
                 onResetAll: async () => {
                     try {
@@ -74,14 +75,5 @@ export class KeyboardScreen {
     }
     async onLeave(): Promise<void> {
         await this.controller.hideSidebarButtons();
-        if (this.isDirty) {
-            this.isDirty = false;
-            try {
-                await this.keyBinds.save();
-            }
-            catch (error) {
-                console.error(error);
-            }
-        }
     }
 }

@@ -18,8 +18,10 @@ export class PackDownload {
         return this._onProgress.asEvent();
     }
     constructor(files: readonly PackFile[], private readonly localPrefs: LocalPrefs, private readonly request: typeof fetch = (...args) => fetch(...args), private readonly retryMillis = RETRY_MILLIS) {
-        this.arrived = this.readArrived();
-        this.missing = files.filter(([url, , digest]) => this.arrived[url] !== digest);
+        const before = this.readArrived(), isThere = ([url, , digest]: PackFile): boolean => before[url] === digest;
+        this.missing = files.filter((file) => !isThere(file));
+        // Files that this version of the game does not have any more are forgotten.
+        this.arrived = Object.fromEntries(files.filter(isThere).map(([url, , digest]) => [url, digest]));
         this.total = sumBytes(files);
     }
     get isComplete(): boolean {

@@ -4,12 +4,12 @@ const scope = self as unknown as {
     onmessage: ((event: MessageEvent<PackRequest>) => void) | null;
     postMessage(message: PackResponse, transfer?: Transferable[]): void;
 };
-scope.onmessage = async ({ data: { folder, name } }) => {
+scope.onmessage = async ({ data: { id, order } }) => {
     try {
-        const pack = await readPack(folder, name);
-        scope.postMessage({ name, pack }, getBuffers(pack));
+        const pack = await readPack(order);
+        scope.postMessage({ id, pack }, getBuffers(pack));
     }
     catch (error) {
-        scope.postMessage({ name, error: String(error) });
+        scope.postMessage({ id, error: String(error) });
     }
 };

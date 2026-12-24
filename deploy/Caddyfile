@@ -1,0 +1,12 @@
+# Caddy gets the certificate for HTTPS, renews it, and passes everything on to the game server.
+{
+	servers {
+		# Without HTTP/3: it does not use the BBR of the system, see guides/deploy-vps.md, and costs more processor time.
+		protocols h1 h2
+	}
+}
+
+# Put your own domain in place of game.example.com.
+game.example.com {
+	reverse_proxy 127.0.0.1:8080
+}

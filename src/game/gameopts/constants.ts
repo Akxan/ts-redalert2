@@ -13,6 +13,7 @@ export const aiUiNames = new Map<AiDifficulty, string>()
     .set(AiDifficulty.Normal, "GUI:AINormal")
     .set(AiDifficulty.Custom, "GUI:AICustom");
 export const aiUiTooltips = new Map<AiDifficulty, string>()
+    .set(AiDifficulty.Easy, "GUI:AIDummy:Tooltip")
     .set(AiDifficulty.Normal, "GUI:AINormal:Tooltip")
     .set(AiDifficulty.Custom, "GUI:AICustom:Tooltip");
 export const RANDOM_COUNTRY_UI_NAME = "GUI:RandomEx";

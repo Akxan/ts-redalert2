@@ -1,3 +1,4 @@
+import { createToneTable, TONE_STEPS } from "../terrainTones";
 /** Colours of the painted ground, dark to light. Shadows lean to blue and violet, light to yellow. */
 export const LAND_TONES = {
     GRASS_SUN: [0x2c4b2b, 0x4a6b2a, 0x668530, 0x7f9d39, 0x97b143, 0xb0c44f, 0xcfd868, 0xf0f2b8],
@@ -23,19 +24,34 @@ export const LAND_TONES = {
     PETAL: [0xf3efdc, 0xffffff, 0xf0a7c4, 0xfde0e4, 0xf2cf4a, 0xfff2a8, 0x9a86dc, 0xd3c8fa, 0xef8a3c, 0xffd08a, 0x7fa2ea, 0xd2e4ff],
     /** Fallen leaves. */
     AUTUMN: [0x7a3d20, 0xa8582a, 0xcf8136, 0xe3ab4c, 0x8e8a3a, 0xb9ae52, 0x6b4a2c, 0xc56a3a],
+    /** Grass that radiation has burnt from inside, what is left of it, and the crust on dead earth. */
+    RUST: [0x24100d, 0x431c12, 0x672c17, 0x8a4120, 0xa85a2e, 0xc07a48, 0xd3a074, 0xe6cbab],
+    CINDER: [0x08070a, 0x100d11, 0x19151a, 0x241e23, 0x322a2d, 0x443a3b, 0x5c504f, 0x7c706c],
+    BLIGHT: [0x0f0b12, 0x1a151e, 0x27202b, 0x362d39, 0x473d49, 0x5a505a, 0x72686f, 0x928990],
+    /** Snow that it has eaten. */
+    SALLOW: [0x2c2718, 0x474024, 0x645b33, 0x837846, 0xa2965e, 0xbfb47c, 0xd6cd9f, 0xeae4c6],
     /** The meadow of thin blades: fresher and with less contrast, because every blade adds its own. */
     MEADOW_SUN: [0x1d4a28, 0x2f632c, 0x447a31, 0x5c9037, 0x76a63e, 0x92ba4b, 0xb3cd63, 0xdde79a],
     MEADOW_SHADE: [0x123a2f, 0x1c4f38, 0x296441, 0x397949, 0x4c8d50, 0x64a059, 0x86b66b, 0xbad69a],
+    /** The first shoots on bare earth, and those that come up where it has burnt. */
+    SPROUT: [0x35501f, 0x4e6f2a, 0x6a8d35, 0x88a944, 0xa6c258, 0xc0d674, 0xd9e79b, 0xeff4cb],
+    FRESH: [0x15451f, 0x206128, 0x2f7f2f, 0x449c36, 0x60b741, 0x84cd55, 0xaee07d, 0xdcf3b6],
 };
 export const PETAL_SORTS = LAND_TONES.PETAL.length / 2;
 const WIDTH = LAND_TONES.PETAL.length;
-/** RGBA picture for `uLandTones`: one row per ramp. */
+/** First row of the table of `createToneTable` in the same picture: graphics cards give a shader 16 textures only. */
+export const TONE_ROWS = Object.keys(LAND_TONES).length;
+/** RGBA picture for `uLandTones`: one row per ramp, then the rows of the bare earth. */
 export function createLandTones(): { data: Uint8Array; width: number; height: number } {
-    const ramps = Object.values(LAND_TONES);
-    const data = new Uint8Array(ramps.length * WIDTH * 4);
-    ramps.forEach((colors, row) => colors.forEach((color, column) =>
+    const tones = createToneTable();
+    const height = TONE_ROWS + tones.rows;
+    const data = new Uint8Array(height * WIDTH * 4);
+    Object.values(LAND_TONES).forEach((colors, row) => colors.forEach((color, column) =>
         data.set([color >> 16, (color >> 8) & 255, color & 255, 255], (column + row * WIDTH) * 4)));
-    return { data, width: WIDTH, height: ramps.length };
+    for (let row = 0; row < tones.rows; row++) {
+        data.set(tones.data.subarray(row * TONE_STEPS * 4, (row + 1) * TONE_STEPS * 4), (TONE_ROWS + row) * WIDTH * 4);
+    }
+    return { data, width: WIDTH, height };
 }
 /** GLSL: the rows of that picture under the names of the ramps. */
 export function nameRamps(): string {

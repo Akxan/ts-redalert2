@@ -1,6 +1,7 @@
 import { Surface } from "../core/GroundModel";
 import type { Mover } from "./Mover";
 import type { Splashes } from "./splash/Splashes";
+import { STEP_WEAR } from "../terrain/turf/turfRules";
 import { Puff, type TrafficKit } from "./TrafficKit";
 import { Drive } from "./UnitProfile";
 interface Gait {
@@ -26,6 +27,8 @@ const STROKE = 74;
 /** Half the length and width of what somebody who crawls drags through soft ground, in world units, and of a boot. */
 const FURROW = [36, 13] as const;
 const BOOT = [10, 5] as const;
+/** The same of the grass that a step wears down: nobody sets his foot exactly where the last one has been. */
+const TRODDEN = [14, 20] as const;
 /** Strength with which a boot sinks into mud: deep enough for water to run into the print. */
 const TREAD = 2.4;
 /** Whoever walks: foot prints left and right, a little dust, splashes in puddles. */
@@ -81,6 +84,10 @@ export class Steps {
             if (footing.muddy) {
                 kit.ctx.terrain.press(x, z, dirX, dirZ, ...BOOT, TREAD * footing.mud);
             }
+        }
+        if (footing.surface === Surface.Grass) {
+            // Where many walk a path appears.
+            kit.ctx.terrain.wearTurf(x, z, dirX, dirZ, ...TRODDEN, STEP_WEAR);
         }
         kit.smear(mover.soles, side, spacing, crawling ? kit.sprites.tyre : kit.sprites.stain, footing, x, z, dirX, dirZ);
         const kick = mover.speed > RUN ? 0.9 : 0.28;

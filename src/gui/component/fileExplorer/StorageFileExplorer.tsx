@@ -2031,6 +2031,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                                         onClick={() => itemsScrollRef.current?.focus()}
                                         onKeyDown={(event) => {
                                             if (event.key === 'Escape') {
+                                                event.preventDefault();
                                                 setShowPasteOverlay(false);
                                             }
                                         }}

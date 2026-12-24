@@ -3,9 +3,11 @@ import { Strings } from "@/data/Strings";
 import { buildTitleTiles, getTileOffset, layoutResult } from "@/gui/screen/game/component/ResultBanner";
 import { getLetterLight, getResultWords } from "@/gui/screen/game/component/ResultTitle";
 import { getTypingProgress, stepTowards } from "@/gui/screen/game/component/hud/MessageRow";
+import { getCountryTitle, getPlayerTitle } from "@/gui/screen/game/component/hud/PlayerStatsCard";
 import { getTimerUrgency, TimerUrgency } from "@/gui/screen/game/component/hud/TimerPanel";
 import { getWindStep } from "@/gui/screen/game/component/hud/WeatherBadge";
 import { MessageList } from "@/gui/screen/game/component/hud/viewmodel/MessageList";
+import { AiDifficulty } from "@/game/gameopts/GameOpts";
 describe("end of a match", () => {
     test("the title fits on every screen, on whole pixels", () => {
         for (const viewport of [{ width: 632, height: 568 }, { width: 856, height: 736 }, { width: 1752, height: 1048 }, { width: 400, height: 300 }]) {
@@ -54,6 +56,20 @@ describe("end of a match", () => {
         expect(getTileOffset(5, 3)).toBe(0.25);
         expect(getTileOffset(7, 3)).toBe(0);
         expect(getTileOffset(100, 3)).toBe(0);
+    });
+});
+describe("player statistics", () => {
+    const strings = new Strings({ "GUI:AINormal": "Bot", "GUI:AIDummy": "Dummy", "Name:French": "France" });
+    test("bots are shown with their level instead of the technical name", () => {
+        expect(getPlayerTitle({ name: "Kirov" }, strings)).toBe("Kirov");
+        expect(getPlayerTitle({ name: "@@AI2@@", isAi: true, aiDifficulty: AiDifficulty.Normal }, strings)).toBe("Bot");
+        expect(getPlayerTitle({ name: "@@AI2@@", isAi: true, aiDifficulty: AiDifficulty.Brutal }, strings)).toBe("Dummy");
+        expect(getPlayerTitle({ name: "@@AI2@@", isAi: true }, strings)).toBe("Dummy");
+    });
+    test("a country without a translation is left out", () => {
+        expect(getCountryTitle({ name: "French" }, strings)).toBe("France");
+        expect(getCountryTitle({ name: "Atlantis" }, strings)).toBe("");
+        expect(getCountryTitle(undefined, strings)).toBe("");
     });
 });
 describe("countdowns", () => {

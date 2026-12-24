@@ -1,4 +1,4 @@
-import { BankTone, STONE_TONES, WATER_TONES } from "./waterTones";
+import { WATER_TONES } from "./waterTones";
 import { WAVELETS } from "./wavelets";
 /**
  * Paints open water. GLSL ES 3.00 with highp floats and integers, for every caller that knows a
@@ -16,8 +16,9 @@ import { WAVELETS } from "./wavelets";
  *   uWaterTones  `createWaterTones`: from deep to shallow, first blue water, then green water
  * Defines: WATER_DETAIL 1 for slow devices, 2 or more for everything; WATER_ICE on maps with ice,
  * WATER_RAIN where nobody else draws the rings of the drops, WATER_SOFT for the 3D view: strokes of a
- * brush that is as large on every screen, with soft edges, and a beach that the waves run up. It needs
- * uBankTones with the colours of `createBankTones`.
+ * brush that is as large on every screen, with soft edges, and a bottom that shows through close to the
+ * bank. Its colour and the foam there come from `waterShallows`, which the 3D view brings along, and on
+ * maps with rivers (WATER_STREAM, not on slow devices) what they carry with them from `waterStream`.
  */
 export const WATER_PAINTER = `
 struct Water {
@@ -50,8 +51,22 @@ const vec2 WATER_BACK = vec2(-0.70710678, -0.70710678);
 /** From here on the bank does not matter for the foam. */
 const float WATER_SURF = 160.0;
 #ifdef WATER_SOFT
-uniform vec3 uBankTones[${STONE_TONES * 4}];
 ${WAVELETS}
+/** So far from the bank the bottom shows, and so far its light. */
+const float WATER_SHALLOWS = 340.0;
+const float WATER_SHOALS = 900.0;
+/**
+ * @param color As it is where the water is deep
+ * @param waves Slope of the small waves
+ * @param churned Foam that ships and shells leave, 0..1
+ * @param open Share of the light on deep water that is seen here
+ */
+vec3 waterShallows(vec2 p, Bank bank, vec3 color, vec2 waves, float churned, out float open, out float foam);
+vec3 waterShoals(vec2 p, float shore, vec3 color, out float open);
+#if defined(WATER_STREAM) && WATER_DETAIL > 1
+/** What the current of a river carries along: steps of light around 0, and foam 0..1. */
+vec2 waterStream(vec2 p);
+#endif
 #endif
 vec4 waterRandom(ivec2 cell, int salt) {
     uvec3 v = uvec3(ivec3(cell, salt)) * 1664525u + 1013904223u;
@@ -119,33 +134,7 @@ float waterStrokes(vec2 p, float share) {
     return light;
 }
 #endif
-#ifdef WATER_SOFT
-/** How far the water is behind the line up to which the last wave has run, world units: below zero lies bare wet sand. */
-float waterRun(vec2 p, Bank bank) {
-    float grain = textureLod(uNoise, p / 620.0, 0.0).g;
-    return bank.shore + (grain - 0.5) * 24.0 - (13.0 + 10.0 * waterBreath(p)) * bank.soft;
-}
-/** Foam at the tip of the last wave, torn into a net behind it, and lines that roll in from the open water. */
-float waterSurf(vec2 p, Bank bank, float rough) {
-    vec2 grain = vec2(textureLod(uNoise, p / 620.0, 0.0).g, textureLod(uNoise, p / 2340.0, 0.0).r);
-    float net = smoothstep(0.075, 0.0, abs(textureLod(uNoise, p / 300.0 + vec2(uTime * 0.004, 0.31), 0.0).g - 0.5));
-    float run = waterRun(p, bank);
-    float wide = (6.0 + 26.0 * grain.y * grain.y + 5.0 * waterBreath(p)) * (0.45 + 0.55 * bank.soft) + rough * 22.0;
-    float behind = run / wide;
-    float foam = smoothstep(-2.5, 0.5, run) * (0.9 * smoothstep(0.42, 0.12, behind) + 0.75 * net * smoothstep(1.6, 0.3, behind));
-#if WATER_DETAIL > 1
-    float turn = fract(uTime * 0.08 + grain.y * 2.0);
-    float line = mix(118.0, 14.0, turn) * (0.5 + 0.5 * bank.soft);
-    float strength = sin(turn * 3.1416) * (0.45 + 0.55 * bank.soft) + rough * 0.3;
-    float torn = textureLod(uNoise, p / 1130.0 + 0.5, 0.0).g + (grain.x - 0.5) * 0.7;
-    float far = bank.shore + (grain.x - 0.5) * 24.0 - line;
-    // Steep in front, and a thin net that it leaves behind.
-    float crest = smoothstep(-2.5, 0.0, far) * max(smoothstep(6.0, 1.0, far), 0.55 * net * smoothstep(26.0, 4.0, far));
-    foam = max(foam, crest * smoothstep(0.0, 0.16, torn - 1.0 + strength * 0.62) * 0.8);
-#endif
-    return min(1.0, foam);
-}
-#else
+#ifndef WATER_SOFT
 /** Foam that breathes along the bank, and thinner lines that roll in from the open water. */
 float waterSurf(vec2 p, Bank bank, float rough) {
     vec2 grain = vec2(textureLod(uNoise, p / 620.0, 0.0).g, textureLod(uNoise, p / 2340.0, 0.0).r);
@@ -198,8 +187,11 @@ float waterCaps(vec2 p, float rough, float gusts) {
         float row = (d.y - d.x * (0.06 + 0.12 * own.z)) * behind + bow * 1.5;
         float thick = bow * 3.4 * power * (1.0 - smoothstep(0.35, 0.95, age));
 #ifdef WATER_SOFT
-        float torn = textureLod(uNoise, p / 260.0 + own.xy, 0.0).g;
-        float crest = smoothstep(-0.4, 0.4, row) * smoothstep(thick + 0.5, thick - 0.5, row) * smoothstep(age * 0.8 - 0.3, age * 0.8, torn);
+        float torn = textureLod(uNoise, p / 260.0 + own.xy, 0.0).g, fine = textureLod(uNoise, p / 83.0 + own.yx, 0.0).g;
+        // Closed only at its front: behind it and at both ends there are more and more holes in it.
+        float back = row / max(thick, 0.3), holes = smoothstep(0.12, 0.42, fine + 0.55 - 0.55 * back - 0.35 * way * way);
+        row += (fine - 0.5) * 1.8;
+        float crest = smoothstep(-0.4, 0.4, row) * smoothstep(thick + 0.6, thick - 0.9, row) * smoothstep(age * 0.8 - 0.3, age * 0.8, torn) * holes;
         float trail = step(0.0, row) * smoothstep(thick + 6.0 * bow * age * power, thick, row) * smoothstep(0.42 + age * 0.3, 0.62 + age * 0.3, torn);
         foam = max(foam, max(crest * min(1.0, thick * 1.5), 0.6 * trail));
 #else
@@ -244,10 +236,18 @@ float waterRain(vec2 p, float rain) {
 #endif
 #ifdef WATER_ICE
 const float WATER_ICE_REACH = 540.0;
+#ifdef WATER_SOFT
+/** How firmly the ice holds to the bank: 0 loose plates .. 1 one sheet with cracks in it and snow on it. */
+float waterFrost(vec2 p);
+#endif
 /** Ice along cold banks: plates that rock a little, light at the edge towards the sun, dark at the one in front. */
 vec4 waterIce(vec2 p, float shore) {
     const float SIZE = 128.0;
     float reach = WATER_ICE_REACH * (0.22 + 0.78 * textureLod(uNoise, p / 9362.286, 0.0).g);
+#ifdef WATER_SOFT
+    float firm = waterFrost(p);
+    reach = mix(reach * 0.8, 210.0 + 0.6 * reach, firm);
+#endif
     if (shore > reach) {
         return vec4(0.0);
     }
@@ -281,6 +281,9 @@ vec4 waterIce(vec2 p, float shore) {
     vec2 across = normalize(next - own);
     float inside = dot(0.5 * (own + next), across) * SIZE;
     float gap = 5.0 + 58.0 * smoothstep(0.1, 1.0, shore / reach + (look.z - 0.5) * 0.7);
+#ifdef WATER_SOFT
+    gap = mix(gap, 1.0 + 44.0 * smoothstep(0.6, 1.05, shore / reach + (look.z - 0.5) * 0.6), firm);
+#endif
     if (inside < gap) {
         return vec4(0.0);
     }
@@ -291,7 +294,15 @@ vec4 waterIce(vec2 p, float shore) {
     tone = edge < 1.0 && dot(across, WATER_SUN) > 0.2 ? 1.0 : tone;
     // Its thickness shows on the side of the viewer.
     tone = front > 0.25 && edge < 1.2 + front ? 0.24 : tone;
+#ifdef WATER_SOFT
+    // The wind has blown snow onto the sheet, the most of it lies close to the bank.
+    vec4 drift = textureLod(uNoise, p / vec2(3100.0, 2100.0), 0.0);
+    float lies = firm * smoothstep(0.44, 0.56, 0.55 * drift.g + 0.3 * drift.r + 0.12 * grain.x + 0.42 * smoothstep(0.75, 0.0, shore / reach) - 0.05);
+    vec3 plate = mix(vec3(0.33, 0.50, 0.62), vec3(0.95, 0.98, 1.0), floor(tone * 6.0 + 0.5) / 6.0);
+    return vec4(mix(mix(plate, plate * vec3(0.72, 0.84, 0.9), 0.75 * firm * step(edge, 90.0)), vec3(0.88, 0.93, 0.97) * (0.95 + 0.08 * grain.y), lies), 1.0);
+#else
     return vec4(mix(vec3(0.33, 0.50, 0.62), vec3(0.95, 0.98, 1.0), floor(tone * 6.0 + 0.5) / 6.0), 1.0);
+#endif
 }
 #endif
 /**
@@ -331,7 +342,16 @@ Water paintWater(vec2 p, Bank bank, vec3 ripple) {
     // A light shelf along the bank, rivers are lighter than the sea, and fields wander over all of it.
     float shelf = min(1.0, exp(-max(0.0, shore + (fields.g - 0.5) * 130.0) / mix(60.0, 210.0, bank.soft)));
     float shallow = exp(-shore / 700.0);
+#ifdef WATER_SOFT
+    // Here it is the bottom itself that is light.
+    shelf = 0.0;
+    shallow = 1.5 * exp(-shore / 560.0);
+#endif
     float tone = 1.9 + shelf * 5.8 + shallow * 1.6 + (broad.g - 0.5) * 2.4 + (fields.b - 0.5) * 1.6 + (fine.g - 0.5) * (2.2 + rough);
+#if defined(WATER_STREAM) && WATER_DETAIL > 1
+    vec2 stream = waterStream(p);
+    tone += stream.x;
+#endif
     tone += swell * (0.7 + rough * 1.7) - rough * 0.6;
     float green = 0.26 + (broad.r - 0.5) * 0.7 + shelf * 0.5 + shallow * 0.5;
     // High banks and stones throw a shadow on the water, and so do bridges.
@@ -355,7 +375,8 @@ Water paintWater(vec2 p, Bank bank, vec3 ripple) {
     float crest = push + (fine.g - 0.5) * 0.05;
 #ifdef WATER_SOFT
     // Every small wave is a little lighter where it leans towards the sun. The steepest ones flash, most of them where a gust runs.
-    float facing = -dot(waveletsAt(drift, uTime, fields.r * 1.6 + fine.r * 0.5), WATER_SUN) + (fine.b - 0.5) * 0.9;
+    vec2 waves = waveletsAt(drift, uTime, fields.r * 1.6 + fine.r * 0.5);
+    float facing = -dot(waves, WATER_SUN) + (fine.b - 0.5) * 0.9;
     tone += facing * (0.3 + 0.5 * share);
     float flash = facing - mix(3.1, 1.35, share);
     float light = uSea.y * max(0.45 * smoothstep(-0.9, 0.5, flash) * share, smoothstep(0.0, 0.9, flash));
@@ -375,16 +396,22 @@ Water paintWater(vec2 p, Bank bank, vec3 ripple) {
 #endif
     // Under heavy clouds the sea is grey.
     color = mix(color, vec3(0.92, 1.0, 1.06) * dot(color, vec3(0.3, 0.59, 0.11)), rough * 0.5);
+#ifdef WATER_SOFT
+    float foam = 0.0;
+    float open = 1.0;
+    if (shore < WATER_SHALLOWS) {
+        color = waterShallows(p, bank, color, waves + ripple.xy * 30.0, ripple.z, open, foam);
+    }
+    else if (shore < WATER_SHOALS) {
+        color = waterShoals(p, shore, color, open);
+    }
+#if defined(WATER_STREAM) && WATER_DETAIL > 1
+    foam = max(foam, stream.y);
+#endif
+    color = mix(color, uGlint, light * (0.25 + 0.75 * open));
+#else
     color = mix(color, uGlint, light);
     float foam = shore < WATER_SURF ? waterSurf(p, bank, rough) : 0.0;
-#ifdef WATER_SOFT
-    if (shore < 70.0) {
-        // Shallow water lets the wet sand through, and between two waves it lies bare.
-        float run = waterRun(p, bank);
-        float sand = ${BankTone.Wet * STONE_TONES}.0 + 3.9 - 0.022 * shore + (fine.g - 0.5) * 1.2;
-        vec3 beach = mix(uBankTones[int(sand)], uBankTones[int(sand) + 1], fract(sand)) * vec3(1.06, 1.0, 0.94);
-        color = mix(color, beach, bank.soft * max(smoothstep(2.0, -1.0, run), 0.62 * smoothstep(46.0, 0.0, run)));
-    }
 #endif
 #if WATER_DETAIL > 1
     if (rough > 0.2) {

@@ -1,0 +1,38 @@
+# For a server that runs nginx already, instead of Caddy: /etc/nginx/conf.d/redalert2.conf
+# Put your own domain in place of game.example.com and the paths of your certificate.
+
+map $http_upgrade $redalert2_connection {
+    ''      '';
+    default upgrade;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name game.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name game.example.com;
+    ssl_certificate     /etc/letsencrypt/live/game.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/game.example.com/privkey.pem;
+
+    # The game server has compressed copies of all files and sets every header the page needs.
+    gzip off;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        # The lines of the players: WebSocket on /online.
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $redalert2_connection;
+        # Pass everything on at once. The game server sends a sign of life every few seconds.
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+    }
+}

@@ -1,0 +1,111 @@
+/* What all test pages share that fill the window: a bar above, keys, search field and dark thin scroll bars. Colours and keys are those of pixel-theme.css. */
+#ra2web-root .tool-page {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    color: var(--fc-label);
+    background: var(--fc-ink0);
+    font: 500 13px/18px var(--fc-font-ui);
+    text-align: left;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#ra2web-root .tool-page * {
+    box-sizing: border-box;
+}
+
+/* ------------------------------------------------------------------- Bar */
+
+#ra2web-root .tool-head {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 5px 8px;
+    background: var(--fc-plate);
+    border-bottom: 2px solid var(--fc-rim-lo);
+}
+
+#ra2web-root .tool-head > .tool-bar {
+    position: static;
+    padding: 0;
+    background: none;
+}
+
+/* The bar can wrap, so it has room for the words in every window. */
+#ra2web-root .tool-head > .tool-bar > button {
+    width: auto;
+    padding: 0 10px 2px;
+    overflow: visible;
+    font-size: 13px;
+}
+
+#ra2web-root .tool-head > .tool-bar > button:active {
+    padding: 2px 10px 0;
+}
+
+#ra2web-root .tool-head > .tool-bar > button::before {
+    margin-right: 6px;
+}
+
+#ra2web-root .tool-tabs {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+
+#ra2web-root .tool-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+
+#ra2web-root .tool-page .fc-key {
+    min-width: 0;
+    height: 26px;
+    margin: 0;
+    padding: 0 7px;
+    font: 600 13px/18px var(--fc-font-ui);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#ra2web-root .tool-page .fc-key:disabled {
+    cursor: default;
+}
+
+#ra2web-root#ra2web-root .tool-search {
+    flex: none;
+    height: 30px;
+    margin: 0;
+}
+
+/* ----------------------------------------------------------- Scroll bars */
+
+#ra2web-root .tool-page ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+    background: transparent;
+}
+
+#ra2web-root .tool-page ::-webkit-scrollbar-track {
+    background: var(--fc-ink1);
+}
+
+#ra2web-root .tool-page ::-webkit-scrollbar-thumb {
+    background: var(--fc-steel0);
+}
+
+#ra2web-root .tool-page ::-webkit-scrollbar-thumb:hover {
+    background: var(--fc-steel1);
+}
+
+#ra2web-root#ra2web-root .tool-page ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}

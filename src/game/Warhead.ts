@@ -22,6 +22,7 @@ import { AnimTerrainEffect } from "@/game/gameobject/common/AnimTerrainEffect";
 import { ObjectAttackedEvent } from "@/game/event/ObjectAttackedEvent";
 import { SpecialWarheadType } from "@/game/SpecialWarheadType";
 import type { TreeFireTrait } from "@/game/trait/TreeFireTrait";
+import type { BreachTrait } from "@/game/breach/BreachTrait";
 interface GameObject {
     isSpawned: boolean;
     isDisposed: boolean;
@@ -134,6 +135,7 @@ interface GameWorld {
     gameOpts: GameOptions;
     mapRadiationTrait: MapRadiationTrait;
     treeFireTrait?: TreeFireTrait;
+    breachTrait?: BreachTrait;
     destroyObject(obj: GameObject, source?: WeaponInfo, cause?: any, isDirectHit?: boolean): void;
     generateRandomInt(min: number, max: number): number;
 }
@@ -586,6 +588,9 @@ export class Warhead {
                 terrainEffect.spawnSmudges(areaEffectSmudge, centerTile, gameWorld);
             if (animation)
                 terrainEffect.spawnSmudges(animation, centerTile, gameWorld);
+        }
+        if (gameWorld.breachTrait && baseDamage > 0 && zone !== ZoneType.Air && !isLightningStrike) {
+            gameWorld.breachTrait.onBlast(this.rules as any, baseDamage, cellSpread, centerTile as any, weaponInfo, gameWorld as any);
         }
         gameWorld.events.dispatch(new WarheadDetonateEvent(this, centerCoords, animation, isLightningStrike));
     }

@@ -4,6 +4,9 @@ import { IndexedCanvas } from "../../core/IndexedCanvas";
 import { VfxRandom } from "../../core/VfxRandom";
 import { MarkKind } from "../HitState";
 import { PAINTERS, Stage, type Painter, type Stuff } from "./markPainters";
+import { WOUND_PAINTERS } from "./woundPainters";
+const ALL_PAINTERS = { ...PAINTERS, ...WOUND_PAINTERS };
+type PainterName = keyof typeof ALL_PAINTERS;
 const WIDTH = 512;
 const HEIGHT = 512;
 /** Empty texels between two pictures, so that nothing of a neighbour shows in the smaller picture for the distant view. */
@@ -15,8 +18,8 @@ const PER_FRAME = 2;
 const WEAR = 0x83;
 /** What something has to be on to get a picture of its own. */
 type Ground = Stuff | "wall";
-/** Its size in texels, the share of its height that lies above the place that was hit, and whether it glows at first. */
-type Entry = readonly [width: number, height: number, above: number, glows?: boolean];
+/** Its size in texels, the share of its height that lies above the place that was hit, whether it glows at first, and who paints it if not the usual one. */
+type Entry = readonly [width: number, height: number, above: number, glows?: boolean, painter?: PainterName];
 /** World units per texel, as fine as the pictures of the models themselves. */
 const TEXEL: Record<Ground, number> = { hull: 2.1, wall: 3.3, concrete: 3.3, steel: 3.3, wood: 3.3, flesh: 2.1 };
 const HULL: Partial<Record<MarkKind, Entry>> = {
@@ -33,10 +36,12 @@ const WALL: Partial<Record<MarkKind, Entry>> = {
     [MarkKind.Graze]: [6, 6, 0.5], [MarkKind.Pit]: [12, 12, 0.5], [MarkKind.Dent]: [18, 16, 0.5], [MarkKind.Crack]: [24, 42, 0.5],
     [MarkKind.Hole]: [30, 30, 0.5, true], [MarkKind.Gap]: [44, 40, 0.5, true],
 };
-const FLESH: Partial<Record<MarkKind, Entry>> = { [MarkKind.Blood]: [10, 11, 0.32], [MarkKind.Graze]: [10, 14, 0.32, true], [MarkKind.Pit]: [15, 22, 0.32, true] };
+/** On somebody the light ones are wounds under cloth that is whole, the others go through it. */
+const FLESH: Partial<Record<MarkKind, Entry>> = {
+    [MarkKind.Blood]: [10, 11, 0.32], [MarkKind.Graze]: [10, 14, 0.32, true, "blood"], [MarkKind.Pit]: [15, 22, 0.32, true, "rent"], [MarkKind.Scorch]: [19, 26, 0.55, false, "burn"],
+};
 const ENTRIES: Partial<Record<Ground, Partial<Record<MarkKind, Entry>>>> = { hull: HULL, wall: ANY_WALL, concrete: WALL, steel: WALL, wood: WALL, flesh: FLESH };
-/** On somebody all of them are wounds. */
-const PAINTER: Partial<Record<MarkKind, keyof typeof PAINTERS>> = {
+const PAINTER: Partial<Record<MarkKind, PainterName>> = {
     [MarkKind.Blood]: "blood", [MarkKind.Graze]: "graze", [MarkKind.Pit]: "pit", [MarkKind.Scorch]: "scorch", [MarkKind.Arc]: "arc", [MarkKind.Dent]: "dent",
     [MarkKind.Crack]: "crack", [MarkKind.Melt]: "melt", [MarkKind.Hole]: "hole", [MarkKind.Gap]: "gap", [MarkKind.Leak]: "leak",
 };
@@ -117,7 +122,7 @@ export class MarkPicture {
         const wanted: { entry: Entry; name: string; areas: Area[]; paint: Painter; stuff: Stuff; stage: Stage }[] = [];
         for (const [ground, entries] of Object.entries(ENTRIES) as [Ground, Partial<Record<MarkKind, Entry>>][]) {
             for (const [kind, entry] of Object.entries(entries) as unknown as [string, Entry][]) {
-                const [width, height, above, glows = false] = entry, paint: Painter = PAINTERS[ground === "flesh" ? "blood" : PAINTER[Number(kind) as MarkKind]!];
+                const [width, height, above, glows = false, own] = entry, paint: Painter = ALL_PAINTERS[own ?? PAINTER[Number(kind) as MarkKind]!];
                 const areas = Array.from({ length: VARIANTS }, (): Area[] => []);
                 this.looks.set(`${ground}/${kind}`, { width: width * TEXEL[ground], height: height * TEXEL[ground], above, glows, areas });
                 for (let variant = 0; variant < VARIANTS; variant++) {

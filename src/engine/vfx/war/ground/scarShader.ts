@@ -40,6 +40,9 @@ uniform vec2 uSize;
 /** Distance to the bank, positive on the water, and the part of the map that it is known for. */
 uniform highp sampler2D uShore;
 uniform vec4 uField;
+/** What is missing of the grass (green), and the size of the map that it belongs to, 0 as long as nobody knows. */
+uniform highp sampler2D uTurf;
+uniform vec2 uTurfSize;
 uniform vec3 uLight;
 uniform float uPixel;
 uniform float uSolid;
@@ -114,6 +117,10 @@ void main() {
     float shape = broad.g * 0.62 + fine.g * 0.38;
     // The scars shrink from the outside while the ground grows over.
     float burn = war.g * (soil == ${Soil.Hard} ? 0.45 : 0.86) - shape;
+    if (uSolid * uTurfSize.x > 0.5 && soil == ${Soil.Grass}) {
+        // Where a meadow lives or comes back nothing lies on its blades.
+        burn = min(burn, 0.5 * smoothstep(0.35, 0.85, textureLod(uTurf, place / uTurfSize, 0.0).g) - 0.12);
+    }
     if (burn > 0.0) {
         float tone = clamp((fine.b - 0.5) * 3.4 + 2.2 - burn * 3.2, 0.0, 3.0);
         if (soil == ${Soil.Hard}) {

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { configurableCmds } from "@/gui/screen/options/component/configurableCmds";
 import { List, ListItem } from "@/gui/component/List";
 import { PressKeyInput } from "@/gui/screen/options/component/PressKeyInput";
@@ -32,6 +32,13 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
     const [currentKeyEvent, setCurrentKeyEvent] = useState<KeyEvent | undefined>();
     const [inputKey, setInputKey] = useState(0);
     const [errorMessage, setErrorMessage] = useState<string | undefined>();
+    const [isResetArmed, setIsResetArmed] = useState(false);
+    useEffect(() => {
+        if (isResetArmed) {
+            const timeout = setTimeout(() => setIsResetArmed(false), 4000);
+            return () => clearTimeout(timeout);
+        }
+    }, [isResetArmed]);
     const getLabel = (labelOrFunc: string | ((strings: Strings) => string)): string => {
         return typeof labelOrFunc === "function" ? labelOrFunc(strings) : strings.get(labelOrFunc);
     };
@@ -42,6 +49,8 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
         ? (typeof selectedCommandDesc === "function" ? selectedCommandDesc(strings) : strings.get(selectedCommandDesc))
         : undefined;
     const currentHotKey = selectedCommand ? keyBinds.getHotKey(selectedCommand) : undefined;
+    // Without a new key the button takes the old one away, and says so.
+    const isClearing = currentKeyEvent?.keyCode === undefined && !!currentHotKey;
     const renderKeyCap = (commandType: KeyCommandType) => {
         const hotKey = keyBinds.getHotKey(commandType);
         const text = hotKey && getHumanReadableKey(hotKey);
@@ -105,7 +114,7 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
             </div>
           </div>
           <div className="key-opts-right">
-            <button className="dialog-button" disabled={!selectedCommand} onClick={() => {
+            <button className="dialog-button" disabled={!selectedCommand || (currentKeyEvent?.keyCode === undefined && !isClearing)} onClick={() => {
             if (selectedCommand) {
                 if (currentKeyEvent &&
                     (currentKeyEvent.shiftKey ||
@@ -135,10 +144,14 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
                 setInputKey(inputKey + 1);
                 setErrorMessage(undefined);
             }
-        }} data-r-tooltip={strings.get("STT:KeyboardButtonAssign")}>
-              {strings.get("GUI:Assign")}
+        }} data-r-tooltip={strings.get(isClearing ? "STT:KeyClear" : "STT:KeyboardButtonAssign")}>
+              {strings.get(isClearing ? "TS:KeyClear" : "GUI:Assign")}
             </button>
             <button className="dialog-button" onClick={async () => {
+            setIsResetArmed(!isResetArmed);
+            if (!isResetArmed) {
+                return;
+            }
             setSelectedCommand(undefined);
             setCurrentCommandType(undefined);
             setCurrentKeyEvent(undefined);
@@ -146,7 +159,7 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
             await onResetAll?.();
             setInputKey(inputKey + 1);
         }} data-r-tooltip={strings.get("STT:KeyboardButtonResetAll")}>
-              {strings.get("GUI:ResetAll")}
+              {strings.get(isResetArmed ? "TS:KeyResetSure" : "GUI:ResetAll")}
             </button>
           </div>
         </div>

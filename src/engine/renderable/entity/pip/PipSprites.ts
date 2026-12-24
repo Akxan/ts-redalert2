@@ -7,7 +7,7 @@ import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
 import { TextureAtlas } from "@/engine/gfx/TextureAtlas";
 import { TextureUtils } from "@/engine/gfx/TextureUtils";
 import { PaletteBasicMaterial } from "@/engine/gfx/material/PaletteBasicMaterial";
-import { createGroupTexture, createLabelTexture, GROUP_BOX } from "./pipTextures";
+import { createGroupTexture, createIdleTexture, createLabelTexture, GROUP_BOX } from "./pipTextures";
 interface ShpImage {
     x: number;
     y: number;
@@ -234,6 +234,9 @@ export class PipSprites {
     }
     getTextMaterial(text: string, color: string): THREE.MeshBasicMaterial {
         return this.getLabelMaterial(text + "_" + color, () => createLabelTexture(text, color));
+    }
+    getIdleMaterial(): THREE.MeshBasicMaterial {
+        return this.getLabelMaterial("idle", createIdleTexture);
     }
     private getLabelMaterial(key: string, createTexture: () => THREE.Texture): THREE.MeshBasicMaterial {
         let material = this.labelMaterials.get(key);

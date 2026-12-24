@@ -8,12 +8,36 @@ const numpadArrowMap = new Map([
     [102, 39],
     [104, 38],
 ]);
+/** Commands that the game files do not know, and their keys. */
+const newCommands = new Map<KeyCommandType, number>([
+    [KeyCommandType.ToggleControlHints, "I".charCodeAt(0)],
+    [KeyCommandType.ForceMove, "V".charCodeAt(0)],
+    [KeyCommandType.TogglePause, "J".charCodeAt(0)],
+    [KeyCommandType.SlowDown, 189],
+    [KeyCommandType.SpeedUp, 187],
+    [KeyCommandType.NextIdleMiner, 190],
+]);
+/** More keys for the same commands, unless the player has another use for them: Pause, + and - of the number pad, + itself. */
+const extraKeys = new Map<number, KeyCommandType>([
+    [19, KeyCommandType.TogglePause],
+    [107, KeyCommandType.SpeedUp],
+    [109, KeyCommandType.SlowDown],
+    [256 + 187, KeyCommandType.SpeedUp],
+]);
+/** Firefox has numbers of its own for ; = and -. */
+const usualKeyCodes = new Map([
+    [59, 186],
+    [61, 187],
+    [173, 189],
+]);
 export class KeyBinds {
     static iniSection = "Hotkey";
     private configDir: any;
     private persistFileName: string;
     private defaultIni: any;
     private hotKeys: Map<number, string>;
+    /** Changes with every key. */
+    revision = 0;
     constructor(configDir: any, persistFileName: string, defaultIni: any) {
         this.configDir = configDir;
         this.persistFileName = persistFileName;
@@ -22,6 +46,7 @@ export class KeyBinds {
     }
     async load(): Promise<void> {
         this.hotKeys.clear();
+        this.revision++;
         let useDefault = true;
         let iniFile: any;
         try {
@@ -51,7 +76,11 @@ export class KeyBinds {
             this.loadHotKeys(iniFile);
         }
         this.addHotKey(KeyCommandType.Scoreboard, 9);
-        this.addMissingHotKey(KeyCommandType.ToggleControlHints, "I".charCodeAt(0));
+        for (const [commandType, keyCode] of newCommands) {
+            if (!iniFile.getSection(KeyBinds.iniSection)?.has(commandType)) {
+                this.addMissingHotKey(commandType, keyCode);
+            }
+        }
     }
     async saveIni(iniFile: any): Promise<void> {
         await this.configDir?.writeFile(new VirtualFile(new DataStream().writeString(iniFile.toString()), this.persistFileName));
@@ -85,10 +114,17 @@ export class KeyBinds {
         for (const [keyCode, commandType] of this.hotKeys) {
             section.set(commandType, "" + keyCode);
         }
+        for (const commandType of newCommands.keys()) {
+            // Cleared by the player. Without a line of its own it would look like unknown to this file and get its key back.
+            if (!section.has(commandType)) {
+                section.set(commandType, "0");
+            }
+        }
         await this.saveIni(iniFile);
     }
     addHotKey(commandType: string, keyCode: number | KeyboardEvent): void {
         this.hotKeys.set(typeof keyCode === "number" ? keyCode : this.getHotKeyCode(keyCode), commandType);
+        this.revision++;
     }
     /** For commands that neither the game files nor older settings know. Never takes a key away from another command. */
     private addMissingHotKey(commandType: string, keyCode: number): void {
@@ -102,6 +138,7 @@ export class KeyBinds {
             .map(([code]) => code)) {
             this.hotKeys.delete(hotKeyCode);
         }
+        this.revision++;
         if (keyCode) {
             this.addHotKey(commandType, keyCode);
         }
@@ -109,7 +146,7 @@ export class KeyBinds {
     getCommandType(keyEvent: KeyboardEvent): string | undefined {
         if (!(255 < keyEvent.keyCode)) {
             const hotKeyCode = this.getHotKeyCode(keyEvent);
-            return this.hotKeys.get(hotKeyCode);
+            return this.hotKeys.get(hotKeyCode) ?? extraKeys.get(hotKeyCode);
         }
     }
     getHotKeyCode(keyEvent: KeyboardEvent): number {
@@ -117,7 +154,7 @@ export class KeyBinds {
             (Number(keyEvent.altKey) << 10) +
             (Number(keyEvent.ctrlKey) << 9) +
             (Number(keyEvent.shiftKey) << 8) +
-            keyEvent.keyCode;
+            (usualKeyCodes.get(keyEvent.keyCode) ?? keyEvent.keyCode);
         const arrowKey = numpadArrowMap.get(keyEvent.keyCode);
         if (arrowKey) {
             code += 2048 - keyEvent.keyCode + arrowKey;

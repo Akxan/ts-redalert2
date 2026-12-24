@@ -2,6 +2,7 @@ export enum KeyCommandType {
     CenterView = "CenterView",
     Options = "Options",
     CenterOnRadarEvent = "CenterOnRadarEvent",
+    NextIdleMiner = "NextIdleMiner",
     RightSidebarUp = "RightSidebarUp",
     RightSidebarDown = "RightSidebarDown",
     LeftSidebarDown = "LeftSidebarDown",
@@ -18,6 +19,7 @@ export enum KeyCommandType {
     TeamSelect_8 = "TeamSelect_8",
     TeamSelect_9 = "TeamSelect_9",
     ToggleAlliance = "ToggleAlliance",
+    ForceMove = "ForceMove",
     PlaceBeacon = "PlaceBeacon",
     AllToCheer = "AllToCheer",
     DeployObject = "DeployObject",
@@ -115,5 +117,8 @@ export enum KeyCommandType {
     SidebarDown = "SidebarDown",
     ToggleFps = "ToggleFps",
     Scoreboard = "Scoreboard",
-    ToggleControlHints = "ToggleControlHints"
+    ToggleControlHints = "ToggleControlHints",
+    TogglePause = "TogglePause",
+    SlowDown = "SlowDown",
+    SpeedUp = "SpeedUp"
 }

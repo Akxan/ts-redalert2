@@ -179,6 +179,8 @@ export class Vehicle {
     stepPace = 1;
     /** How far a model of it is with a round of its steps, 0 to 1, set by src/engine/view3d. */
     modelStride?: number;
+    /** What the mouse can meet of its model in the 3D view. */
+    modelTarget?: THREE.Object3D;
     private crashesElsewhere = false;
     tiltObj?: any;
     dirWrapObj?: any;
@@ -313,7 +315,7 @@ export class Vehicle {
         }
     }
     getIntersectTarget() {
-        return this.target;
+        return this.modelTarget ? [this.target, this.modelTarget] : this.target;
     }
     getUiName() {
         var e = this.plugins.reduce((e, t) => t.getUiNameOverride?.() ?? e, void 0);

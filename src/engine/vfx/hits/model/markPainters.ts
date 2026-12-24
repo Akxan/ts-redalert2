@@ -16,7 +16,7 @@ export interface Look {
     readonly random: VfxRandom;
 }
 export type Painter = (canvas: IndexedCanvas, look: Look) => void;
-const ramp = (name: RampName) => Array.from({ length: 8 }, (_, tone) => RAMP_START[name] + tone);
+export const ramp = (name: RampName) => Array.from({ length: 8 }, (_, tone) => RAMP_START[name] + tone);
 const [steel, gun, soot, stone, timber, wood, rust, red, orange, glass] =
     (["steel", "gun", "asphalt", "stone", "timber", "wood", "brick", "red", "orange", "glass"] as const).map(ramp);
 const { fire, flame, hot, tesla } = GLOW_INDEX;
@@ -38,7 +38,7 @@ const MATERIALS: Record<Stuff, Material> = {
 /** Where a pixel is, seen from the middle of a mark: how far as a share of its reach, and its direction. */
 type Measure = (x: number, y: number) => number;
 /** Distances from a point, 1 on an uneven outline around it. @param isBlock Walls break along their courses */
-function around(centerX: number, centerY: number, reachX: number, reachY: number, outline: (angle: number) => number, isBlock = false): Measure {
+export function around(centerX: number, centerY: number, reachX: number, reachY: number, outline: (angle: number) => number, isBlock = false): Measure {
     return (x, y) => {
         const across = (x + 0.5 - centerX) / reachX, down = (y + 0.5 - centerY) / reachY;
         const distance = isBlock ? (Math.abs(across) ** 2.8 + Math.abs(down) ** 2.8) ** (1 / 2.8) : Math.hypot(across, down);
@@ -46,7 +46,7 @@ function around(centerX: number, centerY: number, reachX: number, reachY: number
     };
 }
 /** Flames and smoke have gone up here: black in the middle, ragged streaks at its edge. */
-function blacken(canvas: IndexedCanvas, random: VfxRandom, centerX: number, footY: number, reachX: number, rise: number, strength = 1): void {
+export function blacken(canvas: IndexedCanvas, random: VfxRandom, centerX: number, footY: number, reachX: number, rise: number, strength = 1): void {
     const lumps = createNoise(random), streaks = createNoise(random), sink = rise * 0.3;
     canvas.paint((x, y) => {
         const up = footY - y - 0.5, across = (x + 0.5 - centerX) / (reachX * (up > 0 ? 1 - (up / rise) * 0.35 : 1));

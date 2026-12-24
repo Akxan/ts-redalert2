@@ -1,12 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { alliedTank, sovietTank, trackDust } from '@/gui/screen/game/loadingScreen/loadingArt';
 import { alliedEmblem, silhouette, sovietEmblem, tarnish } from '@/gui/screen/mainMenu/component/emblems';
 import { pixelPath, type PixelPicture } from '@/gui/screen/mainMenu/component/PixelArt';
 import { litSegments } from '@/gui/screen/mainMenu/component/SegmentBar';
 import { defeatedSkull, winnerStar } from '@/gui/screen/mainMenu/score/scoreArt';
 
 const pictures: Record<string, PixelPicture> = {
-    alliedTank, sovietTank, trackDust, alliedEmblem, sovietEmblem, winnerStar, defeatedSkull,
+    alliedEmblem, sovietEmblem, winnerStar, defeatedSkull,
     dull: tarnish(alliedEmblem), flash: silhouette(sovietEmblem),
 };
 

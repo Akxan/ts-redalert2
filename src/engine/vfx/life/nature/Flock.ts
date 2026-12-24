@@ -2,6 +2,7 @@ import type { GroundModel } from "../../core/GroundModel";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
 import { SpriteFlag } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import { landPoison } from "../../terrain/paint/LandPoison";
 import { PIXEL_STEP, type Point } from "../Facade";
 import { BirdKind, type LifeSprites } from "../lifeSprites";
 import type { LifeStage } from "../LifeStage";
@@ -12,7 +13,10 @@ enum BirdState {
     Landing = 1,
     Feeding = 2,
     /** Every bird for itself. */
-    Fleeing = 3
+    Fleeing = 3,
+    /** Radiation has got it. It drops out of the air, and lies there. */
+    Falling = 4,
+    Dead = 5
 }
 interface Bird extends Point {
     vx: number;
@@ -51,6 +55,17 @@ const POSES = ["Ready", "Idle1", "Idle2"];
 const WADING = 4;
 /** A lost flock is given up after this time. */
 const MAX_SECONDS = 70;
+/** Level of radiation that a bird does not survive, how many of them it gets per second, and how high above the ground. */
+const DEADLY = 0.3;
+const STRICKEN = 2.2;
+const REACH = 900;
+/** World units per second squared at which one that is dead falls, and the radians per second by which it turns meanwhile. */
+const DROPPING = 760;
+const TUMBLING = [5, 9] as const;
+/** Seconds that it lies there, the last of which it sinks into the ground, and how deep. */
+const LYING = [9, 17] as const;
+const SINKING = 4;
+const GRAVE = 16;
 export interface FlockPlan {
     kind: BirdKind;
     size: number;
@@ -101,9 +116,11 @@ export class Flock {
     }
     /** All birds that are nearer than `radius` fly up, and the others with them. */
     frighten(x: number, z: number, radius: number): void {
-        if (this.birds.some((bird) => bird.state !== BirdState.Fleeing && Math.hypot(bird.x - x, bird.z - z) < radius)) {
+        if (this.birds.some((bird) => bird.state < BirdState.Fleeing && Math.hypot(bird.x - x, bird.z - z) < radius)) {
             for (const bird of this.birds) {
-                this.takeOff(bird, x, z);
+                if (bird.state < BirdState.Falling) {
+                    this.takeOff(bird, x, z);
+                }
             }
         }
     }
@@ -126,8 +143,8 @@ export class Flock {
         }
         this.birds = this.birds.filter((bird) => {
             const { x, y, z, state } = bird;
-            const stays = state === BirdState.Feeding || state === BirdState.Landing || ctx.view.contains(x, y, z, 260) ||
-                state === BirdState.Flying && this.age < 6;
+            const stays = state === BirdState.Dead ? bird.clock > 0 : state === BirdState.Feeding || state === BirdState.Landing ||
+                ctx.view.contains(x, y, z, 260) || state === BirdState.Flying && this.age < 6;
             if (!stays) {
                 bird.model?.dispose();
             }
@@ -150,6 +167,12 @@ export class Flock {
             if (ctx.models.isShown) {
                 const model = bird.model ??= new BirdModel(ctx.models, MODELS[this.plan.kind], ctx.random.next());
                 const isFeeding = state === BirdState.Feeding;
+                if (state >= BirdState.Falling) {
+                    // It comes to rest at once in the last picture of the movement.
+                    const isDead = state === BirdState.Dead;
+                    model.show(bird, bird.heading, 0, isDead ? 0 : bird.lean, isDead ? LYING[1] : dt, isDead ? "Die1" : "Panic");
+                    continue;
+                }
                 model.show(bird, bird.heading, isFeeding ? 0 : Math.atan2(bird.vy, SPEED) * 0.7, bird.lean, dt,
                     isFeeding ? POSES[pose] : isGliding ? "Hover" : state === BirdState.Fleeing ? "Panic" : "Fly");
                 continue;
@@ -160,7 +183,7 @@ export class Flock {
                 stage.put(sprites.perch, this.plan.kind * 3 + pose, master, x, y, z, 1, tint, 4, flags);
                 continue;
             }
-            const wings = isGliding ? 1 : WINGS[Math.floor(beat * WINGS.length) % WINGS.length];
+            const wings = isGliding || state >= BirdState.Falling ? 1 : WINGS[Math.floor(beat * WINGS.length) % WINGS.length];
             stage.put(sprites.bird, this.plan.kind * 3 + wings, master, x, y, z, 1, tint, 6, flags);
             stage.put(ctx.kit.shadow, 1, master, x, ctx.ground.groundY(x, z), z, 0.4, NEUTRAL_TINT, 3);
         }
@@ -192,6 +215,10 @@ export class Flock {
     }
     private move(bird: Bird, dt: number): void {
         const { center, dirX, dirZ } = this;
+        if (bird.state >= BirdState.Falling || this.isStricken(bird, dt)) {
+            this.drop(bird, dt);
+            return;
+        }
         if (bird.state === BirdState.Feeding) {
             this.feed(bird, dt);
             return;
@@ -240,6 +267,37 @@ export class Flock {
         const bend = Math.atan2(Math.sin(bird.heading - before), Math.cos(bird.heading - before)) / Math.max(dt, 0.001);
         bird.lean += (Math.max(-0.8, Math.min(0.8, bend * 0.5)) - bird.lean) * turn;
         this.flap(bird, dt);
+    }
+    private isStricken({ x, y, z }: Bird, dt: number): boolean {
+        const { random, ground } = this.ctx, level = landPoison.glowAt(x, z);
+        return level > DEADLY && y - ground.groundY(x, z) < REACH && random.chance(STRICKEN * level * dt);
+    }
+    /** Turns over and over until it hits the ground. */
+    private drop(bird: Bird, dt: number): void {
+        const { random, ground, kit } = this.ctx, floor = ground.groundY(bird.x, bird.z);
+        if (bird.state < BirdState.Falling) {
+            bird.state = BirdState.Falling;
+            bird.isGliding = false;
+            bird.beat = random.sign() * random.range(...TUMBLING);
+        }
+        if (bird.state === BirdState.Dead) {
+            bird.clock -= dt;
+            bird.y = floor - Math.max(0, 1 - bird.clock / SINKING) * GRAVE;
+            return;
+        }
+        bird.vy -= DROPPING * dt;
+        bird.vx *= Math.exp(-dt * 0.9);
+        bird.vz *= Math.exp(-dt * 0.9);
+        bird.x += bird.vx * dt;
+        bird.y += bird.vy * dt;
+        bird.z += bird.vz * dt;
+        bird.lean += bird.beat * dt;
+        bird.heading += bird.beat * 0.6 * dt;
+        if (bird.y <= floor + 5) {
+            bird.state = BirdState.Dead;
+            bird.clock = random.range(...LYING);
+            kit.burst(kit.droplet, 2, bird.x, floor + 6, bird.z, 60, 70, 1, this.ctx.palette.row("dust"));
+        }
     }
     private flap(bird: Bird, dt: number): void {
         const { random } = this.ctx;

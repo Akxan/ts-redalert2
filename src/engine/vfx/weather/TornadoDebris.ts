@@ -1,4 +1,5 @@
 import { Coords } from "@/game/Coords";
+import type { Flow } from "../air/AirField";
 import { Surface } from "../core/GroundModel";
 import { BatchMode, PIXEL_RISE, SpriteBatch } from "../core/SpriteBatch";
 import type { SpriteRef } from "../core/SpriteBank";
@@ -18,12 +19,17 @@ const MAX_PIECES = 130;
 const MOST_MODELS = 80;
 /** Pieces it picks up per second at full strength. */
 const PER_SECOND = 17;
-/** Radians per second around the axis close to it, and units per second upwards. */
+/** Radians per second around the axis at the top and at the foot, about as fast as the air of `airField` turns there, and units per second upwards. */
 const TURNING = [3.2, 5.6] as const;
 const CLIMB = [90, 330] as const;
 const GRAVITY = 900;
 /** Slows down what flies free: heavy boards less than leaves. */
 const DRAG: Record<LitterName, number> = { leaf: 2.6, straw: 2.2, paper: 2.4, bag: 2.8, twig: 0.9, clump: 1.4, bush: 0.8, plank: 0.5, sheet: 0.7 };
+/** Air that takes a lying piece along, compared with the speed at which it falls, how often per second it tries, and how fast the piece hops up. */
+const TAKEN = 1.2;
+const GRASPS = 2.5;
+const HOP = [40, 120] as const;
+const flow: Flow = { x: 0, y: 0, z: 0 };
 /** Seconds a piece stays on the ground, so that one can see where the tornado has been. */
 const LITTER_SECONDS = [45, 90] as const;
 const FPS = 10;
@@ -114,6 +120,10 @@ export class TornadoDebris {
         piece.shown += seconds;
         if (piece.state === "lying") {
             piece.left -= seconds;
+            if (this.isTaken(piece, pull, seconds)) {
+                piece.state = "flying";
+                piece.vy = this.ctx.random.range(...HOP);
+            }
             return;
         }
         piece.age += seconds;
@@ -124,10 +134,10 @@ export class TornadoDebris {
             }
             piece.state = "flying";
         }
-        const slower = Math.exp(-DRAG[piece.kind] * seconds);
-        piece.vx *= slower;
-        piece.vz *= slower;
-        piece.vy = Math.max(-pull / DRAG[piece.kind], piece.vy - pull * seconds);
+        const slower = Math.exp(-DRAG[piece.kind] * seconds), { x, y, z } = this.ctx.air.at(piece.x, piece.y + 10, piece.z, flow);
+        piece.vx = x + (piece.vx - x) * slower;
+        piece.vz = z + (piece.vz - z) * slower;
+        piece.vy = Math.max(y - pull / DRAG[piece.kind], piece.vy - pull * seconds + Math.max(0, y) * (1 - slower));
         piece.x += piece.vx * seconds;
         piece.y += piece.vy * seconds;
         piece.z += piece.vz * seconds;
@@ -145,6 +155,15 @@ export class TornadoDebris {
                 kit.burst(kit.dust, 2, piece.x, floor + 6, piece.z, 60, 40, 1, kit.surfaceRow(this.stage.lookAt(piece.x, piece.z)));
             }
         }
+    }
+    /** Whether a gust, a rotor or an explosion throws up again what lies there. */
+    private isTaken({ kind, x, y, z, left }: Piece, pull: number, seconds: number): boolean {
+        const { air, random } = this.ctx;
+        if (air.isStill || left < 1 || !random.chance(GRASPS * seconds)) {
+            return false;
+        }
+        air.at(x, y + 10, z, flow);
+        return Math.hypot(flow.x, flow.z) > (TAKEN * pull) / DRAG[kind];
     }
     /** Around the axis and up, faster where the funnel is narrow. */
     private whirl(piece: Piece, seconds: number, { x, z, ground, leanX, leanZ, strength }: Funnel): void {

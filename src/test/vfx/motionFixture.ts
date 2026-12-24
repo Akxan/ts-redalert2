@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TheaterType } from '@/engine/TheaterType';
-import { PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
+import { PIXEL_IN_WORLD, PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
 import type { TerrainSurface } from '@/engine/vfx/core/Terrain';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import { MotionModule } from '@/engine/vfx/motion/MotionModule';
@@ -53,7 +53,11 @@ function createUnit(kind: 'vehicle' | 'infantry' | 'aircraft' | 'building', { ru
     };
     const drawn: any = {
         poseObj: createNode(), tiltObj: createNode(), flashes, flash: (amount: number) => flashes.push(amount),
+        getPosition: () => raw.position.worldPosition,
         bodyVxlBuilder: { getLocalBoundingBox: () => ({ min: { x: -55, y: -100, z: 0 }, max: { x: 55, y: 100, z: 70 } }) },
+        /** Pixels of its picture below the water. */
+        hidden: 0,
+        shpRenderable: { setWaterline: (height: number) => { drawn.hidden = height / PIXEL_IN_WORLD; } },
     };
     /** `raw` is for the test, `unit` is what the effects get to see. */
     return { raw, unit: readOnly(raw), drawn };
@@ -124,8 +128,10 @@ export function startMotion(units: TestUnit[], spec?: (rx: number, ry: number) =
             each?.(i);
         }
     };
-    const dig = (reliefAt: (x: number, z: number) => number, water = 0) =>
-        system.ctx.terrain.install({ reliefAt, waterAt: () => water, snowAt: () => 0, bloodAt: () => 0 } as unknown as TerrainSurface);
+    const dig = (reliefAt: (x: number, z: number) => number, water = 0, mud = 0) => {
+        system.ctx.ground.relief = reliefAt;
+        system.ctx.terrain.install({ reliefAt, waterAt: () => water, iceAt: () => 0, mudAt: () => mud, snowAt: () => 0, bloodAt: () => 0 } as unknown as TerrainSurface);
+    };
     /** What hides the parts of units that are below water or snow. */
     const waterline = system.get3DObject().getObjectByName('vfx_waterline') as THREE.InstancedMesh;
     // The first frame only starts the clock, the second one finds the units.

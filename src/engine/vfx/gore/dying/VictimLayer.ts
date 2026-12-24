@@ -3,6 +3,7 @@ import { NEUTRAL_TINT } from "../../core/LightGrid";
 import { BatchMode, NEARER_PER_DEPTH, PIXEL_RISE, SpriteBatch, SpriteFlag } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
 import type { Figure as Model } from "@/engine/view3d/model/Figure";
+import type { CanopySource, Hanger } from "../../drop/CanopySource";
 import { COLLAPSING } from "../EmptyChutes";
 import type { Figure } from "./FigureArt";
 import { ASIDE, NEAR, PIXEL_ASIDE, PIXEL_NEAR } from "./screen";
@@ -30,6 +31,8 @@ const RIGHTING = 4;
 const FLAT = 0.06;
 const GATHERED = 0.6;
 const UPRIGHT = new THREE.Quaternion();
+/** So near to the ground in world units he has come down with his parachute. */
+const DOWN = 70;
 /** The parachute of somebody who has a figure. */
 interface Canopy {
     readonly model: Model;
@@ -44,6 +47,8 @@ export class VictimLayer {
     private shades: SpriteBatch;
     private black: number | undefined;
     private readonly canopies = new Map<Victim, Canopy>();
+    /** Those of real cloth. */
+    private readonly hangers = new Map<Victim, Hanger>();
     constructor(private ctx: VfxContext, capacity: number) {
         this.bodies = new SpriteBatch(capacity * 3, ctx.sprites, ctx.palette, BatchMode.Solid, 3);
         this.shades = createShades(ctx, capacity);
@@ -67,9 +72,11 @@ export class VictimLayer {
         shades.end();
     }
     clear(): void {
-        const { canopies, ctx: { models } } = this;
+        const { canopies, hangers, ctx: { models } } = this;
         canopies.forEach(({ model, version }) => models.remove(model, version));
         canopies.clear();
+        hangers.forEach((hanger) => hanger.release(false));
+        hangers.clear();
         this.draw([], 0);
     }
     dispose(): void {
@@ -81,7 +88,14 @@ export class VictimLayer {
     }
     /** Whoever is a figure hangs on a model, too. */
     private hold(victims: readonly Victim[], dt: number): void {
-        const { canopies, ctx: { models } } = this;
+        const { canopies, hangers, ctx: { models, ground } } = this, { canopies: source } = this.ctx as VfxContext & { canopies?: CanopySource };
+        for (const [victim, hanger] of hangers) {
+            if (!victim.canopy || !victim.doll || !victims.includes(victim)) {
+                const { x, y, z } = victim;
+                hangers.delete(victim);
+                hanger.release(y - ground.floorY(x, z, y) < DOWN);
+            }
+        }
         for (const [victim, canopy] of canopies) {
             const isHeld = !!victim.canopy && !!victim.doll && victims.includes(victim), isFalling = !victim.canopy && canopy.age < COLLAPSING;
             if (canopy.version !== models.version || !(isHeld || isFalling)) {
@@ -95,6 +109,12 @@ export class VictimLayer {
         for (const victim of victims) {
             const { doll, canopy } = victim;
             if (doll && canopy) {
+                const hanger = hangers.get(victim) ?? (canopies.has(victim) ? undefined : source?.adopt(victim.x, victim.y, victim.z));
+                if (hanger) {
+                    hangers.set(victim, hanger);
+                    doll.hangOn(hanger, CORDS, FOLLOWING);
+                    continue;
+                }
                 const known = canopies.get(victim)?.model, model = known ?? models.make("PARACH");
                 if (model) {
                     doll.hangOn(model, CORDS * model.scale, FOLLOWING);
@@ -133,7 +153,7 @@ export class VictimLayer {
         const height = figure.sprite.h[figure.image];
         if (victim.doll) {
             // His figure shows all of him. A picture of the parachute is only there until its model is.
-            if (!this.canopies.has(victim)) {
+            if (!this.canopies.has(victim) && !this.hangers.has(victim)) {
                 this.addTurned(victim.canopy, figure, x, y, z, snap(victim.turn), tint, height / 2 + nearer);
             }
             return;

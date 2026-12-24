@@ -1,5 +1,15 @@
+import type { Figure } from "@/engine/view3d/model/Figure";
 import { Reaction, type RunningReaction } from "../HitState";
 import { BURNING_LYING, FallStage, getFall, GETTING_UP, Pose, type Bearing, type Posture } from "./posture";
+/** Somebody else takes part in how a model holds itself. */
+export interface BodyLayer {
+    /** Changes the pose that the match wants, before the places of all parts are worked out. */
+    bend(figure: Figure): void;
+    /** Comes after that and gives the pose back as it was. */
+    finish(figure: Figure): void;
+    /** Puts him as he was seen last, for whoever goes on from there. */
+    recall(figure: Figure): void;
+}
 /** What a model does instead of what the match lets it do. */
 export interface Movement {
     /** Name of the movement in the pack of the model, left out if only the direction changes. */
@@ -10,6 +20,10 @@ export interface Movement {
     readonly heading?: number;
     /** Radians that he has rolled on the ground, around the line from his feet to his head. */
     readonly roll?: number;
+    /** What comes on top of all this. */
+    readonly layer?: BodyLayer;
+    /** World units that it is away from its place, for animals that the match calls vehicles: nothing else moves them aside. */
+    readonly beside?: Readonly<{ x: number; y: number; z: number }>;
 }
 const RADIANS = Math.PI / 180;
 /** Movements of which only the first moments are shown, and how far they go: the arms fly up, a shoulder is thrown back, he winces. */

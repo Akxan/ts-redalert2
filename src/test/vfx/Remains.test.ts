@@ -1,10 +1,14 @@
 import { describe, expect, test } from 'bun:test';
+import { Coords } from '@/game/Coords';
 import { BodyType } from '@/engine/vfx/core/BodyPool';
+import type { GroundObject } from '@/engine/vfx/core/GroundModel';
 import { Fluid } from '@/engine/vfx/core/Terrain';
 import { TerrainGrid } from '@/engine/vfx/terrain/TerrainGrid';
-import { createPools } from './fixture';
+import { TerrainType } from '@/engine/type/TerrainType';
+import { createBuilding, createPools } from './fixture';
 
 const STEP = 1 / 60;
+const LEVEL = Coords.tileHeightToWorld(1);
 const X = 8 * 256;
 const Z = 8 * 256;
 
@@ -95,15 +99,51 @@ describe('marks on the ground', () => {
         expect(decal(1).y).toBe(400);
     });
 
+    const createBridge = (elevation: number): GroundObject => ({
+        isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => elevation > 0,
+        rules: {}, art: {}, tile: { z: 0 }, tileElevation: elevation,
+    });
+    test.each([
+        ['high bridge', createBridge(4), 4 * LEVEL],
+        ['low bridge', createBridge(0), 0],
+        ['roof', createBuilding(3), 3 * LEVEL],
+    ] as const)('go with their %s, loose pieces fall', (_name, object, y) => {
+        const { bodies, decals, sprite, place, ...pools } = createPools(4, () => ({ terrainType: TerrainType.Water }));
+        const splashes: number[] = [];
+        bodies.onSplash = (_x, level) => splashes.push(level);
+        const run = (seconds: number) => {
+            for (let time = 0; time < seconds; time += STEP) {
+                bodies.update(STEP);
+                decals.update(STEP);
+            }
+        };
+        place(object, [[1, 1]], true);
+        const options = { sprite, image: 0, palette: 0, x: 384, z: 384 };
+        decals.add({ ...options, y });
+        decals.add({ ...options, y, loose: new BodyType({ sprite, palette: 0, radius: 10 }) });
+        // Oil on the water beside it.
+        decals.add({ ...options, x: 100, y: 1 });
+        run(3);
+        expect([decals.count, bodies.count, pools.particles.count]).toEqual([3, 0, 0]);
+        place(object, [[1, 1]], false);
+        run(1.3);
+        expect(decals.count).toBe(1);
+        run(2);
+        expect(splashes).toEqual([0]);
+        expect(decals.count).toBe(1);
+    });
+
     test('disappear below new snow and come back in the thaw', () => {
         const { decals, sprite, run, visible } = createGround();
         const options = { sprite, image: 0, palette: 0, y: 0, z: Z };
         decals.add({ ...options, x: X });
         decals.weather = { snowfall: 1, snow: 1 };
         run(12);
+        expect(visible()).toBeGreaterThan(0.75);
+        run(20);
         expect(visible()).toBeGreaterThan(0.4);
         expect(visible()).toBeLessThan(0.75);
-        run(70);
+        run(170);
         expect(visible()).toBe(0);
         // Something that falls onto the snow is not covered yet.
         decals.add({ ...options, x: X + 100 });

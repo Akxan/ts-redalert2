@@ -33,6 +33,7 @@ import { ResourceLoader } from '@/engine/ResourceLoader';
 import { MapDigest } from '@/engine/MapDigest';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
 import type { BoxedVar } from '@/util/BoxedVar';
+import type { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 interface Replay {
     gameId: string;
     gameTimestamp: number;
@@ -52,6 +53,8 @@ interface GameOpts {
 }
 interface ReplayParams {
     replay: Replay;
+    /** The page of the main menu that comes afterwards. */
+    returnTo?: MainMenuRoute;
 }
 interface Config {
     devMode: boolean;
@@ -208,7 +211,6 @@ interface GameMenuType {
     getCurrentScreen(): unknown;
 }
 export class ReplayScreen extends RootScreen {
-    public preventUnload = true;
     private disposables = new CompositeDisposable();
     private params?: ReplayParams;
     private game?: Game;
@@ -246,7 +248,7 @@ export class ReplayScreen extends RootScreen {
         }
         if (errorMessage) {
             this.messageBoxApi.show(errorMessage, this.strings.get("GUI:Ok"), () => {
-                this.leaveAction();
+                this.leave();
             });
             return;
         }
@@ -454,7 +456,7 @@ export class ReplayScreen extends RootScreen {
         menu.onQuit.subscribe(async () => {
             this.playerUi!.dispose();
             this.gameTurnMgr!.dispose();
-            this.leaveAction();
+            this.leave();
         });
         menu.onCancel.subscribe(() => {
             this.pointer.lock();
@@ -525,6 +527,12 @@ export class ReplayScreen extends RootScreen {
             return;
         }
         this.replayEndHandled = true;
+        // It stays until the player goes: rain and smoke do not stop, so nothing else tells him that this was all.
+        this.messageList?.addSystemMessage(this.strings.get("TS:ReplayEnded"), "white", Infinity);
+    }
+    private leave(): void {
+        const returnTo = this.params?.returnTo;
+        this.leaveAction(returnTo && { route: returnTo });
     }
     private handleError(error: any, message: string, isCritical?: boolean): void {
         if (this.gameTurnMgr) {
@@ -532,7 +540,7 @@ export class ReplayScreen extends RootScreen {
         }
         this.pointer.unlock();
         this.errorHandler.handle(error, message, isCritical ? undefined : () => {
-            this.leaveAction();
+            this.leave();
         });
         if (isCritical) {
             this.playerUi?.dispose();

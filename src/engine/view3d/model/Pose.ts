@@ -26,6 +26,7 @@ export class Pose {
     private readonly shown: Uint8Array;
     private readonly anims: [string, AnimDef][];
     private kept?: { turns: Float32Array; shifts: Float32Array };
+    private ownBearing?: { turns: Float32Array; shift: Float32Array };
     constructor(private readonly def: ModelDef) {
         this.count = def.parts.length;
         this.anims = Object.entries(def.anims ?? {});
@@ -49,6 +50,10 @@ export class Pose {
                 this.showOne(anim.parts, 0);
             }
         }
+    }
+    /** Turns of all parts and the shift of the first one, for whoever wants to change them between a movement and `compute()`. */
+    get bearing(): { readonly turns: Float32Array; readonly shift: Float32Array } {
+        return this.ownBearing ??= { turns: this.turns, shift: this.shifts.subarray(0, 3) };
     }
     part(name: string): number {
         return this.def.parts.findIndex((part) => part.name === name);

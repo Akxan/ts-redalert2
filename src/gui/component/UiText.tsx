@@ -5,6 +5,7 @@ import { UiComponent, UiComponentProps } from "@/gui/jsx/UiComponent";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
 import { CanvasUtils } from "@/engine/gfx/CanvasUtils";
+import { getOutputScale } from "@/engine/gfx/OutputScale";
 export type UiTextProps = UiComponentProps & {
     value: string;
     textAlign?: CanvasTextAlign;
@@ -32,10 +33,14 @@ export class UiText extends UiComponent<UiTextProps> {
         obj.setPosition(this.props.x || 0, this.props.y || 0);
         const width = this.props.width;
         const height = this.props.height;
+        const scale = getOutputScale();
         const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = width * scale;
+        canvas.height = height * scale;
         this.ctx = canvas.getContext("2d", { alpha: true });
+        if (scale > 1) {
+            this.ctx?.scale(scale, scale);
+        }
         this.texture = this.createTexture(canvas);
         this.updateTexture(this.value, this.textAlign, this.props.textColor);
         this.mesh = this.createMesh(width, height);
@@ -56,6 +61,7 @@ export class UiText extends UiComponent<UiTextProps> {
         const material = new THREE.MeshBasicMaterial({
             map: this.texture,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             transparent: true,
         });
         const mesh = new THREE.Mesh(geometry, material);

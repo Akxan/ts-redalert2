@@ -66,6 +66,9 @@ import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { Coords } from '@/game/Coords';
 import { ReplaySnapshot } from '@/gui/replay/ReplaySnapshot';
 import { PictureLossCare } from './PictureLossCare';
+import { SoundKey } from '@/engine/sound/SoundKey';
+import { PauseReason, type MatchPace } from './pace/MatchPace';
+import { PaceControl, refusePaceKeys } from './pace/PaceControl';
 import * as THREE from 'three';
 const matchOverTexts = new Map<MatchOverReason, string>([
     [MatchOverReason.Dropped, 'TS:NetOverDropped'],
@@ -79,7 +82,7 @@ const matchOverTexts = new Map<MatchOverReason, string>([
 export class GameScreen extends RootScreen {
     private disposables = new CompositeDisposable();
     private avgPing = new MedianPing();
-    private preventUnload = true;
+    readonly preventUnload = true;
     protected controller?: any;
     private game?: any;
     private replay?: any;
@@ -106,7 +109,8 @@ export class GameScreen extends RootScreen {
     private playerName = '';
     private returnTo?: any;
     private debugMapFile?: any;
-    private pausedAtSpeed?: number;
+    /** Only without other people in the match. */
+    private pace?: MatchPace;
     private gameEndHandled = false;
     constructor(private workerHostApi: any, private gservCon: any, private wgameresService: any, private wolService: any, private mapTransferService: any, private engineVersion: string, private engineModHash: string, private errorHandler: any, private gameMenuSubScreens: any, private loadingScreenApiFactory: any, private gameOptsParser: any, private gameOptsSerializer: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private lockstepLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private mapDir: any, private mapList: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private tauntsEnabled: any, private speedCheat: any, private sentry: any, private battleControlApi: any) {
         super();
@@ -722,7 +726,7 @@ export class GameScreen extends RootScreen {
         this.disposables.add(minimap, () => this.minimap = undefined);
         minimap.setPointerEvents(this.pointer.pointerEvents);
         const hudDimensions = { width: hud.sidebarWidth, height: hud.actionBarHeight } as any;
-        const worldView = new WorldView(hudDimensions, game, this.sound, this.renderer, this.runtimeVars, minimap, this.strings, this.generalOptions, this.vxlGeometryPool, this.buildingImageDataCache, () => this.gameTurnMgr?.getDelay?.());
+        const worldView = new WorldView(hudDimensions, game, this.sound, this.renderer, this.runtimeVars, minimap, this.strings, this.generalOptions, this.vxlGeometryPool, this.buildingImageDataCache, () => this.gameTurnMgr?.getDelay?.(), this.isSinglePlayer);
         const worldViewInit = worldView.init(localPlayer, this.viewport.value, theater);
         console.log('[GameScreen.loadUi] hudDimensions', {
             sidebarWidth: hud.sidebarWidth,
@@ -1203,6 +1207,7 @@ export class GameScreen extends RootScreen {
         }
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);
+        this.initPace(game, messageList);
         if (this.matchSession) {
             const { strings, uiScene, jsxRenderer, viewport } = this;
             const notices = this.matchNotices = new MatchNotices(this.matchSession, this.gameTurnMgr, game, {
@@ -1231,34 +1236,36 @@ export class GameScreen extends RootScreen {
             this.initHudChatTypingEvents(chatTypingHandler, chatNetHandler, hud);
         }
     }
+    private initPace(game: any, messageList: any): void {
+        const { worldInteraction } = this.playerUi;
+        if (this.isSinglePlayer) {
+            const control = new PaceControl({ game, worldInteraction, turns: this.gameTurnMgr, renderer: this.renderer, mixer: this.mixer, sound: this.sound });
+            control.init();
+            this.pace = control.pace;
+            this.disposables.add(control, () => this.pace = undefined);
+        }
+        else {
+            refusePaceKeys(worldInteraction, () => {
+                this.sound.play(SoundKey.ScoldSound, ChannelType.Ui);
+                messageList.addUiFeedbackMessage(this.strings.get('TS:PaceTogether'));
+            });
+        }
+    }
     private initGameMenuEvents(menu: any, eva: any, game: any, localPlayer: any, actionQueue: any, actionFactory: any): void {
         menu.onOpen.subscribe(() => {
             this.pointer.unlock();
             this.playerUi.worldInteraction.setEnabled(false);
-            if (this.isSinglePlayer) {
-                this.pausedAtSpeed = game.speed.value;
-                game.desiredSpeed.value = Number.EPSILON;
-                this.mixer.setMuted(ChannelType.Effect, true);
-                this.mixer.setMuted(ChannelType.Ambient, true);
-            }
-        });
-        this.disposables.add(() => {
-            this.mixer.setMuted(ChannelType.Effect, false);
-            this.mixer.setMuted(ChannelType.Ambient, false);
+            this.pace?.setPaused(PauseReason.Menu, true);
         });
         menu.onQuit.subscribe(async () => {
             console.log('[Quit] onQuit start', {
-                isSinglePlayer: this.isSinglePlayer,
-                pausedAtSpeed: this.pausedAtSpeed
+                isSinglePlayer: this.isSinglePlayer
             });
             // When the others leave at the same moment, the match may just have been won.
             if (!this.controller || this.gameEndHandled)
                 return;
             this.gameEndHandled = true;
-            if (this.isSinglePlayer && this.pausedAtSpeed) {
-                this.mixer.setMuted(ChannelType.Effect, false);
-                this.mixer.setMuted(ChannelType.Ambient, false);
-            }
+            const playedSeconds = this.pace?.playedSeconds;
             if (!localPlayer.isObserver) {
                 console.log('[Quit] play EVA_BattleControlTerminated');
                 eva.playFinal('EVA_BattleControlTerminated');
@@ -1311,6 +1318,7 @@ export class GameScreen extends RootScreen {
                     localPlayer,
                     singlePlayer: this.isSinglePlayer,
                     tournament: this.isTournament,
+                    playedSeconds,
                     returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined)
                 })
             });
@@ -1323,13 +1331,7 @@ export class GameScreen extends RootScreen {
         menu.onCancel.subscribe(() => {
             this.pointer.lock();
             this.playerUi.worldInteraction.setEnabled(true);
-            if (this.isSinglePlayer && this.pausedAtSpeed) {
-                game.desiredSpeed.value = this.pausedAtSpeed;
-                this.gameTurnMgr.doGameTurn(performance.now());
-                this.pausedAtSpeed = undefined;
-                this.mixer.setMuted(ChannelType.Effect, false);
-                this.mixer.setMuted(ChannelType.Ambient, false);
-            }
+            this.pace?.setPaused(PauseReason.Menu, false);
         });
     }
     private async onGameEnd(game: any, localPlayer: any, eva: any, replay: any): Promise<void> {
@@ -1337,6 +1339,7 @@ export class GameScreen extends RootScreen {
             return;
         }
         this.gameEndHandled = true;
+        const playedSeconds = this.pace?.playedSeconds;
 
         let gameResultPopup: any;
 
@@ -1409,6 +1412,7 @@ export class GameScreen extends RootScreen {
                     localPlayer,
                     singlePlayer: this.isSinglePlayer,
                     tournament: this.isTournament,
+                    playedSeconds,
                     returnTo: this.returnTo ?? new MainMenuRoute(MainMenuScreenType.Home, undefined)
                 })
                 : new MainMenuRoute(MainMenuScreenType.Home, undefined);
@@ -1447,6 +1451,9 @@ export class GameScreen extends RootScreen {
         const message = typeof error === 'string' ? error : error.message;
         if (message?.match(/memory|allocation/i)) {
             errorMessage = this.strings.get('TS:GameInitOom');
+        }
+        else if (error?.name === 'DownloadError') {
+            errorMessage = this.strings.get('TXT_DOWNLOAD_FAILED');
         }
         this.handleError(error, errorMessage);
     }

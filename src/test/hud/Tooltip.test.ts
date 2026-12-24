@@ -98,6 +98,7 @@ describe("place of a tooltip", () => {
     test("beside the pointer, on the other side at the edge", () => {
         expect(placeTooltip({ x: 300, y: 200 }, viewport, size)).toEqual({ x: 320, y: 220 });
         expect(placeTooltip({ x: 890, y: 640 }, viewport, size)).toEqual({ x: 710, y: 580 });
+        expect(placeTooltip({ x: 300, y: 600 }, viewport, size, 500)).toEqual({ x: 320, y: 500 - size.height });
     });
     test("never leaves the viewport", () => {
         for (let x = 0; x <= 1000; x += 50) {

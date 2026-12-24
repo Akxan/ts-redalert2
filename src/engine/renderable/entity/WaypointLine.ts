@@ -2,10 +2,14 @@ import * as THREE from 'three';
 import { LineMark, LineStyle, PixelLines } from '@/engine/gfx/pixel/PixelLines';
 import { isUiMotionOn } from '@/engine/gfx/pixel/UiMotion';
 import { LineEffect } from '../fx/LineEffect';
+import { drawSteps, getStepColor, type RouteStep, type StepKind } from './orderRoutes';
 interface WaypointVertex {
     enabled: boolean;
     position: THREE.Vector3;
     lineHead?: boolean;
+    /** What to do there and as which step. Has a sign then and a colour of its own. */
+    kind?: StepKind;
+    number?: number;
 }
 interface LinePath {
     color: THREE.ColorRepresentation;
@@ -14,6 +18,7 @@ interface LinePath {
     verticesNeedUpdate: boolean;
 }
 const NODE_RADIUS = 3;
+const STEP_RADIUS = 5;
 /** Route of the planning mode: dashes in the path colour that march over a line in its background colour. */
 export class WaypointLine extends LineEffect {
     private lastColor?: THREE.ColorRepresentation;
@@ -40,19 +45,21 @@ export class WaypointLine extends LineEffect {
         lines.begin();
         this.addSegments(lines, bgColor, LineStyle.Solid);
         this.addSegments(lines, color, LineStyle.Dashed);
-        for (const { enabled, lineHead, position } of this.linePath.vertices) {
-            if (enabled && lineHead) {
+        const { vertices } = this.linePath;
+        for (const { enabled, lineHead, position, number } of vertices) {
+            if (enabled && lineHead && !number) {
                 lines.addMark(position, LineMark.Node, NODE_RADIUS, color);
             }
         }
+        drawSteps(lines, vertices.filter(({ enabled, number }) => enabled && number) as RouteStep[], STEP_RADIUS);
         lines.end();
     }
     private addSegments(lines: PixelLines, color: THREE.Color, style: LineStyle): void {
         let previous: THREE.Vector3 | undefined;
-        for (const { enabled, position } of this.linePath.vertices) {
+        for (const { enabled, position, kind } of this.linePath.vertices) {
             if (enabled) {
                 if (previous) {
-                    lines.addLine(previous, position, color, style);
+                    lines.addLine(previous, position, style === LineStyle.Dashed && kind !== undefined ? getStepColor(kind) : color, style);
                 }
                 previous = position;
             }

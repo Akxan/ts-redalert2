@@ -24,6 +24,9 @@ export class RosterLayout {
         this.columns = countColumns(size);
         this.rows = Math.ceil(count / this.columns);
     }
+    get width(): number {
+        return Math.max(0, Math.min(this.count, this.columns) * (this.size.width + TILE_GAP) - TILE_GAP);
+    }
     get height(): number {
         return Math.max(0, this.rows * (this.size.height + TILE_GAP) - TILE_GAP);
     }

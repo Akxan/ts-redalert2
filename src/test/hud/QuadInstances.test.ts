@@ -51,17 +51,27 @@ describe("pixel lines", () => {
         expect(lines.itemCount).toBe(2);
         lines.dispose();
     });
-    test("march in whole art pixels and stand still without motion", () => {
+    test("march as far with every picture and stand still without motion", () => {
         const lines = new PixelLines(1, { dash: 8, gap: 8 });
         const { march } = lines.mesh.material.uniforms;
-        const seen = new Set<number>();
-        for (let now = 0; now < 2000; now += 16) {
+        let previous = 0;
+        for (let now = 16; now < 2000; now += 16) {
             lines.animate(now, true);
-            seen.add(march.value);
+            expect((march.value - previous + 16) % 16).toBeCloseTo(16 / 35, 6);
+            previous = march.value;
         }
-        expect([...seen].sort((a, b) => a - b)).toEqual([0, 2, 4, 6, 8, 10, 12, 14]);
         lines.animate(1234, false);
         expect(march.value).toBe(0);
         lines.dispose();
+    });
+    test("keep their size when the battlefield is drawn with more pixels", () => {
+        const { mesh } = new PixelLines(1);
+        const camera = new THREE.OrthographicCamera();
+        const draw = () => mesh.onBeforeRender({ getCurrentViewport() { } } as any, undefined!, camera, mesh.geometry, mesh.material, undefined!);
+        draw();
+        expect(mesh.material.uniforms.pixelScale.value).toBe(1);
+        camera.userData.pixelScale = 2;
+        draw();
+        expect(mesh.material.uniforms.pixelScale.value).toBe(2);
     });
 });

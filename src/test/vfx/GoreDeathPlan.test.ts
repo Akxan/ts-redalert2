@@ -41,11 +41,12 @@ describe('planDeath', () => {
         expect([fire.flames > 0, shock.sparks > 0, nuke.fumes > 0]).toEqual([true, true, true]);
     });
 
-    test('a vehicle flattens everybody, whatever its weapon would have done', () => {
+    test('a vehicle flattens everybody and tears off the limbs, whatever its weapon would have done', () => {
         for (const cause of CAUSES) {
-            const { remains, height, limbs, fall } = plan({ way: DeathType.Crush, cause })!;
+            const { remains, height, limbs, fall, gibs } = plan({ way: DeathType.Crush, cause })!;
             expect(remains).toBe(Remains.Crushed);
-            expect([limbs.length, fall]).toEqual([0, 0]);
+            expect([limbs.length, fall]).toEqual([4, 0]);
+            expect(gibs).toBeGreaterThan(5);
             expect(height).toBeLessThan(20);
         }
     });

@@ -1,3 +1,4 @@
+import type { Matrix4 } from "three";
 import type { WeatherKind } from "../WeatherInfo";
 import type { Surface } from "./GroundModel";
 import { Signal } from "./Signal";
@@ -39,6 +40,24 @@ export interface Clatter {
     material: Material;
     surface: Surface;
 }
+/** How blood leaves a body: a bullet, one of many, one that goes right through him, teeth and saws, an explosion, what the heart pumps out afterwards, and what drops out later. */
+export type WoundKind = "shot" | "stitch" | "pierced" | "torn" | "blown" | "pulse" | "drip";
+/** Something draws blood from somebody whom a model shows. */
+export interface Wound extends Place {
+    /** Way of the shot along the ground, a unit vector, 0/0 = to all sides. */
+    dirX: number;
+    dirZ: number;
+    /** 0 to 1. */
+    strength: number;
+    kind: WoundKind;
+}
+/** What is heard of the body of somebody: hits, falls, what he wears and carries. Never a voice. */
+export type BodySound = "bullet" | "pierce" | "blow" | "tear" | "helmet" | "helmetDrop" | "hatDrop" | "gear" | "cloth" | "fall" | "knees" | "breath" | "rifle" | "pat" | "whip" | "arc";
+export interface BodyNoise extends Place {
+    sound: BodySound;
+    /** 0 to 1, how hard. */
+    force: number;
+}
 /** A shot arrives on armour, on a wall or on a body. */
 export interface Strike {
     x: number;
@@ -50,6 +69,8 @@ export interface Strike {
     /** It glances off, the weapon can do nothing to its target. */
     isBlocked: boolean;
 }
+/** What the iron curtain does. The iron rises and slams together, its device shoots or fails for lack of power, shells crack, rain hisses on them, people freeze, fall and break. */
+export type IronEvent = "rise" | "slam" | "shot" | "fail" | "arc" | "ricochet" | "crack" | "hiss" | "freeze" | "fall" | "break";
 /** The war beyond the edge of the map: one sees its light and hears it, but never gets there. */
 export interface FarAction {
     /** A gun fires, or a formation of planes sets out to cross the map high above. */
@@ -59,8 +80,13 @@ export interface FarAction {
     /** 0 to 1. */
     strength: number;
 }
+/** Time opens, claps shut, bursts open, lets a single thing jump and land; pieces come loose; bolts, machines, rays and foreign wills; canopies that open and fall together; the arms of a squid. */
+export type EnergyNoise = "riftOpen" | "riftClap" | "riftBurst" | "timeJump" | "timeLand" | "timeErase" | "cubeTick" | "arcSnap" | "skyCrack" | "steamBurst" | "machineFire" | "stormThrow"
+    | "mirageShift" | "mindTake" | "mindBreak" | "sensePulse" | "grind" | "chuteOpen" | "chuteFall" | "tentacleSlap";
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
+    /** The air claps together or bursts apart. It pushes and shakes like an explosion, but nothing burns and nobody is hurt. */
+    readonly gust = new Signal<Blast>();
     /** Not every vehicle that dies tells how, some just explode. */
     readonly ruin = new Signal<Ruin>();
     readonly clatter = new Signal<Clatter>();
@@ -70,45 +96,72 @@ export class VfxSignals {
     readonly splash = new Signal<{ x: number; y: number; z: number; size: number }>();
     /** A weapon was reloaded. `heavy`: a gun breech instead of a magazine. */
     readonly reload = new Signal<{ x: number; y: number; z: number; heavy: boolean }>();
-    /** A bolt from the sky, not from a weapon. `strength` 0 to 1. */
-    readonly lightning = new Signal<{ x: number; z: number; strength: number }>();
+    /** A bolt from the sky, not from a weapon. `strength` 0 to 1. `isMade`: by a machine, it thunders when there is no weather as well. */
+    readonly lightning = new Signal<{ x: number; z: number; strength: number; isMade?: boolean }>();
+    /** `strength` 0 to 1. */
+    readonly energy = new Signal<Place & { noise: EnergyNoise; strength: number }>();
     /** Something on the ground begins to burn for some seconds. `size` 1 = a tank. Oil and rubber smoke black. */
     readonly fire = new Signal<{ x: number; y: number; z: number; seconds: number; size: number; isOily?: boolean }>();
     readonly strike = new Signal<Strike>();
+    readonly wound = new Signal<Wound>();
+    readonly body = new Signal<BodyNoise>();
     /** A hull or a building that is badly damaged groans. `size` 1 = a tank. */
     readonly creak = new Signal<{ x: number; y: number; z: number; size: number }>();
     /** Somebody welds or hammers at a damaged place. */
     readonly mend = new Signal<{ x: number; y: number; z: number; material: Material }>();
     /** Current runs through everything around a place: lights flicker. `radius` in world units. */
     readonly surge = new Signal<{ x: number; z: number; radius: number; seconds: number }>();
+    /** Something that lives in the sea pulls a ship down. `hull`: from the space of the ship to the world, moves on with it. `seconds` until its last air is gone. */
+    readonly founder = new Signal<{ x: number; z: number; hull: Matrix4; seconds: number }>();
+    /** A bolt has gone into a tree of the match and killed it. `x` and `z`: where it went in. */
+    readonly cleave = new Signal<{ tree: object; x: number; z: number }>();
     readonly farAction = new Signal<FarAction>();
     /** A heavy gun fired and shakes what hangs loose around it. `strength` 1 = like the explosion of a tank. */
     readonly shock = new Signal<{ x: number; y: number; z: number; strength: number }>();
+    /** Radiation eats into something. `strength` 1 = a desolator poisons the land around him, less than that = drops, bodies. */
+    readonly corrode = new Signal<{ x: number; y: number; z: number; strength: number }>();
     /** Somebody on the screen makes a step. */
     readonly step = new Signal<Footfall>();
     /** A unit on the screen drives or swims. Comes about five times a second as long as it moves. */
     readonly roll = new Signal<Rolling>();
     /** Something happens to a unit on the screen that drives over rough ground. */
     readonly jolt = new Signal<Jolt>();
+    /** `strength` 0 to 1. */
+    readonly iron = new Signal<Place & { kind: IronEvent; strength: number }>();
     clear(): void {
         this.blast.clear();
+        this.gust.clear();
         this.ruin.clear();
         this.clatter.clear();
         this.ripple.clear();
         this.splash.clear();
         this.reload.clear();
         this.lightning.clear();
+        this.energy.clear();
         this.fire.clear();
         this.strike.clear();
+        this.wound.clear();
+        this.body.clear();
         this.creak.clear();
         this.mend.clear();
         this.surge.clear();
+        this.founder.clear();
+        this.cleave.clear();
         this.farAction.clear();
         this.shock.clear();
+        this.corrode.clear();
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();
+        this.iron.clear();
     }
+}
+/** A tornado: everything within `radius` world units is drawn to it. `strength` 0 to 1. */
+export interface Whirl {
+    readonly x: number;
+    readonly z: number;
+    readonly radius: number;
+    readonly strength: number;
 }
 /** What the weather does to the ground right now. The weather module writes it, everyone may read it. */
 export interface WeatherState {
@@ -123,4 +176,17 @@ export interface WeatherState {
     wetness: number;
     /** 0 to 1, fallen snow. */
     snow: number;
+    /** 0 to 1, hail that falls right now. */
+    hail: number;
+    /** 0 to 1, ice on everything after freezing rain. */
+    ice: number;
+    /** 0 to 1, heat that lets the air above the ground waver. */
+    heat: number;
+    /** 0 to 1, how dry the ground has become. */
+    parched: number;
+    /** 0 to 1, how much of what lies loose the wind takes along. */
+    gale: number;
+    whirl?: Whirl;
+    /** 0 to 1, how far a gust has built up at a place. */
+    gustAt?: (x: number, z: number) => number;
 }

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { Object3D } from 'three';
 import { DeathType } from '@/game/gameobject/common/DeathType';
 import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { StanceType } from '@/game/gameobject/infantry/StanceType';
@@ -7,8 +8,10 @@ import { EventType } from '@/game/event/EventType';
 import { AnimationState } from '@/engine/Animation';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { BodyType } from '@/engine/vfx/core/BodyPool';
+import type { DecalOptions } from '@/engine/vfx/core/DecalPool';
 import type { BlastKind } from '@/engine/vfx/core/VfxSignals';
 import { Pose } from '@/engine/vfx/gore/Corpse';
+import { setHeight } from '@/engine/vfx/motion/Motion';
 import type { TileSpec } from './fixture';
 import { createFile, createGore, createSoldier } from './goreFixture';
 
@@ -18,6 +21,8 @@ afterEach(() => {
     errors.mockClear();
 });
 const LAKE = () => ({ terrainType: TerrainType.Water });
+/** The match shows the deaths, as it does when too many die at once. */
+const createCrowd = (size?: number, spec?: () => TileSpec) => createGore(size, spec, true);
 
 /** A soldier as the match draws it: first the fall, then one of its general corpses. */
 function createShown() {
@@ -47,9 +52,9 @@ function createTank(x: number, z: number): any {
     };
 }
 
-describe('deaths', () => {
+describe('deaths that the match shows', () => {
     test('a shot soldier falls, bleeds for a while and stays', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4), { obj: createTank(512, 1024) });
         scene.run(0.1);
         expect(scene.spills).toHaveLength(0);
@@ -64,7 +69,7 @@ describe('deaths', () => {
     });
 
     test('a strong explosion leaves parts instead of a body', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4, { infDeathType: InfDeathType.ExplodeAlt }));
         scene.run(0.1);
         expect(scene.count().corpses).toBe(0);
@@ -76,18 +81,34 @@ describe('deaths', () => {
 
     test('whoever blows himself up loses limbs, although the match lets him fall like someone who was shot', () => {
         const countLimbs = (isBomber: boolean) => {
-            const scene = createGore();
+            const scene = createCrowd();
             const soldier = createSoldier(4, 4);
             scene.kill(soldier, isBomber ? { obj: soldier } : {});
             scene.run(0.05);
-            const { count, types } = scene.ctx.bodies as any;
-            return types.slice(0, count).filter((type: any) => type.sprite.name.includes('limbs')).length;
+            return scene.flying().filter((name) => name.includes('limbs')).length;
         };
         expect([countLimbs(false), countLimbs(true)]).toEqual([0, 2]);
     });
 
+    test('everyone loses only what they carried', () => {
+        const drop = (name: string, civilian = false) => {
+            const scene = createGore();
+            const rules = { isHuman: true, primary: 'GUN', civilian, ini: { getBool: () => false } };
+            for (let i = 0; i < 8; i++) {
+                scene.kill(createSoldier(2 + (i % 4), 3 + Math.floor(i / 4), { name, rules, infDeathType: InfDeathType.ExplodeAlt }));
+            }
+            const flown = new Set<string>();
+            scene.run(3, () => scene.flying().forEach((sprite) => flown.add(sprite)));
+            return [...flown].filter((sprite) => /helmet|weapon/.test(sprite)).sort();
+        };
+        expect(['E1', 'TANY', 'BRUTE', 'UNKNOWN'].map((name) => drop(name))).toEqual([
+            ['gore-helmet', 'gore-weapon'], ['gore-weapon'], [], ['gore-helmet', 'gore-weapon'],
+        ]);
+        expect(drop('CIV1', true)).toEqual([]);
+    });
+
     test('burnt ground and no blood below somebody who burned', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4, { infDeathType: InfDeathType.Fire }));
         const fires: { x: number; seconds: number }[] = [];
         scene.ctx.signals.fire.on((fire) => fires.push(fire));
@@ -100,18 +121,18 @@ describe('deaths', () => {
     });
 
     test('nothing at all happens when somebody is erased from time or dies in the shroud', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4, { deathType: DeathType.Temporal }));
         scene.shroud.isHidden = true;
         scene.kill(createSoldier(4, 4));
         scene.run(0.5);
-        expect(scene.count()).toEqual({ scenes: 0, corpses: 0, stains: 0, wounds: 0, trails: 0, waiting: 0, bodies: 0 });
+        expect(scene.count()).toEqual({ scenes: 0, corpses: 0, stains: 0, wounds: 0, trails: 0, waiting: 0, bodies: 0, dying: 0 });
         expect(scene.ctx.particles.count).toBe(0);
         expect(scene.spills).toHaveLength(0);
     });
 
     test('a body in a lake floats in a red cloud and goes down', () => {
-        const scene = createGore(8, LAKE);
+        const scene = createCrowd(8, LAKE);
         scene.kill(createSoldier(4, 4, { zone: ZoneType.Water }));
         scene.run(1.5);
         expect(scene.corpses[0].pose).toBe(Pose.Floating);
@@ -123,8 +144,54 @@ describe('deaths', () => {
         expect(scene.spills).toHaveLength(0);
     });
 
+    describe('a paratrooper', () => {
+        function shoot(spec?: () => TileSpec) {
+            const scene = createCrowd(8, spec);
+            const soldier = createSoldier(4, 4, { stance: StanceType.Paradrop, position: { worldPosition: { x: 1024, y: 700, z: 1024 } } });
+            const { shown } = createShown();
+            shown.paradropAnim = {
+                name: 'PARACH', palette: { getColorAsHex: (index: number) => index }, objectArt: { paletteType: 2 },
+                getShpFile: () => createFile(), getAnimProps: () => ({ start: 0, end: 9, loopStart: 2 }),
+            };
+            scene.shown.set(soldier, shown);
+            const { decals, signals } = scene.ctx;
+            const placed: DecalOptions[] = [];
+            const splashes: object[] = [];
+            const add = decals.add.bind(decals);
+            decals.add = (options) => {
+                placed.push(options);
+                return add(options);
+            };
+            // Nothing moves the parachute aside, but everything else that falls down.
+            signals.splash.on((splash) => splash.x === 1024 && splash.z === 1024 && splashes.push(splash));
+            scene.kill(soldier);
+            return { scene, splashes, findCloth: () => placed.filter(({ sprite }) => sprite.name === 'gore:PARACH:cloth') };
+        }
+
+        test('falls out of his parachute, which comes down much later and stays there', () => {
+            const { scene, findCloth } = shoot();
+            scene.run(2);
+            expect(scene.corpses[0]).toMatchObject({ pose: Pose.Lying, y: 0 });
+            expect(findCloth()).toEqual([]);
+            scene.run(6);
+            expect(findCloth()).toHaveLength(1);
+            expect(findCloth()[0]).toMatchObject({ x: 1024, y: 0, z: 1024 });
+        });
+
+        test('sinks into a lake, and so does his parachute', () => {
+            const { scene, splashes, findCloth } = shoot(LAKE);
+            scene.run(3);
+            expect(scene.corpses[0].pose).toBe(Pose.Floating);
+            expect(splashes).toHaveLength(0);
+            scene.run(6);
+            expect(scene.count().corpses).toBe(0);
+            expect(splashes).toHaveLength(1);
+            expect(findCloth()).toEqual([]);
+        });
+    });
+
     test('units without the usual data do not disturb the others', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const strange = [
             { owner: undefined, art: undefined, rules: undefined, zone: undefined, deathType: undefined, infDeathType: undefined },
             { art: { imageName: 'X', sequences: new Map() }, infDeathType: 99 }, { name: 'NEW', rules: {} },
@@ -139,7 +206,7 @@ describe('deaths', () => {
 
 describe('hand-over from the match', () => {
     function shoot() {
-        const scene = createGore();
+        const scene = createCrowd();
         const soldier = createSoldier(4, 4);
         const view = createShown();
         scene.shown.set(soldier, view.shown);
@@ -197,7 +264,7 @@ describe('hand-over from the match', () => {
     });
 
     test('animals end with the last image of their own sequence', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const dog = createSoldier(4, 4, { rules: { isHuman: false } });
         const view = createShown();
         scene.shown.set(dog, view.shown);
@@ -212,7 +279,7 @@ describe('hand-over from the match', () => {
 
 describe('the dead and the fight around them', () => {
     test('a strong explosion tears a body apart', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4));
         scene.run(4);
         const { bodies } = scene.count();
@@ -222,7 +289,7 @@ describe('the dead and the fight around them', () => {
     });
 
     test('fire chars the dead, gas and electricity leave them as they are', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4));
         scene.run(4);
         const [corpse] = scene.corpses;
@@ -241,7 +308,7 @@ describe('the dead and the fight around them', () => {
     });
 
     test('a tank leaves red tracks only behind the body it ran over', () => {
-        const scene = createGore(12);
+        const scene = createCrowd(12);
         const tank = createTank(1024, 1280);
         const soldier = createSoldier(5, 5, { deathType: DeathType.Crush });
         scene.kill(soldier, { obj: tank });
@@ -262,7 +329,7 @@ describe('the dead and the fight around them', () => {
     });
 
     test('vehicles flatten the dead', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4));
         scene.run(4);
         expect(scene.corpses[0].flat).toBe(false);
@@ -272,18 +339,18 @@ describe('the dead and the fight around them', () => {
     });
 
     test('snow covers the dead until nothing of them is seen, and gives them back when it melts', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const shown = () => (scene.module as any).corpses.layer.ground.tints[3] / 255;
         scene.kill(createSoldier(4, 4));
         scene.run(3);
         expect(shown()).toBe(1);
         const { weather } = scene.ctx;
         Object.assign(weather, { snowfall: 1, snow: 0.8 });
-        scene.run(20);
+        scene.run(40);
         expect(scene.corpses[0].snow).toBeGreaterThan(0.3);
         expect(shown()).toBe(1);
         Object.assign(weather, { snow: 1 });
-        scene.run(80);
+        scene.run(140);
         expect(shown()).toBe(0);
         Object.assign(weather, { snowfall: 0, snow: 0 });
         scene.run(2);
@@ -293,7 +360,7 @@ describe('the dead and the fight around them', () => {
 
     test('rain washes drops away', () => {
         const count = (rain: number) => {
-            const scene = createGore();
+            const scene = createCrowd();
             scene.ctx.weather.rain = rain;
             for (let i = 0; i < 4; i++) {
                 scene.module.hit(1024, 0, 1024, 1, 0, 1);
@@ -306,7 +373,7 @@ describe('the dead and the fight around them', () => {
     });
 
     test('drops dry dark', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const redness = () => (scene.module as any).stains.batch.tints[0];
         scene.module.hit(1024, 0, 1024, 1, 0, 1);
         scene.run(2);
@@ -320,7 +387,7 @@ describe('the dead and the fight around them', () => {
     });
 
     test('hits spray away from the attacker, but not from weapons that burn', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const hit = (infDeath: InfDeathType) => scene.events.dispatch({
             type: EventType.InflictDamage, target: createSoldier(4, 4), damageHitPoints: 30, currentHealth: 50,
             attacker: { obj: createTank(0, 1024), weapon: { warhead: { rules: { infDeath } } } },
@@ -336,7 +403,7 @@ describe('the dead and the fight around them', () => {
 
     test('hits spray from the chest, lower when somebody lies down or swims', () => {
         const measure = (changes: object, spec?: () => TileSpec) => {
-            const scene = createGore(8, spec);
+            const scene = createCrowd(8, spec);
             scene.events.dispatch({
                 type: EventType.InflictDamage, target: createSoldier(4, 4, changes), damageHitPoints: 30, currentHealth: 50,
             });
@@ -349,8 +416,25 @@ describe('the dead and the fight around them', () => {
         expect(measure({ zone: ZoneType.Water })).toBeGreaterThan(70);
     });
 
+    test('hits spray from whoever has gone down into a crater, not from the air above him', () => {
+        const scene = createCrowd();
+        scene.ground.relief = () => -90;
+        const soldier = createSoldier(4, 4);
+        const poseObj = new Object3D();
+        setHeight(poseObj.position, -90, 0);
+        poseObj.updateMatrix();
+        scene.shown.set(soldier, { getPosition: () => soldier.position.worldPosition, poseObj });
+        scene.events.dispatch({ type: EventType.InflictDamage, target: soldier, damageHitPoints: 30, currentHealth: 50 });
+        const { count, x, y, z } = scene.ctx.particles as any;
+        const getMiddle = (values: Float32Array) => values.subarray(0, count).reduce((sum, value) => sum + value, 0) / count;
+        expect(count).toBeGreaterThan(2);
+        expect(getMiddle(y)).toBeWithin(-25, 5);
+        expect(getMiddle(x)).toBeWithin(1024 - 30, 1024 + 30);
+        expect(getMiddle(z)).toBeWithin(1024 - 30, 1024 + 30);
+    });
+
     test('badly hurt soldiers lose drops while they walk', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const [weak, strong] = [20, 90].map((health, i) => createSoldier(2, 2 + i, { isMoving: true, healthTrait: { health } }));
         scene.objects.push(strong);
         scene.run(5);
@@ -366,7 +450,7 @@ describe('craters, puddles and bridges', () => {
     const HOLE = (depth: number) => (x: number, z: number) => (Math.hypot(x - 1024, z - 1024) < 150 ? -depth : 0);
 
     test('whoever stands above a crater dies on the ground, not in the air', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.ground.relief = HOLE(90);
         scene.kill(createSoldier(4, 4));
         scene.run(0.1);
@@ -376,7 +460,7 @@ describe('craters, puddles and bridges', () => {
     });
 
     test('a body slides into a crater below it, floats when it fills up and settles again', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         scene.kill(createSoldier(4, 4));
         scene.run(2);
         const [corpse] = scene.corpses;
@@ -396,7 +480,7 @@ describe('craters, puddles and bridges', () => {
     });
 
     test('snow that fills the crater buries the body in it', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const shown = () => (scene.module as any).corpses.layer.ground.tints[3];
         scene.ground.relief = HOLE(60);
         scene.kill(createSoldier(4, 4));
@@ -412,7 +496,7 @@ describe('craters, puddles and bridges', () => {
 
     test('a body that falls into a puddle splashes, elsewhere it thuds', () => {
         const count = (water: number) => {
-            const scene = createGore();
+            const scene = createCrowd();
             scene.ground.water = water;
             const heard: string[] = [];
             // Gear and bits splash as well, but somewhere else.
@@ -428,7 +512,7 @@ describe('craters, puddles and bridges', () => {
 
     test('nothing burns for long in a puddle', () => {
         const flames = (water: number) => {
-            const scene = createGore();
+            const scene = createCrowd();
             scene.ground.water = water;
             scene.kill(createSoldier(4, 4, { infDeathType: InfDeathType.Fire }));
             scene.run(3);
@@ -437,38 +521,75 @@ describe('craters, puddles and bridges', () => {
         expect([flames(0), flames(12)]).toEqual([1, 0]);
     });
 
+    const createBridge = (isHighBridge: boolean) => ({
+        isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => isHighBridge, rules: {}, art: {},
+        tile: { z: 0 }, tileElevation: 4,
+    });
+    const DECK: [number, number][] = [[4, 4], [3, 4], [4, 3], [3, 3]];
+
     test('blood on a bridge stays on it', () => {
-        const scene = createGore();
-        const bridge = {
-            isBuilding: () => false, isOverlay: () => true, isBridge: () => true, isHighBridge: () => true, rules: {}, art: {},
-            tile: { z: 0 }, tileElevation: 4,
-        };
-        scene.place(bridge, [[4, 4], [3, 4], [4, 3], [3, 3]], true);
+        const scene = createCrowd();
+        const bridge = createBridge(true);
+        scene.place(bridge, DECK, true);
         const y = scene.ctx.ground.floorY(1024, 1024, 500);
         expect(y).toBeGreaterThan(300);
         scene.kill(createSoldier(4, 4, { position: { worldPosition: { x: 1024, y, z: 1024 } } }));
         scene.run(4);
         expect(scene.spills).toHaveLength(0);
+        expect(scene.count().stains).toBeGreaterThan(3);
         expect(scene.corpses[0]).toMatchObject({ pose: Pose.Lying, y });
-        scene.place(bridge, [[4, 4], [3, 4], [4, 3], [3, 3]], false);
-        scene.run(1);
+        scene.place(bridge, DECK, false);
+        scene.run(0.1);
+        expect(scene.count().stains).toBe(0);
+        scene.run(0.9);
         expect(scene.corpses[0].pose).toBe(Pose.Flying);
         scene.run(2);
         expect(scene.corpses[0]).toMatchObject({ pose: Pose.Lying, y: 0 });
     });
+
+    test('a low bridge that breaks gives its dead to the river', () => {
+        const scene = createCrowd(8, LAKE);
+        const bridge = createBridge(false);
+        scene.place(bridge, DECK, true);
+        scene.kill(createSoldier(4, 4));
+        scene.run(3);
+        expect(scene.corpses[0].pose).toBe(Pose.Lying);
+        expect(scene.count().stains).toBeGreaterThan(3);
+        scene.place(bridge, DECK, false);
+        scene.run(1);
+        expect(scene.corpses[0].pose).toBe(Pose.Floating);
+        expect(scene.count().stains).toBe(0);
+        scene.run(9);
+        expect(scene.corpses).toHaveLength(0);
+    });
+
+    test('who stands on a bridge that breaks goes down with it', () => {
+        const fall = (isHighBridge: boolean, terrainType: TerrainType) => {
+            const scene = createCrowd(8, () => ({ terrainType }));
+            const bridge = createBridge(isHighBridge);
+            scene.place(bridge, DECK, true);
+            const y = scene.ctx.ground.floorY(1024, 1024, 500);
+            scene.kill(createSoldier(4, 4, { infDeathType: InfDeathType.None, position: { worldPosition: { x: 1024, y, z: 1024 } } }));
+            scene.place(bridge, DECK, false);
+            scene.run(0.1);
+            const poses = [scene.corpses[0].pose];
+            scene.run(2);
+            return [...poses, scene.corpses[0].pose];
+        };
+        expect(fall(false, TerrainType.Water)).toEqual([Pose.Floating, Pose.Floating]);
+        expect(fall(true, TerrainType.Water)).toEqual([Pose.Flying, Pose.Floating]);
+        expect(fall(true, TerrainType.Clear)).toEqual([Pose.Flying, Pose.Lying]);
+    });
 });
 
 describe('gore switched off', () => {
-    test('only gear flies, and the match shows its own death', () => {
-        const scene = createGore();
+    test('only gear flies when the match shows the deaths', () => {
+        const scene = createCrowd();
         scene.settings.gore.value = false;
         [1, 2, 3, 4, 5, 6, 7].forEach((infDeathType) => scene.kill(createSoldier(infDeathType, 4, { infDeathType })));
         scene.module.hit(1024, 0, 1024, 1, 0, 1);
         const sprites = new Set<string>();
-        scene.run(4, () => {
-            const { count, types } = scene.ctx.bodies as any;
-            types.slice(0, count).forEach((type: any) => sprites.add(type.sprite.name));
-        });
+        scene.run(4, () => scene.flying().forEach((name) => sprites.add(name)));
         expect([...sprites].sort()).toEqual(['gore-helmet', 'gore-weapon']);
         expect(scene.count()).toMatchObject({ corpses: 0, stains: 0, wounds: 0, scenes: 0 });
         expect([scene.spills.length, scene.soot.length]).toEqual([0, 0]);
@@ -479,14 +600,16 @@ describe('gore switched off', () => {
         scene.kill(createSoldier(3, 3, { infDeathType: InfDeathType.ExplodeAlt }));
         scene.kill(createSoldier(4, 4));
         scene.run(1);
+        expect(scene.spills).not.toHaveLength(0);
         scene.settings.gore.value = false;
         expect(scene.count()).toMatchObject({ corpses: 0, stains: 0, wounds: 0, scenes: 0 });
+        expect(scene.spills).toHaveLength(0);
         scene.run(4);
         const left = (scene.ctx.decals as any).decals.filter((decal: any) => decal.alive).map((decal: any) => decal.loose.sprite.name);
         expect(left.filter((name: string) => !/helmet|weapon/.test(name))).toEqual([]);
         scene.settings.gore.value = true;
         scene.kill(createSoldier(4, 4));
-        scene.run(1);
+        scene.run(7);
         expect(scene.count().corpses).toBe(1);
     });
 
@@ -534,25 +657,25 @@ describe('limits', () => {
     });
 
     test('a full transport throws out only a few of its passengers, burning and to different sides', () => {
-        const scene = createGore();
+        const scene = createCrowd(8);
         const fires: object[] = [];
         scene.ctx.signals.fire.on((fire) => fires.push(fire));
         for (let i = 0; i < 12; i++) {
             scene.kill(createSoldier(4, 4, { isSpawned: false }), { obj: createTank(0, 1024) });
         }
         scene.run(0.05);
-        expect([scene.count().corpses, fires.length]).toEqual([3, 3]);
+        expect([scene.count().corpses, fires.length]).toEqual([5, 5]);
         const [a, b, c] = scene.corpses.map(({ x, z }) => Math.atan2(z - 1024, x - 1024));
         for (const [one, other] of [[a, b], [b, c], [c, a]]) {
             expect(Math.cos(one - other)).toBeLessThan(0.7);
         }
         scene.run(6);
-        expect(scene.count()).toMatchObject({ corpses: 3, scenes: 0 });
+        expect(scene.count()).toMatchObject({ corpses: 5, scenes: 0 });
         expect(scene.corpses.every(({ pose }) => pose === Pose.Lying)).toBe(true);
     });
 
     test('pictures are cut one by one as soon as a soldier is seen, not when he dies', () => {
-        const scene = createGore();
+        const scene = createCrowd();
         const soldier = createSoldier(4, 4);
         scene.objects.push(soldier);
         const before = scene.file.reads;
@@ -574,10 +697,10 @@ describe('limits', () => {
     test('leaves nothing behind after the match', () => {
         const scene = createGore();
         scene.kill(createSoldier(4, 4));
-        scene.run(1);
+        scene.run(7);
         const meshes = scene.ctx.root.children.length;
         scene.system.dispose();
-        expect(scene.ctx.root.children.length).toBe(meshes - 3);
+        expect(scene.ctx.root.children.length).toBe(meshes - 7);
         scene.kill(createSoldier(4, 4));
         expect(scene.count().waiting).toBe(0);
         expect(() => (scene.settings.gore.value = false)).not.toThrow();

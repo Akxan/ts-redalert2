@@ -57,7 +57,7 @@ export function joinCorners(base: LoadedPack, lists: readonly CornerList[]): Loa
     const parts = new THREE.BufferAttribute(aPart, 4);
     parts.gpuType = THREE.IntType;
     return {
-        pack: base.pack, picture: base.picture, base, index: new THREE.BufferAttribute(index, 1),
+        pack: base.pack, picture: base.picture, base: base.base ?? base, index: new THREE.BufferAttribute(index, 1),
         attributes: {
             position: new THREE.BufferAttribute(position, 4), aPart: parts, aNormal: new THREE.BufferAttribute(aNormal, 4, true), aTexel: new THREE.BufferAttribute(aTexel, 2),
         },

@@ -1,4 +1,5 @@
 import { ObjectType } from "@/engine/type/ObjectType";
+import { idleUnits } from "@/engine/renderable/entity/pip/idleUnits";
 import { EventType } from "@/game/event/EventType";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 /** Milliseconds between two counts while nothing seems to happen. Nobody tells about repairs. */
@@ -28,6 +29,8 @@ export interface RosterKind {
     selected: number;
     /** Further ones inside of transports and buildings, out of reach. */
     aboard: number;
+    /** How many of `units` should be working but do nothing. */
+    idle: number;
     /** 0 to 1, of all `units` together. */
     health: number;
     /** When the last alarm began because one of them was hit. */
@@ -105,7 +108,7 @@ export class UnitRoster {
         this.countedAt = now;
         this.selectionHash = selection.getHash();
         for (const kind of this.sorted) {
-            kind.units.length = kind.selected = kind.aboard = kind.health = 0;
+            kind.units.length = kind.selected = kind.aboard = kind.idle = kind.health = 0;
         }
         for (const type of UNIT_TYPES) {
             // This one makes a copy. `getOrCreateObjectsForType` could add to the player, and the match would no longer be the same everywhere.
@@ -128,6 +131,7 @@ export class UnitRoster {
             const kind = this.getKind(unit);
             kind.units.push(unit);
             kind.selected += Number(selection.isSelected(unit));
+            kind.idle += Number(idleUnits.has(unit));
             kind.health += unit.healthTrait.health / 100;
         }
     }
@@ -136,7 +140,7 @@ export class UnitRoster {
         if (!kind) {
             kind = {
                 name, rules, cameo: this.game.art.getObject(name, type).cameo, branch: getBranch(rules),
-                units: [], selected: 0, aboard: 0, health: 0, alarmAt: -Infinity, isHit: false,
+                units: [], selected: 0, aboard: 0, idle: 0, health: 0, alarmAt: -Infinity, isHit: false,
             };
             this.kindsByName.set(name, kind);
         }

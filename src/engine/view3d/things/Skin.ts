@@ -4,9 +4,12 @@ import type { PressField } from '../ground/PressField';
 import type { Lamps } from '../light/Lamps';
 import type { Figure } from '../model/Figure';
 import type { FigureField } from '../model/FigureField';
+import type { Surroundings } from './Surroundings';
 import type { ModelLibrary } from '../model/ModelLibrary';
-import { Cover, createClimate } from './Cover';
+import { createClimate, type Cover } from './Cover';
+import { Covers } from './Covers';
 import type { Rotors } from './Rotors';
+import type { Sites } from './site/Sites';
 /** The time of a frame as the match sees it. */
 export interface Moment {
     /** Seconds since the beginning of the match. Stand still while it is paused. */
@@ -31,11 +34,17 @@ export interface Skin {
 export class Wardrobe {
     /** How dark it is, 0..1. */
     night = 0;
+    /** Buildings that go up or come down. */
+    sites?: Sites;
     readonly climate = createClimate();
     /** Snow, ice, water and dust on the things of the match. */
-    readonly covers = new Map<object, Cover>();
+    readonly covers = new Covers(this.climate);
+    /** World units, 0 or less, that something stands lower next to a bank than the match says. Missing on maps without water. */
+    sinkAt?: (x: number, z: number, floats: boolean) => number;
     /** Until the first picture: what is there now has been there for long. */
     isBeginning = true;
+    /** Rain, soot and earth that come down on what stays where it is. The battlefield brings it along before it dresses anything. */
+    surroundings!: Surroundings;
     private readonly ordered = new Set<string>();
     /**
      * @param terrain The ground as the fight has changed it
@@ -43,7 +52,7 @@ export class Wardrobe {
      * @param traction Grip of the units on the screen, by their id
      */
     constructor(readonly figures: FigureField, readonly library: ModelLibrary, readonly lamps: Lamps,
-        readonly terrain: Pick<TerrainSurface, 'reliefAt' | 'waterAt'>, readonly press: Pick<PressField, 'press' | 'pressAlong' | 'roll'>, readonly rotors?: Rotors,
+        readonly terrain: Pick<TerrainSurface, 'reliefAt' | 'waterAt' | 'mudAt'>, readonly press: Pick<PressField, 'press' | 'pressAlong' | 'roll'>, readonly rotors?: Rotors,
         readonly traction?: ReadonlyMap<number, Traction>) { }
     /**
      * Lets the weather gather on a thing.
@@ -51,15 +60,11 @@ export class Wardrobe {
      * @param most Snow that it can carry
      */
     expose(thing: object, stood: boolean, most?: number): Cover {
-        const cover = new Cover(this.climate, stood, most);
-        this.covers.set(thing, cover);
-        return cover;
+        return this.covers.expose(thing, stood, most);
     }
     /** The thing is gone. */
     forget(thing: object, cover: Cover): void {
-        if (this.covers.get(thing) === cover) {
-            this.covers.delete(thing);
-        }
+        this.covers.forget(thing, cover);
     }
     has(name: string): boolean {
         return this.library.has(name);

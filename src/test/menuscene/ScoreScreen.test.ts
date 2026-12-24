@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { MainMenuScreenType } from '@/gui/screen/ScreenType';
 import { MainMenuController } from '@/gui/screen/mainMenu/MainMenuController';
+import { MusicType } from '@/engine/sound/Music';
 import { ScoreScreen } from '@/gui/screen/mainMenu/score/ScoreScreen';
 import { EventDispatcher } from '@/util/event';
 
@@ -42,7 +43,8 @@ class FakeMenu {
 
 function setUp() {
     const menu = new FakeMenu();
-    const controller = new MainMenuController(menu);
+    const played: MusicType[] = [];
+    const controller = new MainMenuController(menu, undefined, { play: async (type: MusicType) => void played.push(type) });
     const drawn: { animate: boolean; game: unknown }[] = [];
     const renderer = {
         render(element: any): object[] {
@@ -54,14 +56,16 @@ function setUp() {
     screen.setController(controller);
     controller.addScreen(MainMenuScreenType.Score, screen as any);
     controller.addScreen(MainMenuScreenType.Home, { onEnter: () => undefined, onLeave: () => undefined });
+    const createPlayer = (name: string) => ({ name, score: 0, defeated: false, getUnitsKilled: () => 0, getUnitsLost: () => 0 });
+    const [localPlayer, enemy] = [createPlayer('Me'), createPlayer('Enemy')];
     const params = {
-        game: { id: 'game' },
-        localPlayer: { name: 'Me' },
+        game: { id: 'game', currentTime: 0, alliances: { getAllies: () => [] }, getNonNeutralPlayers: () => [localPlayer, enemy] },
+        localPlayer,
         singlePlayer: true,
         tournament: false,
         returnTo: { screenType: MainMenuScreenType.Home, params: undefined },
     };
-    return { menu, controller, drawn, screen: screen as any, params };
+    return { menu, controller, drawn, played, enemy, screen: screen as any, params };
 }
 
 describe('score screen', () => {
@@ -78,6 +82,26 @@ describe('score screen', () => {
         expect(menu.collapsed).toBe(false);
         expect(drawn.map(props => props.animate)).toEqual([true, false, false, false, false]);
         expect(drawn[drawn.length - 1].game).toBe(params.game);
+    });
+
+    test('sounds like the end of the match', async () => {
+        const { controller, played, enemy, params } = setUp();
+        const { localPlayer } = params;
+        for (const [isBeaten, hasWon] of [[false, false], [true, false], [false, true]]) {
+            localPlayer.defeated = isBeaten;
+            enemy.defeated = hasWon;
+            await controller.goToScreenBlocking(MainMenuScreenType.Score, { ...params });
+        }
+        expect(played).toEqual([MusicType.Score, MusicType.Defeat, MusicType.Victory]);
+    });
+
+    test('opens even if nobody knows how the match has ended', async () => {
+        const { controller, played, drawn, params } = setUp();
+        const warnings = spyOn(console, 'warn').mockImplementation(() => { });
+        await controller.goToScreenBlocking(MainMenuScreenType.Score, { ...params, game: { id: 'game' } });
+        warnings.mockRestore();
+        expect(drawn).toHaveLength(1);
+        expect(played).toEqual([MusicType.Score]);
     });
 
     test('lets go of the finished match when the player moves on', async () => {

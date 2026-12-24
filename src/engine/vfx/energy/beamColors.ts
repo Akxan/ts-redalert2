@@ -1,4 +1,5 @@
 import type { LightColor } from "../core/VfxKit";
+import { mixPoison } from "../core/poisonColors";
 import { RAMPS } from "../core/VfxPalette";
 /** Four steps from the middle of a beam to its edge, 0xRRGGBB. */
 export interface BeamColors {
@@ -16,13 +17,24 @@ const RAMP_COLORS: readonly { hue: number; colors: BeamColors }[] = [
     { hue: 206, colors: ELECTRIC }, { hue: 122, colors: TOXIC }, { hue: 6, colors: RED }, { hue: 40, colors: GOLD },
 ];
 const HUE_TOLERANCE = 16;
-const known = new Map<number, BeamColors>();
+const known = new Map<number, BeamColors>(), poisons = new Map<number, BeamColors>();
 /** Steps for a colour that comes from the game: of a player, of a palette or of the rules. */
 export function getBeamColors(color: number): BeamColors {
     let colors = known.get(color);
     if (!colors) {
         colors = createBeamColors(color);
         known.set(color, colors);
+    }
+    return colors;
+}
+/** Radiation has a white heart, and around it a black that swallows the light. @param color Of radiation in the rules, 0xRRGGBB */
+export function getPoisonColors(color: number): BeamColors {
+    let colors = poisons.get(color);
+    if (!colors) {
+        const { body, core, cold } = mixPoison(color);
+        const light = mix(body.getHex(""), core.getHex(""), 0.55);
+        colors = { core: mix(core.getHex(""), 0xffffff, 0.5), light, bright: body.getHex(""), dark: mix(0, cold.getHex(""), 0.17) };
+        poisons.set(color, colors);
     }
     return colors;
 }

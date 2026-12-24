@@ -131,6 +131,11 @@ dist
 
 # Vite build output
 dist
+dist-server
+release
+
+# Settings of a server, with its password
+deploy/server.env
 
 # Temporary test files
 __test_strip.mjs

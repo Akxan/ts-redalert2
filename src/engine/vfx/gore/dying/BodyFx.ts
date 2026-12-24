@@ -1,18 +1,26 @@
 import { Animation, ParticleType } from "../../core/ParticlePool";
 import type { VfxContext } from "../../core/VfxContext";
+import { getPoisonParticles, type PoisonParticles } from "../../radiation/poisonParticles";
 import { getSmokes } from "../bodySmoke";
 import type { GoreSprites } from "../goreSprites";
 import type { Victim } from "./Victim";
 /** Compared to a burning tank. */
 const FIRE_SIZE = 0.25;
 const SCORCHED = 125;
+/** The same for what is left of somebody whom radiation has dissolved, and how much of him drips off per second meanwhile. */
+const CORRODED = 74;
+const DRIPS = 18;
+/** Share of it that glows. The rest is what he was made of. */
+const GLOWING = 0.35;
 const spot = { x: 0, y: 0, z: 0 };
 /** Fire, smoke, sparks and fumes on somebody who dies. */
 export class BodyFx {
     private flame: ParticleType;
     private smoke: ParticleType;
+    private readonly poison: PoisonParticles;
     constructor(private ctx: VfxContext, sprites: GoreSprites) {
         this.smoke = getSmokes(ctx).strand;
+        this.poison = getPoisonParticles(ctx);
         this.flame = new ParticleType({
             sprite: sprites.flame, palettes: [ctx.palette.row("fire")], life: [0.18, 0.4], lit: false, animation: Animation.Loop,
             fps: 14, gravity: -260, drag: 3, nearer: 7, priority: 2,
@@ -26,6 +34,11 @@ export class BodyFx {
         if (victim.smoking && this.ctx.random.chance(victim.smoking * dt)) {
             this.puff(victim, "smoke", 90);
         }
+        if (victim.rotting && victim.rot < 1) {
+            victim.rot = Math.min(1, victim.rot + victim.rotting * dt);
+            this.drip(victim, this.ctx.random.round(DRIPS * dt));
+            this.fume(victim, this.ctx.random.chance(5 * dt) ? 1 : 0);
+        }
     }
     /** Tells everybody that he burns: light and sound follow it. */
     ignite(victim: Victim, seconds: number, strength: number = 1): void {
@@ -38,9 +51,14 @@ export class BodyFx {
     scorch({ x, z }: Victim): void {
         this.ctx.terrain.scorch(x, z, SCORCHED, 0.75);
     }
-    /** Electric light on the ground around him. */
-    shine({ x, y, z }: Victim, seconds: number): void {
-        this.ctx.kit.flash(x, y, z, 230, "electric", seconds, 0.9);
+    /** What he was made of has gone into the ground. */
+    corrode({ x, y, z }: Victim): void {
+        this.ctx.terrain.scorch(x, z, CORRODED, 0.6);
+        this.ctx.signals.corrode.emit({ x, y, z, strength: 0.7 });
+    }
+    /** Light on the ground around him. */
+    shine({ x, y, z }: Victim, seconds: number, color: "electric" | "acid" = "electric"): void {
+        this.ctx.kit.flash(x, y, z, 230, color, seconds, 0.9);
     }
     /** Sparks jump out of him. */
     crackle(victim: Victim, count: number): void {
@@ -59,16 +77,27 @@ export class BodyFx {
             this.puff(victim, "smoke", 70);
         }
     }
-    /** Green fumes. */
+    /** Fumes of what eats him. */
     fume(victim: Victim, count: number = 1): void {
+        const { particles, random } = this.ctx;
         for (let i = 0; i < count; i++) {
-            this.puff(victim, "toxic", 60);
+            const [x, y, z] = this.somewhereOn(victim, 90);
+            particles.spawn(this.poison.breath, x, y, z, random.spread(18), random.range(12, 45), random.spread(18), random.range(0.45, 0.8));
+        }
+    }
+    /** It runs off him and glows on where it has dripped. */
+    drip(victim: Victim, count: number = 1): void {
+        const { particles, random, amount } = this.ctx;
+        for (let i = amount(count * victim.detail); i > 0; i--) {
+            const [x, y, z] = this.somewhereOn(victim, 100);
+            particles.spawn(random.chance(GLOWING) ? this.poison.drip : this.poison.slime, x, y, z, random.spread(22), random.range(-20, 30), random.spread(22), random.range(0.45, 0.85));
         }
     }
     /** He bursts, and it is not blood. */
     splashSlime(victim: Victim, count: number): void {
         const { kit, palette, amount } = this.ctx;
-        kit.burst(kit.droplet, amount(count * victim.detail), victim.x, victim.y + 70, victim.z, 260, 420, 1, palette.row("toxic"));
+        kit.burst(kit.droplet, amount(count * victim.detail), victim.x, victim.y + 70, victim.z, 260, 420, 1, palette.row("acid-slime"));
+        this.drip(victim, count);
     }
     private burn(victim: Victim, dt: number): void {
         const { particles, random, weather } = this.ctx;
