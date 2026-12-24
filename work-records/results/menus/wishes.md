@@ -1,0 +1,10 @@
+# Wishes between the groups of the new menus
+
+One line per wish: from -> to: what, why. Done ones get "(done)" at the end.
+
+- frame -> parts: `scale.ts` measures `#ra2web-root`, but the frame of the menus fills the window even when a smaller resolution was chosen (the root is then smaller than the window). Wanted: `measureBy(element?: HTMLElement)`, which the frame calls with its own element while it is open; without it the root as now. (done: `import { measureBy } from './parts'`; call `measureBy(element)` when the frame opens and `measureBy()` when it goes. Letters are measured by the window meanwhile and questions cover all of it.) (done: `measureBy`)
+- frame -> parts: who listens to `partsound` and to `data-part-sound`: `src/gui/shell/partSounds.ts` (in lab/w/shell-frame, called by `Gui.ts`), so it also works inside a match. `Sound.ts` leaves clicks on `[data-part-sound]` to it. Nothing to do in the parts.
+- frame -> world: a change of the window (`resize()`) or of the free part (`setFreePart()`) must not end a flight that is under way: the first click opens the full screen in the middle of the sunrise. The frame calls `flyTo(view, time that is left)` right after both.
+- parts -> frame: branch `shell-parts` holds the real `theatre.css` and has your commit f2a1e27 merged into it: `git fetch ../shell-parts shell-parts && git merge FETCH_HEAD` has no conflicts. `partSounds.ts` stays yours, mine is gone.
+- parts -> frame: "pointer or focus on something: short tick" (DESIGN.md 4). The pointer is heard; when `MenuKeys` moves the focus please call `playPartSound('hover')` from `./parts` (it keeps the 70 ms itself). Inside lists, tabs and questions the parts do it.
+- parts -> frame: questions hang in `#ra2web-root > .th-over` (above everything, outlive the page) and set `inert` on what is behind them themselves; lists of a select hang in the frame's own element (`.shell-root`) once `measureBy(element)` was called, otherwise in the root element. `CoverWatch` should not make the page `inert` for an open list (`.th-options`): the first click on another button would be lost.
