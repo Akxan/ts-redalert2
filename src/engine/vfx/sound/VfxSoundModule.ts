@@ -1,8 +1,9 @@
 import { TheaterType } from "@/engine/TheaterType";
 import { EventType } from "@/game/event/EventType";
-import { EffectsQuality, WeatherMode, type QualityProfile, type QualityTier } from "@/performance/quality/VisualQuality";
+import { EffectsQuality, type QualityProfile, type QualityTier } from "@/performance/quality/VisualQuality";
 import type { Signal } from "../core/Signal";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { isWeatherOn } from "../WeatherInfo";
 import { Blows } from "./Blows";
 import { Fires } from "./Fires";
 import { Gusts } from "./Gusts";
@@ -204,7 +205,7 @@ export class VfxSoundModule implements VfxModule {
         }
     }
     private get hasWeather(): boolean {
-        return this.tools.ctx.source.settings.weather.value !== WeatherMode.Off;
+        return isWeatherOn(this.tools.ctx.source);
     }
     /** No frames come from a hidden tab, so nothing else would end the loops. */
     private handleVisibility = (): void => {

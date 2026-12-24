@@ -10,6 +10,8 @@ interface GameMenuHomeParams {
     onQuit?: () => void;
     onObserve?: () => void;
     observeAllowed?: boolean;
+    /** See `OptionsScreen`. */
+    isWeatherGiven?: boolean;
 }
 interface SidebarButton {
     label: string;
@@ -46,7 +48,7 @@ export class GameMenuHomeScreen extends GameMenuScreen {
             {
                 label: strings.get("GUI:Options"),
                 onClick: () => {
-                    this.controller?.pushScreen?.(ScreenType.Options);
+                    this.controller?.pushScreen?.(ScreenType.Options, { isWeatherGiven: params.isWeatherGiven });
                 },
             },
             {

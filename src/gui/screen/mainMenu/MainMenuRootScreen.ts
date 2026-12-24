@@ -164,7 +164,7 @@ export class MainMenuRootScreen extends RootScreen {
             const mapFileLoader = new MapFileLoader(mapResourceLoader, Engine.vfs);
             const mapList = Engine.getMapList();
             const gameModes = Engine.getMpModes();
-            screen = new screenClass(this.rootController, errorHandler, this.messageBoxApi, this.strings, rules, this.jsxRenderer, mapFileLoader, mapList, gameModes, this.localPrefs);
+            screen = new screenClass(this.rootController, errorHandler, this.messageBoxApi, this.strings, rules, this.jsxRenderer, mapFileLoader, mapList, gameModes, this.localPrefs, this.generalOptions);
         }
         else if (screenType === MainMenuScreenType.MapSelection) {
             console.log('[MainMenuRootScreen] Creating MapSelScreen with real dependencies');

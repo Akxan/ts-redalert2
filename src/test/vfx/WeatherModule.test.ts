@@ -8,9 +8,11 @@ import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import { DustDevils } from '@/engine/vfx/weather/DustDevils';
 import { BoltLayer } from '@/engine/vfx/weather/layers/BoltLayer';
 import { Lightning } from '@/engine/vfx/weather/Lightning';
+import type { MatchWeather } from '@/engine/vfx/weather/WeatherDirector';
 import { WeatherModule } from '@/engine/vfx/weather/WeatherModule';
 import { currentWeather, WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { GameEventBus } from '@/game/GameEventBus';
+import { WeatherPlan } from '@/game/weather/WeatherPlan';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality, PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
@@ -29,14 +31,14 @@ afterEach(() => {
 function createUnit(rx: number, ry: number, isSpawned = true) {
     return { isSpawned, position: { worldPosition: { x: rx * TILE, y: 0, z: ry * TILE } } };
 }
-function setUp({ mode = WeatherMode.Random, theater = TheaterType.Temperate } = {}) {
+function setUp({ mode = WeatherMode.Random, theater = TheaterType.Temperate, weather = undefined as MatchWeather | undefined } = {}) {
     const world = createMap(SIZE, (rx, ry) => ({ terrainType: rx < 10 ? TerrainType.Water : TerrainType.Clear, z: ry < 8 ? 3 : 0 }));
     const lighting = createLighting();
     const speed = { value: 2 };
     const settings = { weather: new BoxedVar(mode), gore: new BoxedVar(true), screenShake: new BoxedVar(true), pixelFilter: new BoxedVar(PixelFilter.Off) };
     const scene = createScene();
     scene.camera.position.set((SIZE / 2) * TILE, 0, (SIZE / 2) * TILE);
-    const system = new VfxSystem({ map: world.map, theater, lighting: lighting.source, scene, speed, settings });
+    const system = new VfxSystem({ map: world.map, theater, lighting: lighting.source, scene, speed, settings, weather });
     system.ctx.view.update();
     let now = 1000;
     const run = (seconds: number, fps = 30) => {
@@ -120,6 +122,40 @@ describe('WeatherModule', () => {
         place.system.dispose();
     });
 
+    test('in the weather of a match the setting only takes away what falls', () => {
+        const plan = new WeatherPlan(5, TheaterType.Temperate, WeatherMode.Storm);
+        const match = { plan, tick: 0 };
+        const place = setUp({ weather: match });
+        const { ctx, settings, run } = place;
+        const module = addWeather(place) as any;
+        const pass = (seconds: number) => {
+            for (let i = 0; i < seconds * 30; i++) {
+                plan.advance(++match.tick);
+                run(1 / 30);
+            }
+        };
+        const countDrops = () => module.view.rain.count;
+        pass(60);
+        expect(countDrops()).toBeGreaterThan(0);
+        settings.weather.value = WeatherMode.Off;
+        pass(1);
+        expect(ctx.weather.falling).toBeCloseTo(0.5, 1);
+        pass(1.5);
+        expect(ctx.weather.falling).toBe(0);
+        expect(countDrops()).toBe(0);
+        expect(ctx.weather.kind).toBe(WeatherKind.Storm);
+        expect(currentWeather.value?.kind).toBe(WeatherKind.Storm);
+        expect(ctx.weather.rain).toBeGreaterThan(0.7);
+        expect(ctx.weather.wetness).toBeCloseTo(plan.ground.wetness, 2);
+        expect(ctx.weather.soil!.mud).toBeCloseTo(plan.soil.mud, 2);
+        expect(plan.wetness).toBeGreaterThan(80);
+        settings.weather.value = WeatherMode.Rain;
+        pass(3);
+        expect(countDrops()).toBeGreaterThan(0);
+        expect(ctx.weather.kind).toBe(WeatherKind.Storm);
+        place.system.dispose();
+    });
+
     test('leaves nothing behind', () => {
         const place = setUp({ mode: WeatherMode.Storm });
         const { ctx, run, settings, system } = place;
@@ -128,7 +164,8 @@ describe('WeatherModule', () => {
         system.dispose();
         expect(currentWeather.value).toBeUndefined();
         expect(ctx.wind).toEqual({ x: 0, z: 0 });
-        expect(ctx.weather).toEqual({ kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0 });
+        expect(ctx.weather).toMatchObject({ kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0 });
+        expect(Object.values(ctx.weather).filter((value) => value)).toEqual([]);
         settings.weather.value = WeatherMode.Snow;
         expect(currentWeather.value).toBeUndefined();
     });
@@ -152,7 +189,7 @@ describe('WeatherModule', () => {
                     expect(place.ctx.weather.kind).toBe(kind);
                 }
             }
-            expect(Object.values(place.ctx.weather).every(Number.isFinite)).toBe(true);
+            expect(Object.values(place.ctx.weather).filter((value) => typeof value === 'number' && !Number.isFinite(value))).toEqual([]);
             place.system.dispose();
         }
     });

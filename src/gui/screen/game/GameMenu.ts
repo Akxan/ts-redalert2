@@ -62,6 +62,8 @@ export class GameMenu {
                 this.localPlayer === undefined ||
                 this.localPlayer.isObserver ||
                 this.localPlayer.defeated),
+            // Recordings and matches with others keep the weather they have.
+            isWeatherGiven: !!this.game.weather && !(this.isSinglePlayer && this.localPlayer),
             onQuit: async () => {
                 this.controller!.close();
                 this._onQuit.dispatch(this);

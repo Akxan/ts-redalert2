@@ -66,6 +66,7 @@ import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { Coords } from '@/game/Coords';
 import { ReplaySnapshot } from '@/gui/replay/ReplaySnapshot';
 import { PictureLossCare } from './PictureLossCare';
+import { followWeatherSetting } from './followWeatherSetting';
 import * as THREE from 'three';
 const matchOverTexts = new Map<MatchOverReason, string>([
     [MatchOverReason.Dropped, 'TS:NetOverDropped'],
@@ -150,7 +151,7 @@ export class GameScreen extends RootScreen {
         const playerName = this.playerName = match?.gameOpts.humanPlayers[match.localSlot].name ?? params.playerName;
         const isSinglePlayer = this.isSinglePlayer = params.create && params.singlePlayer;
         if (isSinglePlayer) {
-            gameOpts = params.gameOpts;
+            gameOpts = { ...params.gameOpts, weather: this.generalOptions.graphics.weather.value };
         }
         else if (matchSession) {
             gameOpts = match!.gameOpts;
@@ -291,6 +292,7 @@ export class GameScreen extends RootScreen {
         this.disposables.add(() => this.replayRecorderInstance = undefined);
         if (this.isSinglePlayer) {
             this.gameTurnMgr = new SoloPlayTurnManager(game, localPlayer, actionQueue, this.actionLogger, replayRecorder);
+            this.disposables.add(followWeatherSetting(this.generalOptions.graphics.weather, actionFactory, actionQueue));
         }
         else if (matchSession) {
             this.gameTurnMgr = new NetworkTurnManager(game, actionQueue, actionFactory, matchSession, this.actionLogger, replayRecorder);

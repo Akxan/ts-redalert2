@@ -1,5 +1,5 @@
-import { EffectsQuality, WeatherMode } from "@/performance/quality/VisualQuality";
-import { WeatherKind } from "../WeatherInfo";
+import { EffectsQuality } from "@/performance/quality/VisualQuality";
+import { isWeatherOn, WeatherKind } from "../WeatherInfo";
 import type { LoopName } from "./levels";
 import { SoundLoop } from "./SoundLoop";
 import type { SoundTools } from "./SoundTools";
@@ -29,7 +29,7 @@ export class WeatherSound {
     update(seconds: number): void {
         const { ctx } = this.tools;
         const { wanted } = this;
-        const isOn = ctx.source.settings.weather.value !== WeatherMode.Off;
+        const isOn = isWeatherOn(ctx.source);
         const isWeak = ctx.quality.tier <= EffectsQuality.Low;
         this.listenToRain(isWeak);
         this.listenToWind();

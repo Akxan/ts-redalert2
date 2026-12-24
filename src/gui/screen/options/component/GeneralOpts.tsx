@@ -8,6 +8,7 @@ import { ModelQuality } from "@/engine/renderable/entity/unit/ModelQuality";
 import { ShadowQuality } from "@/engine/renderable/entity/unit/ShadowQuality";
 import { EffectsQuality, PixelFilter, ViewMode, WeatherMode } from "@/performance/quality/VisualQuality";
 import { Hint } from "@/gui/component/Hint";
+import { WeatherSelect } from "@/gui/component/WeatherSelect";
 import { OptionsPreview } from "@/gui/screen/options/component/OptionsPreview";
 import { ResolutionSelect } from "@/gui/screen/options/component/Resolution";
 interface Strings {
@@ -31,6 +32,8 @@ interface GeneralOptsProps {
     options: GeneralOptions;
     fullScreen: FullScreen;
     inGame: boolean;
+    /** The weather of this match is not his to choose: others are in it, or it is a recording. */
+    isWeatherGiven?: boolean;
     localPrefs?: LocalPrefs;
 }
 const speedLabels = new Map([
@@ -61,7 +64,9 @@ const performanceOptionItems = [
     { key: "worldSoundLoopCache", label: "TS:PerfSoundCache" },
     { key: "telemetry", label: "TS:PerfTelemetry", tooltip: "STT:PerfTelemetry" },
 ] as const;
-export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, fullScreen, inGame, localPrefs, }) => {
+export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, fullScreen, inGame, isWeatherGiven, localPrefs, }) => {
+    const { weather } = options.graphics;
+    const [shownWeather] = useState(() => weather.value === WeatherMode.Off ? WeatherMode.Random : weather.value);
     const [mobileLayout, setMobileLayout] = useState(() => isCoarsePointer());
     const [mobileJoystickEnabled, setMobileJoystickEnabled] = useState(() => getJoystickPreference(localPrefs));
     useEffect(() => {
@@ -184,25 +189,12 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
           <Option value={String(EffectsQuality.Minimal)} label={strings.get("TS:GfxEffectsMinimal")}/>
         </Select>
       </div>
-      <div className="item" data-r-tooltip={strings.get("STT:GfxWeather")}>
+      <div className="item" data-r-tooltip={strings.get(isWeatherGiven ? "STT:WeatherGiven" : "STT:GfxWeather")}>
         <span className="label">{strings.get("TS:GfxWeather")}</span>
-        <Select initialValue={String(options.graphics.weather.value)} onSelect={(value) => (options.graphics.weather.value = Number(value) as WeatherMode)}>
-          <Option value={String(WeatherMode.Random)} label={strings.get("TS:WeatherRandom")}/>
-          <Option value={String(WeatherMode.Rain)} label={strings.get("TS:WeatherRain")}/>
-          <Option value={String(WeatherMode.Storm)} label={strings.get("TS:WeatherStorm")}/>
-          <Option value={String(WeatherMode.Fog)} label={strings.get("TS:WeatherFog")}/>
-          <Option value={String(WeatherMode.Snow)} label={strings.get("TS:WeatherSnow")}/>
-          <Option value={String(WeatherMode.Sand)} label={strings.get("TS:WeatherSand")}/>
-          <Option value={String(WeatherMode.Gale)} label={strings.get("TS:WeatherGale")}/>
-          <Option value={String(WeatherMode.Hail)} label={strings.get("TS:WeatherHail")}/>
-          <Option value={String(WeatherMode.Blizzard)} label={strings.get("TS:WeatherBlizzard")}/>
-          <Option value={String(WeatherMode.FreezingRain)} label={strings.get("TS:WeatherFreezingRain")}/>
-          <Option value={String(WeatherMode.Heat)} label={strings.get("TS:WeatherHeat")}/>
-          <Option value={String(WeatherMode.SunShower)} label={strings.get("TS:WeatherSunShower")}/>
-          <Option value={String(WeatherMode.Tornado)} label={strings.get("TS:WeatherTornado")}/>
-          <Option value={String(WeatherMode.Aurora)} label={strings.get("TS:WeatherAurora")}/>
-          <Option value={String(WeatherMode.Off)} label={strings.get("TS:GfxQualityOff")}/>
-        </Select>
+        {isWeatherGiven ? (<Select initialValue={weather.value === WeatherMode.Off ? "hidden" : "shown"} onSelect={(value) => (weather.value = value === "hidden" ? WeatherMode.Off : shownWeather)}>
+            <Option value="shown" label={strings.get("TS:WeatherAsGiven")}/>
+            <Option value="hidden" label={strings.get("TS:WeatherHidden")}/>
+          </Select>) : (<WeatherSelect strings={strings} weather={weather.value} onSelect={(value) => (weather.value = value)}/>)}
       </div>
       <div className="item" data-r-tooltip={strings.get("STT:GfxPixelFilter")}>
         <span className="label">{strings.get("TS:GfxPixelFilter")}</span>

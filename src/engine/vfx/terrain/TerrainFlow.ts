@@ -1,3 +1,4 @@
+import { getPuddleLevel } from "@/game/weather/puddles";
 import { VfxRandom } from "../core/VfxRandom";
 import { levelPools } from "./crater/levelPools";
 import { getDrying, getHeatFactor } from "./crater/pitFlow";
@@ -22,6 +23,8 @@ export interface Climate {
     /** 0 to 1, wind that carries snow into hollows. */
     gale: number;
 }
+/** The rule for wet ground asks the same function, so whoever sees puddles is right about them. */
+export { getPuddleLevel } from "@/game/weather/puddles";
 /** World units of water per second that heavy rain leads into a hollow, with what runs in from around it. */
 const RAIN_INFLOW = 0.24;
 const EVAPORATION = 0.07;
@@ -54,8 +57,6 @@ const OPEN_WATER = 1;
 /** Lakes stand this much lower than the land next to them and rush into deeper hollows, this share of the difference per second. */
 const LAKE_LEVEL = -6;
 const LAKE_INFLOW = 4;
-/** Puddles on untouched ground cover at most this share of it. */
-const PUDDLE_SHARE = 0.3;
 export const PUDDLE_DEPTH = 26;
 /** Uneven ground holds liquids back differently, this gives pools their outline. */
 const grain = createGrain();
@@ -67,11 +68,6 @@ const pools = new Float32Array(STRIDE * STRIDE);
 const mudFlow = new MudFlow();
 let backwards = false;
 let flowing = false;
-/** Level up to which hollows of untouched ground are full. On soaked ground they grow, and dry up long after the rain. */
-export function getPuddleLevel({ wetness, snow, mud }: Climate): number {
-    const standing = Math.max((wetness - 0.35) / 0.65, (mud - 0.4) * 0.8, 0) * (1 + 0.25 * mud);
-    return standing * Math.max(0, 1 - snow / 0.6) * PUDDLE_SHARE;
-}
 /** Puddles lie on flat ground: rims stick out of them, and craters have their own water. */
 export function getPuddleDepth(level: number, hollow: number, relief: number): number {
     return level > hollow ? Math.max(0, (level - hollow) * PUDDLE_DEPTH - Math.max(relief, -relief - 6, 0)) : 0;

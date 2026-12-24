@@ -5,6 +5,8 @@ import { CountryIcon } from '@/gui/component/CountryIcon';
 import { Chat } from '@/gui/component/Chat';
 import { RECIPIENT_ALL, RECIPIENT_TEAM } from '@/network/gservConfig';
 import { PingIndicator } from '@/gui/component/PingIndicator';
+import type { WeatherMode } from '@/game/weather/WeatherMode';
+import { WEATHER_CHOICES } from '@/gui/weatherChoices';
 interface Color {
     asHexString(): string;
 }
@@ -55,6 +57,7 @@ interface GameOptions {
     multiEngineer: boolean;
     noDogEngiKills: boolean;
     burningTrees?: boolean;
+    conduction?: boolean;
 }
 interface Strings {
     get(key: string, ...args: any[]): string;
@@ -76,6 +79,8 @@ interface DiploFormProps {
     alliancesAllowed: boolean;
     gameModes: GameModes;
     gameOpts: GameOptions;
+    /** Undefined in recordings from before, where every display makes its own. */
+    weather?: WeatherMode;
     mapName: string;
     messages?: any[];
     chatHistory?: ChatHistory;
@@ -91,7 +96,7 @@ const PlayerConnectionStatus = {
     Disconnected: 'Disconnected',
     Lagging: 'Lagging'
 };
-export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, localPlayer, taunts, singlePlayer, alliancesAllowed, gameModes, gameOpts, mapName, messages, chatHistory, conInfos, onToggleTaunts, onToggleAlliance, onToggleChat, onSendMessage, onCancelMessage, }) => {
+export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, localPlayer, taunts, singlePlayer, alliancesAllowed, gameModes, gameOpts, weather, mapName, messages, chatHistory, conInfos, onToggleTaunts, onToggleAlliance, onToggleChat, onSendMessage, onCancelMessage, }) => {
     const gameTypeLabel = strings.get(gameModes.getById(gameOpts.gameMode).label);
     const settings: [
         string,
@@ -104,7 +109,9 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
         ["GUI:MultiEngineer", gameOpts.multiEngineer],
         ["GUI:NoDogEngiKills", gameOpts.noDogEngiKills],
         ["TS:BurningTrees", !!gameOpts.burningTrees],
+        ["TS:Conduction", !!gameOpts.conduction],
     ];
+    const weatherLabel = WEATHER_CHOICES.find(([mode]) => mode === weather)?.[1];
     const localPlayerPing = conInfos?.find((info) => info.name === localPlayer?.name)?.ping;
     return (<div className={singlePlayer ? "diplo-form diplo-form-sp" : "diplo-form"}>
       <div className="players">
@@ -196,6 +203,7 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
           <div className="fc-heading">{strings.get("TXT_MAP", mapName)}</div>
           <div className="game-setting-list">
             <div className="game-setting game-setting-mode">{strings.get("GUI:GameType")}<b>{gameTypeLabel}</b></div>
+            {weatherLabel && (<div className="game-setting game-setting-mode">{strings.get("TS:GfxWeather")}<b>{strings.get(weatherLabel)}</b></div>)}
             {settings.map(([label, enabled]) => (<div key={label} className={enabled ? "game-setting game-setting-on" : "game-setting"}>
               {strings.get(label)}<b>{strings.get(enabled ? "TXT_ON" : "TXT_OFF")}</b>
             </div>))}

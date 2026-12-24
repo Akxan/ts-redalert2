@@ -24,6 +24,7 @@ import { PreferredHostOpts } from '@/gui/screen/mainMenu/lobby/PreferredHostOpts
 import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
+import type { WeatherMode } from '@/game/weather/WeatherMode';
 
 interface Rules {
     getMultiplayerCountries(): any[];
@@ -129,6 +130,8 @@ function cloneGameOpts(gameOpts: GameOpts): GameOpts {
         multiEngineer: gameOpts.multiEngineer,
         noDogEngiKills: gameOpts.noDogEngiKills,
         burningTrees: gameOpts.burningTrees,
+        conduction: gameOpts.conduction,
+        weather: gameOpts.weather,
         instantCapture: gameOpts.instantCapture,
         delayedOils: gameOpts.delayedOils,
         balanceChanges: gameOpts.balanceChanges,
@@ -356,6 +359,8 @@ export class PregameController {
                 ((this.rules as any).general?.engineerDamage || 0.25)) + 1,
             noDogEngiKills: gameOpts.noDogEngiKills,
             burningTrees: gameOpts.burningTrees ?? false,
+            conduction: gameOpts.conduction ?? false,
+            weather: gameOpts.weather,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
             unitCount: gameOpts.unitCount,
@@ -422,6 +427,14 @@ export class PregameController {
             },
             onToggleBurningTrees: (value: boolean) => {
                 this.applyGameOption((opts) => (opts.burningTrees = value));
+                onStateChange();
+            },
+            onToggleConduction: (value: boolean) => {
+                this.applyGameOption((opts) => (opts.conduction = value));
+                onStateChange();
+            },
+            onSelectWeather: (value: WeatherMode) => {
+                this.applyGameOption((opts) => (opts.weather = value));
                 onStateChange();
             },
             onChangeGameSpeed: (value: number) => {
@@ -557,6 +570,8 @@ export class PregameController {
             multiEngineer: preferredOpts.multiEngineer,
             noDogEngiKills: preferredOpts.noDogEngiKills,
             burningTrees: preferredOpts.burningTrees,
+            conduction: preferredOpts.conduction,
+            weather: preferredOpts.weather,
             humanPlayers: [
                 {
                     name: this.playerName,

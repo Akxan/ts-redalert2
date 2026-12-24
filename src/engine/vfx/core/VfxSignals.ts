@@ -1,3 +1,4 @@
+import type { MudClimate } from "@/game/weather/MudClimate";
 import type { WeatherKind } from "../WeatherInfo";
 import type { Surface } from "./GroundModel";
 import { Signal } from "./Signal";
@@ -123,4 +124,8 @@ export interface WeatherState {
     wetness: number;
     /** 0 to 1, fallen snow. */
     snow: number;
+    /** 0 to 1, share of the drops, flakes and hailstones that the player wants to see fall. All of them where nothing is given. */
+    falling?: number;
+    /** How soaked the ground is in the weather of the match. Undefined where every display makes a weather of its own. */
+    soil?: MudClimate;
 }

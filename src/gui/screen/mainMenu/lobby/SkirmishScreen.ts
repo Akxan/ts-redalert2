@@ -18,6 +18,8 @@ import { MapFile } from '@/data/MapFile';
 import { PregameController, PregameMapSelectionResult } from '@/gui/screen/mainMenu/lobby/PregameController';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
 import { BotUploadDialog } from '@/gui/component/BotUploadDialog';
+import type { WeatherMode } from '@/game/weather/WeatherMode';
+import type { GeneralOptions } from '@/gui/screen/options/GeneralOptions';
 
 interface GameMode {
     id: number;
@@ -92,7 +94,8 @@ export class SkirmishScreen extends MainMenuScreen {
         private readonly mapFileLoader: MapFileLoader,
         private readonly mapList: MapList,
         private readonly gameModes: GameModes,
-        private readonly localPrefs: LocalPrefs
+        private readonly localPrefs: LocalPrefs,
+        private readonly generalOptions: GeneralOptions
     ) {
         super();
         this.title = this.strings.get('GUI:SkirmishGame');
@@ -178,15 +181,25 @@ export class SkirmishScreen extends MainMenuScreen {
 
     private buildFormProps(): any {
         const pregameController = this.requirePregameController();
-        return pregameController.createLobbyFormProps({
-            lobbyType: LobbyType.Singleplayer,
-            activeSlotIndex: 0,
-            onStateChange: () => {
-                this.updateMapPreview();
-                this.refreshSidebarMpText();
+        const { generalOptions } = this, { weather } = generalOptions.graphics;
+        return {
+            ...pregameController.createLobbyFormProps({
+                lobbyType: LobbyType.Singleplayer,
+                activeSlotIndex: 0,
+                onStateChange: () => {
+                    this.updateMapPreview();
+                    this.refreshSidebarMpText();
+                    this.refreshLobbyForm();
+                },
+            }),
+            // Alone the weather of a match is the one of the option page, there it can be changed during the match as well.
+            weather: weather.value,
+            onSelectWeather: (value: WeatherMode) => {
+                weather.value = value;
+                this.localPrefs.setItem(StorageKey.Options, generalOptions.serialize());
                 this.refreshLobbyForm();
             },
-        });
+        };
     }
 
     private initLobbyForm(): void {

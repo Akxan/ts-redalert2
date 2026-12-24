@@ -1,5 +1,6 @@
 import { DataStream } from '@/data/DataStream';
 import { GameOpts } from '@/game/gameopts/GameOpts';
+import { isWeatherMode } from '@/game/weather/WeatherMode';
 import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
 import { Base64 } from '@/util/Base64';
@@ -25,7 +26,9 @@ const HASH_CHECKPOINTS_TAG = 'HASHES';
 const CUSTOM_BOTS_TAG = 'BOTS';
 /** Rules the original game does not have, so the options line has no field for them either. */
 const EXTRA_RULES_TAG = 'RULES';
-const EXTRA_RULES = ['burningTrees'] as const;
+const EXTRA_RULES = ['burningTrees', 'conduction'] as const;
+/** The weather that the match began with, by its number. Later picks are orders like all others. */
+const WEATHER_TAG = 'WEATHER';
 
 export interface ActionRecord {
     tick: number;
@@ -174,6 +177,10 @@ export class Replay {
         if (extraRules.length) {
             trailer.push(`${EXTRA_RULES_TAG} ${extraRules.join(',')}`);
         }
+        const { weather } = this.gameOpts as GameOpts;
+        if (weather !== undefined) {
+            trailer.push(`${WEATHER_TAG} ${weather}`);
+        }
         if (trailer.length) {
             lines.push('', ...trailer);
         }
@@ -248,6 +255,7 @@ export class Replay {
                 this.hashCheckpoints = parseHashCheckpoints(trailerLines);
                 restoreCustomBots(this.gameOpts, trailerLines);
                 restoreExtraRules(this.gameOpts, trailerLines);
+                restoreWeather(this.gameOpts, trailerLines);
                 foundEnd = true;
                 break;
             }
@@ -428,6 +436,16 @@ function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[]): void {
     for (const rule of EXTRA_RULES) {
         gameOpts[rule] = recorded.includes(rule);
     }
+}
+
+/** Older recordings do not name one: every display makes its own, and no puddle is part of the rules. */
+function restoreWeather(gameOpts: GameOpts, trailerLines: string[]): void {
+    const [entry] = readTrailerEntries(trailerLines, WEATHER_TAG);
+    const weather = entry === undefined ? undefined : Number(entry);
+    if (weather !== undefined && !isWeatherMode(weather)) {
+        throw new Error(`Invalid replay weather "${entry}"`);
+    }
+    gameOpts.weather = weather;
 }
 
 function restoreCustomBots(gameOpts: GameOpts, trailerLines: string[]): void {

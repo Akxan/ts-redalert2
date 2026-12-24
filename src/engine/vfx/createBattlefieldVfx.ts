@@ -45,9 +45,10 @@ function createModules(): VfxModule[] {
     ];
 }
 export function createBattlefieldVfx(match: MatchView, settings: VfxSettings): VfxSystem {
+    const { game } = match;
     const system = new VfxSystem({
-        map: match.game.map, theater: match.theater.type, lighting: match.lighting, scene: match.worldScene,
-        speed: match.game.speed, settings,
+        map: game.map, theater: match.theater.type, lighting: match.lighting, scene: match.worldScene,
+        speed: game.speed, settings, weather: game.weather && { plan: game.weather, get tick() { return game.currentTick; } },
     });
     createModules().forEach((module) => system.add(module));
     system.connect(match);
