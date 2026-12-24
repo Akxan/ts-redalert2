@@ -1,8 +1,10 @@
+import type { Furrow } from "../../core/Terrain";
 import type { VfxRandom } from "../../core/VfxRandom";
 import type { TerrainGrid } from "../TerrainGrid";
 import { Bed, type TerrainPage } from "../TerrainPage";
 import { hollowNoise } from "../terrainNoise";
 import { findFoothold } from "./foothold";
+import { createLie } from "./lie";
 import { createOutline, createRays } from "./outline";
 import { layerAt, LEAST_GRIT, MATERIALS, MAX_DEPTH } from "./strata";
 export const MAX_RIM = 38;
@@ -13,6 +15,10 @@ const BITE = 1.5;
 /** Share of the depth that is thrown up at the edge, and that falls back into the hole. */
 const RIM = 0.45;
 const FALLBACK = 0.13;
+/** How round the hole is. What cannot stand runs down to a point. */
+const BOWL = 2.2;
+const CONE = 1.35;
+const LOOSE = 0.75;
 /** Share of the hole that soaked ground does not keep, and of its rim, which runs back. */
 const MUDDY_HOLE = 0.25;
 const MUDDY_RIM = 0.45;
@@ -37,32 +43,41 @@ const OVERGROWN = 0.1;
 /** Cuts the hole of an explosion into the ground and lays down what it throws out. */
 export class Digging {
     constructor(private grid: TerrainGrid, private random: VfxRandom) { }
-    dig(x: number, z: number, radius: number, depth: number): void {
+    /** @param furrow Direction of the shot and how flat it came in. No two holes are the same, even without it */
+    dig(x: number, z: number, radius: number, depth: number, furrow?: Furrow): void {
         const { random } = this;
-        const outline = createOutline(random, 0.2);
-        const rays = createRays(random, 0.6);
+        const outline = createOutline(random, random.range(0.14, 0.3));
+        const rays = createRays(random, random.range(0.45, 0.8));
+        const lie = createLie(random, furrow);
+        depth *= random.range(0.88, 1.14) * lie.shallow;
         const start = this.getFloor(x, z, radius * 0.3);
         const limit = Math.min(MAX_DEPTH, DEEPEST_PER_RADIUS * radius);
         const reach = depth * Math.pow(Math.max(0, 1 + start / limit), 0.8);
         // What lies on the rim was at the bottom before.
         const origin = Math.min(1, Math.max(LEAST_GRIT, (reach * 0.5 - Math.min(0, start)) / MAX_DEPTH));
-        const reachOfDirt = radius * (STREAKS + 0.3);
-        const foothold = findFoothold(this.grid, x, z, reachOfDirt);
-        this.grid.stamp(x, z, reachOfDirt, (page, i, cx, cz) => {
+        // Most of the dirt lies ahead of a furrow, so that is where the middle of the changed ground is.
+        const reachOfDirt = radius * (STREAKS + 0.3) * lie.reach;
+        const midX = x + lie.dx * radius * lie.ahead, midZ = z + lie.dz * radius * lie.ahead;
+        const foothold = findFoothold(this.grid, midX, midZ, reachOfDirt, this.grid.heightAt(x, z));
+        this.grid.stamp(midX, midZ, reachOfDirt, (page, i, cx, cz) => {
+            if ((cx - midX) ** 2 + (cz - midZ) ** 2 > reachOfDirt * reachOfDirt) {
+                return;
+            }
             const lowest = foothold?.(cx, cz) ?? -limit;
             if (!lowest || page.bed[i] >= Bed.Drain) {
                 return;
             }
-            const way = Math.sqrt((cx - x) ** 2 + (cz - z) ** 2) / radius;
-            const angle = Math.atan2(cz - z, cx - x);
-            const r = way / outline(angle);
+            const wayX = (cx - x) / radius, wayZ = (cz - z) / radius, way = Math.sqrt(wayX * wayX + wayZ * wayZ);
+            const angle = Math.atan2(wayZ, wayX);
+            const r = lie.measure(way / outline(angle), angle);
             if (r > STREAKS) {
                 return;
             }
+            const thick = lie.weight(angle);
             const mud = this.grid.mudOf(page, i);
-            const gives = MATERIALS[layerAt(this.grid.kindAt(cx, cz), -page.firm[i])].gives * (1 - MUDDY_HOLE * mud);
+            const material = MATERIALS[layerAt(this.grid.kindAt(cx, cz), -page.firm[i])], gives = material.gives * (1 - MUDDY_HOLE * mud);
             if (r < 1) {
-                const bowl = 1 - Math.pow(r, 2.2);
+                const bowl = (1 - Math.pow(r, material.stands < LOOSE ? CONE : BOWL)) * lie.slant(wayX, wayZ);
                 const lumpy = 0.82 + 0.36 * hollowNoise(cx * 5, cz * 5);
                 const bottom = Math.max(-limit * Math.min(1, lumpy), start - reach * gives * lumpy * bowl, lowest);
                 this.cut(page, i, bottom, BITE * depth * gives * bowl, FALLBACK * depth * (1 - r));
@@ -72,12 +87,12 @@ export class Digging {
             const beyond = Math.max(0, r - COVERED), out = beyond / (STREAKS - COVERED);
             // The further it flies, the more it falls in single clods.
             const clumps = 1 + (1.7 * hollowNoise(cx * 11 + origin * 700, cz * 11) - 0.9) * Math.min(1, out * 2.2);
-            const thrown = Math.max(1 - beyond / BLANKET, ray * ray * 0.8 * (1 - out)) * clumps + (r < 1.15 ? 0 : random.spread(0.16));
+            const thrown = Math.max(1 - beyond / BLANKET, ray * ray * 0.8 * (1 - out)) * clumps * Math.min(1, 0.45 + 0.55 * thick) + (r < 1.15 ? 0 : random.spread(0.16));
             if (r > 0.9) {
                 const flight = r < 1.05 ? (r - 0.9) / 0.15 : ray * Math.max(0, Math.pow(1.05 / r, THINNING) - Math.pow(1.05 / LUMPS, THINNING));
                 const lump = hollowNoise(cx * 6 + origin * 900, cz * 6), apart = Math.min(1, Math.max(0, r - 1.05) * 2.2);
                 const clods = (0.4 + 1.2 * lump) * (1 - apart) + apart * Math.min(1, Math.max(0, lump - 0.4) * 5) * 1.7;
-                this.heap(page, i, RIM * (1 - MUDDY_RIM * mud) * depth * gives * flight * clods + Math.max(0, thrown - 0.2) * CRUMBS, origin);
+                this.heap(page, i, RIM * (1 - MUDDY_RIM * mud) * depth * gives * flight * clods * thick + Math.max(0, thrown - 0.2) * CRUMBS, origin);
             }
             this.stain(page, i, r, Math.min(1, Math.max(0, thrown)), rays(angle + 2), mud);
         });
@@ -132,8 +147,8 @@ export class Digging {
             for (const field of [page.blood, page.oil, page.stain, page.redSnow, page.buried]) {
                 field[i] *= left;
             }
-            // Most of the water falls back.
-            page.water[i] *= r < 0.9 ? 0.7 : 0.9;
+            // Some of the water falls back, the rest has to run in again.
+            page.water[i] *= r < 0.9 ? 0.45 : 0.8;
         }
     }
 }

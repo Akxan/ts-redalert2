@@ -1,6 +1,6 @@
 import type { GroundModel } from "../core/GroundModel";
 import { Paving, Surface } from "../core/GroundModel";
-import { Fluid, type TerrainSurface } from "../core/Terrain";
+import { Fluid, type Furrow, type TerrainSurface } from "../core/Terrain";
 import type { VfxRandom } from "../core/VfxRandom";
 import { findCoast } from "./crater/coast";
 import { Digging } from "./crater/Digging";
@@ -9,6 +9,7 @@ import { Landslides } from "./crater/Landslides";
 import { createOutline } from "./crater/outline";
 import { stepPits } from "./crater/pitFlow";
 import { PoolWaves } from "./crater/PoolWaves";
+import { RecentHits } from "./crater/RecentHits";
 import { packDown } from "./crater/trench";
 import type { GroundLook } from "./GroundLook";
 import { getMud, LIP_CELLS, RUT_SOIL, sinkIn, squeezeOut, SOFT } from "./MudFlow";
@@ -71,6 +72,8 @@ export class TerrainGrid implements TerrainSurface {
     onBlast?: (x: number, z: number, radius: number) => void;
     readonly slides: Landslides;
     readonly waves = new PoolWaves(this);
+    /** Where explosions have changed the ground lately. */
+    readonly hits = new RecentHits();
     private digging: Digging;
     private parts?: TileParts;
     private freeSlots: number[] = [];
@@ -89,9 +92,10 @@ export class TerrainGrid implements TerrainSurface {
             this.freeSlots.push(slot);
         }
     }
-    dig(x: number, z: number, radius: number, depth: number = radius / 3, isOld: boolean = false): void {
+    dig(x: number, z: number, radius: number, depth: number = radius / 3, isOld: boolean = false, furrow?: Furrow): void {
         const pool = this.waterAt(x, z);
-        this.digging.dig(x, z, radius, depth);
+        this.hits.note(x, z, this.time);
+        this.digging.dig(x, z, radius, depth, furrow);
         if (isOld) {
             this.slides.settle(x, z, radius * SLIDE_REACH);
             this.digging.age(x, z, radius);
@@ -105,6 +109,7 @@ export class TerrainGrid implements TerrainSurface {
     }
     scorch(x: number, z: number, radius: number, strength: number): void {
         const outline = createOutline(this.random, 0.38);
+        this.hits.note(x, z, this.time);
         this.stamp(x, z, radius * 1.4, (page, i, cx, cz) => {
             if (page.bed[i] >= Bed.Drain) {
                 return;

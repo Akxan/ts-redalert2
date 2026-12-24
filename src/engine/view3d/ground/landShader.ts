@@ -262,7 +262,8 @@ void main() {
     bool isPitted = HAS_PITS && dug.g > ${LEAST_GRIT / 2} && (dug.r > 0.02 || relief < -2.0);
     bool isDeep = isPitted && relief < -7.0;
     bool isSea = isDeep && water > 0.6 && isSeaWater(p);
-    isFrozen = isFrozen && !isSea;
+    // A shell goes through the ice: there is open water until the hole has frozen over again, from its edge inwards.
+    isFrozen = isFrozen && !isSea && !(isDeep && dug.b > 0.68 + 0.14 * landFine.b);
     // Snow that has fallen, or what is left of the snow of a winter map.
     float fall = surface == ${Surface.Snow} ? 1.0 : uWeather.y;
     Snow snow = Snow(-1.0, 0.0, vec2(0.0), 0.0);

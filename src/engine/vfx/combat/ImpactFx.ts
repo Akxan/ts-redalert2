@@ -2,6 +2,9 @@ import { viewFrame } from "../core/ViewFrame";
 import type { VfxContext } from "../core/VfxContext";
 import type { Budget } from "./Budget";
 import type { CombatTypes } from "./CombatTypes";
+import { Load } from "./ground/arrival";
+import type { GroundHits } from "./ground/GroundHits";
+import { isSlab } from "./ground/groundStuff";
 import { isHard, type GroundMatter } from "./GroundMatter";
 import type { Point } from "./Shot";
 import type { Timeline } from "./Timeline";
@@ -13,16 +16,26 @@ export enum HitMaterial {
     Wood = 3
 }
 const MARK_SECONDS = 45;
+/** Of a man who shoots at the ground a few cells away. */
+const USUAL_STEEP = 0.3;
+/** World units between the bullets of one shot in the ground. */
+const STRIDE = 40;
 /** The hole of a bullet is as small as it really is there, and has no hard edge. */
 const MARK_IN_SOLID_VIEW = { size: 0.42, coverage: 0.8 };
 /** Hits of bullets and splinters: what flies off depends on what was hit. */
 export class ImpactFx {
     constructor(private ctx: VfxContext, private types: CombatTypes, private timeline: Timeline, private matter: GroundMatter,
-        private marks: Budget) { }
+        private marks: Budget, private ground: GroundHits) { }
     /**
      * @param dx Flight direction on the map, a unit vector. Splinters fly back towards the shooter
+     * @param steep Angle to the ground in radians
+     * @param size 1 = the bullet of a rifle
      */
-    hit(x: number, y: number, z: number, material: HitMaterial, dx: number, dz: number): void {
+    hit(x: number, y: number, z: number, material: HitMaterial, dx: number, dz: number, steep = USUAL_STEEP, size = 1): void {
+        if (material === HitMaterial.Stone && this.ground.isShown && isSlab(this.ctx, x, y, z)) {
+            this.ground.bullet(x, y, z, size, { dx, dz, steep, load: Load.Slug, calibre: 8 });
+            return;
+        }
         switch (material) {
             case HitMaterial.Metal:
                 this.hitHard(x, y, z, dx, dz, 4, 0.35);
@@ -37,14 +50,19 @@ export class ImpactFx {
                 this.puff(x, y, z, "sand");
                 break;
             case HitMaterial.Ground:
-                this.hitGround(x, z, y, dx, dz);
+                this.hitGround(x, z, y, dx, dz, steep, size);
                 break;
         }
     }
-    /** The bullets of one shot arrive one after the other and scatter. */
-    hitRepeatedly({ x, y, z, material }: Point & { material: HitMaterial }, dx: number, dz: number, count: number, delay: number): void {
+    /** The bullets of one shot arrive one after the other. In the ground they make a row that runs away from the shooter, elsewhere they scatter. */
+    hitRepeatedly({ x, y, z, material }: Point & { material: HitMaterial }, dx: number, dz: number, count: number, delay: number, steep = USUAL_STEEP, size = 1): void {
         const { random } = this.ctx;
         for (let i = 0; i < count; i++) {
+            if (material === HitMaterial.Ground && this.ground.isShown) {
+                const along = (i - (count - 1) / 2) * STRIDE + random.spread(12), aside = random.spread(11);
+                this.timeline.after(delay + i * 0.07, () => this.hit(x + dx * along - dz * aside, y, z + dz * along + dx * aside, material, dx, dz, steep, size));
+                continue;
+            }
             this.timeline.after(delay + i * 0.07, () =>
                 this.hit(x + random.spread(32), y + random.spread(12), z + random.spread(32), material, dx, dz));
         }
@@ -58,11 +76,18 @@ export class ImpactFx {
                 ctx.random.spread(180), ctx.random.range(0, 180), ctx.random.spread(180));
         }
     }
-    private hitGround(x: number, z: number, height: number, dx: number, dz: number): void {
+    private hitGround(x: number, z: number, height: number, dx: number, dz: number, steep: number, size: number): void {
         const { ctx, types } = this;
         const { ground, kit, random, particles } = ctx;
         const y = ground.floorY(x, z, height + 20);
         const surface = ground.surfaceAt(x, z, y);
+        if (this.ground.isShown) {
+            this.ground.bullet(x, y, z, size, { dx, dz, steep, load: Load.Slug, calibre: 8 });
+            if (!this.matter.isFlooded(x, z, y)) {
+                this.mark(x, y, z, this.matter.getSoilRow(x, z, surface));
+            }
+            return;
+        }
         if (this.matter.isFlooded(x, z, y)) {
             const level = this.matter.getWaterY(x, z, y);
             particles.spawn(kit.splashCrown, x, level, z);

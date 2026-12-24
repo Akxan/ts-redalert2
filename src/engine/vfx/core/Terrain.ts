@@ -1,7 +1,16 @@
+import type { Surface } from "./GroundModel";
 export enum Fluid {
     Blood = 0,
     Oil = 1,
     Water = 2
+}
+/** How a shot ploughs into the ground. */
+export interface Furrow {
+    /** Direction of its flight on the map, a unit vector. */
+    readonly dx: number;
+    readonly dz: number;
+    /** 0 = it came down steeply and the hole is round, 1 = it came in flat. */
+    readonly graze: number;
 }
 /**
  * The ground as the fight changes it: craters, tracks, puddles, snow, blood. It exists only
@@ -14,8 +23,9 @@ export interface TerrainSurface {
      * Nothing happens on water, cliffs, bridges and below buildings.
      * @param depth A third of the radius if left out
      * @param isOld From another time: cold, dry, at rest, with grass in it
+     * @param furrow Without it the earth flies to all sides
      */
-    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean): void;
+    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean, furrow?: Furrow): void;
     /** Soot and burnt grass without a hole. `strength` 0 to 1. */
     scorch(x: number, z: number, radius: number, strength: number): void;
     /**
@@ -54,6 +64,8 @@ export interface TerrainSurface {
     bloodAt(x: number, z: number): number;
     /** Bare earth that shells and tracks have dug up, 0 to 1. Nothing grows there. */
     soilAt(x: number, z: number): number;
+    /** What the ground is made of, as the picture of the tile shows it. Undefined if nobody has looked at it. */
+    kindAt(x: number, z: number): Surface | undefined;
 }
 const UNTOUCHED: TerrainSurface = {
     dig: () => { },
@@ -70,6 +82,7 @@ const UNTOUCHED: TerrainSurface = {
     snowAt: () => 0,
     bloodAt: () => 0,
     soilAt: () => 0,
+    kindAt: () => undefined,
 };
 /** Passes everything on to the terrain module, and to nobody while there is none. */
 export class Terrain implements TerrainSurface {
@@ -78,8 +91,8 @@ export class Terrain implements TerrainSurface {
     install(surface: TerrainSurface = UNTOUCHED): void {
         this.surface = surface;
     }
-    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean): void {
-        this.surface.dig(x, z, radius, depth, isOld);
+    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean, furrow?: Furrow): void {
+        this.surface.dig(x, z, radius, depth, isOld, furrow);
     }
     scorch(x: number, z: number, radius: number, strength: number): void {
         this.surface.scorch(x, z, radius, strength);
@@ -119,5 +132,8 @@ export class Terrain implements TerrainSurface {
     }
     soilAt(x: number, z: number): number {
         return this.surface.soilAt(x, z);
+    }
+    kindAt(x: number, z: number): Surface | undefined {
+        return this.surface.kindAt(x, z);
     }
 }

@@ -8,6 +8,8 @@ import { BuildingEntry } from "./BuildingEntry";
 import { CombatTypes } from "./CombatTypes";
 import { Crowd } from "./Crowd";
 import { FlightFx } from "./FlightFx";
+import type { Arrival } from "./ground/arrival";
+import { GroundHits } from "./ground/GroundHits";
 import { GroundFire } from "./GroundFire";
 import { GroundMatter } from "./GroundMatter";
 import { HitFinder } from "./HitFinder";
@@ -35,6 +37,8 @@ export class CombatModule implements VfxModule {
     flight!: FlightFx;
     fires!: GroundFire;
     reloads!: ReloadFx;
+    /** What flies out of the ground in the 3D view. */
+    ground!: GroundHits;
     private ctx!: VfxContext;
     private muzzle!: MuzzleFx;
     private blasts!: BlastFx;
@@ -59,10 +63,11 @@ export class CombatModule implements VfxModule {
         this.smoke = new SmokeSources(ctx.particles, ctx.random, MAX_SMOKE_SOURCES);
         this.reloads = new ReloadFx(ctx, types, this.smoke, this.casings, this.magazines);
         this.muzzle = new MuzzleFx(ctx, types, this.timeline, this.lights, this.reloads, matter);
-        this.impacts = new ImpactFx(ctx, types, this.timeline, matter, this.marks);
+        this.ground = new GroundHits(ctx, types, this.timeline, matter);
+        this.impacts = new ImpactFx(ctx, types, this.timeline, matter, this.marks, this.ground);
         this.fires = new GroundFire(ctx, types, this.lights);
         this.nuke = new NukeFx(ctx, types, this.timeline, this.fires, matter);
-        this.blasts = new BlastFx(ctx, types, this.timeline, this.smoke, this.crowd, this.fires, this.nuke, matter);
+        this.blasts = new BlastFx(ctx, types, this.timeline, this.smoke, this.crowd, this.fires, this.nuke, matter, this.ground);
         this.flight = new FlightFx(ctx, types, matter, MAX_FLYING, (x, z) => this.isRevealed(x, z));
         this.onQualityChange(ctx.quality);
         ctx.signals.blast.on((blast) => {
@@ -72,6 +77,7 @@ export class CombatModule implements VfxModule {
         });
     }
     connect(world: VfxWorld): void {
+        this.ctx.signals.scald.on(({ x, y, z, power, isBolt }) => !this.closed && world.isRevealed(x, z) && this.ground.scald(x, y, z, power, isBolt));
         this.isRevealed = world.isRevealed;
         this.readTicks = () => world.game.currentTick;
         this.ticks = this.readTicks();
@@ -91,6 +97,7 @@ export class CombatModule implements VfxModule {
         this.magazines.limit = Math.max(2, Math.floor(profile.maxBodies * 0.04));
         // Every new mark takes the place of the oldest one, which can be a corpse or a wreck.
         this.marks.limit = Math.floor(profile.maxDecals * 0.1);
+        this.ground.setQuality(profile);
     }
     update({ dt }: VfxFrame): void {
         this.ticks = this.readTicks?.() ?? this.ticks + dt * TICKS_PER_SECOND;
@@ -99,6 +106,7 @@ export class CombatModule implements VfxModule {
         this.magazines.update(dt);
         this.marks.update(dt);
         this.crowd.update(dt);
+        this.ground.update(dt);
         this.timeline.update(dt);
         this.reloads.update(this.ticks);
         this.flight.update(dt);
@@ -131,9 +139,10 @@ export class CombatModule implements VfxModule {
     /**
      * Tells all modules about an explosion. This one draws it and changes the ground.
      * Where nobody sees it, only the ground changes.
+     * @param arrival What came in and from where, if it was a shot
      */
-    explode(x: number, y: number, z: number, power: number, kind: BlastKind, material?: HitMaterial): void {
-        const blast: HitBlast = { x, y, z, power, kind, material };
+    explode(x: number, y: number, z: number, power: number, kind: BlastKind, material?: HitMaterial, arrival?: Arrival): void {
+        const blast: HitBlast = { x, y, z, power, kind, material, arrival };
         if (this.isWatched && this.isRevealed(x, z)) {
             this.ctx.signals.blast.emit(blast);
         }
@@ -153,5 +162,6 @@ export class CombatModule implements VfxModule {
         this.fires?.clear();
         this.smoke?.clear();
         this.nuke?.dispose();
+        this.ground?.dispose();
     }
 }

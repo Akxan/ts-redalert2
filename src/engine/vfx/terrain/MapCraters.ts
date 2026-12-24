@@ -1,3 +1,4 @@
+import { EventType } from "@/game/event/EventType";
 import type { VfxWorld } from "../core/VfxContext";
 import type { ViewWindow } from "../core/ViewWindow";
 import type { TerrainGrid } from "./TerrainGrid";
@@ -5,6 +6,14 @@ import type { TerrainPage } from "./TerrainPage";
 const TILE = 256;
 /** Seconds an explosion has to dig its own crater before the one of the match counts. */
 const PATIENCE = 0.6;
+/** World units around a detonation in which its own traces may be: shots go off on the outside of what they hit. */
+const NEAR = 230;
+/** Seconds that its traces may be older than its mark in the match. */
+const EARLIER = 0.4;
+/** Without frames, in a hidden tab, they would pile up. */
+const MOST_DETONATIONS = 200;
+/** Tiles between a mark and the place of its detonation. */
+const APART = 2;
 /** Pages kept free for the fight when old craters of the map are turned into real ones. */
 const RESERVE = 24;
 interface Crater {
@@ -15,6 +24,8 @@ interface Crater {
     burn: boolean;
     /** Part of the map, or time of the hit. */
     since: number;
+    /** The same by the clock of the ground. */
+    noted: number;
     real: boolean;
 }
 /**
@@ -25,6 +36,8 @@ export class MapCraters {
     private craters = new Map<any, Crater>();
     private fresh = new Set<any>();
     private waiting: Crater[] = [];
+    /** Detonations of this frame. */
+    private detonations: { x: number; z: number }[] = [];
     private cursor = 0;
     private disposed = false;
     constructor(private world: VfxWorld, private grid: TerrainGrid, private view: ViewWindow) {
@@ -39,6 +52,11 @@ export class MapCraters {
             this.fresh.delete(object);
             this.craters.delete(object);
         });
+        world.on(EventType.WarheadDetonate, ({ position }) => {
+            if (this.detonations.length < MOST_DETONATIONS) {
+                this.detonations.push({ x: position.x, z: position.z });
+            }
+        });
         objects.onObjectSpawned.subscribe(handleSpawn);
         objects.onObjectRemoved.subscribe(handleRemove);
         world.onDispose(() => {
@@ -50,15 +68,17 @@ export class MapCraters {
         for (const smudge of this.fresh) {
             const crater = this.add(smudge, time);
             if (crater) {
+                this.center(crater);
                 this.show(crater, false);
                 this.waiting.push(crater);
             }
         }
         this.fresh.clear();
+        this.detonations.length = 0;
         while (this.waiting.length && time - this.waiting[0].since > PATIENCE) {
             const crater = this.waiting.shift()!;
-            // Meanwhile a building may stand there.
-            if (this.craters.has(crater.smudge)) {
+            // Meanwhile a building may stand there. And an explosion that was shown has left its own traces, where it really was.
+            if (this.craters.has(crater.smudge) && !this.grid.hits.hasNear(crater.x, crater.z, NEAR, crater.noted - EARLIER)) {
                 this.dig(crater);
             }
         }
@@ -86,11 +106,19 @@ export class MapCraters {
         }
         const { width, height } = object.getFoundation();
         const crater: Crater = {
-            smudge: object, since, real: false, burn: !object.rules.crater,
+            smudge: object, since, noted: this.grid.time, real: false, burn: !object.rules.crater,
             x: (object.tile.rx + width / 2) * TILE, z: (object.tile.ry + height / 2) * TILE, radius: 105 * Math.max(width, height),
         };
         this.craters.set(object, crater);
         return crater;
+    }
+    /** The match puts its marks on whole tiles, but a shot hits anywhere. */
+    private center(crater: Crater): void {
+        const far = (place: { x: number; z: number }) => Math.hypot(place.x - crater.x, place.z - crater.z);
+        const nearest = this.detonations.reduce<{ x: number; z: number } | undefined>((best, place) => (best && far(best) <= far(place) ? best : place), undefined);
+        if (nearest && far(nearest) < APART * TILE) {
+            Object.assign(crater, { x: nearest.x, z: nearest.z });
+        }
     }
     /** One old crater of the map per frame, when it comes into view. */
     private convertNext(): void {

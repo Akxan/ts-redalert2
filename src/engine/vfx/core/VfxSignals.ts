@@ -75,6 +75,8 @@ export class VfxSignals {
     /** Something on the ground begins to burn for some seconds. `size` 1 = a tank. Oil and rubber smoke black. */
     readonly fire = new Signal<{ x: number; y: number; z: number; seconds: number; size: number; isOily?: boolean }>();
     readonly strike = new Signal<Strike>();
+    /** A bolt or a ray burns the bare ground. `power` 1 to 4, `isBolt`: it runs on through the ground. */
+    readonly scald = new Signal<{ x: number; y: number; z: number; power: number; isBolt: boolean }>();
     /** A hull or a building that is badly damaged groans. `size` 1 = a tank. */
     readonly creak = new Signal<{ x: number; y: number; z: number; size: number }>();
     /** Somebody welds or hammers at a damaged place. */
@@ -100,6 +102,7 @@ export class VfxSignals {
         this.lightning.clear();
         this.fire.clear();
         this.strike.clear();
+        this.scald.clear();
         this.creak.clear();
         this.mend.clear();
         this.surge.clear();
