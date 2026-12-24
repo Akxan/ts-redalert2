@@ -1,10 +1,13 @@
 import * as THREE from "three";
 import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, getQualityProfile, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { EventType } from "@/game/event/EventType";
+import type { TerrainBreachEvent } from "@/game/event/TerrainBreachEvent";
 import { ShroudType } from "@/game/map/MapShroud";
 import { BodyPool } from "./BodyPool";
 import { DecalPool } from "./DecalPool";
 import { GroundModel } from "./GroundModel";
+import { GroundRide } from "./GroundRide";
 import type { LampBatches } from "./LampLight";
 import { LightGrid } from "./LightGrid";
 import { ModelPlaces } from "./ModelPlaces";
@@ -67,6 +70,9 @@ export class VfxSystem {
     private scan?: SceneScan;
     private signals = new VfxSignals();
     private canvas?: HTMLCanvasElement;
+    private stopReshaping?: () => void;
+    /** What stands on breaking ground. */
+    private ride?: GroundRide;
     constructor(private source: VfxSource) {
         const random = new VfxRandom();
         const { bank, palette } = this;
@@ -129,6 +135,12 @@ export class VfxSystem {
         this.canvas = match.renderer?.getCanvas?.();
         this.canvas?.addEventListener("webglcontextrestored", this.handleContextRestored);
         const getLocalPlayer = () => this.world?.localPlayer;
+        // Before all modules, so that each of them finds the new ground when it hears that it has moved.
+        const ride = this.ride = new GroundRide(this.ground, match.game.map, match.renderableManager);
+        this.stopReshaping = match.game.events.subscribe(EventType.TerrainBreach, (event: TerrainBreachEvent) => {
+            this.ground.reshape(event.cells.map(({ tile }) => tile), event.cause);
+            ride.begin(event);
+        });
         const allObjects = match.game.getWorld();
         const scan = (this.scan = new SceneScan(() => allObjects.getAllObjects(), this.view, this.isRevealed));
         for (const slot of this.slots) {
@@ -202,6 +214,7 @@ export class VfxSystem {
         this.quality.profile.onChange.unsubscribe(this.applyQuality);
         this.canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
         this.closeAll();
+        this.stopReshaping?.();
         this.signals.clear();
         for (const batch of [this.solid, this.glow, this.lights, this.marks]) {
             batch.dispose();
@@ -218,6 +231,10 @@ export class VfxSystem {
         frame.realDt = realDt;
         frame.dt = Math.min(MAX_STEP, realDt) * getEffectRate(this.source.speed.value);
         frame.time += frame.dt;
+        const { motion } = this.ground;
+        motion.advance(frame.dt);
+        this.light.forget(motion.turned);
+        this.ride?.update();
         this.view.update();
         this.scan?.update(realDt);
         for (const slot of this.slots) {
@@ -293,6 +310,7 @@ export class VfxSystem {
     private handleContextRestored = (): void => {
         this.bank.invalidate();
         this.palette.texture.needsUpdate = true;
+        this.ground.motion.invalidate();
         for (const slot of this.slots) {
             this.run(slot, () => slot.module.onContextRestored?.());
         }

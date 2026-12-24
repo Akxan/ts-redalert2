@@ -41,10 +41,13 @@ export class GlowSpots {
         this.life[i] = seconds;
     }
     update(dt: number): void {
-        const { rain, snowfall } = this.ctx.weather;
+        const { ground, weather: { rain, snowfall } } = this.ctx;
         const passed = dt * (1 + rain * 5 + snowfall);
         for (let i = 0; i < this.limit; i++) {
             this.age[i] += passed;
+        }
+        if (ground.motion.touched.length || ground.motion.turned.length) {
+            this.ride();
         }
     }
     draw(batch: SpriteBatch, time: number): void {
@@ -62,5 +65,15 @@ export class GlowSpots {
     }
     clear(): void {
         this.life.fill(0);
+    }
+    /** Where the ground breaks, earth and stones choke them. */
+    private ride(): void {
+        const { x, y, z, age, life, ctx: { ground } } = this;
+        for (let i = 0; i < this.limit; i++) {
+            if (age[i] < life[i]) {
+                y[i] += ground.motion.stepAt(x[i], z[i]);
+                life[i] = ground.breaksAt(x[i], z[i]) ? 0 : life[i];
+            }
+        }
     }
 }

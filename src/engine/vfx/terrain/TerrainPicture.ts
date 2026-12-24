@@ -1,12 +1,14 @@
 import * as THREE from "three";
 import { dugGround } from "@/engine/gfx/material/dugGround";
+import { sendVertices } from "@/engine/gfx/sendVertices";
+import { TextureParts } from "@/engine/gfx/TextureParts";
 import type { GroundModel, Surface } from "../core/GroundModel";
 import { NEUTRAL_TINT, type LightGrid } from "../core/LightGrid";
 import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
 import type { ViewWindow } from "../core/ViewWindow";
 import { PitLayer } from "./crater/PitLayer";
 import { BREAK_BITS, PLAIN_BIT } from "./paint/landKinds";
-import { createLandMap } from "./paint/landMap";
+import { createLandMap, getLandReach, LAND_REACH, writeLandMap, type TileBox } from "./paint/landMap";
 import { createLandTones } from "./paint/landTones";
 import { LandWind } from "./paint/LandWind";
 import { ShaderSwap, type Defines } from "./ShaderSwap";
@@ -77,6 +79,8 @@ interface Chunk {
     mesh: THREE.Mesh;
     left: number;
     top: number;
+    /** The first of its vertices for every tile. */
+    corners: ReadonlyMap<number, number>;
     /** Light version of the finished rows, and of the pass that is running. */
     lightVersion: number;
     passVersion: number;
@@ -96,10 +100,15 @@ export class TerrainPicture {
     private noise: THREE.DataTexture;
     private tones: THREE.DataTexture;
     private partNumbers: THREE.DataTexture;
+    private partRows: TextureParts;
     private parts: THREE.DataTexture;
     private landMap: THREE.DataTexture;
+    private landRows: TextureParts;
     private landTones: THREE.DataTexture;
     private kinds?: Uint8Array;
+    private tileParts?: TileParts;
+    /** Pieces of the mesh whose ground has another shape now. */
+    private readonly outdated = new Set<Chunk>();
     /** What the shaders need to know about the changes of the ground. The 3D view draws with them too. */
     readonly uniforms: Record<string, THREE.IUniform>;
     private shader: ShaderSwap;
@@ -140,9 +149,11 @@ export class TerrainPicture {
         const tones = createToneTable();
         this.tones = createTable(tones.data, TONE_STEPS, tones.rows);
         this.partNumbers = createTable(new Uint8Array(width * height * 2), width, height, THREE.RGFormat);
+        this.partRows = new TextureParts(this.partNumbers);
         this.parts = createTable(new Uint8Array(1), 1, 1, THREE.RedFormat);
         this.landMap = createTable(new Uint8Array(width * height * 4).fill(255), width, height);
         this.landMap.magFilter = this.landMap.minFilter = THREE.LinearFilter;
+        this.landRows = new TextureParts(this.landMap);
         const landTones = createLandTones();
         this.landTones = createTable(landTones.data, landTones.width, landTones.height);
         dugGround.dugPages.value = this.pages;
@@ -245,15 +256,51 @@ export class TerrainPicture {
     }
     /** Tells which parts of the tiles are what kind of ground. */
     setParts(parts: TileParts): void {
+        this.tileParts = parts;
         (this.partNumbers.image.data as Uint8Array).set(parts.numbers);
-        this.partNumbers.needsUpdate = true;
+        this.partRows.sendAll();
         this.parts.dispose();
         this.parts = createTable(parts.masks, PART_COLUMNS * PART_CELLS, parts.height, THREE.RedFormat);
         this.uniforms.uParts.value = this.parts;
         (this.landMap.image.data as Uint8Array).set(createLandMap(this.ground, parts));
-        this.landMap.needsUpdate = true;
+        this.landRows.sendAll();
         this.kinds = parts.kinds;
         this.writeSurfaces();
+    }
+    /** The ground of some cells has broken: another kind lies there, and it goes on higher or lower beside them. */
+    turn(cells: readonly number[]): void {
+        const { width, height } = this.ground, { tileParts } = this, near = new Set<number>();
+        for (const index of cells) {
+            const rx = index % width, ry = Math.floor(index / width);
+            for (let z = Math.max(0, ry - 1); z <= Math.min(height - 1, ry + 1); z++) {
+                for (let x = Math.max(0, rx - 1); x <= Math.min(width - 1, rx + 1); x++) {
+                    near.add(x + z * width);
+                }
+            }
+        }
+        if (tileParts) {
+            const numbers = this.partNumbers.image.data as Uint8Array;
+            for (const index of cells) {
+                numbers[index * 2] = tileParts.numbers[index * 2];
+                numbers[index * 2 + 1] = tileParts.numbers[index * 2 + 1];
+                this.partRows.add(index * 2, 2);
+            }
+            for (const box of findBoxes(cells, width)) {
+                const { left, top, right, bottom } = getLandReach(this.ground, box);
+                writeLandMap(this.landMap.image.data as Uint8Array, this.ground, tileParts, { left, top, right, bottom });
+                for (let ry = top; ry < bottom; ry++) {
+                    this.landRows.add((left + ry * width) * 4, (right - left) * 4);
+                }
+            }
+        }
+        const data = this.tiles.image.data as Uint8Array;
+        near.forEach((index) => {
+            data[index * 4 + 3] = this.getCode(index);
+            this.writeTint(index);
+            this.sendTiles(index, 1);
+        });
+        this.tiles.needsUpdate = true;
+        near.forEach((index) => this.outdate(index));
     }
     addPage(page: TerrainPage, exists: boolean): void {
         if (exists) {
@@ -276,6 +323,8 @@ export class TerrainPicture {
         this.muds.clearLayerUpdates();
         this.pits.texture.clearLayerUpdates();
         this.tiles.clearUpdateRanges();
+        this.partRows.sendAll();
+        this.landRows.sendAll();
         for (const texture of this.textures) {
             texture.userData.uploaded = false;
             texture.needsUpdate = true;
@@ -297,6 +346,9 @@ export class TerrainPicture {
         this.ambient = this.light.tintAt(this.reference.x, this.reference.z);
         uAmbient.value.set((this.ambient & 255) / 128, ((this.ambient >> 8) & 255) / 128, ((this.ambient >> 16) & 255) / 128);
         this.uploadPages(uploads);
+        if (this.root.visible) {
+            this.followGround();
+        }
         const everywhere = this.isPainted || !this.root.visible || climate.wetness > 0.01 || climate.snow > 0.01 || uMud.value > 0.01 || waves > 0;
         let rows = LIGHT_ROWS;
         for (const chunk of this.chunks) {
@@ -466,6 +518,10 @@ export class TerrainPicture {
     set isDrawnIn3D(isDrawnIn3D: boolean) {
         this.root.visible = !isDrawnIn3D;
         this.entriesOutdated = true;
+        if (!isDrawnIn3D) {
+            // Nobody has looked after the mesh meanwhile.
+            this.followGround(Infinity);
+        }
     }
     /** Whether shells have dug in a square of tiles, or so near that it is seen in one of them. */
     hasPits(left: number, top: number, size: number): boolean {
@@ -500,10 +556,21 @@ export class TerrainPicture {
         const { ground } = this;
         const data = this.tiles.image.data as Uint8Array;
         for (let index = 0; index < ground.width * ground.height; index++) {
-            data[index * 4 + 3] = this.kindOf(index) | (this.isPlain(index) ? PLAIN_BIT : 0) | (ground.contains(index) ? this.findBreaks(index) : 0);
+            data[index * 4 + 3] = this.getCode(index);
         }
         this.tiles.clearUpdateRanges();
         this.tiles.needsUpdate = true;
+    }
+    /** What the alpha channel says about a tile, see `PLAIN_BIT`. */
+    private getCode(index: number): number {
+        return this.kindOf(index) | (this.isPlain(index) ? PLAIN_BIT : 0) | (this.ground.contains(index) ? this.findBreaks(index) : 0);
+    }
+    /** Without ranges three.js sends the whole table, that is right while such an upload is waiting. */
+    private sendTiles(first: number, count: number): void {
+        const { tiles } = this;
+        if (this.isUploaded(tiles) && (tiles.updateRanges.length || tiles.version === tiles.userData.sent)) {
+            tiles.addUpdateRange(first * 4, count * 4);
+        }
     }
     private kindOf(index: number): Surface {
         return this.kinds ? this.kinds[index] : this.ground.surfaceOf(index);
@@ -536,12 +603,19 @@ export class TerrainPicture {
         ];
         return BREAK_BITS.reduce((bits, bit, side) => bits | (steps[side] ? bit : 0), 0);
     }
+    private writeTint(index: number): void {
+        const { ground, ambient } = this, { width } = ground, data = this.tiles.image.data as Uint8Array;
+        if (ground.contains(index)) {
+            const tint = this.light.tintAt(((index % width) + 0.5) * TILE, (Math.floor(index / width) + 0.5) * TILE);
+            data[index * 4] = compare(tint & 255, ambient & 255);
+            data[index * 4 + 1] = compare((tint >> 8) & 255, (ambient >> 8) & 255);
+            data[index * 4 + 2] = compare((tint >> 16) & 255, (ambient >> 16) & 255);
+        }
+    }
     /** Returns the number of rows it worked on. */
     private writeLight(chunk: Chunk, budget: number): number {
         const { width, height } = this.ground;
-        const data = this.tiles.image.data as Uint8Array;
         const last = Math.min(CHUNK, height - chunk.top);
-        const { ambient } = this;
         let done = 0;
         if (!chunk.lightRow) {
             chunk.passVersion = this.light.version;
@@ -550,18 +624,9 @@ export class TerrainPicture {
             const ry = chunk.top + chunk.lightRow;
             const count = Math.min(CHUNK, width - chunk.left);
             for (let i = 0; i < count; i++) {
-                const index = chunk.left + i + ry * width;
-                if (this.ground.contains(index)) {
-                    const tint = this.light.tintAt((chunk.left + i + 0.5) * TILE, (ry + 0.5) * TILE);
-                    data[index * 4] = compare(tint & 255, ambient & 255);
-                    data[index * 4 + 1] = compare((tint >> 8) & 255, (ambient >> 8) & 255);
-                    data[index * 4 + 2] = compare((tint >> 16) & 255, (ambient >> 16) & 255);
-                }
+                this.writeTint(chunk.left + i + ry * width);
             }
-            // Without ranges three.js sends the whole table, that is right while such an upload is waiting.
-            if (this.isUploaded(this.tiles) && (this.tiles.updateRanges.length || this.tiles.version === this.tiles.userData.sent)) {
-                this.tiles.addUpdateRange((chunk.left + ry * width) * 4, count * 4);
-            }
+            this.sendTiles(chunk.left + ry * width, count);
         }
         this.tiles.needsUpdate = true;
         if (chunk.lightRow >= last) {
@@ -570,8 +635,67 @@ export class TerrainPicture {
         }
         return done;
     }
+    /**
+     * The mesh goes down with breaking ground. When all is still, it gets the edges that it has from then on.
+     * @param pieces So many of them get their edges now
+     */
+    private followGround(pieces = 1): void {
+        const { ground, outdated } = this, { motion } = ground;
+        for (const index of motion.touched) {
+            const chunk = this.outdate(index), first = chunk?.corners.get(index);
+            if (chunk && first !== undefined) {
+                this.moveCell(chunk.mesh.geometry, first, index);
+            }
+        }
+        for (const chunk of outdated) {
+            if (pieces > 0 && ![...motion.moving].some((index) => chunk.corners.has(index))) {
+                outdated.delete(chunk);
+                this.rebuild(chunk);
+                pieces--;
+            }
+        }
+    }
+    private outdate(index: number): Chunk | undefined {
+        const chunk = this.chunks.find(({ corners }) => corners.has(index));
+        if (chunk) {
+            this.outdated.add(chunk);
+        }
+        return chunk;
+    }
+    private moveCell({ attributes }: THREE.BufferGeometry, first: number, index: number): void {
+        const position = attributes.position as THREE.BufferAttribute, { aTile } = attributes, { width } = this.ground;
+        this.ground.shownCorners(index, corners);
+        const [near, back, right, front] = corners, heights = [near, front, back, right];
+        // The rim of an edge lies as high as the corners from which it goes out.
+        const isRim = aTile.getX(first + 4) === index % width && aTile.getY(first + 4) === Math.floor(index / width);
+        (isRim ? [...heights, near, back, right] : heights).forEach((height, i) => position.setY(first + i, height));
+        sendVertices(position, first, first + (isRim ? 7 : 4));
+    }
+    private rebuild(chunk: Chunk): void {
+        const { geometry } = chunk.mesh, made = this.createChunk(chunk.left, chunk.top);
+        // Others draw the same mesh, so it stays the same one and only gets new contents. This frees the old ones.
+        geometry.dispose();
+        geometry.copy(made!.geometry);
+        chunk.corners = made!.corners;
+    }
     private addChunk(left: number, top: number): void {
+        const made = this.createChunk(left, top);
+        if (!made) {
+            return;
+        }
+        const mesh = new THREE.Mesh(made.geometry, this.shader.current);
+        // From the back to the front, for the blades that hide the ground behind a plateau.
+        mesh.renderOrder = RENDER_ORDER + this.chunks.length * 0.001;
+        mesh.matrixAutoUpdate = false;
+        mesh.visible = false;
+        mesh.raycast = () => { };
+        mesh.onBeforeRender = (renderer, _scene, camera) => this.updateUniforms(renderer, camera);
+        this.root.add(mesh);
+        this.chunks.push({ mesh, left, top, corners: made.corners, lightVersion: 0, passVersion: 0, lightRow: 0 });
+    }
+    private createChunk(left: number, top: number): { geometry: THREE.BufferGeometry; corners: Map<number, number> } | undefined {
         const { ground } = this;
+        const firsts = new Map<number, number>();
         const positions: number[] = [];
         const tiles: number[] = [];
         const slopes: number[] = [];
@@ -588,6 +712,7 @@ export class TerrainPicture {
                 const x = rx * TILE;
                 const z = ry * TILE;
                 const first = positions.length / 3;
+                firsts.set(index, first);
                 const left = this.getStep(rx - 1, ry, back, near, 2, 3) < 0 ? OVERLAP : 0;
                 const behind = this.getStep(rx, ry - 1, back, right, 0, 3) < 0 ? OVERLAP : 0;
                 const isLine = isSeenFromEdge(heights);
@@ -621,7 +746,7 @@ export class TerrainPicture {
             }
         }
         if (!positions.length) {
-            return;
+            return undefined;
         }
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -629,15 +754,7 @@ export class TerrainPicture {
         geometry.setAttribute("aSlope", new THREE.BufferAttribute(Int8Array.from(slopes, (slope) => Math.round(slope * 127)), 2, true));
         geometry.setIndex(indices);
         geometry.computeBoundingSphere();
-        const mesh = new THREE.Mesh(geometry, this.shader.current);
-        // From the back to the front, for the blades that hide the ground behind a plateau.
-        mesh.renderOrder = RENDER_ORDER + this.chunks.length * 0.001;
-        mesh.matrixAutoUpdate = false;
-        mesh.visible = false;
-        mesh.raycast = () => { };
-        mesh.onBeforeRender = (renderer, _scene, camera) => this.updateUniforms(renderer, camera);
-        this.root.add(mesh);
-        this.chunks.push({ mesh, left, top, lightVersion: 0, passVersion: 0, lightRow: 0 });
+        return { geometry, corners: firsts };
     }
     /**
      * How the ground goes on in a neighbour, whose corners `a` and `b` should have these heights.
@@ -717,6 +834,17 @@ function isNear({ left, right, top, bottom }: Upload, { dx, dz }: Side, cells: n
 function isSeenFromEdge([near, back, right, front]: number[]): boolean {
     const lowest = Math.max(15 - (Math.min(near, right) - back) / PIXEL_HEIGHT, 30 - (front - back) / PIXEL_HEIGHT);
     return lowest < 2;
+}
+/** Boxes around tiles that are close to each other. */
+function findBoxes(cells: readonly number[], width: number): TileBox[] {
+    const boxes: TileBox[] = [];
+    for (const index of cells) {
+        const rx = index % width, ry = Math.floor(index / width);
+        const at = boxes.findIndex(({ left, top, right, bottom }) => rx >= left - LAND_REACH && rx < right + LAND_REACH && ry >= top - LAND_REACH && ry < bottom + LAND_REACH);
+        const { left, top, right, bottom } = boxes[at] ?? { left: rx, top: ry, right: rx, bottom: ry };
+        boxes[at < 0 ? boxes.length : at] = { left: Math.min(left, rx), top: Math.min(top, ry), right: Math.max(right, rx + 1), bottom: Math.max(bottom, ry + 1) };
+    }
+    return boxes;
 }
 /** Light of a tile in 128ths of the light at the reference tile. */
 function compare(light: number, ambient: number): number {

@@ -120,6 +120,9 @@ export class Stains {
         this.pool.weather.snowfall = weather.snowfall;
         this.pool.weather.snow = ground.isSnowy ? 1 : weather.snow;
         this.pool.update(dt * (1 + weather.rain * 6));
+        if (ground.motion.touched.length) {
+            this.marks.forEach((mark) => ground.carry(mark));
+        }
         this.time += dt;
         this.dry();
         if (ground.version !== this.groundVersion) {

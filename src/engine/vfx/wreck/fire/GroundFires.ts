@@ -11,6 +11,8 @@ const GROW_SECONDS = 0.7;
 const NEIGHBOUR = 360;
 /** Younger ones, in seconds, belong to the same wreck: its turret needs time to come down. */
 const SAME_FIRE = 3;
+/** World units above the ground up to which the ground carries a fire, and not a bridge. */
+const HIGH = 80;
 /** Share of the time in which only embers and thin smoke are left. */
 const SMOULDER_SHARE = 0.35;
 export interface FireOptions {
@@ -59,13 +61,14 @@ export class GroundFires {
         }
     }
     update(dt: number): void {
-        const { weather, view, kit, random } = this.ctx;
+        const { weather, view, kit, random, ground } = this.ctx;
         this.flicker += dt;
         const lightsUp = this.flicker > 0.11;
         let lit = 0;
         for (let i = this.fires.length - 1; i >= 0; i--) {
             const fire = this.fires[i];
             fire.age += dt * (1 + weather.rain * 2.2 + weather.snowfall * 0.6);
+            ground.carry(fire, HIGH);
             if (this.isFlooded(fire)) {
                 this.quench(fire);
                 this.fires.splice(i, 1);

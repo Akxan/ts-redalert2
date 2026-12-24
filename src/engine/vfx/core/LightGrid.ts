@@ -34,6 +34,12 @@ export class LightGrid {
         }
         return this.tints[index];
     }
+    /** Some tiles have another height now, on which their light depends. */
+    forget(cells: readonly number[]): void {
+        for (const index of cells) {
+            this.stamps[index] = 0;
+        }
+    }
     dispose(): void {
         this.lighting.onChange.unsubscribe(this.handleChange);
     }

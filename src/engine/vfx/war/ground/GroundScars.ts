@@ -11,14 +11,24 @@ const RENDER_ORDER = -1.3;
 const TILE = 256;
 /** Tiles along the side of an area. */
 const TILES = (AREA * CELL) / TILE;
+const corners = [0, 0, 0, 0];
 class ScarLayer extends WeatherLayer {
-    constructor(uniforms: Record<string, THREE.IUniform>, positions: number[], soils: number[], indices: number[]) {
+    /** @param cells Number of the first corner of every tile in it */
+    constructor(uniforms: Record<string, THREE.IUniform>, positions: number[], soils: number[], indices: number[], private cells: ReadonlyMap<number, number>) {
         super({ vertexShader: SCAR_VERTEX_SHADER, fragmentShader: SCAR_FRAGMENT_SHADER, uniforms, renderOrder: RENDER_ORDER });
         this.geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
         this.geometry.setAttribute("aSoil", new THREE.Float32BufferAttribute(soils, 1));
         this.geometry.setIndex(indices);
         this.geometry.computeBoundingSphere();
         this.mesh.frustumCulled = true;
+    }
+    /** Breaking ground takes its scars along. */
+    move(tile: number, [near, back, right, front]: readonly number[]): void {
+        const first = this.cells.get(tile), position = this.geometry.getAttribute("position") as THREE.BufferAttribute;
+        if (first !== undefined) {
+            position.setY(first, near).setY(first + 1, front).setY(first + 2, back).setY(first + 3, right);
+            position.needsUpdate = true;
+        }
     }
 }
 /** The ground of old and new battles: burnt and churned grass, ash, cartridge cases and splinters. */
@@ -42,6 +52,7 @@ export class GroundScars {
     }
     update(isShown: boolean): void {
         const { map, ctx } = this;
+        this.followGround();
         const { x, z } = toPlace(ctx.view.centerX, ctx.view.centerY);
         const tint = ctx.light.tintAt(x, z);
         this.light.set((tint & 255) / 128, ((tint >> 8) & 255) / 128, ((tint >> 16) & 255) / 128);
@@ -64,6 +75,24 @@ export class GroundScars {
         this.layers.forEach((layer) => layer?.dispose());
         this.noise.dispose();
     }
+    private followGround(): void {
+        const { layers, ctx: { ground, root }, map: { areaColumns } } = this, { touched, turned } = ground.motion;
+        const areaOf = (index: number) => Math.floor((index % ground.width) / TILES) + Math.floor(index / ground.width / TILES) * areaColumns;
+        for (const index of layers.size ? touched : []) {
+            ground.shownCorners(index, corners);
+            layers.get(areaOf(index))?.move(index, corners);
+        }
+        for (const index of layers.size ? turned : []) {
+            // Its soil is another one now. It is made anew when the next frame needs it.
+            const area = areaOf(index), layer = layers.get(area);
+            if (layer) {
+                root.remove(layer.mesh);
+                layer.dispose();
+            }
+            layers.delete(area);
+            this.version = -1;
+        }
+    }
     /** Makes the tiles of an area once, when the war gets there. */
     private build(area: number): ScarLayer | undefined {
         const { ground, root } = this.ctx;
@@ -72,7 +101,7 @@ export class GroundScars {
         const positions: number[] = [];
         const soils: number[] = [];
         const indices: number[] = [];
-        const heights = [0, 0, 0, 0];
+        const cells = new Map<number, number>();
         for (let ry = top; ry < Math.min(top + TILES, ground.height); ry++) {
             for (let rx = left; rx < Math.min(left + TILES, ground.width); rx++) {
                 const index = rx + ry * ground.width;
@@ -80,9 +109,10 @@ export class GroundScars {
                 if (soil === Soil.None) {
                     continue;
                 }
-                ground.corners(index, heights);
-                const [near, back, right, front] = heights;
+                ground.shownCorners(index, corners);
+                const [near, back, right, front] = corners;
                 const first = positions.length / 3;
+                cells.set(index, first);
                 positions.push(rx * TILE, near, (ry + 1) * TILE, (rx + 1) * TILE, front, (ry + 1) * TILE,
                     rx * TILE, back, ry * TILE, (rx + 1) * TILE, right, ry * TILE);
                 soils.push(soil, soil, soil, soil);
@@ -92,7 +122,7 @@ export class GroundScars {
         if (!indices.length) {
             return undefined;
         }
-        const layer = new ScarLayer(this.uniforms, positions, soils, indices);
+        const layer = new ScarLayer(this.uniforms, positions, soils, indices, cells);
         root.add(layer.mesh);
         return layer;
     }

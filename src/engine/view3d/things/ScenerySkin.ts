@@ -52,7 +52,7 @@ abstract class ScenerySkin extends FigureSkin {
 /** Trees and rocks. Each one looks to another side, and none is exactly as tall as the next. */
 export class TreeSkin extends ScenerySkin {
     private isPlaced = false;
-    private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z);
+    private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z, 0, this.wardrobe.ground);
     protected findName(): string | undefined {
         const name = this.thing.art.imageName.toUpperCase();
         return this.wardrobe.has(name) ? name : undefined;
@@ -70,7 +70,7 @@ export class TreeSkin extends ScenerySkin {
             figure.scale = isGrown ? TREE_SCALE * (0.9 + hash(rx, ry, 1) * 0.22) : 1;
         }
         if (this.bedding.look(dt)) {
-            figure.place.y = this.drawn.getPosition().y + this.bedding.level;
+            figure.place.y = this.bedding.mapY(this.drawn.getPosition().y) + this.bedding.level;
         }
         figure.isVisible = this.drawn.get3DObject().visible;
         const { anims } = figure.model.def;
@@ -94,7 +94,7 @@ export class OverlaySkin extends ScenerySkin {
         super(wardrobe, thing, drawn, layer);
         this.cover = thing.wallTrait && !wardrobe.isBeginning ? wardrobe.expose(thing, false) : undefined;
         this.isLoose = thing.isTiberium();
-        this.bedding = thing.isBridge() ? undefined : new Bedding(wardrobe.terrain, this.x, this.z, this.isLoose ? HEAP_REACH : 0);
+        this.bedding = thing.isBridge() ? undefined : new Bedding(wardrobe.terrain, this.x, this.z, this.isLoose ? HEAP_REACH : 0, wardrobe.ground);
     }
     override dispose(): void {
         if (this.cover) {
@@ -124,6 +124,7 @@ export class OverlaySkin extends ScenerySkin {
             figure.place.x += HALF_TILE;
             figure.place.z += HALF_TILE;
         }
+        figure.place.y = bedding?.mapY(figure.place.y) ?? figure.place.y;
         const level = bedding?.level ?? 0;
         if (bedding && this.isLoose) {
             const left = Math.max(0, 1 + level / EMPTIED);

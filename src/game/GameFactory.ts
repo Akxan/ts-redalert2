@@ -31,6 +31,7 @@ import { GameOptSanitizer } from './gameopts/GameOptSanitizer';
 import { GameOptRandomGen } from './gameopts/GameOptRandomGen';
 import { MapLightingTrait } from './trait/MapLightingTrait';
 import { TreeFireTrait } from './trait/TreeFireTrait';
+import { BreachTrait } from './breach/BreachTrait';
 import { Prng } from './Prng';
 import { Ai } from './ai/Ai';
 import { BotFactory } from './bot/BotFactory';
@@ -142,6 +143,10 @@ export class GameFactory {
             const treeFireTrait: TreeFireTrait = new TreeFireTrait();
             game.treeFireTrait = treeFireTrait;
             game.traits.add(treeFireTrait);
+        }
+        if (gameOpts.breakableTerrain) {
+            game.breachTrait = new BreachTrait();
+            game.traits.add(game.breachTrait);
         }
     }
     private static createPlayers(game: Game, allPlayers: (HumanPlayerInfo | AiPlayerInfo)[], playerFactory: PlayerFactory, multiplayerCountries: MultiplayerCountry[], multiplayerColors: string[], rules: Rules, generatedCountries: Map<PlayerInfo, string>, generatedColors: Map<PlayerInfo, string>, generatedStartLocations: Map<PlayerInfo, number>): void {

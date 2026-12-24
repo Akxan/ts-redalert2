@@ -1,3 +1,4 @@
+import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import type { TerrainSurface } from '@/engine/vfx/core/Terrain';
 import type { Traction } from '@/engine/vfx/traction/Traction';
 import type { PressField } from '../ground/PressField';
@@ -41,10 +42,11 @@ export class Wardrobe {
      * @param terrain The ground as the fight has changed it
      * @param rotors Draws blades at full speed
      * @param traction Grip of the units on the screen, by their id
+     * @param ground The map below them, whose rock can break
      */
     constructor(readonly figures: FigureField, readonly library: ModelLibrary, readonly lamps: Lamps,
         readonly terrain: Pick<TerrainSurface, 'reliefAt' | 'waterAt'>, readonly press: Pick<PressField, 'press' | 'pressAlong' | 'roll'>, readonly rotors?: Rotors,
-        readonly traction?: ReadonlyMap<number, Traction>) { }
+        readonly traction?: ReadonlyMap<number, Traction>, readonly ground?: GroundModel) { }
     /**
      * Lets the weather gather on a thing.
      * @param stood It has been outside for long, so it looks like everything around it

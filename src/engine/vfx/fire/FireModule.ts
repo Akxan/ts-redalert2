@@ -88,6 +88,13 @@ export class FireModule implements VfxModule {
         const lean = Math.min(MOST_LEAN, Math.max(-MOST_LEAN, (wind.x - wind.z) / LEANING_WIND));
         const tilt = Math.round(lean * LEAN_STEPS) / LEAN_STEPS;
         this.watch?.update();
+        const { ground } = this.ctx;
+        for (const { tree } of ground.motion.touched.length ? this.trees.all : []) {
+            ground.carry(tree);
+        }
+        if (ground.motion.turned.length) {
+            this.grass.breakUp();
+        }
         if (dt > 0) {
             this.advance(dt);
         }

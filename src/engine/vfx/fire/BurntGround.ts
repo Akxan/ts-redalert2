@@ -91,6 +91,9 @@ export class BurntGround {
         if (weather.snow < 0.02 && !ground.isSnowy) {
             this.melted = this.fallen;
         }
+        if (ground.motion.touched.length || ground.motion.turned.length) {
+            this.ride();
+        }
         if (this.lightVersion !== light.version) {
             this.lightVersion = light.version;
             for (let i = 0; i < this.used; i++) {
@@ -111,6 +114,20 @@ export class BurntGround {
     dispose(): void {
         this.ctx.root.remove(this.batch.mesh);
         this.batch.dispose();
+    }
+    /** Patches go down with breaking ground, and with its surface they are gone. */
+    private ride(): void {
+        const { x, z, life, ctx: { ground } } = this;
+        for (let i = 0; i < this.used; i++) {
+            const isGone = ground.breaksAt(x[i], z[i]);
+            if (isGone) {
+                life[i] = 0;
+                this.blackened[i] = SOOT.length;
+            }
+            if (isGone || ground.motion.stepAt(x[i], z[i])) {
+                this.place(i);
+            }
+        }
     }
     /** The ground takes the soot bit by bit. It heals, is washed off and snowed over there by itself. */
     private blacken(): void {

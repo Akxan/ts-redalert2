@@ -76,7 +76,7 @@ export class Battlefield3D {
         this.shroud = new ShroudPicture(ground.width, ground.height, game.map.tiles.getAll(), shroud);
         pipeline.setShroud(this.shroud.texture, ground.width, ground.height);
         pipeline.uniforms.uWind = terrain.picture.uniforms.uWind as typeof pipeline.uniforms.uWind;
-        this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, ctx.terrain, this.ground.press, view.rotors, ctx.traction);
+        this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, ctx.terrain, this.ground.press, view.rotors, ctx.traction, ground);
         this.around = new Cover(this.wardrobe.climate, true);
         ctx.covers = this.wardrobe.covers;
         this.keeper = ctx.models.source = new SkinKeeper(this.wardrobe, renderableManager, mapRenderable);
