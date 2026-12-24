@@ -4,11 +4,13 @@ import { EventDispatcher } from '../../util/event';
 import { RendererError } from './RendererError';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { compareOpaqueItems } from './drawOrder';
+import { compileShaders } from './compileShaders';
 import { GpuClock } from './GpuClock';
 import { PixelEnlarger } from './PixelEnlarger';
 import { hearRefusal } from './recovery/askForContext';
 import { getGraphicsHealth, type GraphicsHealth } from './recovery/GraphicsHealth';
 import { rememberUnpackState } from './unpackState';
+import { warmUp, type Pause } from './warmUp';
 /** More than the game uses. Protects old graphics cards should a mod or effect create new shaders all the time. */
 const MAX_KEPT_PROGRAMS = 96;
 /** Three.js numbers their shaders anew after the last material is gone, so nobody would ever find a kept one again. */
@@ -45,6 +47,8 @@ export interface ScenePipeline {
     render(renderer: THREE.WebGLRenderer, viewport: ViewportArea, pixelScale: number, gpuTime?: number): void;
     /** False as long as there is nothing to see because the graphics card still waits for its pictures. */
     readonly isReady?: boolean;
+    /** Everything that the first picture would have to wait for, in small steps. */
+    prepare?(renderer: THREE.WebGLRenderer): Iterable<Pause>;
     handleContextRestored?(): void;
     dispose(): void;
 }
@@ -326,11 +330,33 @@ export class Renderer {
             this.resetAfterFailure();
         }
     }
+    /**
+     * Gets a scene ready while a loading picture still covers it. The graphics card builds the shaders side by side and takes what is
+     * large piece by piece, so the loading picture goes on moving, and the first picture of the scene comes like any other.
+     * @param isCancelled True when nobody will see the scene any more
+     */
+    async prepare(scene: RenderedScene, isCancelled: () => boolean): Promise<void> {
+        try {
+            if (!this.isContextLost) {
+                await warmUp(this.renderer, this.listPreparations(scene), () => this.isContextLost || isCancelled());
+            }
+        }
+        catch (error) {
+            console.error('The first picture has to do without preparations', error);
+        }
+    }
+    private *listPreparations(scene: RenderedScene): Iterable<Pause> {
+        // What the first frame adds to the scene is asked for when that is drawn.
+        compileShaders(this.renderer, scene.scene, scene.camera);
+        yield 'breath';
+        yield* scene.pipeline?.prepare?.(this.renderer) ?? [];
+        yield 'shaders';
+    }
     /** Compiles all shaders of a new scene at once, also for effects that wait for their first use in the middle of a fight. */
     private prepareShaders(scene: RenderedScene): void {
         if (!this.preparedScenes.has(scene)) {
             this.preparedScenes.add(scene);
-            this.renderer.compile(scene.scene, scene.camera);
+            compileShaders(this.renderer, scene.scene, scene.camera);
         }
     }
     /**

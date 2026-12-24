@@ -82,10 +82,7 @@ export class ShpFile {
                 maxHeight = Math.max(maxHeight, y + frameHeight);
                 continue;
             }
-            s.seek(imageDataStartOffset);
-            const imageData = this.readImageData(s, frameWidth, frameHeight, compressionType, imageDataLength);
-            const image = new ShpImage(imageData, frameWidth, frameHeight, x, y);
-            this.images.push(image);
+            this.images.push(ShpImage.fromPacked(() => this.unpack(s, header, imageDataLength), frameWidth, frameHeight, x, y));
             maxWidth = Math.max(maxWidth, x + frameWidth);
             maxHeight = Math.max(maxHeight, y + frameHeight);
         }
@@ -114,6 +111,17 @@ export class ShpFile {
             compressionType,
             imageDataStartOffset,
         };
+    }
+    /** Runs in the middle of a match: a damaged frame is an empty one there, not the end of the match. */
+    private unpack(s: DataStream, { width, height, compressionType, imageDataStartOffset }: ShpFrameHeader, length: number): Uint8Array {
+        try {
+            s.seek(imageDataStartOffset);
+            return this.readImageData(s, width, height, compressionType, length);
+        }
+        catch (error) {
+            console.error(`ShpFile ${this.filename}: a frame is damaged`, error);
+            return new Uint8Array(width * height);
+        }
     }
     private readImageData(s: DataStream, width: number, height: number, compressionType: number, expectedLength: number): Uint8Array {
         const uncompressedSize = width * height;

@@ -70,6 +70,7 @@ export class VfxSystem {
     constructor(private source: VfxSource) {
         const random = new VfxRandom();
         const { bank, palette } = this;
+        bank.isOpening = true;
         this.root.name = "vfx";
         this.root.matrixAutoUpdate = false;
         // Sized for a good device, so that the level can go up during a match.
@@ -149,6 +150,7 @@ export class VfxSystem {
             };
             this.run(slot, () => slot.module.connect?.(world));
         }
+        this.bank.isOpening = false;
     }
     /** A module that runs, by its name. */
     find(name: string): VfxModule | undefined {

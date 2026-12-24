@@ -1,9 +1,12 @@
 import { TextureUtils } from "@/engine/gfx/TextureUtils";
 import { BatchedMesh } from "@/engine/gfx/batch/BatchedMesh";
+import { NO_GEOMETRY, makeGeometryLate } from "@/engine/gfx/lateGeometry";
 import { VxlBuilder } from "@/engine/renderable/builder/VxlBuilder";
+import { measureVoxels } from "@/engine/renderable/builder/vxlGeometry/measureVoxels";
 import { PalettePhongMaterial } from "@/engine/gfx/material/PalettePhongMaterial";
 import { placeModel } from "@/engine/gfx/weathering/modelPlace";
 import type { Wear } from "@/engine/gfx/weathering/weathering";
+import type { Section } from "@/data/vxl/Section";
 import { VxlFile } from "@/data/VxlFile";
 import { HvaFile } from "@/data/HvaFile";
 import { Palette } from "@/data/Palette";
@@ -26,7 +29,11 @@ export class VxlBatchedBuilder extends VxlBuilder {
     private materialCacheKey?: THREE.Texture;
     private extraLight: any;
     private extent?: { bottom: number; top: number };
-    constructor(vxlFile: VxlFile, hvaFile: HvaFile | undefined, palettes: Palette[], palette: Palette, vxlGeometryPool: any, camera: any) {
+    private hasEngine?: boolean;
+    /** What nobody has looked at so far. */
+    private readonly unseen = new Map<THREE.Mesh, Section>();
+    /** @param isSeen Whether the model will be drawn. If not, it is built only when somebody asks for its geometry. */
+    constructor(vxlFile: VxlFile, hvaFile: HvaFile | undefined, palettes: Palette[], palette: Palette, vxlGeometryPool: any, camera: any, private readonly isSeen: () => boolean = () => true) {
         super(camera);
         this.vxlFile = vxlFile;
         this.hvaFile = hvaFile;
@@ -41,9 +48,14 @@ export class VxlBatchedBuilder extends VxlBuilder {
         const paletteIndex = this.getPaletteIndex(this.palette);
         const sections = this.vxlFile.sections;
         const meshes = new Map<string, BatchedMesh>();
+        const isSeen = this.isSeen();
         sections.forEach((section: any, index: number) => {
-            const geometry = this.vxlGeometryPool.get(section);
+            const geometry = isSeen ? this.vxlGeometryPool.get(section) : NO_GEOMETRY;
             const mesh = new BatchedMesh(geometry, material);
+            if (!isSeen) {
+                this.unseen.set(mesh, section);
+                makeGeometryLate(mesh, () => this.buildLate(mesh, section));
+            }
             let matrix = section.transfMatrix;
             const hvaSection = this.hvaFile?.sections[index];
             if (hvaSection) {
@@ -60,6 +72,18 @@ export class VxlBatchedBuilder extends VxlBuilder {
             mesh.setClippingPlanes(this.clippingPlanes);
         });
         return meshes;
+    }
+    private buildLate(mesh: THREE.Mesh, section: Section): THREE.BufferGeometry {
+        const geometry = this.vxlGeometryPool.get(section);
+        this.unseen.delete(mesh);
+        if (this.hasEngine !== undefined) {
+            placeModel(geometry, section, this.palette, this.hasEngine);
+        }
+        return geometry;
+    }
+    protected override boxOf(mesh: THREE.Mesh): THREE.Box3 | null {
+        const section = this.unseen.get(mesh);
+        return section ? measureVoxels(section) : super.boxOf(mesh);
     }
     private useMaterial(texture: THREE.Texture): PalettePhongMaterial {
         let cached = VxlBatchedBuilder.materialCache.get(texture);
@@ -130,11 +154,14 @@ export class VxlBatchedBuilder extends VxlBuilder {
         });
     }
     override setWear(wear: Wear, hasEngine: boolean = false): void {
+        this.hasEngine = hasEngine;
         for (const section of this.vxlFile.sections) {
             const mesh = this.sections?.get(section.name) as BatchedMesh | undefined;
             if (mesh) {
                 mesh.wear = wear;
-                placeModel(mesh.geometry, section, this.palette, hasEngine);
+                if (!this.unseen.has(mesh)) {
+                    placeModel(mesh.geometry, section, this.palette, hasEngine);
+                }
             }
         }
     }
@@ -142,12 +169,7 @@ export class VxlBatchedBuilder extends VxlBuilder {
     private measure(): { bottom: number; top: number } {
         const all = new THREE.Box3();
         const box = new THREE.Box3();
-        this.sections!.forEach(({ geometry, matrix }) => {
-            if (!geometry.boundingBox) {
-                geometry.computeBoundingBox();
-            }
-            all.union(box.copy(geometry.boundingBox!).applyMatrix4(matrix));
-        });
+        this.sections!.forEach((mesh) => all.union(box.copy(this.boxOf(mesh)!).applyMatrix4(mesh.matrix)));
         return { bottom: all.min.z, top: all.max.z };
     }
     setShadow(castShadow: boolean): void {

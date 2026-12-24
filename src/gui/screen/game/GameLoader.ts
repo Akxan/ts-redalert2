@@ -31,7 +31,7 @@ import * as GameApi from '@/game/api';
 /** Milliseconds for which the match waits for the models of the 3D view. */
 const MOST_WAITING = 45000, WAITING_STEP = 50;
 export class GameLoader {
-    constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean, private prepareModels?: (game: any, onProgress: (share: number) => void) => Promise<void>) { }
+    constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean, private prepareModels?: (game: any, onProgress: (share: number) => void) => Promise<void>, private isClassic: () => boolean = () => true) { }
     async load(gameId: string, timestamp: number, gameOptions: any, mapFile: any, playerName: string, isSinglePlayer: boolean, loadingScreenApi: any, cancellationToken?: any): Promise<any> {
         const loadingPlayerInfos = this.resolveLoadingPlayerInfos(gameId, timestamp, gameOptions);
         const started = loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
@@ -375,6 +375,14 @@ export class GameLoader {
         const shpAggregator = new ShpAggregator();
         const animationShpFiles = new Set<string>();
         let lastProgressTime = performance.now();
+        // The 3D view shows models instead of nearly all of them. There a picture is painted when it is seen after all.
+        const isPainted = this.isClassic();
+        const prepare = (shpFile: any): void => {
+            const atlas = ShpBuilder.prepareTexture(shpFile);
+            if (isPainted) {
+                atlas.paint();
+            }
+        };
         const structuresOnMap = new Set<string>();
         for (const structure of mapFile.structures) {
             structuresOnMap.add(structure.name);
@@ -415,7 +423,7 @@ export class GameLoader {
                         const frameInfos = buildingShpHelper.getShpFrameInfos(artObject, mainShp, bibShp, animShps as any);
                         const aggregatedShp = shpAggregator.aggregate([...frameInfos.values()], `agg_${buildingName}.shp`);
                         this.buildingImageDataCache.set(buildingName, aggregatedShp);
-                        ShpBuilder.prepareTexture(aggregatedShp.file);
+                        prepare(aggregatedShp.file);
                     }
                     catch (error) {
                         if (error instanceof MissingImageError) {
@@ -439,7 +447,7 @@ export class GameLoader {
                 const animation = art.getAnimation(animName);
                 try {
                     const shpFile = imageFinder.findByObjectArt(animation);
-                    ShpBuilder.prepareTexture(shpFile);
+                    prepare(shpFile);
                 }
                 catch (error) {
                     if (error instanceof MissingImageError) {

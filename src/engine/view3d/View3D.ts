@@ -19,6 +19,7 @@ export class View3D {
         this.pipeline.solids.add(this.figures.group);
         this.rotors = new Rotors(this.pipeline.lightState, this.pipeline.surfaceUniforms);
         this.pipeline.water.add(this.rotors.group);
+        this.pipeline.preparations.push((renderer) => this.figures.prepare(renderer));
     }
     /** @param shadowSize Edge of the shadow map that the player allows */
     setQuality(profile: QualityProfile, shadowSize: number): void {

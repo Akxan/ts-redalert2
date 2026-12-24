@@ -415,11 +415,13 @@ export class Terrain {
     }
     private floodIslandId(startNode: GraphNode<NodeData>, islandId: number): void {
         const queue = [startNode];
+        startNode.data.islandId = islandId;
         while (queue.length) {
             const node = queue.pop()!;
-            node.data.islandId = islandId;
             for (const neighbor of node.neighbors) {
+                // Marked at once, so that its other neighbours do not queue it again.
                 if (!neighbor.data.islandId) {
+                    neighbor.data.islandId = islandId;
                     queue.push(neighbor);
                 }
             }

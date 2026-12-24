@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import type { PaletteTexture } from '../material/PaletteTexture';
-import { SolidMaterial, type SolidShader } from '../material/SolidMaterial';
+import { createSolidMesh, SolidMaterial, type SolidShader } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
 import { Figure } from './Figure';
 import { FigureBatch } from './FigureBatch';
 import type { LoadedModel, LoadedPack, ModelLibrary } from './ModelLibrary';
 import { MODEL_FRAGMENT_SHADER, MODEL_VERTEX_SHADER } from './modelShader';
+import { PieceHeap } from './PieceHeap';
 import { Pose } from './Pose';
 import { PoseTexture } from './PoseTexture';
 import type { ViewArea } from '../camera/ViewArea';
+import type { Pause } from '@/engine/gfx/warmUp';
 /** How far a shadow reaches, per height of what throws it. */
 const SHADOW_REACH = 1.05;
 /** World units from the middle of a thing to its end at zoom 1. Of anything smaller one would see nothing but the line around it. */
@@ -18,7 +20,7 @@ const COATED = 40;
 const NO_COATS: readonly LoadedModel[] = [];
 interface ModelEntry {
     batches: Map<string, FigureBatch>;
-    /** Pose at rest, shared by all figures that do not move their parts. */
+    /** Pose at rest, shared by all figures that do not move their parts. Less than 0: there is none. */
     restSlot: number;
     centre: THREE.Vector3;
     radius: number;
@@ -37,6 +39,12 @@ export class FigureField {
     private readonly coats = new Map<LoadedModel, FigureBatch>();
     private readonly coatMaterials = new Map<THREE.Texture, SolidMaterial>();
     private readonly poses = new PoseTexture();
+    /** Pieces of wrecks by the pack that they were cut out of. */
+    private readonly heaps = new Map<LoadedPack, PieceHeap>();
+    private readonly heapRows = new PoseTexture();
+    private readonly heapMaterials = new Map<LoadedPack, SolidMaterial>();
+    /** Hold the shapes of the packs on the graphics card before anybody shows one of their models. */
+    private readonly holders: THREE.BufferGeometry[] = [];
     private readonly centre = new THREE.Vector3();
     private nextId = 0;
     private usesCore = false;
@@ -45,6 +53,26 @@ export class FigureField {
     }
     get size(): number {
         return this.figures.size;
+    }
+    /**
+     * Hands the shapes of all models over to the graphics card, pack by pack. It would get them with the first model of a pack that
+     * is seen, some ten megabytes in the moment in which the first tank drives up.
+     */
+    *prepare(renderer: THREE.WebGLRenderer): Iterable<Pause> {
+        const scene = new THREE.Scene(), camera = new THREE.Camera();
+        for (const pack of this.library.loaded) {
+            const holder = new THREE.InstancedBufferGeometry();
+            holder.setIndex(pack.index);
+            Object.entries(pack.attributes).forEach(([name, attribute]) => holder.setAttribute(name, attribute));
+            // Three.js sends what a mesh consists of even if it draws none of it.
+            holder.instanceCount = 0;
+            const mesh = createSolidMesh(holder, this.getMaterial(pack), false);
+            this.holders.push(holder);
+            scene.add(mesh);
+            renderer.render(scene, camera);
+            scene.remove(mesh);
+            yield 'breath';
+        }
     }
     has(name: string): boolean {
         return !!this.library.get(name);
@@ -71,9 +99,15 @@ export class FigureField {
         return figure;
     }
     remove(figure: Figure): void {
-        if (this.figures.delete(figure) && figure.slot >= 0) {
+        if (!this.figures.delete(figure)) {
+            return;
+        }
+        if (figure.slot >= 0) {
             this.poses.release(figure.slot, figure.model.def.parts.length);
             figure.slot = -1;
+        }
+        if (figure.model.isUnique) {
+            this.heaps.get(getBase(figure.model))?.remove(figure);
         }
     }
     /** Takes a model that is not in the library off the graphics card. No figure may show it any more. */
@@ -81,7 +115,9 @@ export class FigureField {
         const entry = this.entries.get(model);
         if (entry) {
             entry.batches.forEach((batch) => batch.dispose());
-            this.poses.release(entry.restSlot, model.def.parts.length);
+            if (entry.restSlot >= 0) {
+                this.poses.release(entry.restSlot, model.def.parts.length);
+            }
             this.entries.delete(model);
         }
         this.coats.get(model)?.dispose();
@@ -107,7 +143,11 @@ export class FigureField {
         for (const figure of this.figures) {
             const entry = this.entries.get(figure.model) ?? this.createEntry(figure.model);
             figure.isInView = figure.isVisible && !figure.isReplaced && this.isNear(figure, entry, area);
-            if (figure.isInView) {
+            if (figure.model.isUnique) {
+                const reach = (figure.reach ?? entry.radius * figure.scale) * zoom;
+                this.getHeap(figure).update(figure, figure.isInView, reach > LINED);
+            }
+            else if (figure.isInView) {
                 const state = figure.model.def.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
                 const reach = (figure.reach ?? entry.radius * figure.scale) * zoom, hasLine = reach > LINED;
                 this.getBatch(figure.model, entry, state).push(figure, slot, hasLine);
@@ -121,9 +161,11 @@ export class FigureField {
         }
         this.coats.forEach((coat) => coat.end());
         this.poses.flush();
+        this.heapRows.flush();
     }
     handleContextRestored(): void {
         this.poses.invalidate();
+        this.heapRows.invalidate();
     }
     dispose(): void {
         for (const { batches } of this.entries.values()) {
@@ -137,6 +179,12 @@ export class FigureField {
         this.materials.clear();
         this.pieceMaterials.forEach((material) => material.dispose());
         this.pieceMaterials.clear();
+        this.heaps.forEach((heap) => heap.dispose());
+        this.heaps.clear();
+        this.heapMaterials.forEach((material) => material.dispose());
+        this.heapMaterials.clear();
+        this.holders.splice(0).forEach((holder) => holder.dispose());
+        this.heapRows.dispose();
         this.coats.forEach((coat) => coat.dispose());
         this.coats.clear();
         this.coatMaterials.forEach((material, picture) => {
@@ -170,11 +218,13 @@ export class FigureField {
     private createEntry(model: LoadedModel): ModelEntry {
         const { bounds: [x0, y0, z0, x1, y1, z1], parts } = model.def;
         const entry: ModelEntry = {
-            batches: new Map(), restSlot: this.poses.allocate(parts.length),
+            batches: new Map(), restSlot: model.isUnique ? -1 : this.poses.allocate(parts.length),
             centre: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
             radius: Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, height: y1 - y0,
         };
-        this.poses.write(entry.restSlot, new Pose(model.def).matrices);
+        if (entry.restSlot >= 0) {
+            this.poses.write(entry.restSlot, new Pose(model.def).matrices);
+        }
         this.entries.set(model, entry);
         return entry;
     }
@@ -186,6 +236,23 @@ export class FigureField {
             this.group.add(batch.mesh);
         }
         return batch;
+    }
+    /** The heap that a piece lies in. It is put there when it is drawn for the first time. */
+    private getHeap(figure: Figure): PieceHeap {
+        const { model, state } = figure, base = getBase(model);
+        let heap = this.heaps.get(base);
+        if (!heap) {
+            let material = this.heapMaterials.get(base);
+            if (!material) {
+                material = this.createMaterial(base.picture, { side: THREE.DoubleSide, defines: { PIECE: '', HEAP: '' } });
+                this.heapMaterials.set(base, material);
+            }
+            this.heaps.set(base, (heap = new PieceHeap(material, this.group, this.heapRows)));
+        }
+        if (!heap.has(figure)) {
+            heap.add(figure, model.source, model.range(state, 'detail'));
+        }
+        return heap;
     }
     private getCoat(model: LoadedModel): FigureBatch {
         let coat = this.coats.get(model);
@@ -217,10 +284,14 @@ export class FigureField {
         return new SolidMaterial({
             vertex: MODEL_VERTEX_SHADER, fragment: MODEL_FRAGMENT_SHADER,
             uniforms: {
-                uTime, uWind, uClimate, uFrost, uPixel3, uPoses: this.poses.uniform, uPicture: { value: picture },
+                uTime, uWind, uClimate, uFrost, uPixel3, uPoses: this.poses.uniform, uHeap: this.heapRows.uniform, uPicture: { value: picture },
                 uPalette: { value: this.palette.texture }, uSurfaces: this.palette.surfaces, uCoarsest: { value: Math.max(1, picture.mipmaps?.length ?? 0) - 1 },
             },
             ...more,
         });
     }
+}
+/** The pack whose picture a piece shows. */
+function getBase({ source }: LoadedModel): LoadedPack {
+    return source.base ?? source;
 }

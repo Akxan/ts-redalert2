@@ -26,6 +26,8 @@ export interface LoadedModel {
     range(state: string, level: Level): Range;
     /** Height of the highest point of every part above the ground, everything at rest. */
     readonly tops: Float32Array;
+    /** Every state of it is shown by one figure at most, and nothing on it moves: a piece that broke off something. */
+    readonly isUnique?: boolean;
 }
 interface PackList {
     /** Models that two packs hold under the same name have a second one here: "DTRUCK=TRUCKA". */
@@ -58,6 +60,10 @@ export class ModelLibrary {
     get(name: string): LoadedModel | undefined {
         return this.models.get(name);
     }
+    /** The packs that are there, each once. */
+    get loaded(): ReadonlySet<LoadedPack> {
+        return new Set([...this.models.values()].map(({ source }) => source));
+    }
     /** All models by pack. */
     list(): readonly Readonly<PackList['packs'][number]>[] {
         return this.packs;
@@ -84,7 +90,7 @@ export class ModelLibrary {
     /** The graphics card has forgotten all pictures. */
     renew(): void {
         this.fresh.length = 0;
-        this.fresh.push(...new Set([...this.models.values()].map(({ source }) => source.picture)));
+        this.fresh.push(...[...this.loaded].map(({ picture }) => picture));
     }
     /** The graphics card does not need this picture any more. The next match hands it over again, before anything is drawn with it. */
     release(picture: THREE.Texture): void {

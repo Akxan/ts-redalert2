@@ -1,13 +1,24 @@
-import { IndexedBitmap } from "../../../data/Bitmap";
-import { TextureAtlas } from "../../gfx/TextureAtlas";
+import type { ShpImage } from "../../../data/ShpImage";
+import { TextureAtlas, type AtlasPicture } from "../../gfx/TextureAtlas";
+/** A frame that is unpacked when the atlas is painted. */
+class Frame implements AtlasPicture {
+    readonly width: number;
+    readonly height: number;
+    constructor(private readonly image: ShpImage) {
+        this.width = image.width;
+        this.height = image.height;
+    }
+    get data(): Uint8Array {
+        return this.image.imageData;
+    }
+}
 export class ShpTextureAtlas {
-    private images: IndexedBitmap[];
+    private images: Frame[];
     private atlas: TextureAtlas;
     fromShpFile(shpFile: any): ShpTextureAtlas {
-        const bitmaps: IndexedBitmap[] = [];
+        const bitmaps: Frame[] = [];
         for (let i = 0; i < shpFile.numImages; i++) {
-            const image = shpFile.getImage(i);
-            bitmaps.push(new IndexedBitmap(image.width, image.height, image.imageData));
+            bitmaps.push(new Frame(shpFile.getImage(i)));
         }
         const atlas = new TextureAtlas();
         atlas.pack(bitmaps);
@@ -20,6 +31,10 @@ export class ShpTextureAtlas {
     }
     getTexture(): any {
         return this.atlas.getTexture();
+    }
+    /** Does now what would take its time when the picture is seen for the first time. */
+    paint(): void {
+        this.atlas.paint();
     }
     dispose(): void {
         this.atlas.dispose();

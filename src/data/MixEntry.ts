@@ -1,5 +1,7 @@
 import { binaryStringToUint8Array } from '../util/string';
 import { Crc32 } from './Crc32';
+/** Every archive is asked for every name, again and again. */
+const hashes = new Map<string, number>();
 export class MixEntry {
     public static readonly size: number = 12;
     public readonly hash: number;
@@ -11,6 +13,14 @@ export class MixEntry {
         this.length = length;
     }
     public static hashFilename(filename: string, debugLog: boolean = false): number {
+        let hash = debugLog ? undefined : hashes.get(filename);
+        if (hash === undefined) {
+            hash = MixEntry.calculateHash(filename, debugLog);
+            hashes.set(filename, hash);
+        }
+        return hash;
+    }
+    private static calculateHash(filename: string, debugLog: boolean): number {
         let processedName = filename.toUpperCase();
         const originalLength = processedName.length;
         const R = originalLength >> 2;

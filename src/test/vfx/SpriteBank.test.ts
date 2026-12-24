@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { IndexedCanvas } from '@/engine/vfx/core/IndexedCanvas';
 import { ATLAS_WIDTH, SpriteBank } from '@/engine/vfx/core/SpriteBank';
+import { clearGallery } from '@/engine/vfx/core/spriteGallery';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 
 describe('SpriteBank', () => {
@@ -65,5 +66,29 @@ describe('SpriteBank', () => {
         expect(bank.capture('b', [image])).toBeDefined();
         expect(bank.capture('c', [image])).toBeUndefined();
         expect(bank.has('c')).toBe(false);
+    });
+
+    test('paints the sprites of the start of a match only for the first match', () => {
+        let paintings = 0;
+        const open = (width = 9) => {
+            const bank = new SpriteBank();
+            bank.isOpening = true;
+            const sprite = bank.define('flame', { width, height: 7, frames: 2, variants: 3 }, (canvas, frame, variant, random) => {
+                paintings++;
+                canvas.rect(1 + frame, 1 + variant, 4, 3, random.int(1, 8));
+            });
+            bank.isOpening = false;
+            const { x, y, w, h, tone, frames, variants } = sprite;
+            return { sprite: [[...x], [...y], [...w], [...h], [...tone], frames, variants], data: bank.data.slice(0, ATLAS_WIDTH * 20), bank };
+        };
+        clearGallery();
+        const first = open(), second = open();
+        expect(paintings).toBe(6);
+        expect([second.sprite, second.data]).toEqual([first.sprite, first.data]);
+        // Later ones may show something of this match, for example a building that falls.
+        second.bank.define('ruin', { width: 3, height: 3 }, () => void paintings++);
+        open().bank.define('ruin', { width: 3, height: 3 }, () => void paintings++);
+        expect(paintings).toBe(8);
+        clearGallery();
     });
 });

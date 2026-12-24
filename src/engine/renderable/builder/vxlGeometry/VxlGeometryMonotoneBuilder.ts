@@ -2,8 +2,8 @@ import { BufferGeometryUtils } from "@/engine/gfx/BufferGeometryUtils";
 import * as THREE from 'three';
 class VxlGeometryMonotoneBuilder {
     build(e, t = false) {
-        let s = e.getAllVoxels()["voxelField"];
-        var { vertices: i, faces: r } = (function (e, t) {
+        var { vertices: i, faces: r } = (function (values, t) {
+            const steps = [1, t[0], t[0] * t[1]];
             for (var i = [], r = [], s = 0; s < 3; ++s) {
                 var a = (s + 1) % 3, n = (s + 2) % 3, o = new Int32Array(3), l = new Int32Array(3), c = new Int32Array(2 * (t[a] + 1)), h = new Int32Array(t[a]), u = new Int32Array(t[a]), d = new Int32Array(2 * t[n]), g = new Int32Array(2 * t[n]), p = new Int32Array(24 * t[n]), m = [
                     [0, 0],
@@ -13,10 +13,9 @@ class VxlGeometryMonotoneBuilder {
                     var f = [], y = 0;
                     for (o[n] = 0; o[n] < t[n]; ++o[n]) {
                         var T = 0, v = 0, b = 0;
-                        for (o[a] = 0; o[a] < t[a]; ++o[a], v = b) {
-                            var S = 0 <= o[s] ? e(o[0], o[1], o[2]) : 0, w = o[s] < t[s] - 1
-                                ? e(o[0] + l[0], o[1] + l[1], o[2] + l[2])
-                                : 0;
+                        let at = o[s] * steps[s] + o[n] * steps[n];
+                        for (o[a] = 0; o[a] < t[a]; ++o[a], at += steps[a], v = b) {
+                            var S = 0 <= o[s] ? values[at] : 0, w = o[s] < t[s] - 1 ? values[at + steps[s]] : 0;
                             !(b = S) == !w ? (b = 0) : S || (b = -w),
                                 v !== b && ((c[T++] = o[a]), (c[T++] = b));
                         }
@@ -117,15 +116,7 @@ class VxlGeometryMonotoneBuilder {
                 }
             }
             return { vertices: i, faces: r };
-        })(t
-            ? (e, t, i) => {
-                var r = s.get(e, t, i);
-                return r ? r.colorIndex : 0;
-            }
-            : (e, t, i) => {
-                var r = s.get(e, t, i);
-                return r ? r.normalIndex + 256 * r.colorIndex : 0;
-            }, [e.sizeX, e.sizeY, e.sizeZ]), a = e.minBounds, n = e.scale, o = e.getNormals();
+        })(readValues(e, t), [e.sizeX, e.sizeY, e.sizeZ]), a = e.minBounds, n = e.scale, o = e.getNormals();
         let l = new Float32Array(3 * i.length), c = new Float32Array(3 * i.length), h = new Float32Array(3 * i.length), u = 0, d = 0, g = 0;
         for (let b = 0, S = i.length; b < S; b++) {
             var p = i[b], m = t ? p.value : (p.value / 256) | 0;
@@ -158,6 +149,18 @@ class VxlGeometryMonotoneBuilder {
             t && v.computeVertexNormals(),
             v);
     }
+}
+/** Color and normal of every voxel as one number, 0 where there is none. */
+function readValues({ spans, sizeX, sizeY, sizeZ }, isPlain) {
+    const values = new Int32Array(sizeX * sizeY * sizeZ);
+    for (const { voxels } of spans) {
+        for (const { x, y, z, colorIndex, normalIndex } of voxels ?? []) {
+            if (x < sizeX && y < sizeY && z < sizeZ) {
+                values[x + (y + z * sizeY) * sizeX] = isPlain ? colorIndex : normalIndex + 256 * colorIndex;
+            }
+        }
+    }
+    return values;
 }
 class VxlRun {
     color: any;

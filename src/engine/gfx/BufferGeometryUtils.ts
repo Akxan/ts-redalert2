@@ -2,92 +2,101 @@ import * as THREE from 'three';
 export class BufferGeometryUtils {
     static mergeVertices(geometry: THREE.BufferGeometry, tolerance: number = 1e-4): THREE.BufferGeometry {
         tolerance = Math.max(tolerance, Number.EPSILON);
-        const hashToIndex: {
-            [key: string]: number;
-        } = {};
         const indices = geometry.getIndex();
         const positionAttribute = geometry.getAttribute("position");
-        const vertexCount = (indices || positionAttribute).count;
-        let nextIndex = 0;
-        const attributeNames = Object.keys(geometry.attributes);
-        const newAttributes: {
-            [key: string]: number[];
-        } = {};
-        const morphAttributes: {
-            [key: string]: number[][];
-        } = {};
-        const newIndices: number[] = [];
+        const indexCount = (indices || positionAttribute).count;
         const getters = [
             (attr: THREE.BufferAttribute, index: number) => attr.getX(index),
             (attr: THREE.BufferAttribute, index: number) => attr.getY(index),
             (attr: THREE.BufferAttribute, index: number) => attr.getZ(index),
             (attr: THREE.BufferAttribute, index: number) => attr.getW(index),
         ];
-        for (let i = 0, l = attributeNames.length; i < l; i++) {
-            const name = attributeNames[i];
-            newAttributes[name] = [];
-            const morphAttribute = geometry.morphAttributes[name];
-            if (morphAttribute) {
-                morphAttributes[name] = new Array(morphAttribute.length).fill(undefined).map(() => []);
-            }
-        }
-        const decimalShift = Math.log10(1 / tolerance);
-        const decimalFactor = Math.pow(10, decimalShift);
-        const hashPrecision = Math.max(10000, decimalFactor);
-        for (let i = 0; i < vertexCount; i++) {
-            const index = indices ? indices.getX(i) : i;
-            let hash = "";
-            for (let a = 0, l = attributeNames.length; a < l; a++) {
-                const name = attributeNames[a];
-                const attribute = geometry.getAttribute(name) as THREE.BufferAttribute;
-                const itemSize = attribute.itemSize;
-                for (let j = 0; j < itemSize; j++) {
-                    hash += ~~(getters[j](attribute, index) * hashPrecision) + ",";
+        const attributes = Object.keys(geometry.attributes).map((name) => geometry.getAttribute(name) as THREE.BufferAttribute);
+        const hashPrecision = Math.max(10000, Math.pow(10, Math.log10(1 / tolerance)));
+        const size = attributes.reduce((sum, { itemSize }) => sum + itemSize, 0);
+        // Rounded numbers of every vertex that is kept, and a hash table with their places in it.
+        let rows = new Int32Array(1024 * size);
+        let table = new Int32Array(4096).fill(-1);
+        /** Which vertex of the geometry every kept one was. */
+        const kept: number[] = [];
+        /** New number of the vertices that were looked at. */
+        const known = new Int32Array(positionAttribute.count).fill(-1);
+        const row = new Int32Array(size);
+        const isRow = (vertex: number) => {
+            for (let i = 0, at = vertex * size; i < size; i++, at++) {
+                if (rows[at] !== row[i]) {
+                    return false;
                 }
             }
-            if (hash in hashToIndex) {
-                newIndices.push(hashToIndex[hash]);
+            return true;
+        };
+        const hashOf = (values: Int32Array, from: number) => {
+            let hash = 0;
+            for (let i = 0; i < size; i++) {
+                hash = Math.imul(hash ^ values[from + i], 0x9e3779b1);
+                hash ^= hash >>> 15;
             }
-            else {
-                for (let a = 0, l = attributeNames.length; a < l; a++) {
-                    const name = attributeNames[a];
-                    const attribute = geometry.getAttribute(name) as THREE.BufferAttribute;
-                    const morphAttribute = geometry.morphAttributes[name];
-                    const itemSize = attribute.itemSize;
-                    const newAttributeArray = newAttributes[name];
-                    const newMorphAttributeArrays = morphAttributes[name];
-                    for (let j = 0; j < itemSize; j++) {
-                        const getter = getters[j];
-                        newAttributeArray.push(getter(attribute, index));
-                        if (morphAttribute) {
-                            for (let k = 0, kl = morphAttribute.length; k < kl; k++) {
-                                newMorphAttributeArrays[k].push(getter(morphAttribute[k] as THREE.BufferAttribute, index));
+            return hash;
+        };
+        const newIndices = new Uint32Array(indexCount);
+        for (let i = 0; i < indexCount; i++) {
+            const index = indices ? indices.getX(i) : i;
+            if (known[index] < 0) {
+                let at = 0;
+                for (const attribute of attributes) {
+                    for (let j = 0; j < attribute.itemSize; j++) {
+                        row[at++] = ~~(getters[j](attribute, index) * hashPrecision);
+                    }
+                }
+                let slot = hashOf(row, 0) & table.length - 1;
+                while (table[slot] >= 0 && !isRow(table[slot])) {
+                    slot = slot + 1 & table.length - 1;
+                }
+                if (table[slot] < 0) {
+                    const vertex = table[slot] = kept.length;
+                    kept.push(index);
+                    if (rows.length < kept.length * size) {
+                        const larger = new Int32Array(rows.length * 2);
+                        larger.set(rows);
+                        rows = larger;
+                    }
+                    rows.set(row, vertex * size);
+                    known[index] = vertex;
+                    if (kept.length * 2 > table.length) {
+                        table = new Int32Array(table.length * 4).fill(-1);
+                        for (let other = 0; other < kept.length; other++) {
+                            let free = hashOf(rows, other * size) & table.length - 1;
+                            while (table[free] >= 0) {
+                                free = free + 1 & table.length - 1;
                             }
+                            table[free] = other;
                         }
                     }
                 }
-                hashToIndex[hash] = nextIndex;
-                newIndices.push(nextIndex);
-                nextIndex++;
-            }
-        }
-        const result = geometry.clone();
-        for (let i = 0, l = attributeNames.length; i < l; i++) {
-            const name = attributeNames[i];
-            const originalAttribute = geometry.getAttribute(name);
-            const newArray = new (originalAttribute.array.constructor as any)(newAttributes[name]);
-            const newAttribute = new THREE.BufferAttribute(newArray, originalAttribute.itemSize, originalAttribute.normalized);
-            result.setAttribute(name, newAttribute);
-            if (name in morphAttributes) {
-                for (let j = 0; j < morphAttributes[name].length; j++) {
-                    const originalMorphAttribute = geometry.morphAttributes[name][j];
-                    const newMorphArray = new (originalMorphAttribute.array.constructor as any)(morphAttributes[name][j]);
-                    const newMorphAttribute = new THREE.BufferAttribute(newMorphArray, originalMorphAttribute.itemSize, originalMorphAttribute.normalized);
-                    result.morphAttributes[name][j] = newMorphAttribute;
+                else {
+                    known[index] = table[slot];
                 }
             }
+            newIndices[i] = known[index];
         }
-        result.setIndex(new THREE.BufferAttribute(new Uint32Array(newIndices), 1));
+        const take = (attribute: THREE.BufferAttribute) => {
+            const { itemSize } = attribute, array = new (attribute.array.constructor as any)(kept.length * itemSize);
+            for (let vertex = 0, at = 0; vertex < kept.length; vertex++) {
+                for (let j = 0; j < itemSize; j++) {
+                    array[at++] = getters[j](attribute, kept[vertex]);
+                }
+            }
+            return new THREE.BufferAttribute(array, itemSize, attribute.normalized);
+        };
+        const result = geometry.clone();
+        for (const name of Object.keys(geometry.attributes)) {
+            result.setAttribute(name, take(geometry.getAttribute(name) as THREE.BufferAttribute));
+            const morphAttributes = geometry.morphAttributes[name];
+            if (morphAttributes) {
+                result.morphAttributes[name] = morphAttributes.map((attribute) => take(attribute as THREE.BufferAttribute));
+            }
+        }
+        result.setIndex(new THREE.BufferAttribute(newIndices, 1));
         return result;
     }
     static mergeBufferGeometries(geometries: THREE.BufferGeometry[], useGroups: boolean = false): THREE.BufferGeometry {

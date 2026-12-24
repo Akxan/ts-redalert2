@@ -9,6 +9,8 @@ export interface PackPicture {
 const SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const TEAM_FIRST = 16;
 const TEAM_LAST = 31;
+/** Of two equally common colours the one with the lower rank stays: holes come last, light tones after dark ones. */
+const RANKS = Uint16Array.from({ length: 256 }, (_, index) => index === 0 ? 256 : index >= TEAM_FIRST && index <= TEAM_LAST ? TEAM_FIRST + TEAM_LAST - index : index);
 /**
  * Reads the PNG of a pack byte by byte. A canvas would do it faster, but some browsers change its pixels a little
  * against being recognised, and here every byte counts. Only 8 bit RGB without interlacing.
@@ -39,26 +41,32 @@ export async function readPackPicture(file: ArrayBuffer): Promise<PackPicture> {
     return { width, height, full, half: halve(full, width, height) };
 }
 /** Undoes the filters of the lines and keeps red and green. */
-function unfilter(raw: Uint8Array, width: number, height: number): Uint8Array {
+export function unfilter(raw: Uint8Array, width: number, height: number): Uint8Array {
     const stride = width * 3, out = new Uint8Array(width * height * 2);
     if (raw.length !== (stride + 1) * height) {
         throw new Error('The picture of the pack is damaged');
     }
-    for (let y = 0; y < height; y++) {
-        const start = y * (stride + 1) + 1, above = start - stride - 1, filter = raw[start - 1];
-        for (let i = 0; i < stride; i++) {
-            const left = i >= 3 ? raw[start + i - 3] : 0;
-            const up = y ? raw[above + i] : 0;
-            const corner = y && i >= 3 ? raw[above + i - 3] : 0;
-            raw[start + i] += filter === 0 ? 0 : filter === 1 ? left : filter === 2 ? up
-                : filter === 3 ? (left + up) >> 1 : paeth(left, up, corner);
+    for (let y = 0, to = 0; y < height; y++) {
+        const start = y * (stride + 1) + 1, end = start + stride, filter = raw[start - 1];
+        // Our packs are written without filters: such a line is ready.
+        if (filter) {
+            undoFilter(raw, start, stride, y > 0, filter);
         }
-        for (let x = 0, to = y * width * 2; x < width; x++, to += 2) {
-            out[to] = raw[start + x * 3];
-            out[to + 1] = raw[start + x * 3 + 1];
+        for (let from = start; from < end; from += 3, to += 2) {
+            out[to] = raw[from];
+            out[to + 1] = raw[from + 1];
         }
     }
     return out;
+}
+function undoFilter(raw: Uint8Array, start: number, stride: number, hasAbove: boolean, filter: number): void {
+    const above = start - stride - 1;
+    for (let i = 0; i < stride; i++) {
+        const left = i >= 3 ? raw[start + i - 3] : 0;
+        const up = hasAbove ? raw[above + i] : 0;
+        const corner = hasAbove && i >= 3 ? raw[above + i - 3] : 0;
+        raw[start + i] += filter === 1 ? left : filter === 2 ? up : filter === 3 ? (left + up) >> 1 : paeth(left, up, corner);
+    }
 }
 function paeth(left: number, up: number, corner: number): number {
     const guess = left + up - corner;
@@ -70,32 +78,35 @@ function paeth(left: number, up: number, corner: number): number {
  * one the lighter, so that thin bars and seams stay.
  */
 export function halve(full: Uint8Array, width: number, height: number): Uint8Array {
-    const w = width >> 1, h = height >> 1, out = new Uint8Array(w * h * 2);
-    const four = [0, 0, 0, 0];
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            const first = (y * 2 * width + x * 2) * 2;
-            four[0] = first;
-            four[1] = first + 2;
-            four[2] = first + width * 2;
-            four[3] = first + width * 2 + 2;
-            let best = four[0], bestCount = 0;
-            for (const a of four) {
-                let count = 0;
-                for (const b of four) {
-                    count += full[a] === full[b] ? 1 : 0;
+    const w = width >> 1, h = height >> 1, out = new Uint8Array(w * h * 2), line = width * 2;
+    for (let y = 0, to = 0; y < h; y++) {
+        for (let x = 0, a = y * 2 * line; x < w; x++, a += 4, to += 2) {
+            const b = a + 2, c = a + line, d = c + 2;
+            const first = full[a], second = full[b], third = full[c], fourth = full[d];
+            let best = a;
+            // Most fours are of one colour.
+            if (first !== second || first !== third || first !== fourth) {
+                const ab = first === second ? 1 : 0, ac = first === third ? 1 : 0, ad = first === fourth ? 1 : 0;
+                const bc = second === third ? 1 : 0, bd = second === fourth ? 1 : 0, cd = third === fourth ? 1 : 0;
+                // How often it is there counts most, then its rank; of two alike the first one stays.
+                let worth = (ab + ac + ad) * 512 - RANKS[first];
+                const ofB = (ab + bc + bd) * 512 - RANKS[second];
+                if (ofB > worth) {
+                    best = b;
+                    worth = ofB;
                 }
-                if (count > bestCount || count === bestCount && rank(full[a]) < rank(full[best])) {
-                    best = a;
-                    bestCount = count;
+                const ofC = (ac + bc + cd) * 512 - RANKS[third];
+                if (ofC > worth) {
+                    best = c;
+                    worth = ofC;
+                }
+                if ((ad + bd + cd) * 512 - RANKS[fourth] > worth) {
+                    best = d;
                 }
             }
-            out[(y * w + x) * 2] = full[best];
-            out[(y * w + x) * 2 + 1] = full[best + 1];
+            out[to] = full[best];
+            out[to + 1] = full[best + 1];
         }
     }
     return out;
-}
-function rank(index: number): number {
-    return index === 0 ? 256 : index >= TEAM_FIRST && index <= TEAM_LAST ? TEAM_FIRST + TEAM_LAST - index : index;
 }

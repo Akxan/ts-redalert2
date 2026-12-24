@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectsQuality, type QualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
 import type { ScenePipeline } from '@/engine/gfx/Renderer';
+import type { Pause } from '@/engine/gfx/warmUp';
 import { ViewArea } from '../camera/ViewArea';
 import type { ViewRig } from '../camera/ViewRig';
 import { Lamps } from '../light/Lamps';
@@ -52,6 +53,8 @@ export class ViewPipeline implements ScenePipeline {
     readonly lamps: Lamps;
     readonly sun = new Sun();
     readonly area = new ViewArea();
+    /** Whatever else the card should have before the first picture, in small steps. Its shaders are ready by then. */
+    readonly preparations: ((renderer: THREE.WebGLRenderer) => Iterable<Pause>)[] = [];
     private readonly targets = new Targets();
     private readonly camera = new THREE.OrthographicCamera();
     private readonly landCamera = new THREE.OrthographicCamera();
@@ -133,6 +136,20 @@ export class ViewPipeline implements ScenePipeline {
         this.findFocus(camera);
         this.area.update(camera, this.focus);
     }
+    *prepare(renderer: THREE.WebGLRenderer): Iterable<Pause> {
+        this.requestShaders(renderer);
+        yield 'breath';
+        while (this.pictures.length) {
+            this.uploadPicture(renderer);
+            yield 'breath';
+        }
+        if (!this.isCareful) {
+            yield 'shaders';
+            for (const prepare of this.preparations) {
+                yield* prepare(renderer);
+            }
+        }
+    }
     render(renderer: THREE.WebGLRenderer, viewport: Readonly<Area>, pixelScale: number, gpuTime?: number): void {
         const { targets, land, solids, sun, view } = this;
         this.requestShaders(renderer);
@@ -177,17 +194,23 @@ export class ViewPipeline implements ScenePipeline {
         [this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].forEach((pass) => pass.requestShader(renderer));
     }
     /**
-     * All of them behind the loading screen, later one per frame so that nobody notices. A card that has given up once
+     * All that are left behind the loading screen, later one per frame so that nobody notices. A card that has given up once
      * gets them one by one from the start, and the battlefield is not drawn before it has them all.
      */
     private uploadPictures(renderer: THREE.WebGLRenderer): void {
         const { pictures } = this, isPatient = !this.isEmpty || this.isCareful;
-        for (const picture of pictures.splice(0, isPatient ? 1 : pictures.length)) {
+        for (let count = isPatient ? 1 : pictures.length; count > 0; count--) {
+            this.uploadPicture(renderer);
+        }
+        this.isEmpty &&= pictures.length > 0;
+    }
+    private uploadPicture(renderer: THREE.WebGLRenderer): void {
+        const picture = this.pictures.shift();
+        if (picture) {
             renderer.initTexture(picture);
             // Without this the driver gets them all in one piece.
             renderer.getContext().flush();
         }
-        this.isEmpty &&= pictures.length > 0;
     }
     handleContextRestored(): void {
         this.isEmpty = this.hasNewShaders = true;

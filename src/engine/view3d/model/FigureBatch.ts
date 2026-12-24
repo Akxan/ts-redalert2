@@ -1,18 +1,11 @@
 import * as THREE from 'three';
 import { createSolidMesh, skipMeasuring, type SolidMaterial } from '../material/SolidMaterial';
 import type { Figure } from './Figure';
+import { FIGURE_FLOATS as FLOATS, writeFigure } from './figureNumbers';
 import type { LoadedPack } from './ModelLibrary';
 import type { Range } from './ModelPack';
-const FLOATS = 20;
 const FIRST_ROOM = 8;
 const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore'];
-/** Steps of two values that share a number: small enough for the eye, and few enough that a slow change is no work in every frame. */
-const COARSE = 128;
-const FINE = 64;
-/** @param first 0..1.99, or less than 0 @param second 0..1 */
-export function packShares(first: number, second: number): number {
-    return first < 0 ? -1 : Math.min(255, Math.round(first * COARSE)) + Math.min(FINE - 1, Math.round(second * (FINE - 1))) / FINE;
-}
 /** All visible figures of one model in one state: a single draw call. */
 export class FigureBatch {
     readonly mesh: THREE.Mesh;
@@ -41,13 +34,7 @@ export class FigureBatch {
         if (this.count === this.room) {
             this.reserve(this.room * 2);
         }
-        const { place, turn } = figure;
-        let at = this.count++ * FLOATS;
-        at = this.put(at, place.x, place.y, place.z, figure.scale);
-        at = this.put(at, turn.x, turn.y, turn.z, turn.w);
-        at = this.put(at, figure.rust, figure.soot, figure.mud, packShares(figure.snow, figure.ice));
-        at = this.put(at, figure.team, hasLine ? figure.id : 0, figure.flash, this.isPiece ? packShares(figure.heat, figure.eaten) : figure.built);
-        this.put(at, figure.opacity, figure.hasPower ? 1 : 0, slot, packShares(figure.wet, figure.dust));
+        this.hasChanged = writeFigure(this.values, this.count++ * FLOATS, figure, slot, hasLine, this.isPiece) || this.hasChanged;
     }
     /** Hands over what has changed since the last frame. */
     end(): void {
@@ -71,19 +58,6 @@ export class FigureBatch {
     dispose(): void {
         this.mesh.geometry.dispose();
         this.mesh.removeFromParent();
-    }
-    private put(at: number, a: number, b: number, c: number, d: number): number {
-        const { values } = this;
-        // The array rounds, so compare what it holds.
-        const x = Math.fround(a), y = Math.fround(b), z = Math.fround(c), w = Math.fround(d);
-        if (values[at] !== x || values[at + 1] !== y || values[at + 2] !== z || values[at + 3] !== w) {
-            values[at] = x;
-            values[at + 1] = y;
-            values[at + 2] = z;
-            values[at + 3] = w;
-            this.hasChanged = true;
-        }
-        return at + 4;
     }
     private reserve(room: number): void {
         const values = new Float32Array(room * FLOATS);

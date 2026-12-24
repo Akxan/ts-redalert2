@@ -28,11 +28,9 @@ export abstract class VxlBuilder {
             mesh.matrixAutoUpdate = false;
             rotationContainer.add(mesh);
             if (!this.localBoundingBox) {
-                if (!mesh.geometry.boundingBox) {
-                    mesh.geometry.computeBoundingBox();
-                }
-                if (mesh.geometry.boundingBox) {
-                    this.localBoundingBox = new THREE.Box3(mesh.geometry.boundingBox.min.clone().multiplyScalar(scale), mesh.geometry.boundingBox.max.clone().multiplyScalar(scale));
+                const box = this.boxOf(mesh);
+                if (box) {
+                    this.localBoundingBox = new THREE.Box3(box.min.clone().multiplyScalar(scale), box.max.clone().multiplyScalar(scale));
                     const tempMinX = this.localBoundingBox.min.x;
                     this.localBoundingBox.min.x = this.localBoundingBox.min.y;
                     this.localBoundingBox.min.y = tempMinX;
@@ -54,6 +52,13 @@ export abstract class VxlBuilder {
     }
     getLocalBoundingBox(): THREE.Box3 | undefined {
         return this.localBoundingBox;
+    }
+    /** The box around a section, in its own space. */
+    protected boxOf({ geometry }: THREE.Mesh): THREE.Box3 | null {
+        if (!geometry.boundingBox) {
+            geometry.computeBoundingBox();
+        }
+        return geometry.boundingBox;
     }
     /**
      * Rust, snow and soot, for builders that draw them. To be called after `build`.

@@ -8,82 +8,75 @@ export interface GrowingPackerNode {
     y: number;
     w: number;
     h: number;
-    used?: boolean;
-    right?: GrowingPackerNode;
-    down?: GrowingPackerNode;
 }
+/** A place that is still free, and the one that is tried after it. */
+interface FreePlace extends GrowingPackerNode {
+    next?: FreePlace;
+}
+/**
+ * Puts blocks into a rectangle that grows with them. A block takes the first free place that is large enough. What is left
+ * to the right of it and below it takes that place in the row, in this order.
+ */
 export class GrowingPacker {
     root!: GrowingPackerNode;
+    /** Stands before the first free place. */
+    private start!: FreePlace;
+    private last!: FreePlace;
+    /** Stands before the place that was taken last. For a block of the same size there is nothing in front of it. */
+    private before!: FreePlace;
     fit(blocks: GrowingPackerBlock[]): void {
         const width = blocks.length > 0 ? blocks[0].w : 0;
         const height = blocks.length > 0 ? blocks[0].h : 0;
         this.root = { x: 0, y: 0, w: width, h: height };
+        this.last = { ...this.root };
+        this.start = this.before = { x: 0, y: 0, w: -1, h: -1, next: this.last };
+        let previous: GrowingPackerBlock | undefined;
         for (const block of blocks) {
-            const node = this.findNode(this.root, block.w, block.h);
-            block.fit = node ? this.splitNode(node, block.w, block.h) : this.growNode(block.w, block.h);
+            if (block.w !== previous?.w || block.h !== previous.h) {
+                this.before = this.start;
+            }
+            block.fit = this.findPlace(block.w, block.h) || this.grow(block.w, block.h) ? this.take(block.w, block.h) : undefined;
+            previous = block;
         }
     }
-    private findNode(root: GrowingPackerNode | undefined, width: number, height: number): GrowingPackerNode | undefined {
-        if (!root) {
-            return undefined;
+    /** Goes on until `before` stands in front of a place that is large enough. */
+    private findPlace(width: number, height: number): boolean {
+        let { before } = this;
+        for (let place = before.next; place; place = place.next) {
+            if (width <= place.w && height <= place.h) {
+                this.before = before;
+                return true;
+            }
+            before = place;
         }
-        if (root.used) {
-            return this.findNode(root.right, width, height) ?? this.findNode(root.down, width, height);
-        }
-        if (width <= root.w && height <= root.h) {
-            return root;
-        }
-        return undefined;
+        return false;
     }
-    private splitNode(node: GrowingPackerNode, width: number, height: number): GrowingPackerNode {
-        node.used = true;
-        node.down = { x: node.x, y: node.y + height, w: node.w, h: node.h - height };
-        node.right = { x: node.x + width, y: node.y, w: node.w - width, h: height };
-        return node;
+    private take(width: number, height: number): GrowingPackerNode {
+        const { before } = this, place = before.next!, { x, y, w, h, next } = place;
+        const below: FreePlace = { x, y: y + height, w, h: h - height, next };
+        before.next = { x: x + width, y, w: w - width, h: height, next: below };
+        if (place === this.last) {
+            this.last = below;
+        }
+        return place;
     }
-    private growNode(width: number, height: number): GrowingPackerNode | undefined {
-        const canGrowDown = width <= this.root.w;
-        const canGrowRight = height <= this.root.h;
-        const shouldGrowRight = canGrowRight && this.root.h >= this.root.w + width;
-        const shouldGrowDown = canGrowDown && this.root.w >= this.root.h + height;
-        if (shouldGrowRight) {
-            return this.growRight(width, height);
-        }
-        if (shouldGrowDown) {
-            return this.growDown(width, height);
-        }
-        if (canGrowRight) {
-            return this.growRight(width, height);
+    /** @returns False if the block is both wider and higher than all that is there. */
+    private grow(width: number, height: number): boolean {
+        const { w, h } = this.root;
+        const canGrowDown = width <= w;
+        const canGrowRight = height <= h;
+        if (canGrowRight && (h >= w + width || !(canGrowDown && w >= h + height))) {
+            this.root = { x: 0, y: 0, w: w + width, h };
+            this.before = this.start;
+            this.start.next = { x: w, y: 0, w: width, h, next: this.start.next };
+            return true;
         }
         if (canGrowDown) {
-            return this.growDown(width, height);
+            this.root = { x: 0, y: 0, w, h: h + height };
+            this.before = this.last;
+            this.last = this.last.next = { x: 0, y: h, w, h: height };
+            return true;
         }
-        return undefined;
-    }
-    private growRight(width: number, height: number): GrowingPackerNode | undefined {
-        this.root = {
-            used: true,
-            x: 0,
-            y: 0,
-            w: this.root.w + width,
-            h: this.root.h,
-            down: this.root,
-            right: { x: this.root.w, y: 0, w: width, h: this.root.h },
-        };
-        const node = this.findNode(this.root, width, height);
-        return node ? this.splitNode(node, width, height) : undefined;
-    }
-    private growDown(width: number, height: number): GrowingPackerNode | undefined {
-        this.root = {
-            used: true,
-            x: 0,
-            y: 0,
-            w: this.root.w,
-            h: this.root.h + height,
-            down: { x: 0, y: this.root.h, w: this.root.w, h: height },
-            right: this.root,
-        };
-        const node = this.findNode(this.root, width, height);
-        return node ? this.splitNode(node, width, height) : undefined;
+        return false;
     }
 }
