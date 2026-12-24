@@ -1,5 +1,6 @@
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { SUN_DIRECTION } from '../light/Sun';
+import { PLACE } from './ore/OreField';
 const horizontal = Math.hypot(SUN_DIRECTION.x, SUN_DIRECTION.z);
 /** GLSL: what the weather leaves on the ground, as uniforms. See `LandCovers`. */
 export const COVER_UNIFORMS = `
@@ -13,8 +14,8 @@ uniform float uTrailed;
 uniform vec2 uTrailScale;
 /** Sun that comes through the clouds while the ground may be wet. */
 uniform float uSunny;
-/** Where buildings stand. */
-uniform highp sampler2D uBuilt;
+/** Where buildings stand, gold, gems, earth without its ore. See LotPicture. */
+uniform highp sampler2D uLots;
 /** On the ground towards the sun, and the length of the shadow of something as high as 1. */
 const vec2 SUNWARD = vec2(${(SUN_DIRECTION.x / horizontal).toFixed(5)}, ${(SUN_DIRECTION.z / horizontal).toFixed(5)});
 const float CAST = ${(horizontal / SUN_DIRECTION.y).toFixed(4)};
@@ -24,9 +25,12 @@ const int GRASS_KIND = ${Surface.Grass};
 vec4 trailAt(vec2 p) {
     return textureLod(uTrails, p / 256.0 * uTrailScale, 0.0);
 }
+vec4 lotAt(vec2 p) {
+    return textureLod(uLots, p / ${PLACE}.0 / vec2(textureSize(uLots, 0)), 0.0);
+}
 /** 1 where a building stands, falls off over the cell around it. */
 float builtAt(vec2 p) {
-    return textureLod(uBuilt, p / 256.0 / vec2(textureSize(uBuilt, 0)), 0.0).r;
+    return lotAt(p).r;
 }`;
 /** GLSL: hailstones, ice, cracked clay and swept ground. Expects the painter of the land and COVER_UNIFORMS. */
 export const COVER_PAINTER = `

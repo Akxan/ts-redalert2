@@ -26,6 +26,11 @@ export const LAND_TONES = {
     /** The meadow of thin blades: fresher and with less contrast, because every blade adds its own. */
     MEADOW_SUN: [0x1d4a28, 0x2f632c, 0x447a31, 0x5c9037, 0x76a63e, 0x92ba4b, 0xb3cd63, 0xdde79a],
     MEADOW_SHADE: [0x123a2f, 0x1c4f38, 0x296441, 0x397949, 0x4c8d50, 0x64a059, 0x86b66b, 0xbad69a],
+    /** The ground of a field of ore: rust, ochre, and the gold itself. */
+    ORE_EARTH: [0x281812, 0x42291b, 0x5e3d22, 0x7a5229, 0x976b33, 0xb58741, 0xd1a555, 0xeac87a],
+    GOLD: [0x5a3a12, 0x7d5417, 0xa3721e, 0xc49128, 0xdfae36, 0xf2c94c, 0xfde27a, 0xfff5c0],
+    /** Dark rock out of which gems grow. */
+    GEM_ROCK: [0x1a1a24, 0x292a38, 0x3a3c4d, 0x4e5163, 0x65697a, 0x7f8393, 0xa0a4b0, 0xc9ccd4],
 };
 export const PETAL_SORTS = LAND_TONES.PETAL.length / 2;
 const WIDTH = LAND_TONES.PETAL.length;

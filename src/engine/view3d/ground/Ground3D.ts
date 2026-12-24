@@ -8,9 +8,10 @@ import { shoreAt, softnessAt } from '@/engine/vfx/terrain/water/ShoreField';
 import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
 import { createSolidMesh, SolidMaterial } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
-import { BuiltPicture } from './BuiltPicture';
 import { createLandGeometry, createWallGeometry, createWaterGeometry } from './groundMesh';
 import { LAND_FRAGMENT_SHADER, LAND_VERTEX_SHADER, WALL_FRAGMENT_SHADER, WALL_VERTEX_SHADER } from './landShader';
+import type { LiveOreField } from './ore/LiveOreField';
+import { LotPicture } from './ore/LotPicture';
 import { PressField } from './PressField';
 import { WATER_DROP, WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './waterShader';
 /** Tiles along one side of a piece of the mesh. */
@@ -51,10 +52,10 @@ export class Ground3D {
     private readonly water?: SolidMaterial;
     private readonly geometries = new Set<THREE.BufferGeometry>();
     private readonly pieces: Piece[] = [];
-    private readonly built: BuiltPicture;
+    readonly lots: LotPicture;
     /** The shader for dug land has been drawn with. */
     private isDugReady = false;
-    constructor(private readonly terrain: TerrainModule, ground: GroundModel, view: ViewUniforms) {
+    constructor(private readonly terrain: TerrainModule, ground: GroundModel, ore: LiveOreField, view: ViewUniforms) {
         const { picture } = terrain;
         terrain.isDrawnIn3D = true;
         landAir.clear();
@@ -62,13 +63,13 @@ export class Ground3D {
         this.group.matrixAutoUpdate = false;
         const layer = terrain.water.layer;
         const { uTime, uPixel3, uView, uReach, uNearer, uClimate } = view;
-        this.built = new BuiltPicture(ground);
+        this.lots = new LotPicture(ground, ore);
         const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate };
         const createLand = (pits: number) => new SolidMaterial({
             vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(layer && { SHORE: '' }) },
             uniforms: {
                 ...picture.uniforms, ...(layer && { uShore: layer.uniforms.uShore, uField: layer.uniforms.uField }), ...own,
-                uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
+                uLots: { value: this.lots.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
             },
         });
         this.land = createLand(0);
@@ -122,7 +123,7 @@ export class Ground3D {
      * @param dt Seconds since the last frame
      */
     update(focus: THREE.Vector3, dt: number): void {
-        this.built.update();
+        this.lots.update();
         this.press.follow(focus.x, focus.z);
         this.press.update(dt);
         landAir.update(dt, focus.x, focus.z);
@@ -133,7 +134,7 @@ export class Ground3D {
     }
     /** Gives the drawing back to the effects of the terrain. */
     dispose(): void {
-        this.built.dispose();
+        this.lots.dispose();
         this.press.dispose();
         this.terrain.isDrawnIn3D = false;
         landAir.isUsed = false;
