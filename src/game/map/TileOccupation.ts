@@ -6,6 +6,7 @@ export enum LayerType {
     Ground = 1,
     Air = 2
 }
+const NOTHING: ReadonlySet<any> = new Set();
 export class TileOccupation {
     private tiles: any;
     private tileOccupation: Set<any>[][];
@@ -118,6 +119,10 @@ export class TileOccupation {
                 return obj;
             }
         }
+    }
+    /** What getObjectsOnTile lists, without a copy: only for reading, and only as long as nothing moves. */
+    peekObjectsOnTile(tile: any): ReadonlySet<any> {
+        return this.tileOccupation[tile.rx]?.[tile.ry] ?? NOTHING;
     }
     getObjectsOnTile(tile: any): any[] {
         return [...(this.tileOccupation[tile.rx]?.[tile.ry] ?? [])];

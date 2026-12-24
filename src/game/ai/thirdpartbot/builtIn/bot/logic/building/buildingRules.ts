@@ -5,7 +5,6 @@ import {
     LandType,
     ObjectType,
     PlayerData,
-    Rectangle,
     Size,
     TechnoRules,
     Tile,
@@ -20,9 +19,8 @@ import { BasicGroundUnit } from "./basicGroundUnit";
 import { PowerPlant } from "./powerPlant";
 import { ResourceCollectionBuilding } from "./resourceCollectionBuilding";
 import { Harvester } from "./harvester";
-import { uniqBy } from "../common/utils";
 import { AntiAirStaticDefence } from "./antiAirStaticDefence";
-import { computeAdjacentRect, getAdjacentTiles } from "../common/tileUtils";
+import { computeAdjacentRect } from "../common/tileUtils";
 
 export interface AiBuildingRules {
     getPriority(
@@ -63,27 +61,19 @@ export function getAdjacencyTiles(
 ): Tile[] {
     const placementRules = game.getBuildingPlacementData(technoRules.name);
     const { width: newBuildingWidth, height: newBuildingHeight } = placementRules.foundation;
-    const tiles = [];
+    const { mapApi } = game;
+    const marks = startMarks(mapApi.getRealMapSize());
+    const tiles: Tile[] = [];
     const buildings = game.getVisibleUnits(playerData.name, "self", (r: TechnoRules) => r.type === ObjectType.Building);
-    const removedTiles = new Set<string>();
     for (let buildingId of buildings) {
-        const building = game.getUnitData(buildingId);
+        const building = game.peekObject(buildingId);
         if (!building?.rules?.baseNormal) {
             // This building is not considered for adjacency checks.
             continue;
         }
-        const { foundation, tile } = building;
-        const buildingBase = new Vector2(tile.rx, tile.ry);
-        const buildingSize = {
-            width: foundation?.width,
-            height: foundation?.height,
-        };
+        const buildingBase = new Vector2(building.tile.rx, building.tile.ry);
+        const buildingSize: Size = building.getFoundation();
         const range = computeAdjacentRect(buildingBase, buildingSize, technoRules.adjacent, placementRules.foundation);
-        const adjacentTiles = getAdjacentTiles(game, range, onWater);
-        if (adjacentTiles.length === 0) {
-            continue;
-        }
-        tiles.push(...adjacentTiles);
 
         // Prevent placing the new building on tiles that would cause it to overlap with this building.
         const modifiedBase = new Vector2(
@@ -95,31 +85,67 @@ export function getAdjacencyTiles(
             height: buildingSize.height + (newBuildingHeight - 1),
         };
         const blockedRect = computeAdjacentRect(modifiedBase, modifiedSize, minimumSpace);
-        const buildingTiles = adjacentTiles.filter((tile) => {
-            return (
-                tile.rx >= blockedRect.x &&
-                tile.rx < blockedRect.x + blockedRect.width &&
-                tile.ry >= blockedRect.y &&
-                tile.ry < blockedRect.y + blockedRect.height
-            );
-        });
-        buildingTiles.forEach((buildingTile) => removedTiles.add(buildingTile.id));
+
+        for (let dx = 0; dx < range.width; ++dx) {
+            for (let dy = 0; dy < range.height; ++dy) {
+                const tile: Tile | undefined = mapApi.getTile(range.x + dx, range.y + dy);
+                if (!tile || (onWater && tile.landType !== LandType.Water)) {
+                    continue;
+                }
+                const index = marks.getIndex(tile);
+                if (marks.listed[index] !== marks.current) {
+                    marks.listed[index] = marks.current;
+                    tiles.push(tile);
+                }
+                if (
+                    tile.rx >= blockedRect.x &&
+                    tile.rx < blockedRect.x + blockedRect.width &&
+                    tile.ry >= blockedRect.y &&
+                    tile.ry < blockedRect.y + blockedRect.height
+                ) {
+                    marks.removed[index] = marks.current;
+                }
+            }
+        }
     }
-    // Remove duplicate tiles.
-    const withDuplicatesRemoved = uniqBy(tiles, (tile) => tile.id);
     // Remove tiles containing buildings and potentially area around them removed as well.
-    return withDuplicatesRemoved.filter((tile) => !removedTiles.has(tile.id));
+    return tiles.filter((tile) => marks.removed[marks.getIndex(tile)] !== marks.current);
 }
 
-function getTileDistances(startPoint: Vector2, tiles: Tile[]) {
-    return tiles
-        .map((tile) => ({
-            tile,
-            distance: distance(tile.rx, tile.ry, startPoint.x, startPoint.y),
-        }))
-        .sort((a, b) => {
-            return a.distance - b.distance;
-        });
+/**
+ * Remarks about the tiles of the map while a place is looked for. A mark counts when it carries the number of the current search, so that
+ * nothing has to be wiped in between: computer players look for places several times a second, among a thousand tiles each time.
+ */
+class TileMarks {
+    current = 0;
+    readonly listed: Uint32Array;
+    readonly removed: Uint32Array;
+    readonly crowded: Uint32Array;
+    readonly crowding: Float64Array;
+
+    constructor(
+        readonly width: number,
+        readonly height: number,
+    ) {
+        this.listed = new Uint32Array(width * height);
+        this.removed = new Uint32Array(width * height);
+        this.crowded = new Uint32Array(width * height);
+        this.crowding = new Float64Array(width * height);
+    }
+
+    getIndex({ rx, ry }: Tile): number {
+        return rx + ry * this.width;
+    }
+}
+
+let tileMarks: TileMarks | undefined;
+
+function startMarks({ width, height }: Size): TileMarks {
+    if (tileMarks?.width !== width || tileMarks.height !== height) {
+        tileMarks = new TileMarks(width, height);
+    }
+    tileMarks.current++;
+    return tileMarks;
 }
 
 function distance(x1: number, y1: number, x2: number, y2: number) {
@@ -130,6 +156,74 @@ function distance(x1: number, y1: number, x2: number, y2: number) {
         return 0;
     }
     return GameMath.sqrt(tmp);
+}
+
+const CROWDED_DISTANCE = 4;
+
+let crowdedPlaces: { dx: number; dy: number; crowding: number }[] | undefined;
+
+// The tiles that a building crowds, those within 3 tiles, and how much.
+function getCrowdedPlaces() {
+    if (!crowdedPlaces) {
+        crowdedPlaces = [];
+        for (let dx = -CROWDED_DISTANCE; dx <= CROWDED_DISTANCE; ++dx) {
+            for (let dy = -CROWDED_DISTANCE; dy <= CROWDED_DISTANCE; ++dy) {
+                const d = distance(dx, dy, 0, 0);
+                if (d < CROWDED_DISTANCE) {
+                    crowdedPlaces.push({ dx, dy, crowding: CROWDED_DISTANCE - d });
+                }
+            }
+        }
+    }
+    return crowdedPlaces;
+}
+
+/**
+ * Goes through the tiles by ascending score, those with the same score in the order of the list, until one of them suits. Nearly always
+ * one of the first does, which is why they are not sorted beforehand.
+ */
+function findByScore(tiles: Tile[], scores: Float64Array, isSuitable: (tile: Tile) => boolean): Tile | undefined {
+    if (scores.some((score) => Number.isNaN(score))) {
+        return tiles
+            .map((tile, i) => ({ tile, score: scores[i] }))
+            .sort((a, b) => a.score - b.score)
+            .find(({ tile }) => isSuitable(tile))?.tile;
+    }
+    // A heap of places in the list
+    const heap = Int32Array.from(tiles, (_, i) => i);
+    let size = heap.length;
+    const isBefore = (a: number, b: number) => scores[a] < scores[b] || (scores[a] === scores[b] && a < b);
+    const sink = (start: number) => {
+        const item = heap[start];
+        let position = start;
+        for (;;) {
+            let child = 2 * position + 1;
+            if (child >= size) {
+                break;
+            }
+            if (child + 1 < size && isBefore(heap[child + 1], heap[child])) {
+                child++;
+            }
+            if (!isBefore(heap[child], item)) {
+                break;
+            }
+            heap[position] = heap[child];
+            position = child;
+        }
+        heap[position] = item;
+    };
+    for (let i = (size >> 1) - 1; i >= 0; --i) {
+        sink(i);
+    }
+    while (size > 0) {
+        const tile = tiles[heap[0]];
+        if (isSuitable(tile)) {
+            return tile;
+        }
+        heap[0] = heap[--size];
+        sink(0);
+    }
+    return undefined;
 }
 
 export function getDefaultPlacementLocation(
@@ -149,32 +243,41 @@ export function getDefaultPlacementLocation(
 
     // Score tiles: prefer close to ideal point but penalize crowding near many buildings.
     // This encourages a more spread-out base layout with room for unit movement.
+    const { width, height } = game.mapApi.getRealMapSize();
+    const marks = startMarks({ width, height });
     const buildings = game.getVisibleUnits(playerData.name, "self", (r: TechnoRules) => r.type === ObjectType.Building) as any;
-    const buildingPositions: Vector2[] = [];
     for (const bid of buildings) {
-        const bd = game.getGameObjectData(bid);
-        if (bd?.tile) buildingPositions.push(new Vector2(bd.tile.rx, bd.tile.ry));
+        const tile: Tile | undefined = game.peekObject(bid)?.tile;
+        if (!tile) {
+            continue;
+        }
+        // Every tile adds up the buildings around it in their order
+        for (const { dx, dy, crowding } of getCrowdedPlaces()) {
+            const x = tile.rx + dx;
+            const y = tile.ry + dy;
+            if (x >= 0 && x < width && y >= 0 && y < height) {
+                const index = x + y * width;
+                if (marks.crowded[index] !== marks.current) {
+                    marks.crowded[index] = marks.current;
+                    marks.crowding[index] = 0;
+                }
+                marks.crowding[index] += crowding;
+            }
+        }
     }
 
-    const scored = tiles.map((tile) => {
+    const scores = new Float64Array(tiles.length);
+    for (let i = 0; i < tiles.length; ++i) {
+        const tile = tiles[i];
         const distToIdeal = distance(tile.rx, tile.ry, idealPoint.x, idealPoint.y);
         // Count nearby buildings within 3 tiles — more neighbors = higher crowding penalty
-        let crowding = 0;
-        for (const bp of buildingPositions) {
-            const d = distance(tile.rx, tile.ry, bp.x, bp.y);
-            if (d < 4) crowding += (4 - d);
-        }
+        const index = marks.getIndex(tile);
+        const crowding = marks.crowded[index] === marks.current ? marks.crowding[index] : 0;
         // Combined score: distance matters most, but crowding adds a penalty
-        const score = distToIdeal + crowding * 0.8;
-        return { tile, score };
-    }).sort((a, b) => a.score - b.score);
-
-    for (const entry of scored) {
-        if (entry.tile && game.canPlaceBuilding(playerData.name, technoRules.name, entry.tile)) {
-            return entry.tile;
-        }
+        scores[i] = distToIdeal + crowding * 0.8;
     }
-    return undefined;
+
+    return findByScore(tiles, scores, (tile) => game.canPlaceBuilding(playerData.name, technoRules.name, tile));
 }
 
 // Priority 0 = don't build.

@@ -1,27 +1,43 @@
 export class GraphNode<T> {
     id: string;
     data: T;
-    neighbors: Set<GraphNode<T>>;
+    /** In the order in which they were linked. There are about eight: a list is gone through in a fraction of the time that a set takes. */
+    neighbors: GraphNode<T>[];
+    /** Where the search with this number keeps its notes about the node, see PathFinder. */
+    search = 0;
+    searchIndex = 0;
     constructor(id: string, data: T) {
         this.id = id;
         this.data = data;
-        this.neighbors = new Set();
+        this.neighbors = [];
     }
     addLink(node: GraphNode<T>): void {
-        this.neighbors.add(node);
+        addTo(this.neighbors, node);
         if (node !== this) {
-            node.neighbors.add(this);
+            addTo(node.neighbors, this);
         }
     }
     removeLink(node: GraphNode<T>): void {
-        this.neighbors.delete(node);
-        node.neighbors.delete(this);
+        removeFrom(this.neighbors, node);
+        removeFrom(node.neighbors, this);
     }
     deleteLinks(): void {
-        for (const node of this.neighbors) {
-            node.neighbors.delete(this);
+        const { neighbors } = this;
+        this.neighbors = [];
+        for (const node of neighbors) {
+            removeFrom(node.neighbors, this);
         }
-        this.neighbors.clear();
+    }
+}
+function addTo<T>(nodes: GraphNode<T>[], node: GraphNode<T>): void {
+    if (!nodes.includes(node)) {
+        nodes.push(node);
+    }
+}
+function removeFrom<T>(nodes: GraphNode<T>[], node: GraphNode<T>): void {
+    const index = nodes.indexOf(node);
+    if (index !== -1) {
+        nodes.splice(index, 1);
     }
 }
 export class Graph<T> {

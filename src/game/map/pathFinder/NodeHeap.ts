@@ -1,91 +1,91 @@
-interface Node {
-    fScore: number;
-    heapIndex: number;
-}
+/**
+ * The open states of a search, by their numbers, with the least score on top.
+ *
+ * Which of two states with the same score comes first decides about the way that a unit takes, and has to be the same for all players of a
+ * match: the order of the steps here must not change. Infinity minus Infinity is no number, and then the one that came later goes up.
+ */
 export class NodeHeap {
-    private data: Node[];
-    public length: number;
-    constructor(initialData: Node[] = []) {
-        this.data = initialData;
-        this.length = initialData.length;
-        if (this.length > 0) {
-            for (let i = this.length >> 1; i >= 0; i--) {
-                this.down(i);
-            }
+    private states = new Int32Array(0);
+    private scores = new Float64Array(0);
+    /** Where in the heap a state is. */
+    private places = new Int32Array(0);
+    public length = 0;
+    reserve(count: number): void {
+        this.states = new Int32Array(count);
+        this.scores = new Float64Array(count);
+        this.places = new Int32Array(count);
+    }
+    clear(): void {
+        this.length = 0;
+    }
+    push(state: number, score: number): void {
+        this.up(this.length++, state, score);
+    }
+    /** The number of the first state, which leaves the heap. */
+    pop(): number {
+        const { states, scores } = this;
+        const first = states[0];
+        const last = --this.length;
+        if (last > 0) {
+            this.down(0, states[last], scores[last]);
         }
-        for (let i = 0; i < this.length; ++i) {
-            this.setNodeId(this.data[i], i);
+        return first;
+    }
+    /** For a state in the heap whose score has changed. */
+    update(state: number, score: number): void {
+        const index = this.places[state];
+        if (this.down(index, state, score) === index) {
+            this.up(index, state, score);
         }
     }
-    private compare(a: Node, b: Node): number {
-        return a.fScore - b.fScore;
+    /** Those that are still in it, in no order. */
+    getStates(): Int32Array {
+        return this.states.subarray(0, this.length);
     }
-    private setNodeId(node: Node, index: number): void {
-        node.heapIndex = index;
-    }
-    push(node: Node): void {
-        this.data.push(node);
-        this.setNodeId(node, this.length);
-        this.length++;
-        this.up(this.length - 1);
-    }
-    pop(): Node | undefined {
-        if (this.length === 0) {
-            return undefined;
-        }
-        const result = this.data[0];
-        this.length--;
-        if (this.length > 0) {
-            this.data[0] = this.data[this.length];
-            this.setNodeId(this.data[0], 0);
-            this.down(0);
-        }
-        this.data.pop();
-        return result;
-    }
-    peek(): Node | undefined {
-        return this.data[0];
-    }
-    updateItem(index: number): void {
-        this.down(index);
-        this.up(index);
-    }
-    private up(index: number): void {
-        const data = this.data;
-        const item = data[index];
+    private up(index: number, state: number, score: number): void {
+        const { states, scores, places } = this;
         while (index > 0) {
-            const parentIndex = (index - 1) >> 1;
-            const parent = data[parentIndex];
-            if (this.compare(item, parent) >= 0) {
+            const parent = (index - 1) >> 1;
+            const parentScore = scores[parent];
+            if (score - parentScore >= 0) {
                 break;
             }
-            data[index] = parent;
-            this.setNodeId(parent, index);
-            index = parentIndex;
+            const parentState = states[parent];
+            states[index] = parentState;
+            scores[index] = parentScore;
+            places[parentState] = index;
+            index = parent;
         }
-        data[index] = item;
-        this.setNodeId(item, index);
+        states[index] = state;
+        scores[index] = score;
+        places[state] = index;
     }
-    private down(index: number): void {
-        const data = this.data;
-        const halfLength = this.length >> 1;
-        const item = data[index];
-        while (index < halfLength) {
-            let childIndex = 1 + (index << 1);
-            const rightChildIndex = childIndex + 1;
-            let child = data[childIndex];
-            if (rightChildIndex < this.length && this.compare(data[rightChildIndex], child) < 0) {
-                childIndex = rightChildIndex;
-                child = data[rightChildIndex];
+    /** Returns where it has ended up. */
+    private down(index: number, state: number, score: number): number {
+        const { states, scores, places, length } = this;
+        const half = length >> 1;
+        while (index < half) {
+            let child = 1 + (index << 1);
+            let childScore = scores[child];
+            if (child + 1 < length) {
+                const otherScore = scores[child + 1];
+                if (otherScore - childScore <= 0) {
+                    child++;
+                    childScore = otherScore;
+                }
             }
-            if (this.compare(child, item) >= 0) {
+            if (childScore - score >= 0) {
                 break;
             }
-            data[index] = child;
-            this.setNodeId(child, index);
-            index = childIndex;
+            const childState = states[child];
+            states[index] = childState;
+            scores[index] = childScore;
+            places[childState] = index;
+            index = child;
         }
-        data[index] = item;
-        this.setNodeId(item, index);
+        states[index] = state;
+        scores[index] = score;
+        places[state] = index;
+        return index;
     }
 }

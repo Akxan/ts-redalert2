@@ -48,6 +48,8 @@ export interface IncrementalGridCache<T> {
 export class BasicIncrementalGridCache<T, V> implements IncrementalGridCache<T> {
     // cells, stored in column-major order
     private cells: IncrementalGridCell<T>[][] = [];
+    // the steps of forEach, which are the same every time
+    private walk: { x: number; y: number }[] | null = null;
 
     constructor(
         private width: number,
@@ -113,10 +115,8 @@ export class BasicIncrementalGridCache<T, V> implements IncrementalGridCache<T> 
      * Using a clone of the ScanStrategy, iterates over all cells in the grid and calls the provided callback function on each one.
      */
     public forEach(fn: (x: number, y: number, cell: IncrementalGridCell<T>) => void) {
-        const scanStrategy = this.scanStrategy.clone();
-        let next: { x: number, y: number } | null = null;
-        while ((next = scanStrategy.getNextCellToUpdate(this.width, this.height)) !== null) {
-            const { x, y } = next;
+        this.walk ??= listSteps(this.scanStrategy, this.width, this.height);
+        for (const { x, y } of this.walk) {
             fn(x, y, this.cells[x][y]);
         }
     }
@@ -129,6 +129,19 @@ export class BasicIncrementalGridCache<T, V> implements IncrementalGridCache<T> 
     public _renderScale() {
         return 1;
     }
+}
+
+/**
+ * All steps of a fresh clone of the strategy: with several stages, every cell comes once per stage.
+ */
+export function listSteps(strategy: IncrementalGridCacheUpdateStrategy<any>, width: number, height: number) {
+    const scanStrategy = strategy.clone();
+    const steps: { x: number; y: number }[] = [];
+    let next: { x: number; y: number } | null = null;
+    while ((next = scanStrategy.getNextCellToUpdate(width, height)) !== null) {
+        steps.push({ x: next.x, y: next.y });
+    }
+    return steps;
 }
 
 export interface IncrementalGridCacheUpdateStrategy<V> {

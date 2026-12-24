@@ -75,29 +75,8 @@ function calculateDistance(nodeA: GraphNode<NodeData>, nodeB: GraphNode<NodeData
     const dy = Math.abs(nodeA.data.tile.ry - nodeB.data.tile.ry);
     return dx + dy + (Math.SQRT2 - 2) * Math.min(dx, dy);
 }
-function calculateHeuristic(nodeA: GraphNode<NodeData>, nodeB: GraphNode<NodeData>, pathInfo?: {
-    parent?: {
-        node: GraphNode<NodeData>;
-        dirX: number;
-        dirY: number;
-    };
-    dirX?: number;
-    dirY?: number;
-}): number {
-    const dx = Math.abs(nodeA.data.tile.rx - nodeB.data.tile.rx);
-    const dy = Math.abs(nodeA.data.tile.ry - nodeB.data.tile.ry);
-    let distance = dx + dy + (Math.SQRT2 - 2) * Math.min(dx, dy);
-    if (pathInfo?.parent) {
-        const parentNode = pathInfo.parent.node;
-        const newDirX = parentNode.data.tile.rx - nodeA.data.tile.rx;
-        const newDirY = parentNode.data.tile.ry - nodeA.data.tile.ry;
-        pathInfo.dirX = newDirX;
-        pathInfo.dirY = newDirY;
-        if (newDirX !== pathInfo.parent.dirX || newDirY !== pathInfo.parent.dirY) {
-            distance += 0.2;
-        }
-    }
-    return distance;
+function getDirection(nodeA: GraphNode<NodeData>, nodeB: GraphNode<NodeData>): number {
+    return (nodeA.data.tile.rx - nodeB.data.tile.rx) * 4096 + nodeA.data.tile.ry - nodeB.data.tile.ry;
 }
 export class Terrain {
     private passabilityGraphs = new Map<string, Graph<NodeData>>();
@@ -216,7 +195,8 @@ export class Terrain {
             maxExpandedNodes,
             excludedNodes: excludeTiles,
             distance: calculateDistance,
-            heuristic: calculateHeuristic
+            direction: getDirection,
+            turnPenalty: 0.2
         });
         let path = pathFinder
             .find(this.getNodeId(startTile, startOnBridge), this.getNodeId(finalEndTile, finalEndOnBridge))

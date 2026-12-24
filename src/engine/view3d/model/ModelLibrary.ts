@@ -26,6 +26,8 @@ export interface LoadedModel {
     range(state: string, level: Level): Range;
     /** Height of the highest point of every part above the ground, everything at rest. */
     readonly tops: Float32Array;
+    /** Every state of it is shown by one figure at most, and nothing on it moves: a piece that broke off something. */
+    readonly isUnique?: boolean;
 }
 interface PackList {
     /** Models that two packs hold under the same name have a second one here: "DTRUCK=TRUCKA". */

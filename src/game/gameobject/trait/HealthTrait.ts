@@ -16,6 +16,8 @@ export class HealthTrait {
     private gameObject: GameObject;
     private conditionYellow: number;
     private conditionRed: number;
+    /** Told when the projected hit points are no longer the real ones, so that there is something to do in the ticks that follow. */
+    onUnsettled?: () => void;
     get health(): number {
         return this._computedHealth;
     }
@@ -96,6 +98,7 @@ export class HealthTrait {
     applyHitPoints(value: number, world: World): void {
         const oldHealth = this.health;
         this.setHitPoints(value);
+        this.onUnsettled?.();
         if (oldHealth !== this.health) {
             world.traits
                 .filter(NotifyHealthChange)
@@ -115,6 +118,11 @@ export class HealthTrait {
             throw new Error("Projected damage must be positive");
         }
         this.projectedHitPoints = Math.max(-30, this.projectedHitPoints - amount);
+        this.onUnsettled?.();
+    }
+    /** Whether a tick would change nothing here. */
+    isSettled(): boolean {
+        return this.projectedHitPoints === this.hitPoints;
     }
     [NotifyTick.onTick](gameObject: GameObject, world: World): void {
         if (world.currentTick % 4 === 0) {
