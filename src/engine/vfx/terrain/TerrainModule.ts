@@ -9,7 +9,6 @@ import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
 import { MapCraters } from "./MapCraters";
 import { MudClimate } from "./MudClimate";
-import { landAir } from "./paint/LandAir";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
 import { getTileParts } from "./TileParts";
@@ -66,7 +65,6 @@ export class TerrainModule implements VfxModule {
                 this.craters?.restore(page);
             }
         };
-        this.grid.onBlast = (x, z, radius) => landAir.blast(x, z, radius);
         this.updateDepth();
         this.pitFx = new PitFx(ctx, this.grid);
         this.grid.slides.onSlide = this.pitFx.slide;

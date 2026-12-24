@@ -69,7 +69,7 @@ export class Craft {
         this.x = x;
         this.y = y;
         this.z = z;
-        elements.airAt(x, z, air);
+        elements.airAt(x, z, air, y);
         this.airSpeed = Math.hypot(air.x, air.z);
         this.pressure = getPressure(this.airSpeed);
         this.windX = this.airSpeed > 1 ? air.x / this.airSpeed : elements.windX;

@@ -26,6 +26,7 @@ export class Pose {
     private readonly shown: Uint8Array;
     private readonly anims: [string, AnimDef][];
     private kept?: { turns: Float32Array; shifts: Float32Array };
+    private ownBearing?: { turns: Float32Array; shift: Float32Array };
     constructor(private readonly def: ModelDef) {
         this.count = def.parts.length;
         this.anims = Object.entries(def.anims ?? {});
@@ -49,6 +50,10 @@ export class Pose {
                 this.showOne(anim.parts, 0);
             }
         }
+    }
+    /** Turns of all parts and the shift of the first one, for whoever wants to change them between a movement and `compute()`. */
+    get bearing(): { readonly turns: Float32Array; readonly shift: Float32Array } {
+        return this.ownBearing ??= { turns: this.turns, shift: this.shifts.subarray(0, 3) };
     }
     part(name: string): number {
         return this.def.parts.findIndex((part) => part.name === name);
@@ -117,14 +122,47 @@ export class Pose {
             }
         }
     }
+    /**
+     * Turns the first part around a point above its origin and lifts it. Some of the parts that hang on it stay where they are, such as the
+     * wheels below a body that rocks on its springs. The first part must not be turned yet.
+     * @param resting Numbers of these parts, (x, y, z, w) the turn, `height` of the point
+     */
+    rock(resting: readonly number[], x: number, y: number, z: number, w: number, height: number, lift: number): void {
+        const { turns, shifts, def: { parts } } = this, { pivot } = parts[0];
+        const fromX = pivot[0] + shifts[0], fromY = pivot[1] + shifts[1] - height, fromZ = pivot[2] + shifts[2];
+        const a = 1 - 2 * (y * y + z * z), b = 2 * (x * y - z * w), c = 2 * (x * z + y * w);
+        const d = 2 * (x * y + z * w), e = 1 - 2 * (x * x + z * z), f = 2 * (y * z - x * w);
+        const g = 2 * (x * z - y * w), h = 2 * (y * z + x * w), k = 1 - 2 * (x * x + y * y);
+        const wayX = fromX - (a * fromX + b * fromY + c * fromZ), wayY = fromY - (d * fromX + e * fromY + f * fromZ) - lift;
+        const wayZ = fromZ - (g * fromX + h * fromY + k * fromZ);
+        turns[0] = x;
+        turns[1] = y;
+        turns[2] = z;
+        turns[3] = w;
+        shifts[0] -= wayX;
+        shifts[1] -= wayY;
+        shifts[2] -= wayZ;
+        for (let i = 0; i < resting.length; i++) {
+            const part = resting[i], q = part * 4, at = part * 3, { pivot: own } = parts[part];
+            const px = own[0] + shifts[at] + wayX, py = own[1] + shifts[at + 1] + wayY, pz = own[2] + shifts[at + 2] + wayZ;
+            shifts[at] = a * px + d * py + g * pz - own[0];
+            shifts[at + 1] = b * px + e * py + h * pz - own[1];
+            shifts[at + 2] = c * px + f * py + k * pz - own[2];
+            const tx = turns[q], ty = turns[q + 1], tz = turns[q + 2], tw = turns[q + 3];
+            turns[q] = w * tx - x * tw - y * tz + z * ty;
+            turns[q + 1] = w * ty - y * tw - z * tx + x * tz;
+            turns[q + 2] = w * tz - z * tw - x * ty + y * tx;
+            turns[q + 3] = w * tw + x * tx + y * ty + z * tz;
+        }
+    }
     /** @param at Number of the pose within the clip. Between two of them the body moves on smoothly. */
     playClip(clip: ClipDef, at: number): void {
         const { frames, loop } = clip, count = frames.length;
         const place = loop ? ((at % count) + count) % count : Math.min(count - 1, Math.max(0, at));
         const first = Math.floor(place), share = place - first;
         const from = frames[first], to = frames[loop ? (first + 1) % count : Math.min(count - 1, first + 1)];
-        const { turns } = this;
-        for (let i = 0; i < this.count; i++) {
+        const { turns } = this, moved = this.countMoved(from);
+        for (let i = 0; i < moved; i++) {
             const a = 3 + i * 4;
             mixTurns(from, a, to, a, share, turns, i * 4);
             if (this.def.parts[i].parent < 0) {
@@ -134,8 +172,8 @@ export class Pose {
     }
     /** Mixes a pose of a clip into what the body does. @param weight 0 = nothing of it, 1 = nothing else */
     mix(frame: ClipDef['frames'][number], weight: number): void {
-        const { turns, shifts, def: { parts } } = this;
-        for (let i = 0; i < this.count; i++) {
+        const { turns, shifts, def: { parts } } = this, moved = this.countMoved(frame);
+        for (let i = 0; i < moved; i++) {
             mixTurns(turns, i * 4, frame, 3 + i * 4, weight, turns, i * 4);
             if (parts[i].parent < 0) {
                 this.shift(i, mix(shifts[i * 3], frame[0], weight), mix(shifts[i * 3 + 1], frame[1], weight), mix(shifts[i * 3 + 2], frame[2], weight));
@@ -245,6 +283,10 @@ export class Pose {
                 break;
             }
         }
+    }
+    /** Parts that a movement knows. Ears and hems, which were made parts of their own after it, are not among them. */
+    private countMoved(frame: ClipDef['frames'][number]): number {
+        return Math.min(this.count, Math.floor((frame.length - 3) / 4));
     }
     private showOne(parts: readonly number[], number: number): void {
         const chosen = ((number % parts.length) + parts.length) % parts.length;

@@ -116,6 +116,10 @@ export class LoosePiece {
     get buried(): number {
         return Math.max(0, (this.cover?.snow ?? 0) - 1) / (MOST_SNOW - 1);
     }
+    /** Of its model. */
+    get name(): string {
+        return this.model.name;
+    }
     /** How much larger than its model it is. */
     get scale(): number {
         return this.tumbler.scale;

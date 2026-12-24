@@ -3,6 +3,7 @@ import { EffectsQuality, type QualityProfile, type QualityTier } from "@/perform
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
 import { Drive, UnitProfiles } from "../traffic/UnitProfile";
+import { senses } from "./air/Senses";
 import { Elements } from "./Elements";
 import type { Exposed } from "./Exposed";
 import { ExposureKit } from "./ExposureKit";
@@ -79,6 +80,7 @@ export class ExposureModule implements VfxModule {
         }
         this.frame++;
         elements.begin(frame);
+        senses.begin(elements);
         kit.begin();
         covers.begin();
         this.hats.update(frame.dt);
@@ -97,6 +99,7 @@ export class ExposureModule implements VfxModule {
             }
         }
         this.litter.update(frame.dt);
+        kit.canopies.update(frame.dt, elements.time);
         covers.end();
         kit.end();
     }
@@ -166,6 +169,7 @@ export class ExposureModule implements VfxModule {
     private clear(): void {
         this.entries.forEach((entry, unit) => this.drop(unit, entry));
         this.hats?.clear();
+        this.kit?.canopies.clear();
         this.kit?.begin();
         this.kit?.end();
         this.covers?.begin();

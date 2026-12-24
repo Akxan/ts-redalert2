@@ -6,6 +6,7 @@ import { HarvesterStatus } from '@/game/gameobject/trait/HarvesterTrait';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { WATER_DROP } from '../ground/waterShader';
 import type { Figure } from '../model/Figure';
+import { BodySprings } from './BodySprings';
 import { ClipPlayer } from './ClipPlayer';
 import type { Cover } from './Cover';
 import { hash } from './hash';
@@ -64,6 +65,8 @@ export class VehicleSkin extends FigureSkin {
     /** How far the undercarriage is drawn in, 0..1. */
     private lift = 0;
     private rotors?: RotorDrive;
+    /** For what has wheels or tracks. `VehicleMotion` moves it. */
+    private springs?: BodySprings;
     private readonly groundAt = (x: number, z: number): number => this.wardrobe.terrain.reliefAt(x, z);
     /** @param unit Vehicle of the match, @param drawn its renderable */
     constructor(wardrobe: Wardrobe, private readonly unit: any, private readonly drawn: any) {
@@ -94,7 +97,7 @@ export class VehicleSkin extends FigureSkin {
     }
     protected showPicture(isShown: boolean): void {
         this.drawn.tiltObj.visible = isShown;
-        this.drawn.modelStride = undefined;
+        this.drawn.modelStride = this.drawn.springs = undefined;
     }
     protected dress(figure: Figure, moment: Moment): void {
         const { unit, drawn } = this, { mainObj, poseObj, rockingTiltObj } = drawn;
@@ -205,6 +208,8 @@ export class VehicleSkin extends FigureSkin {
                 }
             });
         }
+        this.springs = this.drawn.springs = BodySprings.find(def, this.springs);
+        this.springs?.bend(figure, (degrees + 90) * DEGREE);
         pose.compute();
         if (this.wardrobe.rotors) {
             rotors.show(figure, this.wardrobe.rotors, this.groundAt);

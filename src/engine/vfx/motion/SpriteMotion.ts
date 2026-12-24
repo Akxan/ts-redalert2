@@ -84,7 +84,8 @@ export class SpriteMotion implements Motion {
         let right = jolt.x;
         let up = jolt.z;
         if (falling) {
-            right += this.swing(stage);
+            // In the 3D view the air swings him, see `Descent`.
+            right += viewFrame.isSolid && stage.ctx.weatherPoses.has(unit.id) ? 0 : this.swing(stage);
         }
         else if (airborne || stage.ctx.ground.isWater(x, z, y)) {
             up += this.bob(stage);

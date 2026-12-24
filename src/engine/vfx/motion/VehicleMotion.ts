@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { BodySprings } from "@/engine/view3d/things/BodySprings";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { viewFrame } from "../core/ViewFrame";
 import { Barrel } from "./Barrel";
@@ -48,6 +49,10 @@ const MOST_FLOODED = 0.5;
 const RIPPLE = 6;
 /** Share of its height above the ground that a hover craft keeps in the 3D view. The match has it higher than a man, but its skirt nearly touches the ground. */
 const SKIRT_GAP = 0.12;
+/** In the 3D view a body rocks on its springs above wheels and tracks that stay on the ground: radians and world units until these are lifted as well. */
+const TRAVEL = { wheels: 0.095, tracks: 0.055, up: 5, down: 12 };
+const NOTHING = { x: 0, y: 0, z: 0 };
+const taken = { x: 0, y: 0, z: 0 };
 const scratch = new THREE.Quaternion();
 /** Tanks, trucks, ships, hover craft and helicopters made of voxels. */
 export class VehicleMotion implements Motion {
@@ -207,6 +212,7 @@ export class VehicleMotion implements Motion {
     }
     reset(): void {
         this.stop();
+        this.drawn.springs?.set(0, 0, 0);
         this.x = NaN;
         this.recoil.reset();
         this.lamp.reset();
@@ -242,9 +248,10 @@ export class VehicleMotion implements Motion {
         const { drawn, tilt, shove, footing, sway, aside } = this;
         const sin = Math.sin(this.heading);
         const cos = Math.cos(this.heading);
-        const leanX = (this.leanX = footing.leanX + tilt.x + sway.leanX + this.listRight * cos - this.listFront * sin);
-        const leanZ = (this.leanZ = footing.leanZ + tilt.z + sway.leanZ - this.listRight * sin - this.listFront * cos);
-        const rise = footing.rise + shove.y + sway.lift + this.drive.tremble - this.low - (this.medium === Medium.Water ? this.depth : 0);
+        const { x: takenX, y: takenY, z: takenZ } = this.spring(grounded, tilt.x + sway.leanX, shove.y + sway.lift + this.drive.tremble, tilt.z + sway.leanZ);
+        const leanX = (this.leanX = footing.leanX + tilt.x + sway.leanX - takenX + this.listRight * cos - this.listFront * sin);
+        const leanZ = (this.leanZ = footing.leanZ + tilt.z + sway.leanZ - takenZ - this.listRight * sin - this.listFront * cos);
+        const rise = footing.rise + shove.y + sway.lift + this.drive.tremble - takenY - this.low - (this.medium === Medium.Water ? this.depth : 0);
         const wayX = shove.x + sway.wayX + this.slideX;
         const wayZ = shove.z + sway.wayZ + this.slideZ;
         if (leanX === mapX && leanZ === mapZ && rise === 0 && aside === 0 && wayX === 0 && wayZ === 0) {
@@ -267,6 +274,19 @@ export class VehicleMotion implements Motion {
         quaternion.multiply(setLean(scratch, -mapX, -mapZ));
         drawn.poseObj.updateMatrix();
         this.posed = true;
+    }
+    /** Hands as much of a movement to the body alone as its springs can take. @returns That share of it */
+    private spring(grounded: boolean, leanX: number, lift: number, leanZ: number): Readonly<{ x: number; y: number; z: number }> {
+        const springs: BodySprings | undefined = this.drawn.springs;
+        if (!springs) {
+            return NOTHING;
+        }
+        const size = Math.sqrt(leanX * leanX + leanZ * leanZ), most = this.ride.hasAxles ? TRAVEL.wheels : TRAVEL.tracks, share = !grounded ? 0 : size > most ? most / size : 1;
+        taken.x = leanX * share;
+        taken.y = grounded ? clamp(lift, -TRAVEL.down, TRAVEL.up) : 0;
+        taken.z = leanZ * share;
+        springs.set(taken.x, taken.z, taken.y);
+        return taken;
     }
     /** Sinks it into the water, snow or ice of a crater. */
     private wade(stage: MotionStage, x: number, y: number, z: number): void {

@@ -4,6 +4,8 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { VfxRandom } from "../../core/VfxRandom";
 import { CALM, type WeatherPose } from "../../core/WeatherPose";
 import type { Place } from "../../weather/places";
+import { Descent } from "../air/Descent";
+import { PersonAir } from "../air/PersonAir";
 import { Detail, getPressure } from "../Elements";
 import type { Exposed } from "../Exposed";
 import type { ExposureKit } from "../ExposureKit";
@@ -53,6 +55,10 @@ export class Person implements Exposed {
     private readonly pose: WeatherPose = { ...CALM };
     private readonly random: VfxRandom;
     private readonly traits: Traits;
+    /** What moving air does to his model. */
+    private readonly breeze: PersonAir;
+    /** His parachute in the 3D view, as long as he comes down on it. */
+    private descent?: Descent;
     private readonly balance: Balance;
     private readonly acts: Acts;
     private readonly posture: Posture;
@@ -72,6 +78,7 @@ export class Person implements Exposed {
         this.id = Number(unit.id) || 0;
         this.random = VfxRandom.fromName("weather" + this.id);
         this.traits = createTraits(this.id);
+        this.breeze = new PersonAir(unit, drawn, kit, this.traits);
         this.balance = new Balance(this.traits);
         this.acts = new Acts(this.random, this.traits);
         this.posture = new Posture(drawn);
@@ -131,8 +138,15 @@ export class Person implements Exposed {
         if (acts.current === Act.Shake) {
             this.shakeCoat(x, y, z);
         }
-        if (isFalling) {
+        if (isFalling && kit.isSolid) {
+            (this.descent ??= new Descent(kit.ctx, unit, drawn, kit.canopies)).update(dt, time, pose, elements.steady);
+        }
+        else if (isFalling) {
             this.drift(x, y, z, pressure, windX, windZ);
+        }
+        else {
+            this.descent = this.descent?.land();
+            this.breeze.update(pose, situation.hasHat, isUpright);
         }
         const own = kit.ctx.covers?.get(unit);
         if (own) {
@@ -154,6 +168,8 @@ export class Person implements Exposed {
     }
     leave(): void {
         this.posture.release();
+        this.breeze.leave();
+        this.descent = this.descent?.leave();
         this.kit.ctx.weatherPoses.delete(this.id);
     }
     private get builder(): any {

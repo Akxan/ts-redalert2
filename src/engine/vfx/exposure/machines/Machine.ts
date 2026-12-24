@@ -1,7 +1,9 @@
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { CALM, type WeatherPose } from "../../core/WeatherPose";
 import { Drive, type UnitProfile } from "../../traffic/UnitProfile";
+import { viewFrame } from "../../core/ViewFrame";
 import { isPosing } from "../../weather/places";
+import { MachineAir } from "../air/MachineAir";
 import { Detail } from "../Elements";
 import type { Exposed } from "../Exposed";
 import type { ExposureKit } from "../ExposureKit";
@@ -40,6 +42,8 @@ export class Machine implements Exposed {
     private readonly craft: Craft;
     private readonly flight = new Flight();
     private readonly rocking = new Rocking();
+    /** In the 3D view. */
+    private readonly breeze: MachineAir;
     private readonly skid: Skid;
     private readonly warmth: Warmth;
     private readonly slipstream?: Slipstream;
@@ -49,6 +53,7 @@ export class Machine implements Exposed {
         const craft = (this.craft = new Craft(unit, drawn, profile, kit.ctx.models));
         craft.cover = kit.ctx.covers?.get(unit);
         craft.update(kit.elements);
+        this.breeze = new MachineAir(kit, craft);
         this.skid = new Skid(kit);
         this.warmth = new Warmth(kit, craft);
         const { drive } = profile;
@@ -79,12 +84,17 @@ export class Machine implements Exposed {
         if (craft.isJolted) {
             craft.cover?.shake(JOLT_LOSS);
         }
-        const isFlying = unit.zone === ZoneType.Air;
-        if (isFlying) {
+        const isFlying = unit.zone === ZoneType.Air, isFelt = viewFrame.isSolid && drive !== Drive.Ship && drive !== Drive.Fins;
+        if (isFelt) {
+            this.breeze.step(pose, isFlying);
+        }
+        else if (isFlying) {
             this.flight.step(elements, craft, pose);
         }
         else {
             this.rocking.step(elements, craft, pose);
+        }
+        if (!isFlying) {
             if (drive === Drive.Tracks || drive === Drive.Wheels) {
                 this.skid.step(craft, pose);
             }

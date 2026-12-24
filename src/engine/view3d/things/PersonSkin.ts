@@ -171,6 +171,7 @@ export class PersonSkin extends FigureSkin {
                 pose.animate({ time: moment.time, way: 0 });
             }
             pose.compute();
+            drawn.airBody?.drape?.(figure);
         }
     }
     /**
@@ -206,12 +207,13 @@ export class PersonSkin extends FigureSkin {
         }
         figure.face(this.angle);
     }
-    /** His knees give way where he slips. */
-    private kneel({ pose, model }: Figure): void {
-        const { duck } = this.drawn, down = duck > 0 ? model.clip('Down') : undefined;
+    /** His knees give way where he slips, and moving air bends all of him. */
+    private kneel(figure: Figure): void {
+        const { duck, airBody } = this.drawn, { pose, model } = figure, down = duck > 0 ? model.clip('Down') : undefined;
         if (down) {
             pose.mix(down.frames[Math.floor(down.frames.length * KNEELING)], Math.min(1, duck / KNEEL_DEPTH));
         }
+        airBody?.bend(figure);
     }
     private act(figure: Figure): void {
         const { currentSequenceParams, animRunner } = this.drawn;

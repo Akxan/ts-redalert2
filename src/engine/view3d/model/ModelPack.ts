@@ -1,3 +1,4 @@
+import type { Clothes } from './clothes';
 /** Kinds of material for the weathering, the lower three bits of byte 7 of a vertex. */
 export enum MaterialKind {
     /** Follows from the colour ramp of the texel. */
@@ -93,6 +94,8 @@ export interface ModelDef {
     rig?: string;
     /** Movements only this model has, or has differently. */
     clips?: Record<string, ClipDef>;
+    /** What the wind can move on somebody, found while the pack is read. */
+    clothes?: Clothes;
 }
 
 export interface PartDef {
