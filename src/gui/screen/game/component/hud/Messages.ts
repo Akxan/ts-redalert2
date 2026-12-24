@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { jsx } from "@/gui/jsx/jsx";
 import { UiObject } from "@/gui/UiObject";
 import type { UiComponentProps } from "@/gui/jsx/UiComponent";
+import type { Rect } from "@/gui/screen/game/alarm/alarmPlaces";
 import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { HtmlView } from "@/gui/jsx/HtmlView";
@@ -74,6 +75,12 @@ export class Messages extends HudPart<MessagesProps> {
         this.justCreated = false;
         this.addRows(messages.getAll(), motion);
         this.updateRows(now, messages.getAll(), motion);
+    }
+    /** On the screen. */
+    getBounds(): Rect | undefined {
+        const { x, y } = this.getUiObject().getPosition(), { rows } = this;
+        const height = rows.reduce((sum, row) => sum + row.height + ROW_SPACING, this.composing ? INPUT_HEIGHT : 0);
+        return height ? { x, y, width: Math.max(...rows.map((row) => row.width), 0), height } : undefined;
     }
     private setComposing(composing: boolean): void {
         this.composing = composing;

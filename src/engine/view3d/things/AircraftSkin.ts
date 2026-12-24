@@ -3,6 +3,7 @@ import { Coords } from '@/game/Coords';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import type { Figure } from '../model/Figure';
 import type { Cover } from './Cover';
+import { FigureTarget } from './FigureTarget';
 import { hideFire, Wear } from './look';
 import { findAircraftScale } from './proportions';
 import { findRotors, type RotorDrive } from './Rotors';
@@ -20,6 +21,7 @@ export class AircraftSkin extends FigureSkin {
     private readonly roll = new TickValue(360);
     private readonly wear = new Wear();
     private readonly cover: Cover;
+    private readonly target = new FigureTarget(() => this.figure);
     private readonly image: string;
     /** How far the undercarriage is drawn in, 0..1. */
     private lift?: number;
@@ -42,6 +44,7 @@ export class AircraftSkin extends FigureSkin {
     }
     protected showPicture(isShown: boolean): void {
         this.drawn.tiltObj.visible = isShown;
+        this.target.hangOn(this.drawn, !isShown);
     }
     protected dress(figure: Figure, moment: Moment): void {
         const { unit, drawn } = this;

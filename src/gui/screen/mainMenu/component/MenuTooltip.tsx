@@ -60,7 +60,7 @@ export const MenuTooltip: React.FC<MenuTooltipProps> = ({ monitorContainer }) =>
         }, STEP_MS);
         return () => window.clearInterval(timer);
     }, [text]);
-    return (<div className="menu-tooltip">
+    return (<div className={text ? "menu-tooltip" : "menu-tooltip empty"}>
       {text && <span className="menu-tooltip-prompt">&gt;</span>}
       <span className="menu-tooltip-text">{text.slice(0, typed)}</span>
       {text && <span className="menu-tooltip-cursor"/>}

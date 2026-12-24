@@ -119,7 +119,21 @@ export class Application {
         height: number;
     } | null;
     private hasLoadedGeneralOptionsFromStorage: boolean = false;
-    private readonly handleViewportEnvironmentChange = () => this.updateViewportSize();
+    private followsWindow = false;
+    private windowWidth = 0;
+    private readonly handleViewportEnvironmentChange = () => {
+        const field = document.activeElement;
+        const isTyping = field?.matches('textarea, input:not([type=range], [type=checkbox])');
+        if (field && isTyping && this.isMobileLayout() && window.innerWidth === this.windowWidth) {
+            // The keyboard on the screen. Making room for it would redraw the page and with it the field that was tapped.
+            field.addEventListener('blur', this.handleEndOfTyping, { once: true });
+            return;
+        }
+        this.updateViewportSize();
+    };
+    private readonly handleEndOfTyping = () => {
+        setTimeout(this.handleViewportEnvironmentChange, 500);
+    };
     private readonly handlePreferredResolutionChange = (resolution?: {
         width: number;
         height: number;
@@ -395,9 +409,19 @@ export class Application {
         return width >= screen.width && height >= screen.height;
     }
     private updateViewportSize(isFullScreen: boolean = this.fullScreen.isFullScreen() || this.isNativeFullScreen()): void {
+        this.windowWidth = window.innerWidth;
         const nextViewport = this.computeViewportLayout(isFullScreen);
-        this.viewport.value = nextViewport;
+        // First the place on the page: whoever hears about the new size measures where the picture is.
         this.applyRootLayout(nextViewport);
+        const { width, height } = this.viewport.value;
+        if (nextViewport.width !== width || nextViewport.height !== height) {
+            this.viewport.value = nextViewport;
+        }
+        else {
+            // Only moved or scaled. Drawing everything again would take the focus from text fields.
+            Object.assign(this.viewport.value, nextViewport);
+            this.gui?.handleViewportScaled();
+        }
         console.log('[Application] updateViewportSize', {
             viewport: `${nextViewport.width}x${nextViewport.height}`,
             display: `${nextViewport.displayWidth}x${nextViewport.displayHeight}`,
@@ -438,7 +462,8 @@ export class Application {
                 width: this.viewport.value.width,
                 height: this.viewport.value.height,
                 parentElement: this.rootEl,
-                loadingText: 'Initializing...'
+                // The language is not known yet.
+                loadingText: '…'
             });
         }
         try {
@@ -458,7 +483,7 @@ export class Application {
                 width: this.viewport.value.width,
                 height: this.viewport.value.height,
                 parentElement: this.rootEl,
-                loadingText: 'Loading translations...'
+                loadingText: '…'
             });
         }
         try {
@@ -490,18 +515,10 @@ export class Application {
         this.bindPerformanceRuntimeVars();
         MockDevToolsApi.registerVar("freecamera", this.runtimeVars.freeCamera);
         await this.initLogging();
-        this.fullScreen.init();
         this.fullScreen.onChange.subscribe((isFS: boolean) => {
             this.onFullScreenChange(isFS);
         });
-        this.runtimeVars.forceResolution.onChange.subscribe(this.handleForceResolutionChange);
-        if (typeof window !== 'undefined') {
-            window.addEventListener('resize', this.handleViewportEnvironmentChange);
-            window.addEventListener('orientationchange', this.handleViewportEnvironmentChange);
-            window.visualViewport?.addEventListener('resize', this.handleViewportEnvironmentChange);
-            this.generalOptions.graphics.resolution.onChange.subscribe(this.handlePreferredResolutionChange);
-            this.updateViewportSize();
-        }
+        this.followWindow();
         this.fsAccessLib = browserFileSystemAccess;
         const urlParams = new URLSearchParams(window.location.search);
         const modName = urlParams.get('mod');
@@ -607,7 +624,7 @@ export class Application {
         });
         const openMenu = async (startRoute?: MenuRoute) => {
             console.log('[Application] Initializing main page');
-            this.applyRootLayout(this.viewport.value);
+            this.followWindow();
             this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen);
             try {
                 await this.gui.init(startRoute);
@@ -649,13 +666,25 @@ export class Application {
         this.routing.addRoute("/perftest", () => openTester('PerformanceTester', (tester) => tester.main(this.rootEl!, this.strings, this.runtimeVars, this.generalOptions, this.createTestToolContext())));
         this.routing.init();
     }
+    /** Keeps the size of the picture right until destroy(). Test pages come in between and end it. */
+    private followWindow(): void {
+        if (!this.followsWindow) {
+            this.followsWindow = true;
+            this.fullScreen.init();
+            this.runtimeVars.forceResolution.onChange.subscribe(this.handleForceResolutionChange);
+            window.addEventListener('resize', this.handleViewportEnvironmentChange);
+            window.addEventListener('orientationchange', this.handleViewportEnvironmentChange);
+            window.visualViewport?.addEventListener('resize', this.handleViewportEnvironmentChange);
+            this.generalOptions.graphics.resolution.onChange.subscribe(this.handlePreferredResolutionChange);
+        }
+        this.updateViewportSize();
+    }
     async destroy(): Promise<void> {
         console.log('[Application] Destroying Application');
-        if (typeof window !== 'undefined') {
-            window.removeEventListener('resize', this.handleViewportEnvironmentChange);
-            window.removeEventListener('orientationchange', this.handleViewportEnvironmentChange);
-            window.visualViewport?.removeEventListener('resize', this.handleViewportEnvironmentChange);
-        }
+        this.followsWindow = false;
+        window.removeEventListener('resize', this.handleViewportEnvironmentChange);
+        window.removeEventListener('orientationchange', this.handleViewportEnvironmentChange);
+        window.visualViewport?.removeEventListener('resize', this.handleViewportEnvironmentChange);
         this.generalOptions.graphics.resolution.onChange.unsubscribe(this.handlePreferredResolutionChange);
         this.runtimeVars.forceResolution.onChange.unsubscribe(this.handleForceResolutionChange);
         this.fullScreen.dispose();

@@ -1,6 +1,7 @@
 import { UiObject } from "../../../UiObject";
 import { SpriteUtils } from "../../../../engine/gfx/SpriteUtils";
 import * as geometry from "../../../../util/geometry";
+import { clamp } from "../../../../util/math";
 import { MinimapRenderer } from "../../../../engine/renderable/entity/map/MinimapRenderer";
 import { MapTileIntersectHelper } from "../../../../engine/util/MapTileIntersectHelper";
 import { IsoCoords } from "../../../../engine/IsoCoords";
@@ -57,12 +58,21 @@ interface RadarEvent {
 interface PointerEvent {
     button: number;
     isTouch: boolean;
+    pointer: Position;
     intersection: {
         uv: {
             x: number;
             y: number;
         };
     };
+}
+/** A button on the minimap. */
+export interface MinimapClick {
+    readonly tile: any;
+    /** 2 for the right one. */
+    readonly button: number;
+    readonly isTouch: boolean;
+    readonly pointer: Position;
 }
 interface ExtendedRadarRules extends MinimapPingRadarRules {
     getEventVisibilityDuration(eventType: RadarEventType): number;
@@ -95,7 +105,7 @@ export class Minimap extends UiObject {
     private pings: MinimapPingData[] = [];
     private units = new Set<BlipUnit>();
     private _onClick = new EventDispatcher<any>();
-    private _onRightClick = new EventDispatcher<any>();
+    private _onPress = new EventDispatcher<any>();
     private _onMouseOver = new EventDispatcher<any>();
     private _onMouseMove = new EventDispatcher<any>();
     private _onMouseOut = new EventDispatcher<any>();
@@ -127,12 +137,14 @@ export class Minimap extends UiObject {
         x: number;
         y: number;
     };
+    private readonly origin = new THREE.Vector3();
     private readonly isUnitSelected = (unit: BlipUnit): boolean => !!this.game.unitSelection?.isSelected(unit);
     get onClick() {
         return this._onClick.asEvent();
     }
-    get onRightClick() {
-        return this._onRightClick.asEvent();
+    /** A button goes down. */
+    get onPress() {
+        return this._onPress.asEvent();
     }
     get onMouseOver() {
         return this._onMouseOver.asEvent();
@@ -210,19 +222,25 @@ export class Minimap extends UiObject {
         this.units.delete(object);
     };
     private readonly handleRadarEvent = (event: RadarEvent): void => {
-        if (event.target !== this.localPlayer || !this.wrapperObj || this.hasFailed) {
+        if (event.target === this.localPlayer) {
+            this.ping(event.radarEventType, event.tile);
+        }
+    };
+    /** Marks a place for a while. */
+    ping(type: RadarEventType, tile: any): void {
+        if (!this.wrapperObj || this.hasFailed) {
             return;
         }
-        const canvasPos = this.minimapRenderer!.dxyToCanvas(event.tile.dx, event.tile.dy);
+        const canvasPos = this.minimapRenderer!.dxyToCanvas(tile.dx, tile.dy);
         const x = Math.round(canvasPos.x);
         const y = Math.round(canvasPos.y);
-        const ping = new MinimapPing(this.radarRules, getPingStyle(event.radarEventType), { x: FRAME - x, y: FRAME - y, width: this.size!.width - 2 * FRAME, height: this.size!.height - 2 * FRAME });
+        const ping = new MinimapPing(this.radarRules, getPingStyle(type), { x: FRAME - x, y: FRAME - y, width: this.size!.width - 2 * FRAME, height: this.size!.height - 2 * FRAME });
         ping.setPosition(this.wrapperObj.position.x + x, this.wrapperObj.position.y + y);
         ping.setZIndex(1);
         this.pings.push({
             obj: ping,
             startTime: undefined,
-            duration: this.radarRules.getEventVisibilityDuration(event.radarEventType),
+            duration: this.radarRules.getEventVisibilityDuration(type),
         });
     };
     setFitSize(size: Size): void {
@@ -354,23 +372,33 @@ export class Minimap extends UiObject {
         if (!pointerEvents) {
             throw new Error("Must call setPointerEvents before rendering");
         }
-        this.meshListeners.add(pointerEvents.addEventListener(mesh, "click", (event: PointerEvent) => {
-            const tile = this.computeIntersectionTile(event.intersection.uv);
-            if (tile) {
-                if (event.button === 2 || event.isTouch) {
-                    this._onRightClick.dispatch(this, tile);
-                }
-                else if (event.button === 0) {
-                    this._onClick.dispatch(this, tile);
-                }
+        const passOn = (dispatcher: EventDispatcher<any>) => ({ button, isTouch, pointer, intersection }: PointerEvent): void => {
+            const tile = this.computeIntersectionTile(intersection.uv);
+            if (tile && (button === 0 || button === 2)) {
+                dispatcher.dispatch(this, { tile, button, isTouch, pointer } satisfies MinimapClick);
             }
-        }), pointerEvents.addEventListener(mesh, "mouseover", () => this._onMouseOver.dispatch(this)), pointerEvents.addEventListener(mesh, "mousemove", (event: PointerEvent) => this.queuedHoverUv = event.intersection.uv), pointerEvents.addEventListener(mesh, "mouseout", () => this._onMouseOut.dispatch(this)));
+        };
+        this.meshListeners.add(pointerEvents.addEventListener(mesh, "mousedown", passOn(this._onPress)), pointerEvents.addEventListener(mesh, "click", passOn(this._onClick)), pointerEvents.addEventListener(mesh, "mouseover", () => this._onMouseOver.dispatch(this)), pointerEvents.addEventListener(mesh, "mousemove", (event: PointerEvent) => this.queuedHoverUv = event.intersection.uv), pointerEvents.addEventListener(mesh, "mouseout", () => this._onMouseOut.dispatch(this)));
     }
     computeIntersectionTile(uv: {
         x: number;
         y: number;
     }): any {
         return this.canvasCoordsToTile(uv.x * this.size!.width, uv.y * this.size!.height);
+    }
+    /** Whether a point of the screen lies on the minimap. */
+    covers(point: Position): boolean {
+        const { x, y } = this.toMinimap(point);
+        return !!this.size && x >= 0 && y >= 0 && x < this.size.width && y < this.size.height;
+    }
+    /** The place of the map below a point of the screen, or the one at the border next to it. */
+    getClosestTile(point: Position): any {
+        const { size } = this, { x, y } = this.toMinimap(point);
+        return size && this.canvasCoordsToTile(clamp(x, FRAME, size.width - FRAME), clamp(y, FRAME, size.height - FRAME));
+    }
+    private toMinimap({ x, y }: Position): Position {
+        this.wrapperObj?.getWorldPosition(this.origin);
+        return { x: x - this.origin.x, y: y - this.origin.y };
     }
     canvasCoordsToTile(x: number, y: number): any {
         const coords = this.minimapRenderer!.canvasToDxy(x, y);

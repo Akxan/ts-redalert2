@@ -63,9 +63,15 @@ export const BotUploadDialog: React.FC<BotUploadDialogProps> = ({ strings, onClo
         <div
             className="bot-upload-dialog-overlay"
             onClick={(event) => event.target === event.currentTarget && onClose()}
-            onKeyDown={(event) => event.key === 'Escape' && onClose()}
+            onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                    // Not for the lobby below, there it would lead back to the menu.
+                    event.stopPropagation();
+                    onClose();
+                }
+            }}
         >
-            <div className="bot-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="bot-upload-title">
+            <div className="bot-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="bot-upload-title" tabIndex={-1} style={{ outline: 'none' }}>
                 <div className="bot-upload-header">
                     <h3 id="bot-upload-title">{strings.get('GUI:BotUpload:Title')}</h3>
                     <button type="button" className="bot-upload-close" aria-label={strings.get('TS:Close')} onClick={onClose}/>

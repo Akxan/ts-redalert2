@@ -60,9 +60,17 @@ const MODELS: Record<string, unknown> = {
     'tank.vxl': { sections: [createSection(30, 18, 8)] },
     'tanktur.vxl': { sections: [createSection(12, 10, 5)] },
     'tankbarl.vxl': { sections: [createSection(16, 2, 2)] },
+    'copter.vxl': {
+        sections: [
+            Object.assign(createSection(40, 10, 12), { name: 'BODY' }),
+            Object.assign(createSection(28, 4, 1), { name: 'ROTOR', transfMatrix: new Matrix4().makeTranslation(3, 0, 14) }),
+        ],
+    },
+    'airship.vxl': { sections: [createSection(80, 22, 24)] },
 };
 const IMAGES: Record<string, ImageFile> = {
-    house: createImageFile(120, 90), wall: createImageFile(40, 30), tree01: createImageFile(30, 60, 2), bridge: createImageFile(150, 90, 18),
+    house: createImageFile(120, 90), tower: createImageFile(24, 100), palace: createImageFile(240, 180), wall: createImageFile(40, 30), needle: createImageFile(36, 460),
+    tree01: createImageFile(30, 60, 2), bridge: createImageFile(150, 90, 18),
 };
 
 type Kind = 'Building' | 'Vehicle' | 'Aircraft' | 'Infantry' | 'Terrain' | 'Overlay';
@@ -121,9 +129,13 @@ export function createWreckScene({ size = 24, spec, tier, hasTerrain, isHidden, 
     system.add(module);
     const player = { isObserver: false };
     const silent = { subscribe: () => { }, unsubscribe: () => { } };
+    const spawnListeners = new Set<(object: unknown) => void>();
+    const onObjectSpawned = {
+        subscribe: (listener: (object: unknown) => void) => spawnListeners.add(listener), unsubscribe: (listener: (object: unknown) => void) => spawnListeners.delete(listener),
+    };
     system.connect({
         game: {
-            events, map: world.map, getWorld: () => ({ getAllObjects: () => objects, onObjectSpawned: silent, onObjectRemoved: silent }),
+            events, map: world.map, getWorld: () => ({ getAllObjects: () => objects, onObjectSpawned, onObjectRemoved: silent }),
             mapShroudTrait: { getPlayerShroud: () => ({ getShroudType: ({ rx, ry }: { rx: number; ry: number }) => isHidden?.(rx, ry) ? 0 : 1 }) },
         },
         localPlayer: player,
@@ -133,14 +145,16 @@ export function createWreckScene({ size = 24, spec, tier, hasTerrain, isHidden, 
     } as unknown as MatchView);
     let time = 1000;
     const { ctx } = system;
-    const run = (seconds: number) => {
-        for (let i = 0; i < Math.round(seconds * 60); i++) {
-            system.update((time += 1000 / 60));
+    const run = (seconds: number, framesPerSecond = 60) => {
+        for (let i = 0; i < Math.round(seconds * framesPerSecond); i++) {
+            system.update((time += 1000 / framesPerSecond));
         }
     };
     run(1 / 60);
     return {
         system, module, ctx, events, objects, world, speed, run,
+        /** Something new enters the match. */
+        spawn: (object: unknown) => spawnListeners.forEach((listener) => listener(object)),
         /** Private parts of the module. */
         tools: (module as any).tools,
         kill: (target: MatchObject, attackerInfo?: unknown) => events.dispatch({ type: EventType.ObjectDestroy, target, attackerInfo } as any),

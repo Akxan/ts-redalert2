@@ -4,6 +4,7 @@ import { rectContainsPoint } from '@/util/geometry';
 import { clamp } from '@/util/math';
 import { EventDispatcher } from '@/util/event';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
+import { pickFromBox } from './boxSelection';
 export enum QueryType {
     None = 0,
     OnScreen = 1,
@@ -123,6 +124,16 @@ export class UnitSelectionHandler {
         }
         this._onUserSelectionUpdate.dispatch(this, event);
     }
+    /** Selects without an answer of the units, because the player has not clicked them. */
+    selectQuietly(units: any[]): void {
+        const previousSelection = this.unitSelection.getSelectedUnits();
+        this.unitSelection.deselectAll();
+        units.forEach((unit) => this.addToSelection(unit));
+        const selection = this.unitSelection.getSelectedUnits();
+        if (!equals(previousSelection, selection)) {
+            this._onUserSelectionChange.dispatch(this, { selection });
+        }
+    }
     getSelectedUnits(): any[] {
         return this.unitSelection.getSelectedUnits();
     }
@@ -178,7 +189,7 @@ export class UnitSelectionHandler {
         if (!units?.length) {
             return false;
         }
-        const selection = units.length === 1 ? [units[0]] : units.filter((unit: any) => !unit.isBuilding?.());
+        const selection = pickFromBox(units);
         if (!selection.length) {
             return false;
         }
@@ -218,6 +229,10 @@ export class UnitSelectionHandler {
             this._onUserSelectionChange.dispatch(this, event);
         }
         this._onUserSelectionUpdate.dispatch(this, event);
+    }
+    /** This unit and all others of the player that are the same and on the screen. */
+    getSameOnScreen({ name, owner }: any): any[] {
+        return this.getOwnedObjectsOnScreen(owner).filter((unit) => unit.name === name && unit.rules.selectable);
     }
     selectByType(): void {
         const owner = this.player ?? this.unitSelection.getSelectedUnits()[0]?.owner;

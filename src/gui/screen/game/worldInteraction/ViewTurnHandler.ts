@@ -85,7 +85,8 @@ export class ViewTurnHandler {
     };
     private readonly handleMouseMove = (event: MouseEvent): void => {
         const isHeld = event.altKey || (this.isApple && event.metaKey) || this.isFnHeld || event.getModifierState('Fn');
-        if (!isHeld || event.buttons || !this.canTurn) {
+        // With Ctrl the player aims at an area to guard.
+        if (!isHeld || event.ctrlKey || event.buttons || !this.canTurn) {
             this.way = 0;
             return;
         }

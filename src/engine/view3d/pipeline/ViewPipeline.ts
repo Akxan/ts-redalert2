@@ -142,6 +142,8 @@ export class ViewPipeline implements ScenePipeline {
         }
         const { things: pixel, land: landPixel } = this.sharpness.find(this.tier, pixelScale, gpuTime, performance.now(), this.isCareful);
         this.frame(viewport, pixel);
+        // For shaders that count in game pixels, like the lines that show where units go.
+        this.camera.userData.pixelScale = pixelScale / pixel;
         this.updateUniforms();
         this.sun.fit(view.rig, this.focus, this.area.halfWidth, this.area.halfHeight);
         sun.render(renderer, land, solids);

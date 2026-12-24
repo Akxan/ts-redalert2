@@ -13,6 +13,7 @@ interface SidebarButton {
     tooltip?: string;
     disabled?: boolean;
     isBottom?: boolean;
+    isWayBack?: boolean;
     onClick: () => void | Promise<void>;
 }
 interface MenuWithRenderer {
@@ -85,12 +86,14 @@ export class TestEntryScreen implements Screen {
         if (this.view !== 'home') {
             buttons.push({
                 label: this.strings.get('TS:TestGroups'),
+                isWayBack: true,
                 onClick: () => this.setView('home')
             });
         }
         buttons.push({
             label: this.strings.get('TS:BackToMenu'),
             isBottom: true,
+            isWayBack: true,
             onClick: () => {
                 console.log('[TestEntryScreen] Back clicked');
                 this.setAddress('/');

@@ -19,6 +19,7 @@ export interface ScoreTableProps {
     /** The server sends a report that decides the result. */
     awaitsReport: boolean;
     gameReport?: WolGameReport;
+    playedSeconds?: number;
     /** Counts the values up instead of showing them at once. */
     animate: boolean;
     strings: {
@@ -61,8 +62,8 @@ function useCount(total: number, animate: boolean): [number, () => void] {
     return [step, () => setStep(total)];
 }
 /** Result, map and time, and a table that counts up from the last place to the first. */
-export const ScoreTable: React.FC<ScoreTableProps> = ({ game, localPlayer, side, tournament, awaitsReport, gameReport, animate, strings }) => {
-    const { result, points, seconds, rows } = summarizeScore(game, localPlayer, gameReport);
+export const ScoreTable: React.FC<ScoreTableProps> = ({ game, localPlayer, side, tournament, awaitsReport, gameReport, playedSeconds, animate, strings }) => {
+    const { result, points, seconds, rows } = summarizeScore(game, localPlayer, gameReport, playedSeconds);
     const [step, finish] = useCount(countSteps(rows.length), animate);
     const [lively] = useState(() => animate && motionAllowed());
     const { text, className } = results.get(result)!;

@@ -1,4 +1,5 @@
 import { ChannelType } from '@/engine/sound/ChannelType';
+import { currentPace } from '@/gui/screen/game/pace/MatchPace';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { OrderFeedbackType } from '@/game/order/OrderFeedbackType';
 import { OrderType } from '@/game/order/OrderType';
@@ -61,7 +62,8 @@ export class UnitVoices {
         const now = Date.now();
         if (sound && (kind !== this.lastKind || now - this.lastTime >= ANSWER_GAP)) {
             this.answer?.stop();
-            this.answer = this.sound.play(sound, ChannelType.Effect);
+            // Nothing is heard of the battlefield during a pause, but the units still listen.
+            this.answer = this.sound.play(sound, currentPace.value?.isPaused ? ChannelType.Voice : ChannelType.Effect);
             this.lastKind = kind;
             this.lastTime = now;
         }

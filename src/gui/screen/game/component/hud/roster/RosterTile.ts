@@ -1,5 +1,6 @@
 import { getPixelFontHeight, measurePixelText, type PixelFontName } from "@/engine/gfx/pixel/PixelFont";
-import { drawGlowFrame, drawPixelText, strokeNotched } from "@/engine/gfx/pixel/PixelPainter";
+import { drawGlowFrame, drawPixelIcon, drawPixelText, fillNotched, strokeNotched } from "@/engine/gfx/pixel/PixelPainter";
+import { PixelIcons } from "@/engine/gfx/pixel/PixelIcons";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
 import type { HudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 import type { TileSize } from "./RosterLayout";
@@ -40,7 +41,7 @@ export function fitCount(texts: readonly [string, string], room: number): { x: n
 /** Lit part of the bar in pixels. Never empty while somebody lives, and full only if nobody is hurt. */
 export function getHealthWidth({ width }: TileSize, health: number): number {
     const whole = width - 2 * BAR_MARGIN;
-    return health >= 1 ? whole : Math.min(whole - 1, Math.max(1, Math.round(health * whole)));
+    return health >= 1 ? whole : health <= 0 ? 0 : Math.min(whole - 1, Math.max(1, Math.round(health * whole)));
 }
 function getHealthRamp(health: number): readonly string[] {
     return health > 0.5 ? green : health > 0.25 ? amber : red;
@@ -68,6 +69,18 @@ export function paintRosterTile(ctx: CanvasRenderingContext2D, size: TileSize, k
     if (count) {
         paintHealth(ctx, size, kind.health);
     }
+    if (kind.idle) {
+        paintIdle(ctx, size, kind.idle);
+    }
+}
+/** An hourglass and the number of those who do nothing, in the corner that is always free. */
+function paintIdle(ctx: CanvasRenderingContext2D, { height }: TileSize, idle: number): void {
+    const { font, scale } = height < ROOMY_HEIGHT ? LITTLE : MIDDLE, text = String(idle), sign = PixelIcons.hourglass;
+    const signSize = sign.length * scale, textHeight = getPixelFontHeight(font) * scale, boxHeight = Math.max(signSize, textHeight) + 6;
+    const boxWidth = signSize + 3 + measure({ font, scale }, text) + 7;
+    fillNotched(ctx, FRAME, FRAME, boxWidth, boxHeight, 1, "rgba(5, 6, 8, 0.82)");
+    drawPixelIcon(ctx, sign, FRAME + 3, FRAME + 3, scale, [amber[4], amber[3]]);
+    drawPixelText(ctx, text, FRAME + 6 + signSize, FRAME + (boxHeight - textHeight) / 2, { font, scale, color: amber[4] });
 }
 /** Nobody is there to be selected. */
 function fadeOut(ctx: CanvasRenderingContext2D, width: number, height: number): void {
@@ -79,7 +92,7 @@ function fadeOut(ctx: CanvasRenderingContext2D, width: number, height: number): 
     ctx.fillRect(0, 0, width, height);
 }
 /** Keeps the numbers readable on every picture. */
-function shadeFoot(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+export function shadeFoot(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     const top = height * 0.35, shade = ctx.createLinearGradient(0, top, 0, height);
     shade.addColorStop(0, "rgba(5, 6, 8, 0)");
     shade.addColorStop(0.7, "rgba(5, 6, 8, 0.5)");
@@ -120,7 +133,7 @@ function paintNumbers(ctx: CanvasRenderingContext2D, { width, height }: TileSize
         drawPixelText(ctx, "+" + aboard, width - MARGIN, MARGIN, { ...height < ROOMY_HEIGHT ? LITTLE : MIDDLE, align: "right", outline: ink[0], color: blue[5] });
     }
 }
-function paintHealth(ctx: CanvasRenderingContext2D, size: TileSize, health: number): void {
+export function paintHealth(ctx: CanvasRenderingContext2D, size: TileSize, health: number): void {
     const top = size.height - FRAME - BAR_HEIGHT - 1, ramp = getHealthRamp(health), width = getHealthWidth(size, health);
     ctx.fillStyle = ink[0];
     ctx.fillRect(BAR_MARGIN - 1, top - 1, size.width - 2 * BAR_MARGIN + 2, BAR_HEIGHT + 2);

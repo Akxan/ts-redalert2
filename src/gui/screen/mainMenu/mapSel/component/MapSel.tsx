@@ -29,6 +29,8 @@ interface MapSelProps {
     onSelectGameMode: (gameMode: GameMode) => void;
     onSelectMap: (mapName: string, doubleClick: boolean) => void;
     onSelectSort: (sortType: SortType) => void;
+    initialSearchText?: string;
+    onSearch?: (searchText: string) => void;
 }
 const sortMaps = (maps: MapData[], sortType: SortType): MapData[] => {
     switch (sortType) {
@@ -46,10 +48,10 @@ const sortMaps = (maps: MapData[], sortType: SortType): MapData[] => {
             throw new Error(`Unsupported sort type "${sortType}"`);
     }
 };
-export const MapSel: React.FC<MapSelProps> = ({ strings, gameModes, maps, selectedGameMode, selectedMapName, initialSortType, onSelectGameMode, onSelectMap, onSelectSort, }) => {
+export const MapSel: React.FC<MapSelProps> = ({ strings, gameModes, maps, selectedGameMode, selectedMapName, initialSortType, onSelectGameMode, onSelectMap, onSelectSort, initialSearchText = "", onSearch, }) => {
     const selectedRef = useRef<HTMLDivElement>(null);
     const [filteredMaps, setFilteredMaps] = useState<MapData[]>(maps);
-    const [searchFilter, setSearchFilter] = useState<string>("");
+    const [searchFilter, setSearchFilter] = useState<string>(initialSearchText);
     const [sortType, setSortType] = useState<SortType>(initialSortType);
     useEffect(() => {
         updateFilteredMaps();
@@ -91,6 +93,9 @@ export const MapSel: React.FC<MapSelProps> = ({ strings, gameModes, maps, select
         type: "text",
         className: "new-message",
         value: searchFilter,
-        onChange: (e: React.ChangeEvent<HTMLInputElement>) => setSearchFilter(e.target.value),
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+            setSearchFilter(e.target.value);
+            onSearch?.(e.target.value);
+        },
     }))))));
 };

@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { AnimationType } from '@/engine/renderable/entity/building/AnimationType';
 import { DamageType } from '@/engine/renderable/entity/building/DamageType';
 import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
-import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObject3D';
-import { Coords } from '@/game/Coords';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
+import { getSurface } from '../model/ModelSurface';
 import type { Cover } from './Cover';
+import { FigureTarget } from './FigureTarget';
 import { hash } from './hash';
 import { Wear } from './look';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
@@ -41,7 +41,7 @@ export class BuildingSkin extends FigureSkin {
     private readonly aim = new TickValue(360);
     private readonly image: string;
     private readonly house?: string;
-    private readonly picked: THREE.Object3D;
+    private readonly target = new FigureTarget(() => this.figure);
     private pictureTargets?: unknown;
     private built = 0;
     private door = 0;
@@ -60,7 +60,6 @@ export class BuildingSkin extends FigureSkin {
         this.wear = new Wear(unit.owner.isNeutral ? OLD * (0.5 + hash(tile.ry, tile.rx)) : 0);
         // What somebody builds is clean at first, and rooms that are heated melt some of the snow above them.
         this.cover = wardrobe.expose(unit, unit.owner.isNeutral || wardrobe.isBeginning, unit.owner.isNeutral ? 1 : 0.8 + hash(tile.rx, tile.ry, 5) * 0.14);
-        this.picked = this.createTarget(width, height, Math.max(1, unit.art.height ?? 2));
     }
     override dispose(): void {
         this.wardrobe.forget(this.unit, this.cover);
@@ -75,21 +74,23 @@ export class BuildingSkin extends FigureSkin {
         return wardrobe.has(name) ? name : house && wardrobe.has(house) ? house : undefined;
     }
     protected showPicture(isShown: boolean): void {
-        const { drawn } = this;
+        const { drawn, target, figure } = this;
         drawn.spriteWrap.visible = isShown;
+        // What is built to the scale of life is as high as it is in life. All others were made to the height of the pictures.
+        drawn.pipOverlay?.setRoof(!isShown && figure?.model.def.real ? getSurface(figure.model, '', true).roof : undefined);
         const placeholder = drawn.placeholderObj?.get3DObject();
         if (placeholder) {
             placeholder.visible = isShown;
         }
         if (isShown) {
-            this.picked.removeFromParent();
+            target.removeFromParent();
             drawn.intersectTarget = this.pictureTargets ?? drawn.intersectTarget;
             this.pictureTargets = undefined;
         }
         else {
             this.pictureTargets ??= drawn.intersectTarget;
-            drawn.get3DObject().add(this.picked);
-            drawn.intersectTarget = [this.picked];
+            drawn.get3DObject().add(target);
+            drawn.intersectTarget = [target];
         }
         this.isPosed = false;
     }
@@ -208,15 +209,6 @@ export class BuildingSkin extends FigureSkin {
                 }
             }
         }
-    }
-    /** What the mouse meets in place of the pictures. */
-    private createTarget(width: number, height: number, levels: number): THREE.Object3D {
-        const size = new THREE.Vector3(width, levels * 0.42, height).multiplyScalar(Coords.LEPTONS_PER_TILE);
-        const target = new BoxIntersectObject3D(size);
-        target.position.copy(size).multiplyScalar(0.5);
-        target.matrixAutoUpdate = false;
-        target.updateMatrix();
-        return target;
     }
 }
 function approach(from: number, to: number, step: number): number {

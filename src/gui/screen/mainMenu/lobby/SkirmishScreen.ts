@@ -239,6 +239,7 @@ export class SkirmishScreen extends MainMenuScreen {
                 label: this.strings.get('GUI:Back'),
                 tooltip: this.strings.get('STT:SkirmishButtonBack'),
                 isBottom: true,
+                isWayBack: true,
                 onClick: () => this.controller?.goToScreen(MainMenuScreenType.Home),
             },
         ], true);

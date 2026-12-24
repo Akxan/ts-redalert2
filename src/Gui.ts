@@ -49,6 +49,7 @@ import { Pointer } from './gui/Pointer.js';
 import { CanvasMetrics } from './gui/CanvasMetrics.js';
 import { getGraphicsHealth } from './engine/gfx/recovery/GraphicsHealth';
 import { GraphicsNotice } from './gui/recovery/GraphicsNotice';
+import { askBeforeLeaving } from './gui/pageLeaving.js';
 import { createMobileTouchControls } from './gui/MobileTouchControls.js';
 import { ErrorHandler } from './ErrorHandler.js';
 import { ResourceLoader } from './engine/ResourceLoader.js';
@@ -60,6 +61,8 @@ import { GameResConfig } from './engine/gameRes/GameResConfig.js';
 import { PackDownload } from './engine/gameRes/PackDownload.js';
 import { PackDownloadNote } from './gui/PackDownloadNote.js';
 import { KeyBinds } from './gui/screen/game/worldInteraction/keyboard/KeyBinds.js';
+import { commandKeys } from './gui/screen/game/worldInteraction/keyboard/commandKeys.js';
+import { controlLessons } from './gui/screen/game/ControlLessons.js';
 import { ClientApi } from './ClientApi.js';
 import type { ViewportRect } from './gui/Viewport.js';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime.js';
@@ -82,6 +85,7 @@ export class Gui {
     private graphicsNotice?: GraphicsNotice;
     private uiAnimationLoop?: UiAnimationLoop;
     private rootController?: RootController;
+    private stopAsking?: () => void;
     private messageBoxApi?: MessageBoxApi;
     private toastApi?: any;
     private runtimeVars?: any;
@@ -111,6 +115,7 @@ export class Gui {
         this.viewport = viewport;
         this.rootEl = rootEl;
         this.localPrefs = new LocalPrefs(localStorage);
+        controlLessons.remember(this.localPrefs);
         this.cdnResourceLoader = cdnResourceLoader;
         this.gameResConfig = gameResConfig;
         this.runtimeVars = runtimeVars;
@@ -212,6 +217,7 @@ export class Gui {
         console.log('[Gui] Initializing root controller');
         const serverRegions = { loaded: true } as any;
         this.rootController = new RootController(serverRegions);
+        this.stopAsking = askBeforeLeaving(window, () => !!this.rootController!.getCurrentScreen()?.preventUnload);
     }
     /** Looks for a server at once, so that the menu knows about it when it opens. */
     private initOnlineLobby(): void {
@@ -489,6 +495,7 @@ export class Gui {
         this.onlineLobby?.disconnect();
         this.stopPackDownload?.();
         this.viewport.onChange.unsubscribe(this.handleViewportChange);
+        this.stopAsking?.();
         try {
             ShpBuilder.clearCaches();
             TextureUtils.cache.forEach((texture) => texture.dispose());
@@ -733,6 +740,7 @@ export class Gui {
         const keyboardIniFileName = Engine.getFileNameVariant('keyboard.ini');
         this.keyBinds = new KeyBinds(Engine.rfs?.getRootDirectory?.(), keyboardIniFileName, Engine.getIni(keyboardIniFileName));
         await this.keyBinds.load();
+        commandKeys.use(this.keyBinds);
         const debugRoot = ((window as any).__ra2debug ??= {});
         debugRoot.generalOptions = this.generalOptions;
         debugRoot.keyBinds = this.keyBinds;

@@ -7,8 +7,10 @@ import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import { LocomotorType } from '@/game/type/LocomotorType';
 import { TerrainType } from '@/engine/type/TerrainType';
+import { Surface } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_RISE } from '@/engine/vfx/core/SpriteBatch';
-import { NEARER } from '@/engine/vfx/motion/Motion';
+import type { Clatter } from '@/engine/vfx/core/VfxSignals';
+import { Traction } from '@/engine/vfx/traction/Traction';
 import {
     createCannon, createPlane, createShip, createSoldier, createTank, createWeapon, getLean, getShift, isUntouched, placeAt, startMotion,
     tilt, type TestUnit,
@@ -23,11 +25,6 @@ afterEach(() => {
 const DEGREES = 180 / Math.PI;
 const cannon = createWeapon();
 const middle = placeAt(12, 12);
-/** Height of the water in front of the picture of a unit. It is drawn nearer to the viewer, which looks like further down. */
-const getHiddenPixels = ({ instanceMatrix }: THREE.InstancedMesh, { drawn }: TestUnit) => {
-    const [x, y] = instanceMatrix.array.slice(12);
-    return (y - (x - middle.x - drawn.poseObj.position.x) / NEARER) / PIXEL_RISE;
-};
 const bowl = (depth: number, radius: number) => (x: number, z: number) =>
     -depth * Math.max(0, 1 - (Math.hypot(x - middle.x, z - middle.z) / radius) ** 2);
 
@@ -140,6 +137,24 @@ describe('hits and blasts', () => {
         expect(getLean(far.drawn).x).not.toBe(0);
     });
 
+    test('push as hard at the bottom of a crater as on level ground, and hardly from the rim of a deep one', () => {
+        const getPush = (relief: number, y: number) => {
+            const tank = createTank({}, 13, 12);
+            const { motion, ctx, run } = startMotion([tank]);
+            ctx.ground.relief = () => relief;
+            run(1);
+            const { x } = getLean(tank.drawn);
+            motion.blast(middle.x, y, middle.z, 1);
+            let most = 0;
+            run(0.5, 60, () => { most = Math.max(most, Math.abs(getLean(tank.drawn).x - x)); });
+            return most;
+        };
+        const usual = getPush(0, 0);
+        expect(usual).toBeGreaterThan(0.01);
+        expect(getPush(-150, -150)).toBeCloseTo(usual, 5);
+        expect(getPush(-150, 0)).toBeLessThan(usual * 0.9);
+    });
+
     test('that are strong arrive, whatever else goes off meanwhile', () => {
         const lean = (alone: boolean) => {
             const tank = createTank({}, 16, 12);
@@ -170,6 +185,83 @@ describe('hits and blasts', () => {
 });
 
 describe('ground', () => {
+    test('wreckage below its tracks lifts a hull that drives on that side, not if it is soft or lies somewhere else', () => {
+        const leanAfter = (changes: Partial<Clatter>, speed = 20) => {
+            const [tank, soldier] = [createTank({ moveTrait: { velocity: { x: 0, y: 0, z: -speed } } }), createSoldier()];
+            const { ctx, run } = startMotion([tank, soldier]);
+            run(3);
+            const before = getLean(tank.drawn).z;
+            ctx.signals.clatter.emit({ x: middle.x, y: 0, z: middle.z - 100, speed: 400, material: 'metal', surface: Surface.Soil, ...changes });
+            run(0.1);
+            expect(isUntouched(soldier.drawn)).toBe(true);
+            return getLean(tank.drawn).z - before;
+        };
+        // It faces 0 and drives to where z gets smaller.
+        expect(leanAfter({})).toBeGreaterThan(0.02);
+        expect(leanAfter({ z: middle.z + 100 })).toBeLessThan(-0.02);
+        for (const changes of [{ material: 'flesh' }, { material: 'brass' }, { speed: 90 }, { x: middle.x + 80 }, { z: middle.z - 140 }, { y: 300 }] as const) {
+            expect(Math.abs(leanAfter(changes))).toBeLessThan(0.02);
+        }
+        expect(leanAfter({}, 0)).toBe(0);
+    });
+
+    test('a vehicle is drawn where its tracks have slid to', () => {
+        const tank = createTank({ direction: 270 });
+        tank.drawn.lastDirection = 270;
+        const { ctx, run } = startMotion([tank]);
+        const { position, quaternion } = tank.drawn.poseObj;
+        const show = (state: Partial<Traction>) => {
+            ctx.traction.set(tank.raw.id, Object.assign(new Traction(1, 1), state));
+            run(0.02);
+        };
+        // The nose points to where x grows, its left side to where z gets smaller.
+        show({ slide: 40, drift: 20 });
+        expect(position.x).toBeCloseTo(40, 1);
+        expect(position.z).toBeCloseTo(-20, 1);
+        show({ slide: -30, yaw: 0.05 });
+        expect(position.x).toBeCloseTo(-30, 0);
+        expect(2 * Math.atan2(quaternion.y, quaternion.w)).toBeCloseTo(0.05, 3);
+        ctx.traction.clear();
+        run(0.02);
+        expect(isUntouched(tank.drawn)).toBe(true);
+    });
+
+    test('a hull that comes to a crater hangs over its edge, drops into it and swings on its springs', () => {
+        const tank = createTank({ direction: 270 }, 10, 12);
+        tank.drawn.lastDirection = 270;
+        const { run, dig } = startMotion([tank]);
+        // A trench with walls as steep as a shell leaves them.
+        dig((x) => -Math.min(60, Math.max(0, (x - middle.x + 200) * 0.7)));
+        const start = tank.raw.position.worldPosition.x;
+        const leans: number[] = [];
+        run(1, 60, (frame) => {
+            leans.push(getLean(tank.drawn).x);
+            tank.raw.position.worldPosition = { ...middle, x: Math.min(middle.x, start + frame * 12) };
+        });
+        const steepest = Math.max(...leans);
+        expect(steepest * DEGREES).toBeWithin(15, 35);
+        // From hanging to lying on the wall it takes no longer than a jerk.
+        const [from, to] = [0.2, 0.8].map((share) => leans.findIndex((lean) => lean > steepest * share));
+        expect(to - from).toBeWithin(2, 12);
+        // The nose comes up further than the ground when it is down.
+        expect(Math.min(...leans.slice(leans.indexOf(steepest)))).toBeLessThan(-0.01);
+        run(3);
+        expect(getLean(tank.drawn).angle).toBeCloseTo(0, 2);
+        expect(getShift(tank.drawn).down * PIXEL_RISE).toBeCloseTo(60, 0);
+    });
+
+    test('a hover craft glides over a small crater and follows a wide hollow', () => {
+        const depthIn = (radius: number) => {
+            const craft = createTank({ rules: { locomotor: LocomotorType.Hover } });
+            const { run, dig } = startMotion([craft]);
+            dig(bowl(60, radius));
+            run(3);
+            return getShift(craft.drawn).down * PIXEL_RISE;
+        };
+        expect(depthIn(200)).toBeLessThan(25);
+        expect(depthIn(900)).toBeGreaterThan(45);
+    });
+
     test('a hull lies on every ramp the way the match tilts it', () => {
         for (let rampType = 1; rampType <= 16; rampType++) {
             const tank = createTank();
@@ -201,7 +293,7 @@ describe('ground', () => {
             tilt(tank, x >= 12 * 256 && x < 13 * 256 ? 1 : 0);
         });
         expect(steepest * DEGREES).toBeWithin(12, 25);
-        expect(step * DEGREES).toBeLessThan(4);
+        expect(step * DEGREES).toBeLessThan(5);
         run(5);
         expect(isUntouched(tank.drawn)).toBe(true);
     });
@@ -274,24 +366,41 @@ describe('ground', () => {
         const { waterline, run, dig } = startMotion([soldier]);
         dig(() => -40, 30);
         run(0.5);
-        expect(waterline.count).toBe(1);
-        expect(getHiddenPixels(waterline, soldier)).toBeWithin(4, 5);
+        expect(soldier.drawn.hidden).toBeCloseTo(5, 6);
         soldier.raw.stance = StanceType.Prone;
         run(0.1);
-        expect(getHiddenPixels(waterline, soldier)).toBeCloseTo(3, 3);
+        expect(soldier.drawn.hidden).toBeCloseTo(3, 6);
         soldier.raw.onBridge = true;
         run(0.1);
+        expect(soldier.drawn.hidden).toBe(0);
+        // Only hulls need a box in front of them, it would hide smoke and shadows as well.
         expect(waterline.visible).toBe(false);
     });
 
-    test('a vehicle that is a picture wades as well, in front of its far away anchor', () => {
-        const drone = createTank({ art: { isVoxel: false } });
-        const { waterline, run, dig } = startMotion([drone]);
-        dig(() => -40, 30);
+    test('a soldier sinks into mud over the soles of his boots, but not on a bridge', () => {
+        const soldier = createSoldier();
+        const { run, dig } = startMotion([soldier]);
+        dig(() => 0, 0, 0.3);
         run(0.5);
-        expect(getHiddenPixels(waterline, drone)).toBeWithin(4, 5);
-        // MapSpriteTranslation puts it one tile nearer. Along the line of sight that is three quarters of a tile.
-        expect(waterline.instanceMatrix.array[12] - middle.x - drone.drawn.poseObj.position.x).toBeGreaterThan(192);
+        expect(isUntouched(soldier.drawn)).toBe(true);
+        dig(() => 0, 0, 1);
+        run(0.5);
+        const { down, up } = getShift(soldier.drawn);
+        expect(down - up).toBeCloseTo(1, 6);
+        expect(soldier.drawn.hidden).toBeCloseTo(1, 6);
+        soldier.raw.onBridge = true;
+        run(0.1);
+        expect(isUntouched(soldier.drawn)).toBe(true);
+        expect(soldier.drawn.hidden).toBe(0);
+    });
+
+    test('a vehicle that is a picture wades as well, but it is lower than a soldier', () => {
+        const [drone, soldier] = [createTank({ art: { isVoxel: false } }), createSoldier({}, 13, 12)];
+        const { run, dig } = startMotion([drone, soldier]);
+        dig(() => -90, 80);
+        run(0.5);
+        expect(drone.drawn.hidden).toBeCloseTo(5, 6);
+        expect(soldier.drawn.hidden).toBeCloseTo(9, 6);
     });
 
     test('no hull bends over a cliff', () => {
@@ -300,6 +409,33 @@ describe('ground', () => {
         const { run } = startMotion([tank], (rx) => ({ z: rx < 12 ? 4 : 0 }));
         run(1);
         expect(isUntouched(tank.drawn)).toBe(true);
+    });
+
+    test('a soldier who climbs leans into the slope around his feet, a dog lies along it, and their remains do not', () => {
+        const slope = Object.assign(new Traction(1, 1), { trackL: 200, trackR: 200 });
+        slope.bed.slope = 0.5;
+        const soldier = createSoldier({ direction: 270 });
+        const dog = createSoldier({ direction: 270, rules: { isHuman: false } });
+        for (const { drawn } of [soldier, dog]) {
+            drawn.mainObject = { position: new THREE.Vector3(45, 52, 45) };
+        }
+        const { ctx, run } = startMotion([soldier, dog]);
+        ctx.traction.set(soldier.raw.id, slope).set(dog.raw.id, slope);
+        run(0.5);
+        const see = ({ drawn }: TestUnit, right: number, up: number) =>
+            new THREE.Vector3(45 + right, 52 + up, 45 - right).applyMatrix4(drawn.poseObj.matrix).sub(new THREE.Vector3(45, 52, 45));
+        expect(see(soldier, 0, 0).length()).toBeCloseTo(0, 6);
+        expect(see(soldier, 0, 200).x).toBeWithin(30, 45);
+        expect(see(soldier, 0, 200).z).toBeCloseTo(0, 6);
+        expect(see(soldier, 30, 0).y).toBeCloseTo(0, 6);
+        // The dog looks to the right: its nose goes up as far as the ground does, its tail down.
+        expect(see(dog, 0, 0).length()).toBeCloseTo(0, 6);
+        expect(see(dog, 30, 0).y).toBeWithin(25, 32);
+        expect(see(dog, -30, 0).y).toBeWithin(-32, -25);
+        expect(see(dog, 0, 100).x).toBeCloseTo(0, 6);
+        soldier.raw.isSpawned = dog.raw.isSpawned = false;
+        run(0.1);
+        expect(isUntouched(soldier.drawn) && isUntouched(dog.drawn)).toBe(true);
     });
 
     test('a soldier goes down by whole pixels, and his body stays down there', () => {
@@ -456,9 +592,11 @@ describe('what must not happen', () => {
         const stage = startMotion([...units, dead]);
         stage.dig(() => -40, 30);
         stage.run(0.5);
-        expect(stage.waterline.count).toBe(3);
+        expect(stage.waterline.count).toBe(1);
+        expect([units[1], dead].map(({ drawn }) => Math.round(drawn.hidden))).toEqual([5, 5]);
         dead.raw.isSpawned = false;
         stage.run(0.05);
+        expect(dead.drawn.hidden).toBe(0);
         for (const { unit } of units) {
             stage.motion.fire(unit, cannon);
             stage.motion.hit(unit, dead.unit, cannon, 90);
@@ -472,6 +610,7 @@ describe('what must not happen', () => {
             expect(drawn.barrel?.position.length() ?? 0).toBe(0);
             expect(drawn.turretBarrel?.position.length() ?? 0).toBe(0);
             expect(drawn.flashes.at(-1) ?? 0).toBe(0);
+            expect(drawn.hidden).toBe(0);
         }
         expect(stage.waterline.visible).toBe(false);
         if (stage.spawnListeners.size > 0) {

@@ -1,0 +1,83 @@
+/* Bars and panels over a map that fills the window. Between them the mouse belongs to the map. */
+#ra2web-root .world-page {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: none;
+    pointer-events: none;
+}
+
+#ra2web-root .world-page > .tool-head,
+#ra2web-root .world-body > * {
+    pointer-events: auto;
+}
+
+#ra2web-root .world-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+}
+
+#ra2web-root .world-page > .tool-head {
+    position: relative;
+}
+
+/* One question and its answers. */
+#ra2web-root .world-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+}
+
+/* Does something, unlike the choices before it. */
+#ra2web-root#ra2web-root .world-group > .world-order {
+    margin-left: 8px;
+}
+
+#ra2web-root .world-group > span {
+    padding: 0 4px;
+    color: var(--fc-label);
+}
+
+#ra2web-root#ra2web-root#ra2web-root .world-group > select {
+    width: 112px;
+    height: 26px;
+    margin: 0;
+}
+
+/* How to look around, as long as there is room. The map stays free below it. */
+#ra2web-root .world-hint {
+    position: absolute;
+    bottom: 10px;
+    left: calc((100% - var(--world-margin, 0px)) / 2);
+    width: max-content;
+    max-width: calc(100% - var(--world-margin, 0px) - 24px);
+    padding: 2px 12px;
+    color: var(--fc-title);
+    text-align: center;
+    background: rgb(6 9 13 / 0.72);
+    transform: translateX(-50%);
+}
+
+/* ------------------------------------------------------------ Loading */
+
+#ra2web-root .world-loading {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    color: var(--fc-title);
+    font: 600 15px/20px var(--fc-font-ui);
+    background: var(--fc-ink0);
+}
+
+#ra2web-root .world-loading > progress {
+    width: min(320px, 70%);
+}

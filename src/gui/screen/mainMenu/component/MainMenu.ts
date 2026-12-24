@@ -24,6 +24,8 @@ export interface ButtonConfig {
     tooltip?: string;
     disabled?: boolean;
     isBottom?: boolean;
+    /** Esc presses this one. Only for ways that lose nothing. */
+    isWayBack?: boolean;
     onClick?: () => void;
 }
 export interface SidebarMpContent {
@@ -81,7 +83,27 @@ export class MainMenu extends UiObject {
         this.videoSrc = videoSrc;
         this.context = context;
         this.create3DObject();
+        document.addEventListener("keydown", this.handleKey);
     }
+    private readonly handleKey = (event: KeyboardEvent): void => {
+        if (event.repeat || event.defaultPrevented || this.sidebarCollapsed || this.sidebarNeedsRefresh || document.querySelector("[role=dialog]")) {
+            return;
+        }
+        const focused = document.activeElement;
+        if (event.key === "Escape") {
+            if (focused?.matches("input[type=text], textarea")) {
+                (focused as HTMLElement).blur();
+            }
+            else {
+                this.sidebarButtonsRawConfigs?.find((button) => button.isWayBack && !button.disabled)?.onClick?.();
+            }
+        }
+        else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && (!focused || focused === document.body)) {
+            // Once a button has the focus, it hands it on to its neighbours itself.
+            const buttons = document.querySelectorAll<HTMLElement>(".side-button:not(.disabled)");
+            buttons[event.key === "ArrowDown" ? 0 : buttons.length - 1]?.focus();
+        }
+    };
     get onSidebarToggle() {
         return this._onSidebarToggle;
     }
@@ -444,6 +466,7 @@ export class MainMenu extends UiObject {
         }
     }
     destroy(): void {
+        document.removeEventListener("keydown", this.handleKey);
         this.sidebarButtons.length = 0;
         this.remove(...this.rootObjects);
         this.rootObjects.forEach((obj) => obj.destroy());

@@ -6,6 +6,7 @@ import type { UiComponentProps } from "@/gui/jsx/UiComponent";
 import { BatchedMesh, BatchMode } from "@/engine/gfx/batch/BatchedMesh";
 import { PictureSheet, type SheetPicture } from "@/engine/gfx/pixel/PictureSheet";
 import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
+import type { Rect } from "@/gui/screen/game/alarm/alarmPlaces";
 import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { getSidebarIcons } from "@/gui/screen/game/component/hud/icons/SidebarIcons";
@@ -95,7 +96,7 @@ class Tile {
         if (!kind) {
             return;
         }
-        const key = [kind.name, kind.units.length, kind.selected, kind.aboard, getHealthWidth(size, kind.health), revision].join();
+        const key = [kind.name, kind.units.length, kind.selected, kind.aboard, kind.idle, getHealthWidth(size, kind.health), revision].join();
         if (key !== this.painted) {
             this.painted = key;
             this.picture.paint((ctx) => paintRosterTile(ctx, size, kind, getActiveHudTheme(), (width, height) => icons.draw(ctx, kind, width, height)));
@@ -154,6 +155,11 @@ export class UnitRosterBar extends HudPart<UnitRosterBarProps> {
     /** Whether the battlefield cannot be reached at this point of the screen. */
     covers({ x, y }: Point): boolean {
         return this.getUiObject().isVisible() && this.layout.covers(x - this.props.x, y - this.props.bottom);
+    }
+    /** On the screen. */
+    getBounds(): Rect | undefined {
+        const { props: { x, bottom }, layout: { count, width, height } } = this;
+        return count ? { x, y: bottom - height, width, height } : undefined;
     }
     private findTile({ intersection }: PointerInput): number {
         return this.tiles.findIndex(({ picture }) => picture.mesh === intersection?.object);

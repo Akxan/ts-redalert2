@@ -1,0 +1,29 @@
+import type { Timeline } from "../combat/Timeline";
+import type { VfxContext, VfxFrame } from "../core/VfxContext";
+import type { MotionModule } from "../motion/MotionModule";
+import type { HitMark, HitState, TargetState } from "./HitState";
+import type { HitSurfaces } from "./HitSurfaces";
+import type { HitParticles } from "./HitParticles";
+import type { MarkLayer } from "./MarkLayer";
+import type { HitTarget } from "./matchTypes";
+import type { Blow } from "./MatchBlows";
+/** What the hits on units, buildings and soldiers have in common. */
+export interface HitTools {
+    readonly ctx: VfxContext;
+    readonly types: HitParticles;
+    readonly hits: HitState;
+    readonly surfaces: HitSurfaces;
+    readonly motion: MotionModule;
+    readonly timeline: Timeline;
+    readonly layer: MarkLayer;
+}
+/** How one kind of target answers to its hits. */
+export interface Reactions {
+    strike(blow: Blow, state: TargetState): void;
+    /** Leaves marks of hits that nobody has seen. */
+    wear(target: HitTarget, count: number): void;
+    /** Shows that somebody repairs the places of these marks. */
+    mend?(target: HitTarget, marks: readonly HitMark[]): void;
+    /** Draws the marks and what they do. Call it once per frame. */
+    update(target: HitTarget, state: TargetState, frame: VfxFrame): void;
+}

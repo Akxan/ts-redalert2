@@ -64,3 +64,6 @@ export function findAircraftScale({ name, def }: Sized, height: number): number 
 }
 /** Trees are as tall as real ones of middle age. */
 export const TREE_SCALE = 1.12;
+export function findTreeScale({ def }: Pick<Sized, 'def'>): number {
+    return def.real ? 1 : TREE_SCALE;
+}

@@ -93,6 +93,42 @@ describe('setupVisualQuality', () => {
         expect(session.dataset.qualityTier).toBe('low');
     });
 
+    test('a card that has given up gets one level less, which is not remembered, and climbs no higher', () => {
+        const session = start(), { quality } = session;
+        quality.beCareful();
+        expect(session.dataset.qualityTier).toBe('medium');
+        expect(quality.profile.value).toMatchObject({ isCareful: true, maxShadowMapSize: 2048 });
+        expect(session.options.graphics.effects.value).toBe(Auto);
+        session.play(300, 16.67);
+        expect(quality.profile.value.tier).toBe(Medium);
+        session.struggleDownTo(Low);
+        expect(quality.profile.value.isCareful).toBe(true);
+        expect(session.saved[LEARNED_QUALITY_KEY]).toBeUndefined();
+        quality.beCareful();
+        quality.beCareful();
+        expect(quality.profile.value).toMatchObject({ tier: Minimal, isCareful: true, maxShadowMapSize: 0 });
+        // The player may ask for everything again.
+        session.options.graphics.effects.value = High;
+        expect(quality.profile.value).toMatchObject({ tier: High, maxShadowMapSize: 4096 });
+        expect(quality.profile.value.isCareful).toBeUndefined();
+        expect(quality.isCareful).toBe(false);
+    });
+
+    test('lowers a pinned level where the player sees it', () => {
+        const options = new GeneralOptions();
+        options.graphics.effects.value = High;
+        const { quality } = start(geforce, {}, options, true);
+        quality.beCareful();
+        expect(options.graphics.effects.value).toBe(Medium);
+        expect(quality.profile.value).toMatchObject({ tier: Medium, isCareful: true });
+        options.graphics.effects.value = High;
+        expect(quality.isCareful).toBe(false);
+        quality.beCareful();
+        options.graphics.effects.value = Auto;
+        expect(quality.profile.value.tier).toBe(High);
+        expect(quality.isCareful).toBe(false);
+    });
+
     test('respects the wish for less motion, also when it changes later', () => {
         const query = { matches: true, listeners: new Set<() => void>(), addEventListener(_: string, listener: () => void) { this.listeners.add(listener); }, removeEventListener(_: string, listener: () => void) { this.listeners.delete(listener); } };
         globalThis.window = { matchMedia: () => query } as unknown as Window & typeof globalThis;

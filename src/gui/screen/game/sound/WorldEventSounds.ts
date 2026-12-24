@@ -82,12 +82,6 @@ export class WorldEventSounds {
             case EventType.BuildingPlace:
                 this.playAt(event.target, SoundKey.BuildingSlam);
                 break;
-            case EventType.ObjectMorph:
-                // A construction vehicle that becomes a yard is put down like any other building.
-                if (event.to.isBuilding()) {
-                    this.playAt(event.to, SoundKey.BuildingDrop);
-                }
-                break;
             case EventType.BuildingGarrison:
                 this.playAt(event.target, SoundKey.BuildingGarrisonedSound);
                 break;

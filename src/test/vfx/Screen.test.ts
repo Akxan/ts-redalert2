@@ -131,4 +131,22 @@ describe('screen effects', () => {
         expect(screen.pass.state.block).toBe(1);
         system.dispose();
     });
+
+    test('big pixels keep their size when the battlefield is drawn with more pixels', () => {
+        const { screen, settings, system } = createScreen(PixelFilter.Pixel3);
+        const getBlock = (pixelScale: number) => {
+            let block = 0;
+            const renderer = {
+                copyFramebufferToTexture() { },
+                getRenderTarget: () => null,
+                render: (scene: any) => { block = scene.children[0].material.uniforms.uBlock.value; },
+            };
+            screen.pass.render(renderer as any, { x: 0, y: 0, width: 640, height: 480 }, pixelScale);
+            return block;
+        };
+        expect([getBlock(1), getBlock(2)]).toEqual([3, 6]);
+        settings.pixelFilter.value = PixelFilter.Palette;
+        expect([getBlock(1), getBlock(2)]).toEqual([1, 1]);
+        system.dispose();
+    });
 });

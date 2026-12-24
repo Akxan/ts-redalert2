@@ -34,20 +34,22 @@ export function createTraffic(size = 24, spec?: (rx: number, ry: number) => Tile
     const world = createMap(size, spec);
     const events = new GameEventBus();
     const objects: any[] = [];
+    const speed = { value: 2 };
     const settings = {
         weather: new BoxedVar(WeatherMode.Random), gore: new BoxedVar(true),
         screenShake: new BoxedVar(true), pixelFilter: new BoxedVar(PixelFilter.Off),
     };
     const system = new VfxSystem({
-        map: world.map, theater, lighting: createLighting().source, scene: createScene(20000, 20000), speed: { value: 2 }, settings,
+        map: world.map, theater, lighting: createLighting().source, scene: createScene(20000, 20000), speed, settings,
     });
     const { ctx } = system;
-    Object.assign(ctx.random, { state: Number(process.env.SEED ?? 1234) });
+    Object.assign(ctx.random, { state: 1234 });
     const presses: Press[] = [];
-    const ground = { water: (() => 0) as Field, snow: (() => 0) as Field, blood: (() => 0) as Field };
+    const none: Field = () => 0;
+    const ground = { water: none, ice: none, snow: none, mud: none, blood: none, relief: none };
     ctx.terrain.install({
-        dig: () => { }, scorch: () => { }, spill: () => { }, reliefAt: () => 0,
-        waterAt: (x, z) => ground.water(x, z), snowAt: (x, z) => ground.snow(x, z), bloodAt: (x, z) => ground.blood(x, z),
+        dig: () => { }, scorch: () => { }, spill: () => { }, wipeBlood: () => { }, reliefAt: (x, z) => ground.relief(x, z),
+        waterAt: (x, z) => ground.water(x, z), iceAt: (x, z) => ground.ice(x, z), mudAt: (x, z) => ground.mud(x, z), snowAt: (x, z) => ground.snow(x, z), bloodAt: (x, z) => ground.blood(x, z),
         press: (x, z, _dirX, _dirZ, _halfLength, halfWidth, strength) => void presses.push({ x, z, halfWidth, strength }),
     });
     const traffic = new TrafficModule();
@@ -61,18 +63,20 @@ export function createTraffic(size = 24, spec?: (rx: number, ry: number) => Tile
     let time = 0;
     system.update(time);
     return {
-        ...world, system, ctx, traffic, events, objects, settings, ground, presses, spawned,
+        ...world, system, ctx, traffic, events, objects, settings, speed, ground, presses, spawned,
         kit: (traffic as unknown as { kit: TrafficKit }).kit,
-        /** @param shroud What the player sees of the map */
+        /** The picture of an object is its `drawn`. @param shroud What the player sees of the map */
         connect: (shroud = ShroudType.Explored) => system.connect({
             game: {
                 events, map: world.map, getWorld: () => ({ getAllObjects: () => objects }),
                 mapShroudTrait: { getPlayerShroud: () => ({ getShroudType: () => shroud }) },
             },
+            renderableManager: { getRenderableByGameObject: (object: any) => object.drawn },
             localPlayer: {},
         } as unknown as MatchView),
-        /** Number of particles with one of these pictures. */
-        count: (...sprites: string[]) => spawned.filter(({ sprite }) => sprites.some((name) => ctx.sprites.get('traffic:' + name) === sprite)).length,
+        /** Number of particles with one of these pictures: `drop` of the traffic sprites, or a full name as `splash:veil`. */
+        count: (...sprites: string[]) => spawned.filter(({ sprite }) =>
+            sprites.some((name) => ctx.sprites.get(name.includes(':') ? name : 'traffic:' + name) === sprite)).length,
         /** Lets time pass. `move` runs before every frame. */
         run(seconds: number, move: (dt: number) => void = () => { }, fps = 60) {
             for (let i = 0; i < Math.round(seconds * fps); i++) {

@@ -3,6 +3,7 @@ import { jsx } from "@/gui/jsx/jsx";
 import type { UiComponentProps } from "@/gui/jsx/UiComponent";
 import { UiObject } from "@/gui/UiObject";
 import { HtmlContainer } from "@/gui/HtmlContainer";
+import { HtmlView } from "@/gui/jsx/HtmlView";
 import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
 import { drawBrackets, isDithered, strokeNotched } from "@/engine/gfx/pixel/PixelPainter";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
@@ -10,6 +11,7 @@ import { QuadPainter } from "@/engine/gfx/pixel/QuadPainter";
 import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
 import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
+import { MenuTooltip } from "@/gui/screen/mainMenu/component/MenuTooltip";
 type Size = {
     width: number;
     height: number;
@@ -31,6 +33,9 @@ const OPEN_STEPS = 4;
 const OPEN_INTERVAL = 35;
 const FRAME_MARGIN = 6;
 const BRACKET_ARM = 18;
+/** The line with the explanations lies on the lower edge of the picture, where no page has anything. */
+const HINT_HEIGHT = 18;
+const HINT_INSET = 26;
 /** Distance of the corner marks from their final place, per opening step. */
 const BRACKET_OFFSETS = [20, 10, 4, 0];
 /** Backdrop of the in-match menu: dithered dark mask, the game's own background picture and a frame around it. */
@@ -43,6 +48,7 @@ export class GameMenuContentArea extends HudPart<GameMenuContentAreaProps> {
     private shownStep = -1;
     createUiObject({ viewport, hidden }: GameMenuContentAreaProps): UiObject {
         const element = document.createElement("div");
+        element.className = "game-menu-content";
         element.dataset.uiSide = getActiveHudTheme().name;
         const container = new HtmlContainer();
         container.setElement(element);
@@ -62,7 +68,14 @@ export class GameMenuContentArea extends HudPart<GameMenuContentAreaProps> {
         const x = bkgd ? (viewport.width - width) / 2 : 0;
         const y = bkgd ? (viewport.height - height) / 2 : 0;
         this.content = { x, y, width, height };
-        return jsx("fragment", null, jsx("mesh", null, this.mask), jsx("container", { zIndex: 1, x, y, width, height, ref: innerRef }, bkgd && jsx("sprite", { image: bkgd, palette: "uibkgd.pal" })), jsx("mesh", { zIndex: 2 }, this.frame.mesh));
+        return jsx("fragment", null, jsx("mesh", null, this.mask), jsx("container", { zIndex: 1, x, y, width, height, ref: innerRef }, bkgd && jsx("sprite", { image: bkgd, palette: "uibkgd.pal" })), jsx("mesh", { zIndex: 2 }, this.frame.mesh), jsx(HtmlView, {
+            component: MenuTooltip,
+            props: { monitorContainer: this.getUiObject().getHtmlContainer() },
+            x: x + HINT_INSET,
+            y: y + height - HINT_HEIGHT,
+            width: width - 2 * HINT_INSET,
+            height: HINT_HEIGHT,
+        }));
     }
     private getSizeName(): string {
         const { width, height } = this.props.screenSize;

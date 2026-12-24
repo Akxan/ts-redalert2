@@ -1,8 +1,11 @@
 import type { ArmorType } from "@/game/type/ArmorType";
+import type { LocomotorType } from "@/game/type/LocomotorType";
 import type { SpeedType } from "@/game/type/SpeedType";
 import type { DeathType } from "@/game/gameobject/common/DeathType";
 import type { HealthLevel } from "@/game/gameobject/unit/HealthLevel";
+import type { WarheadData, WeaponData } from "../../combat/weaponClass";
 import type { ObjectLook, OwnerColor } from "../art/ArtSource";
+import type { ArtSection } from "../art/layers";
 export interface Point {
     x: number;
     y: number;
@@ -16,28 +19,39 @@ export interface MatchObject {
     deathType?: DeathType;
     /** Degrees. */
     direction?: number;
+    /** Of aircraft, in degrees. */
+    pitch?: number;
+    roll?: number;
     position: { readonly worldPosition: Readonly<Point> };
-    art?: ObjectLook & {
+    art?: Omit<ObjectLook, "rotors" | "section"> & {
         foundation?: { width: number; height: number };
         /** Levels of the map. */
         height?: number;
         turretOffset?: number;
-        rotors?: unknown[];
+        rotors?: { name: string; axis: Readonly<Point> }[];
+        /** Of vehicles that are pictures. */
+        facings?: number;
+        startStandFrame?: number;
+        standingFrames?: number;
         /** The section of the ini file. */
-        art?: { getString(key: string): string | undefined };
+        art?: ArtSection;
     };
     rules?: {
         armor?: ArmorType;
+        constructionYard?: boolean;
         crate?: boolean;
         deathWeapon?: string;
         debrisTypes?: string[];
+        explosion?: string[];
         invisibleInGame?: boolean;
         isLightpost?: boolean;
         leaveRubble?: boolean;
+        locomotor?: LocomotorType;
         maxDebris?: number;
         missileSpawn?: boolean;
         organic?: boolean;
         power?: number;
+        refinery?: boolean;
         spawnsTiberium?: boolean;
         speedType?: SpeedType;
         storage?: number;
@@ -50,10 +64,14 @@ export interface MatchObject {
     };
     owner?: { color?: OwnerColor };
     healthTrait?: { health: number; level: HealthLevel };
-    armedTrait?: { deathWeapon?: { rules?: { damage?: number }; warhead?: { rules?: { bullets?: boolean } } } };
+    armedTrait?: { primaryWeapon?: { rules?: Partial<WeaponData["rules"]> }; deathWeapon?: { rules?: { damage?: number }; warhead?: { rules?: { bullets?: boolean } } } };
+    /** Of whatever falls when it is shot. */
+    crashableTrait?: { attackerInfo?: Attacker };
     harvesterTrait?: { ore: number; gems: number };
     moveTrait?: { velocity?: Readonly<Point> };
     turretTrait?: { facing: number };
+    /** Which neighbours it is connected to, as in `wallTypes`. */
+    wallTrait?: { readonly wallType?: number };
     /** Vehicles can change their explosives with their rank. */
     explodes?: boolean;
     turretNo?: number;
@@ -73,5 +91,5 @@ export interface MatchBridge extends MatchObject {
 }
 export interface Attacker {
     obj?: MatchObject;
-    weapon?: { warhead?: { rules?: { infDeath?: number } } };
+    weapon?: { rules?: Partial<WeaponData["rules"]>; warhead?: { rules?: WarheadData } };
 }

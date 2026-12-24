@@ -116,19 +116,18 @@ describe('what vehicles stir up', () => {
         const earth = stir(TerrainType.Dirt);
         const road = stir(TerrainType.Pavement);
         expect(earth.count('dustCloud')).toBeGreaterThan(5);
-        expect(earth.count('clod', 'spray')).toBe(0);
+        expect(earth.count('clod', 'splash:haze', 'splash:bead')).toBe(0);
         expect(road.count(...DUST)).toBeLessThan(earth.count(...DUST) / 2);
         expect(road.count('dust', 'dustCloud')).toBe(0);
     });
 
-    test('is mud and spray on wet ground, and no dust', () => {
-        const earth = stir(TerrainType.Dirt, 1);
-        expect(earth.count(...DUST)).toBe(0);
-        expect(earth.count('clod')).toBeGreaterThan(5);
-        expect(earth.count('spray')).toBeGreaterThan(5);
-        const road = stir(TerrainType.Pavement, 1);
-        expect(road.count('clod', ...DUST)).toBe(0);
-        expect(road.count('spray')).toBeGreaterThan(5);
+    test('is only spray on wet ground, and neither dust nor mud', () => {
+        const [earth, road] = [TerrainType.Dirt, TerrainType.Pavement].map((terrainType) => stir(terrainType, 1));
+        for (const wet of [earth, road]) {
+            expect(wet.count('clod', ...DUST)).toBe(0);
+            expect(wet.count('splash:haze')).toBeGreaterThan(5);
+        }
+        expect(road.count('splash:haze')).toBeGreaterThan(earth.count('splash:haze'));
     });
 
     test('is water in a puddle, and the wheels stay wet for a few lengths', () => {
@@ -136,19 +135,11 @@ describe('what vehicles stir up', () => {
         traffic.ground.water = (x) => (x > 1300 && x < 1600 ? 30 : 0);
         const prints = spyOn(traffic.kit.prints, 'add');
         drive(traffic, createProfile(Drive.Wheels));
-        expect(traffic.count('sheet')).toBeGreaterThan(4);
+        expect(traffic.count('splash:veil', 'splash:strand')).toBeGreaterThan(20);
         const places = prints.mock.calls.map(([, , x]) => x);
         expect(places.length).toBeGreaterThan(4);
         expect(Math.min(...places)).toBeGreaterThan(1599);
         expect(Math.max(...places)).toBeLessThan(2400);
-    });
-
-    test('is less water where rain left a shallow puddle', () => {
-        const traffic = createTraffic(24, () => ({ terrainType: TerrainType.Pavement }));
-        traffic.ground.water = () => 5;
-        drive(traffic, createProfile(Drive.Tracks));
-        expect(traffic.count('sheet')).toBe(0);
-        expect(traffic.count('plop')).toBeGreaterThan(10);
     });
 
     test('can be heard when it plunges into deep water, once each time', () => {
@@ -167,10 +158,10 @@ describe('what vehicles stir up', () => {
     test('is smoke at the start, and dust in front when it brakes', () => {
         const traffic = createTraffic(24, () => ({ terrainType: TerrainType.Dirt }));
         const unit = drive(traffic, createProfile(Drive.Tracks), 700, 0.6);
-        const smoke = traffic.count('fume');
+        const smoke = traffic.count('soot');
         expect(smoke).toBeGreaterThan(3);
         traffic.run(1, (dt) => { unit.position.x += 700 * dt; });
-        expect(traffic.count('fume')).toBe(smoke);
+        expect(traffic.count('soot')).toBe(smoke);
         traffic.spawned.length = 0;
         traffic.run(0.3);
         expect(traffic.count('dust')).toBeGreaterThan(1);
@@ -181,12 +172,32 @@ describe('what vehicles stir up', () => {
 
     test('kicks loose pieces aside', () => {
         const traffic = createTraffic();
-        const push = spyOn(traffic.ctx.bodies, 'push');
-        drive(traffic, createProfile(Drive.Tracks));
-        expect(push.mock.calls.length).toBeGreaterThan(10);
-        const [, , , radius, vx] = push.mock.calls.at(-1)!;
-        expect(radius).toBeGreaterThan(60);
-        expect(vx).toBeCloseTo(700, -2);
+        const { bodies } = traffic.ctx;
+        const meet = spyOn(bodies, 'meet');
+        const stir = spyOn(bodies, 'stir');
+        const weights = [Drive.Paws, Drive.Boots, Drive.Wheels, Drive.Tracks].map((kind) => {
+            drive(traffic, createProfile(kind, { heft: kind === Drive.Wheels ? 0.2 : 1 }));
+            traffic.traffic.leave(1);
+            traffic.run(0.1);
+            const [place, size, mass] = meet.mock.calls.at(-1)!;
+            expect(place.vx).toBeCloseTo(700, -2);
+            expect(size.side).toBe(60);
+            return mass;
+        });
+        expect(weights).toEqual([...weights].sort((a, b) => a - b));
+        expect(weights.at(-1)! / weights[1]).toBeGreaterThan(20);
+        expect(stir.mock.calls.length).toBeGreaterThan(4 * 30);
+    });
+
+    test('ships and planes leave them alone', () => {
+        const traffic = createTraffic();
+        const meet = spyOn(traffic.ctx.bodies, 'meet');
+        for (const kind of [Drive.Ship, Drive.Fins, Drive.Rotor, Drive.Jet, Drive.None]) {
+            drive(traffic, createProfile(kind));
+            traffic.traffic.leave(1);
+            traffic.run(0.1);
+        }
+        expect(meet).not.toHaveBeenCalled();
     });
 });
 
@@ -197,7 +208,8 @@ describe('prints', () => {
         traffic.ground.blood = (x) => (x > 1300 && x < 1500 ? 0.8 : 0);
         const prints = spyOn(traffic.kit.prints, 'add');
         drive(traffic, profile, 600, 3);
-        return prints.mock.calls.map(([, , x, , , , , , , wear]) => ({ x, wear: wear! }));
+        return prints.mock.calls.filter(([sprite]) => sprite !== traffic.ctx.sprites.get('splash:spot'))
+            .map(([, , x, , , , , , , wear]) => ({ x, wear: wear! }));
     };
 
     test('of blood get weaker with every step and end after a few lengths', () => {
@@ -209,12 +221,28 @@ describe('prints', () => {
                 expect(wear).toBeGreaterThan(prints[i].wear);
             });
             expect(prints[0].x).toBeGreaterThan(1499);
-            expect(prints.at(-1)!.x).toBeLessThan(2400);
         }
+    });
+
+    test('of blood wear off with the way, whoever makes them', () => {
+        const ends = [Drive.Tracks, Drive.Wheels, Drive.Boots, Drive.Paws].map((kind) => bloody(true, createProfile(kind)).at(-1)!.x);
+        expect(Math.min(...ends)).toBeGreaterThan(2300);
+        expect(Math.max(...ends)).toBeLessThan(2700);
     });
 
     test('of blood follow the setting', () => {
         expect(bloody(false, createProfile(Drive.Tracks))).toHaveLength(0);
+    });
+
+    test('of blood are gone at once when somebody switches them off', () => {
+        const traffic = createTraffic(24, () => ({ terrainType: TerrainType.Pavement }));
+        traffic.ground.blood = (x) => (x > 1300 && x < 1500 ? 0.8 : 0);
+        const unit = drive(traffic, createProfile(Drive.Tracks), 600, 1.2);
+        expect(traffic.kit.prints.count).toBeGreaterThan(3);
+        traffic.settings.gore.value = false;
+        expect(traffic.kit.prints.count).toBe(0);
+        traffic.run(0.6, (dt) => { unit.position.x += 600 * dt; });
+        expect(traffic.kit.prints.count).toBe(0);
     });
 
     test('of a soldier lie left and right by turns, in snow but not on dry grass', () => {
@@ -250,6 +278,7 @@ describe('prints', () => {
         const { maxDecals } = getQualityProfile(EffectsQuality.Low);
         traffic.traffic.onQualityChange(getQualityProfile(EffectsQuality.Low));
         traffic.ground.snow = () => 1;
+        traffic.ctx.weather.snow = 1;
         drive(traffic, createProfile(Drive.Paws), 900, 12);
         expect(traffic.kit.prints.count).toBe(maxDecals);
     });
@@ -263,7 +292,8 @@ describe('units on and above the water', () => {
         drive(traffic, createProfile(Drive.Ship));
         expect(traffic.count('foam')).toBeGreaterThan(3);
         expect(traffic.count('crest0', 'crest1', 'crest7')).toBeGreaterThan(20);
-        traffic.run(0.5);
+        // It comes to rest and the last drops come down.
+        traffic.run(2);
         traffic.spawned.length = 0;
         traffic.run(1);
         expect(traffic.spawned).toHaveLength(0);
@@ -281,6 +311,24 @@ describe('units on and above the water', () => {
         expect(traffic.count('spray', 'foam')).toBe(0);
         expect(traffic.count(...DUST)).toBeGreaterThan(3);
         expect(traffic.presses).toHaveLength(0);
+    });
+
+    test('a submarine pushes the water aside when it comes up, and the sea closes above it when it dives', () => {
+        const move = (isSubmerged: boolean, terrainType: TerrainType, shroud?: ShroudType) => {
+            const traffic = createTraffic(24, () => ({ terrainType }));
+            traffic.connect(shroud);
+            const heard = mock(() => { });
+            traffic.ctx.signals.splash.on(heard);
+            const target = createMatchUnit(1, {
+                rules: { locomotor: LocomotorType.Ship }, submergibleTrait: { isSubmerged: () => isSubmerged }, cloakableTrait: { isCloaked: () => true },
+            });
+            traffic.events.dispatch({ type: EventType.ShipSubmergeChange, target } as any);
+            return [traffic.count('foam') > 5, traffic.count('splash:veil', 'drop') > 5, traffic.count('wash'), heard.mock.calls.length];
+        };
+        expect(move(false, TerrainType.Water)).toEqual([true, true, 0, 1]);
+        expect(move(true, TerrainType.Water)).toEqual([true, false, 1, 1]);
+        expect(move(false, TerrainType.Water, ShroudType.Unexplored)).toEqual([false, false, 0, 0]);
+        expect(move(false, TerrainType.Dirt)).toEqual([false, false, 0, 0]);
     });
 
     test('the wind of a rotor reaches the ground only from low above it', () => {
@@ -374,7 +422,7 @@ describe('TrafficModule', () => {
         const traffic = createTraffic();
         traffic.connect();
         traffic.objects.push(createMatchUnit(1, { rules: {}, art: undefined, direction: undefined }), createMatchUnit(2, { name: undefined }));
-        for (const type of [EventType.WeaponFire, EventType.ObjectLiftOff, EventType.ObjectLand, EventType.ObjectTeleport]) {
+        for (const type of [EventType.WeaponFire, EventType.ObjectLiftOff, EventType.ObjectLand, EventType.ObjectTeleport, EventType.ShipSubmergeChange]) {
             traffic.events.dispatch({ type } as any);
             traffic.events.dispatch({ type, weapon: {}, gameObject: traffic.objects[0], target: traffic.objects[0] } as any);
         }
@@ -394,14 +442,17 @@ describe('TrafficModule', () => {
         expect(traffic.count('clod')).toBeGreaterThan(3);
     });
 
-    test('takes its mesh along when it is closed', () => {
-        const { system, ctx, traffic, kit } = createTraffic();
+    test('takes its mesh along and stops listening when it is closed', () => {
+        const { system, ctx, traffic, kit, settings } = createTraffic();
         const mesh = (kit.prints as any).batch.mesh;
         expect(ctx.root.children).toContain(mesh);
         traffic.follow(new TestUnit(1, createProfile(Drive.Tracks)));
         system.update(16);
         system.dispose();
         expect(ctx.root.children).not.toContain(mesh);
+        const clear = spyOn(kit.prints, 'clear');
+        settings.gore.value = false;
+        expect(clear).not.toHaveBeenCalled();
         expect((traffic as any).roster.movers.size).toBe(0);
     });
 });

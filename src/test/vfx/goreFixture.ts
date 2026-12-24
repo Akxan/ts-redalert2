@@ -65,8 +65,11 @@ interface Spill {
     z: number;
     amount: number;
 }
-/** The gore module on a flat map, in a match that knows only what the tests put into it. */
-export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec) {
+/**
+ * The gore module on a flat map, in a match that knows only what the tests put into it.
+ * @param isCrowded So many die already that the match has to show the others
+ */
+export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec, isCrowded = false) {
     const world = createMap(size, spec);
     const lighting = createLighting();
     const events = new GameEventBus();
@@ -90,8 +93,8 @@ export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec
     ctx.ground.relief = (x, z) => ground.relief(x, z);
     ctx.ground.pool = () => ground.water;
     ctx.terrain.install({
-        dig: () => { }, press: () => { }, bloodAt: () => 0,
-        reliefAt: (x, z) => ground.relief(x, z), waterAt: () => ground.water, snowAt: () => ground.snow,
+        dig: () => { }, press: () => { }, bloodAt: () => 0, wipeBlood: () => { spills.length = 0; },
+        reliefAt: (x, z) => ground.relief(x, z), waterAt: () => ground.water, iceAt: () => 0, mudAt: () => 0, snowAt: () => ground.snow,
         scorch: (x, z) => soot.push({ x, z }),
         spill: (fluid, x, z, amount) => {
             if (fluid === Fluid.Blood) {
@@ -99,6 +102,7 @@ export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec
             }
         },
     });
+    ctx.water.install({ spill: (_film, x, z) => ctx.ground.isWater(x, z), ignite: () => { }, float: () => false });
     system.add(module);
     system.connect({
         game: {
@@ -118,6 +122,9 @@ export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec
     };
     run(0.05);
     const parts = module as any;
+    if (isCrowded) {
+        parts.dying.limit = 0;
+    }
     return {
         ...world, ctx, events, file, ground, lighting, module, objects, run, settings, shown, shroud, soot, spills, system,
         kill: (target: any, attackerInfo?: object) => events.dispatch({ type: EventType.ObjectDestroy, target, attackerInfo }),
@@ -128,8 +135,10 @@ export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec
         /** What the module follows at the moment. */
         count: () => ({
             scenes: parts.aftermath.count, corpses: parts.corpses.count, stains: parts.stains.count, wounds: parts.bleeding.count,
-            trails: parts.crushTrail.count, waiting: parts.waiting.length, bodies: ctx.bodies.count,
+            trails: parts.crushTrail.count, waiting: parts.waiting.length, bodies: ctx.bodies.count, dying: parts.dying.count,
         }),
+        /** Names of the pictures of everything that flies or rolls. */
+        flying: (): string[] => (ctx.bodies as any).types.slice(0, ctx.bodies.count).map((type: any) => type.sprite.name),
         hasFailed: () => (system as any).slots[0].failed as boolean,
         blood: () => spills.reduce((sum, { amount }) => sum + amount, 0),
     };

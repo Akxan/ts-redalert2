@@ -1,0 +1,160 @@
+/* The command panel of a match in the size of the window. Its picture is drawn, the large icons lie above the free part of it. */
+#ra2web-root .panel-page {
+    display: flex;
+    flex-direction: column;
+}
+
+#ra2web-root .panel-stage {
+    --panel-side: 168px;
+    --panel-foot: 32px;
+    /* Four messages have room above the icons. */
+    --panel-news: 100px;
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background: #000;
+}
+
+#ra2web-root .panel-stage > canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    outline: 0;
+    box-shadow: none;
+}
+
+#ra2web-root .panel-stage > .panel-tip {
+    inset: auto;
+    z-index: 2;
+    pointer-events: none;
+}
+
+#ra2web-root .panel-gallery {
+    position: absolute;
+    top: var(--panel-news);
+    right: var(--panel-side);
+    bottom: var(--panel-foot);
+    left: 0;
+    padding: 0 8px 12px;
+    overflow: hidden auto;
+    background: var(--fc-ink1);
+    border-top: 2px solid var(--fc-rim-lo);
+    overscroll-behavior: contain;
+}
+
+#ra2web-root .panel-group > h3 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    gap: 10px;
+    margin: 0 -8px 8px;
+    padding: 3px 18px;
+    color: var(--fc-title);
+    font: 600 14px/20px var(--fc-font-ui);
+    background: linear-gradient(var(--fc-accent) 0 0) 8px 0 / 4px 100% no-repeat var(--fc-strip);
+}
+
+#ra2web-root .panel-group > h3 > small {
+    color: var(--fc-hint);
+    font-size: 13px;
+}
+
+#ra2web-root .panel-group:not(:last-child) {
+    margin-bottom: 14px;
+}
+
+#ra2web-root .panel-icons {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+    gap: 8px 6px;
+}
+
+#ra2web-root .panel-icon {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-self: center;
+    gap: 3px;
+    width: 128px;
+    padding: 4px 4px 3px;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    color: var(--fc-text);
+    font: 500 13px/18px var(--fc-font-ui);
+    text-align: center;
+    background: var(--fc-ink2);
+    cursor: pointer;
+}
+
+#ra2web-root .panel-icon > canvas {
+    display: block;
+    flex: none;
+    width: 120px;
+    height: 96px;
+}
+
+#ra2web-root .panel-icon > b {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+/* The price lies in the corner of the picture. The name below it needs the whole width. */
+#ra2web-root .panel-icon > small {
+    position: absolute;
+    top: 82px;
+    right: 6px;
+    padding: 0 4px;
+    color: var(--fc-value);
+    font: 600 12px/16px var(--fc-font-ui);
+    background: rgb(5 6 8 / 78%);
+}
+
+#ra2web-root .panel-icon:disabled {
+    cursor: default;
+}
+
+@media (hover: hover) {
+    #ra2web-root .panel-icon:enabled:hover {
+        color: var(--fc-value-hi);
+        background: var(--fc-face);
+    }
+}
+
+#ra2web-root .panel-icon:enabled:active {
+    background: var(--fc-face-lo);
+}
+
+#ra2web-root .panel-icon:focus-visible {
+    outline: 2px solid var(--fc-focus);
+    outline-offset: -2px;
+}
+
+/* Right of the messages. */
+#ra2web-root .panel-hint {
+    position: absolute;
+    top: 6px;
+    right: calc(var(--panel-side) + 14px);
+    width: min(26em, 40%);
+    margin: 0;
+    color: var(--fc-hint);
+    line-height: 20px;
+    text-align: right;
+    white-space: pre-line;
+    pointer-events: none;
+}
+
+/* Low windows have room for two messages only. */
+@media (max-height: 560px) {
+    #ra2web-root .panel-stage {
+        --panel-news: 52px;
+    }
+}
+
+@media (max-width: 900px), (max-height: 560px) {
+    #ra2web-root .panel-hint {
+        display: none;
+    }
+}

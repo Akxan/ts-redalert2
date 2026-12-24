@@ -86,6 +86,32 @@ describe("replay game options", () => {
     });
 });
 
+describe("replay of a match with burning trees", () => {
+    const save = (burningTrees?: boolean) => {
+        const replay = createReplay();
+        replay.gameOpts.burningTrees = burningTrees;
+        return replay;
+    };
+
+    test("plays with them again", () => {
+        expect(roundTrip(save(true)).gameOpts.burningTrees).toBe(true);
+        expect(save(true).serialize().split("\n")).toContain("RULES burningTrees");
+    });
+
+    test("recordings without them, also all older ones, keep their format and play without them", () => {
+        expect(save(false).serialize()).toBe(save().serialize());
+        expect(save().serialize().endsWith("END 601\n")).toBe(true);
+        expect(roundTrip(save()).gameOpts.burningTrees).toBe(false);
+    });
+
+    test("keeps the lines Chrono Divide reads", () => {
+        const [withTrees, without] = [save(true), save()].map((replay) => replay.serialize().split("\n"));
+        const end = without.indexOf("END 601");
+        expect(withTrees.slice(0, end + 1)).toEqual(without.slice(0, end + 1));
+        expect(withTrees[end + 1]).toBe("");
+    });
+});
+
 describe("replay hash checkpoints", () => {
     const hashCheckpoints = [{ tick: 300, hash: 4294967295 }, { tick: 600, hash: 0 }];
 

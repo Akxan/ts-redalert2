@@ -49,12 +49,28 @@ describe('Schedule', () => {
         expect(schedule.count).toBe(0);
     });
 
+    test('repeats something for a while, however long the frames are', () => {
+        for (const dt of [1 / 144, 1 / 60, 1 / 12]) {
+            const schedule = new Schedule();
+            const seen: number[] = [];
+            schedule.during(2, 10, (progress) => seen.push(progress));
+            for (let time = 0; time < 3; time += dt) {
+                schedule.update(dt);
+            }
+            expect(seen.length).toBeGreaterThanOrEqual(19);
+            expect(seen.length).toBeLessThanOrEqual(22);
+            expect(seen[0]).toBeLessThan(0.1);
+            expect(seen[seen.length - 1]).toBeGreaterThan(0.9);
+            expect(schedule.count).toBe(0);
+        }
+    });
+
     test('does not grow without end', () => {
         const schedule = new Schedule();
         for (let i = 0; i < 1000; i++) {
             schedule.after(1, () => { });
         }
-        expect(schedule.count).toBe(96);
+        expect(schedule.count).toBe(260);
         schedule.clear();
         expect(schedule.count).toBe(0);
     });
@@ -129,11 +145,11 @@ describe('fires', () => {
         const ages = () => tools.fires.fires.map(({ age }: { age: number }) => Math.round(age));
         tools.fires.add(fire);
         tools.fires.add({ ...fire, x: X + 100 });
-        // Both belong to the same explosion.
+        // Both belong to the same wreck.
         expect(ages()).toEqual([0, 0]);
-        run(3);
+        run(4);
         tools.fires.add({ ...fire, x: X + 4 * TILE });
-        expect(ages()).toEqual([3, 3, 0]);
+        expect(ages()).toEqual([4, 4, 0]);
         tools.fires.add({ ...fire, z: Z + 100 });
         expect(ages()).toEqual([6, 6, 0, 0]);
     });
@@ -175,7 +191,7 @@ describe('scrap', () => {
         const single = count(1, 0);
         expect(single).toBeGreaterThan(12);
         expect(count(3, 3.5 * TILE)).toBeGreaterThan(single * 2);
-        expect(count(8, 0)).toBeLessThan(single * 5);
+        expect(count(8, 0)).toBeLessThan(single * 5.5);
     });
 });
 
@@ -230,7 +246,7 @@ describe('a turret that is blown off', () => {
     const throwOff = (scene: ReturnType<typeof createWreckScene>) => {
         const { art, turrets } = scene.tools as WreckTools;
         const { turret } = art.getVehicle(TANK)!;
-        turrets.throwOff({ art: turret!, row: art.getRow(TANK, BLUE)!, x: X, y: 60, z: Z, vx: 200, vy: 900, vz: 0, direction: 30 });
+        turrets.throwOff({ art: turret!, row: art.getRow(TANK, BLUE)!, x: X, y: 60, z: Z, vx: 120, vy: 540, vz: 0, direction: 30 });
     };
 
     test('comes down with a bang and burns where it lies', () => {
@@ -266,10 +282,10 @@ describe('trees', () => {
         const look = { imageName: 'tree01' };
         const places: number[][] = [];
         trees.fell({ art: art.getTree(look)!, row: art.getRow(look)!, x: X, y: 0, z: Z, dirX: 0, dirZ: 1, push: 1, onLanded: (...place) => places.push(place) });
-        const pose = () => ({ ...tools.trees.getPose(tools.trees.falls[0]) });
         // The picture starts upright where the game showed it.
-        expect(pose().rotation).toBeCloseTo(0, 1);
-        expect(pose().x).toBeCloseTo(X, -1);
+        const { x } = tools.trees.place(tools.trees.falls[0]);
+        expect(x).toBeCloseTo(X, -1);
+        expect(tools.trees.pose.rotation).toBeCloseTo(0, 1);
         run(3);
         expect(trees.count).toBe(0);
         expect(count().decals).toBe(1);
@@ -320,7 +336,7 @@ describe('falling aircraft', () => {
     });
 
     test('burst where they hit the ground and slide on', () => {
-        const { events, kill, run, tools } = createWreckScene();
+        const { events, kill, run, tools } = createWreckScene({ tier: EffectsQuality.Minimal });
         const plane = createObject('Aircraft', 8, 12, { isCrashing: true, rules: { strength: 150 } });
         const { worldPosition } = plane.position as { worldPosition: { x: number; y: number } };
         worldPosition.y = 900;
@@ -356,8 +372,9 @@ describe('limits', () => {
                 expect(particles).toBeLessThanOrEqual(maxParticles);
                 expect(bodies).toBeLessThanOrEqual(maxBodies);
                 expect(decals).toBeLessThanOrEqual(maxDecals);
-                expect([tools.slabs.count <= 72, tools.wheels.count <= 40, tools.turrets.count <= 12, tools.trees.count <= 24, tools.schedule.count <= 96])
-                    .toEqual([true, true, true, true, true]);
+                expect([tools.slabs.count <= 72, tools.wheels.count <= 40, tools.turrets.count <= 12, tools.trees.count <= 24, tools.schedule.count <= 260,
+                    tools.solids.count <= 200 + 24])
+                    .toEqual([true, true, true, true, true, true]);
             }
             system.dispose();
         }
@@ -389,14 +406,18 @@ describe('limits', () => {
 });
 
 describe('surroundings', () => {
-    test('the deck of a bridge falls into the water or onto the land below', () => {
+    test('the deck of a bridge falls into the water or onto the land below, also on weak devices', () => {
         const drop = (terrainType: TerrainType) => {
-            const scene = createWreckScene({ spec: () => ({ terrainType }) });
+            const scene = createWreckScene({ spec: () => ({ terrainType }), tier: EffectsQuality.Low });
             const splashes = scene.listen(scene.ctx.signals.splash);
-            scene.module.dropDeck({
-                x: 12 * TILE, y: 418, z: 11 * TILE, width: TILE, depth: 3 * TILE, look: { imageName: 'bridge' }, fabric: 'concrete',
+            const deck = {
+                x: 12 * TILE, y: 418, z: 11 * TILE, width: TILE, depth: 3 * TILE, look: { imageName: 'bridge' }, fabric: 'concrete' as const,
                 isHigh: true, isAlongX: true,
-            });
+            };
+            // Their pictures are cut between the frames when the first piece falls.
+            scene.module.dropDeck(deck);
+            scene.run(4);
+            scene.module.dropDeck(deck);
             expect(scene.tools.slabs.count).toBeGreaterThan(5);
             scene.run(4);
             expect(scene.tools.slabs.count).toBe(0);

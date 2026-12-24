@@ -15,7 +15,7 @@ export class View3D {
     readonly rotors: Rotors;
     constructor(private readonly view: PipelineView, readonly library: ModelLibrary) {
         this.pipeline = new ViewPipeline(view, library.fresh);
-        this.figures = new FigureField(library, this.palette, this.pipeline.uniforms);
+        this.figures = new FigureField(this.palette, this.pipeline.uniforms);
         this.pipeline.solids.add(this.figures.group);
         this.rotors = new Rotors(this.pipeline.lightState, this.pipeline.surfaceUniforms);
         this.pipeline.water.add(this.rotors.group);

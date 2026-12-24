@@ -254,7 +254,9 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
           {this.renderPlayerStatus(slot.status)}
         </div>
         {this.renderPlayerSelect(slot, index, props.lobbyType)}
-        <CountrySelect countryUiNames={props.countryUiNames} countryUiTooltips={props.countryUiTooltips} country={slot.country} availableCountries={props.availablePlayerCountries} disabled={(index !== props.activeSlotIndex &&
+        <CountrySelect countryUiNames={props.countryUiNames} countryUiTooltips={props.countryUiTooltips} country={slot.country} availableCountries={slot.type === SlotType.Ai
+                ? props.availablePlayerCountries.filter((country: string) => country !== OBS_COUNTRY_NAME)
+                : props.availablePlayerCountries} disabled={(index !== props.activeSlotIndex &&
                 (!isHost || slot.type !== SlotType.Ai)) ||
                 slot.type === SlotType.Observer ||
                 (slot.status === PlayerStatus.Ready &&

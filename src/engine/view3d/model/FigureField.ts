@@ -4,7 +4,7 @@ import { SolidMaterial, type SolidShader } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
 import { Figure } from './Figure';
 import { FigureBatch } from './FigureBatch';
-import type { LoadedModel, LoadedPack, ModelLibrary } from './ModelLibrary';
+import type { LoadedModel, LoadedPack } from './ModelLibrary';
 import { MODEL_FRAGMENT_SHADER, MODEL_VERTEX_SHADER } from './modelShader';
 import { Pose } from './Pose';
 import { PoseTexture } from './PoseTexture';
@@ -40,7 +40,7 @@ export class FigureField {
     private readonly centre = new THREE.Vector3();
     private nextId = 0;
     private usesCore = false;
-    constructor(private readonly library: ModelLibrary, private readonly palette: PaletteTexture, private readonly uniforms: ViewUniforms) {
+    constructor(private readonly palette: PaletteTexture, private readonly uniforms: ViewUniforms) {
         this.group.matrixAutoUpdate = false;
     }
     get size(): number {

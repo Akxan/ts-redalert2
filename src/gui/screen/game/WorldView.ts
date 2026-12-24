@@ -24,7 +24,7 @@ import { VxlBuilderFactory } from '@/engine/renderable/builder/VxlBuilderFactory
 import { Coords } from '@/game/Coords';
 import { createBattlefieldVfx } from '@/engine/vfx/createBattlefieldVfx';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
-import { controlLessons, Lesson } from './ControlLessons';
+import { controlLessons, Lesson, type LessonPage } from './ControlLessons';
 import { PerformancePanel, type LineDelay } from './PerformancePanel';
 import type { VfxSystem } from '@/engine/vfx/core/VfxSystem';
 import { Battlefield3D } from '@/engine/view3d/Battlefield3D';
@@ -44,7 +44,7 @@ export class WorldView {
     constructor(private hudDimensions: {
         width: number;
         height: number;
-    }, private game: any, private sound: any, private renderer: any, private runtimeVars: any, private minimap: any, private strings: any, private generalOptions: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private getDelay: () => LineDelay | undefined = () => undefined) { }
+    }, private game: any, private sound: any, private renderer: any, private runtimeVars: any, private minimap: any, private strings: any, private generalOptions: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private getDelay: () => LineDelay | undefined = () => undefined, private hasPace = false) { }
     init(localPlayer: any, viewport: any, theater: any): any {
         this.viewer.value = localPlayer;
         const mapScreenBounds = this.computeMapScreenBounds(this.game.map.mapBounds.getLocalSize());
@@ -170,8 +170,16 @@ export class WorldView {
         };
     }
     /** The display teaches what a player would not find out alone. */
-    private getLessons(): Lesson[] {
-        return [Lesson.Zoom, ...this.battlefield3D ? [Lesson.Turn] : [], Lesson.Reset, ...this.isPlaying ? [Lesson.Roster] : []];
+    private getLessons(): LessonPage[] {
+        const pages: LessonPage[] = [{ title: 'TS:HintCamera', lessons: [Lesson.Zoom, ...this.battlefield3D ? [Lesson.Turn] : [], Lesson.Reset, Lesson.Minimap, ...this.isPlaying ? [Lesson.LastEvent] : []] }];
+        if (this.isPlaying) {
+            pages.push({ title: 'TS:HintUnits', lessons: [Lesson.SameKind, Lesson.Roster, Lesson.AttackMove, Lesson.Queue] });
+        }
+        const match = [...this.hasPace ? [Lesson.Pause, Lesson.Speed] : [], ...this.isPlaying ? [Lesson.IdleMiner] : []];
+        if (match.length) {
+            pages.push({ title: 'TS:HintMatch', lessons: match });
+        }
+        return pages;
     }
     private initEffects(localPlayer: any, parts: any): void {
         try {

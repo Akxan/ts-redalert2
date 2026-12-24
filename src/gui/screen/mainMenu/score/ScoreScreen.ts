@@ -19,6 +19,8 @@ interface ScoreScreenParams {
     };
     singlePlayer: boolean;
     tournament: boolean;
+    /** Known only of a match of one's own, whose speed may have changed on the way. */
+    playedSeconds?: number;
     returnTo: {
         screenType: any;
         params: any;
@@ -81,12 +83,13 @@ export class ScoreScreen extends MainMenuScreen {
             this.loadGameReport(params.game, wolService!);
         }
     }
-    private initView({ game, localPlayer, tournament, returnTo }: ScoreScreenParams, awaitsReport: boolean, animate: boolean): void {
+    private initView({ game, localPlayer, tournament, playedSeconds, returnTo }: ScoreScreenParams, awaitsReport: boolean, animate: boolean): void {
         this.controller.setSidebarButtons([
             {
                 label: this.strings.get("GUI:Continue"),
                 tooltip: this.strings.get("STT:MPScoreButtonContinue"),
                 isBottom: true,
+                isWayBack: true,
                 onClick: () => {
                     this.controller?.goToScreen(returnTo.screenType, returnTo.params);
                 },
@@ -99,6 +102,7 @@ export class ScoreScreen extends MainMenuScreen {
             localPlayer,
             side: skin,
             tournament,
+            playedSeconds,
             awaitsReport,
             animate,
             strings: this.strings,

@@ -157,7 +157,7 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
           <Option value={String(ViewMode.Classic)} label={strings.get("TS:GfxViewClassic")}/>
         </Select>
       </div>
-      <div className="item" data-r-tooltip={strings.get("STT:GfxModels")}>
+      <div className="item" data-r-tooltip={strings.get(inGame ? "STT:GfxModelsInGame" : "STT:GfxModels")}>
         <span className="label">{strings.get("TS:GfxModels")}</span>
         <Select disabled={inGame} initialValue={String(options.graphics.models.value)} onSelect={(value) => (options.graphics.models.value = Number(value) as ModelQuality)}>
           <Option value={String(ModelQuality.High)} label={strings.get("TS:GfxQualityHigh")}/>

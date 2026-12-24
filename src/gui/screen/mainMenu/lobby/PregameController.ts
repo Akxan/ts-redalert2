@@ -631,7 +631,8 @@ export class PregameController {
             if (ai.difficulty !== AiDifficulty.Easy && ai.difficulty !== AiDifficulty.Normal && ai.difficulty !== AiDifficulty.Custom) {
                 ai.difficulty = AiDifficulty.Easy;
             }
-            if (ai.countryId !== undefined && ai.countryId >= this.getAvailablePlayerCountries().length) {
+            // A computer player that only watches is no opponent, the match would be over at once.
+            if (ai.countryId === OBS_COUNTRY_ID || ai.countryId >= this.getAvailablePlayerCountries().length) {
                 ai.countryId = RANDOM_COUNTRY_ID;
             }
             if (ai.colorId !== undefined && ai.colorId !== RANDOM_COLOR_ID) {

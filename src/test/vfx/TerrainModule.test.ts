@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { dugGround } from '@/engine/gfx/material/dugGround';
 import { TheaterType } from '@/engine/TheaterType';
 import { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { PAGE_SIZE } from '@/engine/vfx/terrain/TerrainPage';
@@ -34,8 +35,9 @@ function createMatch(smudges: FakeSmudge[] = []) {
     const removed = new EventDispatcher<any, any>();
     const visible = new Map<FakeSmudge, boolean>();
     const module = new TerrainModule();
+    const speed = { value: 2 };
     const system = new VfxSystem({
-        map: world.map, theater: TheaterType.Temperate, lighting: lighting.source, scene, speed: { value: 2 },
+        map: world.map, theater: TheaterType.Temperate, lighting: lighting.source, scene, speed,
         settings: { weather: new BoxedVar(WeatherMode.Random), gore: new BoxedVar(true), screenShake: new BoxedVar(true), pixelFilter: new BoxedVar(PixelFilter.Off) },
     });
     system.add(module);
@@ -55,7 +57,7 @@ function createMatch(smudges: FakeSmudge[] = []) {
             system.update((time += 50));
         }
     };
-    return { ...world, system, spawned, removed, visible, run, grid: module.grid };
+    return { ...world, system, module, speed, spawned, removed, visible, run, grid: module.grid };
 }
 
 describe('craters of the match', () => {
@@ -112,6 +114,24 @@ describe('craters of the match', () => {
     });
 });
 
+test('a line of sight goes on into the crater of the next page', () => {
+    const { grid, system, run } = createMatch();
+    const border = PAGE_SIZE * 2;
+    for (let i = 0; i < 8; i++) {
+        grid.dig(border - 140, PAGE_SIZE * 2.5, 128, 45);
+        run(0.7);
+    }
+    const { pages, pagesWide } = (system as unknown as { slots: { module: TerrainModule }[] }).slots[0].module.picture as unknown as
+        { pages: { image: { data: Uint8Array } }; pagesWide: number };
+    const [slot, depth, rim] = pages.image.data.slice((2 + 2 * pagesWide) * 8);
+    const [left, right] = [1, 2].map((px) => [...grid.pages.values()].find((page) => page.px === px && page.pz === 2)!);
+    const own = -Math.min(...right.relief);
+    expect(slot).toBe(right.slot + 1);
+    expect(rim).toBeGreaterThan(5);
+    expect(own).toBeLessThan(80);
+    expect(depth).toBe(Math.ceil(-Math.min(...left.relief)));
+});
+
 describe('buildings', () => {
     test('make the ground below them even', () => {
         const { grid, place } = createMatch();
@@ -120,6 +140,18 @@ describe('buildings', () => {
         place(createBuilding(2), [[12, 12], [13, 12], [12, 13], [13, 13]], true);
         expect(grid.reliefAt(at(12), at(12))).toBe(0);
         expect(grid.reliefAt(at(12) - PAGE_SIZE, at(12))).toBe(0);
+    });
+
+    test('leave the crater of their own explosion', () => {
+        const { grid, place } = createMatch();
+        const house = createBuilding(2);
+        place(house, [[12, 12], [13, 12]], true);
+        place(house, [[12, 12]], false);
+        grid.dig(at(12), at(12), 128, 40);
+        const depth = grid.reliefAt(at(12), at(12));
+        expect(depth).toBeLessThan(-30);
+        place(house, [[12, 12], [13, 12]], false);
+        expect(grid.reliefAt(at(12), at(12))).toBe(depth);
     });
 });
 
@@ -141,6 +173,47 @@ describe('weather', () => {
         expect(grid.reliefAt(at(12), at(12))).toBeLessThan(-30);
         expect(grid.waterAt(at(12), at(12))).toBeGreaterThan(depth * 0.5);
     });
+
+    test('long rain turns the ground of the whole map to mud, and it dries within minutes', () => {
+        const { grid, module, system, speed, run } = createMatch();
+        const { weather } = system.ctx;
+        const mud = () => grid.mudAt(at(12), at(12));
+        run(1);
+        Object.assign(weather, { rain: 1, wetness: 1 });
+        run(30);
+        expect(mud()).toBe(0);
+        run(210);
+        expect(mud()).toBeGreaterThan(0.6);
+        // Paused.
+        speed.value = Number.EPSILON;
+        const before = mud();
+        Object.assign(weather, { rain: 0, wetness: 0 });
+        run(60);
+        expect(mud()).toBe(before);
+        speed.value = 2;
+        run(430);
+        expect(mud()).toBe(0);
+        module.soak(1);
+        run(0.1);
+        expect(mud()).toBeGreaterThan(0.6);
+    });
+});
+
+test('shows its craters to what lies on the ground until the match ends', () => {
+    const { system, grid, run } = createMatch();
+    grid.dig(at(6), at(6), 128, 42);
+    run(1);
+    const { dugPages, dugLevels, dugFormat } = dugGround;
+    const [pageSize, cell, stride, untouched] = dugFormat.value.toArray();
+    const pages = dugPages.value!.image as { data: Uint8Array; width: number };
+    const page = Math.floor(at(6) / pageSize);
+    const layer = pages.data[(page * 2 + page * pages.width) * 4] - 1;
+    const place = Math.floor((at(6) - page * pageSize) / cell) + 1;
+    const level = (dugLevels.value!.image.data as Uint8Array)[(layer * stride * stride + place + place * stride) * 4] - untouched;
+    expect(level).toBeCloseTo(grid.reliefAt(at(6), at(6)), -1);
+    expect(level).toBeLessThan(-20);
+    system.dispose();
+    expect([dugPages.value, dugLevels.value]).toEqual([null, null]);
 });
 
 test('without readable tile pictures the match goes on', () => {

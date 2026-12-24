@@ -7,6 +7,7 @@ import { StorageKey } from "@/LocalPrefs";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { GeneralOpts } from "@/gui/screen/options/component/GeneralOpts";
 import { GeneralOptions } from "@/gui/screen/options/GeneralOptions";
+import { whenPageIsLeft } from "@/gui/pageLeaving";
 interface ScreenController {
     setSidebarButtons(buttons: SidebarButton[]): void;
     showSidebarButtons(): void;
@@ -19,6 +20,7 @@ interface ScreenController {
 interface SidebarButton {
     label: string;
     isBottom?: boolean;
+    isWayBack?: boolean;
     onClick: () => void;
 }
 interface Strings {
@@ -44,7 +46,8 @@ interface JsxRenderer {
 }
 export class OptionsScreen {
     private controller!: ScreenController;
-    private initialOptionsStr: string = "";
+    private savedOptionsStr: string = "";
+    private stopWatching?: () => void;
     public title: string;
     constructor(private strings: Strings, private jsxRenderer: JsxRenderer, private options: GeneralOptions, private localPrefs: LocalPrefs, private fullScreen: FullScreen, private inGame: boolean, private storageOptsEnabled: boolean) {
         this.title = this.strings.get("GUI:Options");
@@ -53,7 +56,8 @@ export class OptionsScreen {
         this.controller = controller;
     }
     onEnter(): void {
-        this.initialOptionsStr = this.options.serialize();
+        this.savedOptionsStr = this.options.serialize();
+        this.stopWatching = whenPageIsLeft(window, this.save);
         if (this.controller instanceof MainMenuController) {
             this.controller.toggleMainVideo?.(false);
         }
@@ -92,6 +96,7 @@ export class OptionsScreen {
         buttons.push({
             label: this.strings.get("GUI:Back"),
             isBottom: true,
+            isWayBack: true,
             onClick: () => {
                 this.controller?.leaveCurrentScreen();
             },
@@ -112,11 +117,16 @@ export class OptionsScreen {
         }));
         this.controller.setMainComponent(component);
     }
-    async onLeave(): Promise<void> {
+    private readonly save = (): void => {
         const optionsStr = this.options.serialize();
-        if (optionsStr !== this.initialOptionsStr) {
+        if (optionsStr !== this.savedOptionsStr) {
+            this.savedOptionsStr = optionsStr;
             this.localPrefs.setItem(StorageKey.Options, optionsStr);
         }
+    };
+    async onLeave(): Promise<void> {
+        this.stopWatching?.();
+        this.save();
         await this.controller.hideSidebarButtons();
     }
     async onStack(): Promise<void> {

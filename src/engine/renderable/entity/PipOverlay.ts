@@ -17,6 +17,7 @@ import { RallyPointFx } from '../fx/RallyPointFx';
 import { FlyerHelperMode } from './unit/FlyerHelperMode';
 import { DebugLabel } from './unit/DebugLabel';
 import { HealthChip } from './pip/HealthChip';
+import { idleUnits } from './pip/idleUnits';
 import { PipMarks, type PipMarkSource } from './pip/PipMarks';
 import { BUILDING_PIP_SPACING, CargoFrame, PipFrame, PipSprites } from './pip/PipSprites';
 import { GROUP_BOX } from './pip/pipTextures';
@@ -38,6 +39,10 @@ const WARNING_INTERVAL = 320;
 const PROMOTION_RISE = [0, 4, 7, 9, 10, 10, 10, 10];
 const PROMOTION_STEP = 90;
 const PROMOTION_TIME = PROMOTION_RISE.length * PROMOTION_STEP;
+/** Of the sign above a unit that does nothing, over its bar: pixels, how far it floats up and down, and how long that takes. */
+const IDLE_RISE = 20;
+const IDLE_FLOAT = 1.5;
+const IDLE_TIME = 1800;
 const ROOF_CORNERS = [[0, 0], [0, 1], [1, 1], [1, 0]];
 const { amber, blue, ink, red, steel } = PixelRamps;
 const colors = {
@@ -153,6 +158,7 @@ export class PipOverlay implements PipMarkSource {
     private pivot?: THREE.Vector3;
     private healthBar?: THREE.Object3D;
     private healthMesh!: THREE.Mesh;
+    private roof?: number;
     private selectionBox?: THREE.Mesh;
     private pipsSprite?: THREE.Mesh;
     private controlGroupSprite?: THREE.Mesh;
@@ -160,6 +166,7 @@ export class PipOverlay implements PipMarkSource {
     private veteranIndicator?: THREE.Mesh;
     private rallyLine?: RallyPointFx;
     private repairWrench?: any;
+    private idleSign?: THREE.Mesh;
     private flyHelper?: any;
     private behindAnim?: any;
     private debugLabel?: DebugLabel;
@@ -269,10 +276,27 @@ export class PipOverlay implements PipMarkSource {
         const mesh = this.useMeshInstancing ? new BatchedMesh(geometry, material, BatchMode.Instancing) : new THREE.Mesh(geometry, material);
         mesh.matrixAutoUpdate = false;
         mesh.renderOrder = 999999;
-        mesh.position.y = Coords.tileHeightToWorld(this.gameObject.art.height || 0.5);
-        mesh.updateMatrix();
         this.healthMesh = mesh;
+        this.raiseBuildingBar();
         return mesh;
+    }
+    /** @param height Of the roof of a building in world units, where a model has it. Undefined: where the pictures have it */
+    setRoof(height?: number): void {
+        if (height !== this.roof) {
+            this.roof = height;
+            this.lastControlGroupKey = -1;
+            if (this.rootObj) {
+                this.raiseBuildingBar();
+            }
+        }
+    }
+    private get roofHeight(): number {
+        return this.roof ?? Coords.tileHeightToWorld(this.gameObject.art.height);
+    }
+    private raiseBuildingBar(): void {
+        const { healthMesh } = this;
+        healthMesh.position.y = this.roofHeight || Coords.tileHeightToWorld(0.5);
+        healthMesh.updateMatrix();
     }
     private createUnitHealthBar(): THREE.Object3D {
         const { sprites } = this;
@@ -331,6 +355,7 @@ export class PipOverlay implements PipMarkSource {
         }
         else {
             this.updateVeteranIndicator(now);
+            this.updateIdleSign(now);
         }
         this.updateFlyerHelper(selectionLevel, now);
         this.updateBehindAnim(now);
@@ -524,7 +549,7 @@ export class PipOverlay implements PipMarkSource {
         const material = sprites.getGroupMaterial(gameObject.owner.color.asHexString());
         const sprite = this.createSprite(sprites.createGroupGeometry(group, material.map!), material, 999996);
         if (gameObject.isBuilding()) {
-            sprite.position.set(1, Coords.tileHeightToWorld(gameObject.art.height - 0.5), Coords.getWorldTileSize() * gameObject.art.foundation.height);
+            sprite.position.set(1, this.roofHeight - Coords.tileHeightToWorld(0.5), Coords.getWorldTileSize() * gameObject.art.foundation.height);
         }
         else {
             const isInfantry = gameObject.isInfantry();
@@ -610,6 +635,19 @@ export class PipOverlay implements PipMarkSource {
             this.veteranIndicator.position.set(offset.x, 0, offset.y);
             this.veteranIndicator.updateMatrix();
             this.rootObj!.add(this.veteranIndicator);
+        }
+    }
+    private updateIdleSign(now: number): void {
+        const isIdle = idleUnits.has(this.gameObject);
+        if (isIdle !== !!this.idleSign) {
+            const material = this.sprites.getIdleMaterial();
+            this.idleSign = this.replaceSprite(this.idleSign, isIdle ? this.createSprite(this.sprites.createLabelGeometry(material.map!), material, 999999) : undefined);
+        }
+        if (this.idleSign) {
+            const float = isUiMotionOn() ? IDLE_FLOAT * Math.sin((now / IDLE_TIME) * 2 * Math.PI) : 0;
+            const offset = Coords.screenDistanceToWorld(UNIT_BAR_SHIFT, -IDLE_RISE - float);
+            this.idleSign.position.set(offset.x, this.healthBar!.position.y, offset.y);
+            this.idleSign.updateMatrix();
         }
     }
     private updateFlyerHelper(selectionLevel: SelectionLevel, now: number): void {
@@ -775,7 +813,7 @@ export class PipOverlay implements PipMarkSource {
             return false;
         }
         this.paintLostBuildingHealth(marks, now);
-        if (selectionLevel >= SelectionLevel.Selected && this.gameObject.art.height >= 1) {
+        if (selectionLevel >= SelectionLevel.Selected && this.roofHeight >= Coords.tileHeightToWorld(1)) {
             this.paintRoofCorners(marks, now);
         }
         return true;
@@ -798,7 +836,7 @@ export class PipOverlay implements PipMarkSource {
     /** Three arms at each corner of the roof. The rims come first, so they do not cut into the arms next to them. */
     private paintRoofCorners(marks: PipMarks, now: number): void {
         const { lines } = marks;
-        const { foundation, height } = this.gameObject.art;
+        const { roofHeight, gameObject: { art: { foundation } } } = this;
         const width = foundation.width * Coords.getWorldTileSize();
         const depth = foundation.height * Coords.getWorldTileSize();
         const color = this.getFrameColor(marks, now);
@@ -809,11 +847,11 @@ export class PipOverlay implements PipMarkSource {
                 const directionZ = z ? 1 : -1;
                 corner.setFromMatrixPosition(this.rootObj!.matrixWorld);
                 corner.x += x * width + directionX * offset;
-                corner.y += Coords.tileHeightToWorld(height);
+                corner.y += roofHeight;
                 corner.z += z * depth + directionZ * offset;
                 lines.addLine(corner, lineEnd.set(corner.x - (directionX * width) / 4, corner.y, corner.z), color, style);
                 lines.addLine(corner, lineEnd.set(corner.x, corner.y, corner.z - (directionZ * depth) / 4), color, style);
-                lines.addLine(corner, lineEnd.set(corner.x, corner.y - Coords.tileHeightToWorld(height / 4), corner.z), color, style);
+                lines.addLine(corner, lineEnd.set(corner.x, corner.y - roofHeight / 4, corner.z), color, style);
             }
         }
     }

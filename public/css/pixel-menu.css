@@ -387,6 +387,16 @@
     animation: menu-cursor 800ms steps(1) infinite;
 }
 
+/* In a match there is no bar for it: a dark strip on the lower edge of the page, only there while it has something to say. */
+#ra2web-root .game-menu-content .menu-tooltip {
+    background: var(--fc-ink0, #050608);
+    pointer-events: none;
+}
+
+#ra2web-root .game-menu-content .menu-tooltip.empty {
+    visibility: hidden;
+}
+
 @keyframes menu-cursor {
     50% {
         opacity: 0;

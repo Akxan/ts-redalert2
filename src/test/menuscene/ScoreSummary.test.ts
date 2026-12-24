@@ -90,6 +90,7 @@ describe('table', () => {
         expect(summarizeScore(match([me]), me).seconds).toBe(300);
         expect(summarizeScore(match([me], { speed: { value: Number.EPSILON } }), me).seconds).toBe(300);
         expect(summarizeScore(match([me], { speed: undefined }), me).seconds).toBe(600);
+        expect(summarizeScore(match([me]), me, undefined, 754.6).seconds).toBe(754);
     });
 });
 

@@ -29,7 +29,7 @@ const REVEAL_STEPS = 3;
 const REVEAL_INTERVAL = 35;
 const { amber, green, red, steel } = PixelRamps;
 let measureContext: CanvasRenderingContext2D | null | undefined;
-function getMeasureContext(): CanvasRenderingContext2D {
+export function getMeasureContext(): CanvasRenderingContext2D {
     measureContext ??= document.createElement('canvas').getContext('2d');
     if (!measureContext) {
         throw new Error("Couldn't acquire a 2D canvas context");

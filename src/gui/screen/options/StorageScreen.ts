@@ -30,6 +30,7 @@ export class StorageScreen extends MainMenuScreen {
                 {
                     label: this.strings.get("GUI:Back") || "Back",
                     isBottom: true,
+                    isWayBack: true,
                     onClick: () => {
                         console.log('[StorageScreen] Back button clicked');
                         this.controller?.leaveCurrentScreen();

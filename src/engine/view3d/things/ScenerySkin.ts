@@ -4,7 +4,7 @@ import type { Figure } from '../model/Figure';
 import { Bedding } from './Bedding';
 import type { Cover } from './Cover';
 import { hash } from './hash';
-import { TREE_SCALE } from './proportions';
+import { findTreeScale } from './proportions';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 const HALF_TILE = Coords.LEPTONS_PER_TILE / 2;
 const QUARTER = Math.PI / 2;
@@ -67,7 +67,7 @@ export class TreeSkin extends ScenerySkin {
             // Signs and traffic lights stand along the streets.
             const isGrown = /^(TREE|TIBTRE|TROCK)/.test(figure.model.name);
             figure.face(isGrown ? hash(rx, ry) * Math.PI * 2 : 0);
-            figure.scale = isGrown ? TREE_SCALE * (0.9 + hash(rx, ry, 1) * 0.22) : 1;
+            figure.scale = isGrown ? findTreeScale(figure.model) * (0.9 + hash(rx, ry, 1) * 0.22) : 1;
         }
         if (this.bedding.look(dt)) {
             figure.place.y = this.drawn.getPosition().y + this.bedding.level;
