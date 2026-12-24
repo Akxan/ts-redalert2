@@ -12,6 +12,7 @@ import { Glaze } from "./Glaze";
 import { Hailing } from "./Hailing";
 import { Headlights } from "./Headlights";
 import { HeavySea } from "./HeavySea";
+import { Heeling } from "./Heeling";
 import type { HullModel } from "./HullModel";
 import { Rigging } from "./Rigging";
 import { Rocking } from "./Rocking";
@@ -39,7 +40,7 @@ export class Machine implements Exposed {
     private readonly pose: WeatherPose = { ...CALM };
     private readonly craft: Craft;
     private readonly flight = new Flight();
-    private readonly rocking = new Rocking();
+    private readonly rocking: Rocking | Heeling;
     private readonly skid: Skid;
     private readonly warmth: Warmth;
     private readonly slipstream?: Slipstream;
@@ -52,6 +53,7 @@ export class Machine implements Exposed {
         this.skid = new Skid(kit);
         this.warmth = new Warmth(kit, craft);
         const { drive } = profile;
+        this.rocking = drive === Drive.Ship ? new Heeling(kit.ctx, craft) : new Rocking();
         const isOnLand = drive === Drive.Tracks || drive === Drive.Wheels || drive === Drive.Hover;
         if (isOnLand) {
             this.slipstream = new Slipstream(kit, craft);

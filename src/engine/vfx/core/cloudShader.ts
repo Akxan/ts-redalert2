@@ -1,4 +1,5 @@
 import { DROP_BURST } from "./dropShader";
+import { MIST_PAINTER } from "./mistShader";
 /** What a cloud of the 3D view is made of, which says how it is painted. */
 export enum CloudKind {
     /** Its images say what it looks like: rings of dust, rolls of snow. */
@@ -24,6 +25,8 @@ export enum Thrown {
     Thick = 0,
     /** Lumps of soil, gravel, snow. */
     Crumbs = 0.5,
+    /** Drops too fine to be told apart: spray that floats. */
+    Mist = 0.75,
     /** Water, clean or muddy. */
     Clear = 1
 }
@@ -359,6 +362,7 @@ vec4 paintSpray(vec2 middle) {
     vec3 color = readTone(clamp(4.2 + bright * 3.8, 1.0, 8.0));
     return vec4(mix(pale(color), vec3(dot(color, vec3(0.3, 0.6, 0.1))) * vec3(0.98, 1.0, 1.0) + 0.05, 0.4) * vTint.rgb, 1.0) * body;
 }
+${MIST_PAINTER}
 /** Lumps that tumble along: no two of them are alike, and the sun shines on one side of each. */
 vec4 paintCrumbs() {
     vec2 room = max(vRect.zw * vCloud.x, vec2(2.0)) * (1.2 + 0.7 * vNature.y), at = vLocal * vCloud.x;
@@ -384,7 +388,7 @@ vec4 paintCrumbs() {
 /** Strings that are thick at the head, wobble and tie themselves off into drops. The large ones are a whole fan of them. */
 vec4 paintLiquid(vec2 middle) {
     if (vCloud.y > 0.25) {
-        return vCloud.y > 0.75 ? paintSpray(middle) : paintCrumbs();
+        return vCloud.y > 0.87 ? paintSpray(middle) : vCloud.y > 0.62 ? paintMist(middle) : paintCrumbs();
     }
     vec2 size = vRect.zw * vCloud.x, at = middle * vCloud.x, side = fromImage(vec2(0.0, 1.0)), best = vec2(0.0);
     float soft = 0.6 / uPixel, age = clamp(vNature.w * 1.6, 0.0, 1.0);

@@ -73,6 +73,8 @@ export class WeatherModule implements VfxModule {
         this.ground = new GroundWeather(theater);
         this.ground.settle(this.director.air);
         this.stage = new WeatherStage(ctx, this.wind.direction);
+        // The water shows the same gusts at the same places.
+        Object.assign(ctx.weather, { fronts: this.stage.shared });
         for (let seconds = 0; seconds < WIND_BEFORE; seconds += WIND_STEP) {
             this.blowOver(WIND_STEP, this.director.air);
         }
@@ -156,7 +158,7 @@ export class WeatherModule implements VfxModule {
         Object.assign(this.ctx.wind, { x: 0, z: 0 });
         Object.assign(this.ctx.weather, {
             kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0,
-            whirl: undefined, gustAt: undefined,
+            whirl: undefined, gustAt: undefined, fronts: undefined,
         });
         currentWeather.value = undefined;
     }

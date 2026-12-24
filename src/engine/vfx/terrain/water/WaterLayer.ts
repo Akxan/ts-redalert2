@@ -2,12 +2,14 @@ import * as THREE from "three";
 import type { VfxContext } from "../../core/VfxContext";
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import { WeatherKind } from "../../WeatherInfo";
+import { landAir } from "../paint/LandAir";
 import { BANK_REACH } from "../paint/waterBank";
 import { createBankTones, createWaterTones } from "../paint/waterTones";
 import { getTerrainNoise, NOISE_SIZE } from "../terrainNoise";
 import { createShade, type Coast } from "./Coast";
 import { Ripples } from "./Ripples";
 import { SHORE_SAMPLES, type ShoreField } from "./ShoreField";
+import { waterAir } from "./WaterAir";
 import { WaterLight } from "./WaterLight";
 import { createMeshes, findTiles } from "./waterMesh";
 import { BANK_FRAGMENT_SHADER, WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from "./waterShader";
@@ -56,14 +58,14 @@ export class WaterLayer {
         this.noise.needsUpdate = true;
         this.shore = createShoreTexture(field);
         const area = new THREE.Vector4(field.left, field.top, field.columns, field.rows).multiplyScalar(TILE);
-        this.ripples = new Ripples(this.shore, area);
+        const own = { uTime: { value: 0 }, uNoise: { value: this.noise }, ...waterAir.uniforms };
+        this.ripples = new Ripples(this.shore, area, { ...own, ...landAir.uniforms });
         this.uniforms = {
             ...this.ripples.uniforms,
-            uTime: { value: 0 },
+            ...own,
             uWind: { value: new THREE.Vector4(1, 0, 0, 0) },
             uPixel3: { value: new THREE.Vector2(PIXEL_IN_WORLD, PIXEL_IN_WORLD * 2) },
             uView: { value: new THREE.Vector2(-Math.SQRT1_2, -Math.SQRT1_2) },
-            uNoise: { value: this.noise },
             uShore: { value: this.shore },
             uField: { value: area },
             uLight: { value: this.light.texture },
@@ -116,6 +118,7 @@ export class WaterLayer {
         uWind.value.set(wind.x / Math.max(1, force), wind.z / Math.max(1, force), this.rough, 0);
         uSea.value.set(this.rough, this.sun, weather.rain);
         uSnow.value = ground.isSnowy ? 1 : weather.snow;
+        waterAir.update(dt, this.ctx);
     }
     dispose(): void {
         for (const mesh of this.meshes) {

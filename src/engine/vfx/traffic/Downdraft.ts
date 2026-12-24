@@ -1,10 +1,11 @@
 import { viewFrame } from "../core/ViewFrame";
-import { landAir } from "../terrain/paint/LandAir";
+import { getGroundForce } from "../terrain/paint/LandAir";
 import type { Footing } from "./Footing";
 import type { Mover } from "./Mover";
 import { Matter } from "./splash/Landings";
 import type { Aim } from "./splash/SplashKit";
 import { Puff, type TrafficKit } from "./TrafficKit";
+import { Drive } from "./UnitProfile";
 import type { Wake } from "./Wake";
 const SKIRT_SECONDS = 0.05;
 /** Places at the edge of the skirt where air escapes at once. */
@@ -21,9 +22,10 @@ const RING_SECONDS = 0.22;
 const ROTOR_REACH = 800;
 /** Radius of the rotor compared with the length of the body. */
 const ROTOR_RADIUS = 0.8;
-/** The wind spreads this far over the ground, in radii of the rotor, and further the higher it hangs. */
-const WASH_REACH = 3.6;
-const WASH_SPREAD = 0.5;
+/** How hard the engines of a plane blow down compared with a rotor. Most of their air goes to the back. */
+const PLANE_POWER = 0.5;
+/** A rotor lies level, more or less: its axis points up by this share. */
+const LEVEL = 0.7;
 /** So far to the back lies the ground that is hidden by something one unit above the ground. */
 const LIFT = 1.22;
 /** Everything that stands on air: hovercraft, helicopters, and the gust of a take-off or landing. */
@@ -115,19 +117,30 @@ export class Downdraft {
         }
         const { clock, unit: { profile } } = mover;
         // A fast one leaves its own wind behind.
-        const strength = (1 - Math.max(0, height) / ROTOR_REACH) ** 1.5 * (1 - 0.6 * Math.min(1, mover.speed / 1000));
-        const radius = profile.front * ROTOR_RADIUS;
-        landAir.wash(mover, mover.x, mover.z, radius * WASH_REACH + Math.max(0, height) * WASH_SPREAD, Math.min(1, 0.25 + strength));
+        const haste = 1 - 0.6 * Math.min(1, mover.speed / 1000), isRotor = profile.drive === Drive.Rotor;
+        const radius = isRotor && this.findBlades(mover) || profile.front * ROTOR_RADIUS;
+        const strength = haste * (viewFrame.isSolid ? getGroundForce(height, radius) * (isRotor ? 1 : PLANE_POWER) : (1 - Math.max(0, height) / ROTOR_REACH) ** 1.5);
         for (let mark = clock.first(ROTOR_SECONDS); mark <= clock.last(ROTOR_SECONDS); mark++) {
             const angle = random.next() * Math.PI * 2;
             this.gust(mover.x, mover.y, mover.z, angle, radius * random.range(0.6, 1.1), 260 + 160 * strength, 1.6 * strength, Puff.Big);
         }
         for (let mark = clock.first(RING_SECONDS); mark <= clock.last(RING_SECONDS); mark++) {
             const footing = kit.footing.read(mover.x, mover.y - height, mover.z);
-            if (footing.water && strength > 0.08) {
+            if (footing.water && strength > 0.08 && !viewFrame.isSolid) {
                 kit.float(kit.wash, footing, mover.x + random.spread(20), mover.z + random.spread(20));
             }
         }
+    }
+    /** Length of the longest blade that holds its model up, in world units. 0 without a model or without a rotor. */
+    private findBlades({ unit: { thing } }: Mover): number {
+        const figure = thing && this.kit.ctx.models.find(thing);
+        let longest = 0;
+        for (const anim of Object.values(figure?.model.def.anims ?? {})) {
+            if (anim.kind === "spin" && anim.blades && Math.abs(anim.axis[1]) > LEVEL) {
+                longest = Math.max(longest, anim.blades.radius * figure!.scale);
+            }
+        }
+        return longest;
     }
     /** Something heavy leaves the ground or comes down on it. */
     burst(x: number, y: number, z: number, radius: number, strength: number): void {
@@ -154,7 +167,8 @@ export class Downdraft {
         }
         const footing = kit.footing.read(x, y, z);
         if (footing.flooded) {
-            if (kit.amount(amount)) {
+            // What flies up from open water in the 3D view comes from `SeaSpray`.
+            if (!(footing.water && viewFrame.isSolid) && kit.amount(amount)) {
                 kit.float(kit.spray, footing, x, z, outX * speed, outZ * speed);
             }
             return;

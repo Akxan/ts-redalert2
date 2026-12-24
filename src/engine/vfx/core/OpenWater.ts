@@ -64,6 +64,8 @@ export interface ShoreMap {
     texture: THREE.Texture;
     /** First point of the map in the texture, and its size, in world units. */
     area: THREE.Vector4;
+    /** The same for one place. */
+    distanceAt(x: number, z: number): number;
 }
 const EMPTY: WaterSurface = { spill: () => false, ignite: () => { }, well: () => { }, float: () => false };
 /** Passes everything on to the sea module, and to nobody while there is none. */

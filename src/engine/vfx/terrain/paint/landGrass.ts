@@ -33,6 +33,8 @@ vec2 landLie = vec2(0.0);
 bool landTrodden = false;
 /** Where a rush of air presses it at the moment: a direction, as long as it is strong. */
 vec2 landBlown = vec2(0.0);
+/** Whether a wave of it passes right here, or lets go: -1..1. */
+float landWave = 0.0;
 /** How much of the light the standing grass beside it takes away, 0..1. */
 float landTrench = 0.0;
 #endif
@@ -98,7 +100,7 @@ Meadow meadowAt(vec2 p, float soil, float mud) {
     m.tone += 0.55 * smoothstep(0.3, 0.9, m.laid) - 1.5 * landTrench;
     // So do those that the wash of a rotor turns over, wave by wave.
     float blown = length(landBlown);
-    m.tone += (2.2 * blown - 0.75 * smoothstep(0.0, 0.3, blown)) * (1.0 - m.laid);
+    m.tone += (1.9 * landWave + 0.35 * blown) * (1.0 - m.laid);
     lean *= 1.5 * (1.0 - 0.8 * m.laid) * (1.0 - 0.6 * blown);
 #else
     // Feet and wheels press it flat, then the earth shows. Mud lets only single tufts stand.

@@ -1,6 +1,7 @@
 import type { SolidPlace } from "../core/BodyPool";
 import type { SceneScan } from "../core/SceneScan";
 import type { VfxContext } from "../core/VfxContext";
+import { landAir, type Flow } from "../terrain/paint/LandAir";
 import { Drive, UnitProfiles, type UnitProfile, type UnitType } from "../traffic/UnitProfile";
 import { Pose, type Corpse } from "./Corpse";
 /** The parts of a unit that are read. */
@@ -32,6 +33,9 @@ const BREEZE = 900;
 /** Gusts per second, and how much they add. */
 const GUSTS = 5;
 const GUST = 0.45;
+/** Share of the speed of the air that lifts what it gets hold of. */
+const LIFT = 0.12;
+const flow: Flow = { x: 0, y: 0, z: 0 };
 /** Units that pass the dead: a car or a hovercraft pushes them out of its way, and the wind of a rotor tears at them. */
 export class Passers {
     private readonly profiles = new UnitProfiles();
@@ -40,6 +44,9 @@ export class Passers {
     constructor(private readonly ctx: VfxContext) { }
     update(dt: number, { vehicles, aircraft }: Pick<SceneScan, "vehicles" | "aircraft">, corpses: readonly Corpse[]): void {
         this.time += dt;
+        if (landAir.isBlowing) {
+            corpses.forEach((corpse) => this.flutter(corpse, dt));
+        }
         for (const units of corpses.length ? [vehicles, aircraft] as Unit[][] : []) {
             for (const unit of units) {
                 if (!unit.isSpawned || !unit.rules || !unit.isInfantry) {
@@ -47,7 +54,9 @@ export class Passers {
                 }
                 const place = this.follow(unit, dt), profile = this.profiles.get(unit);
                 if (profile.drive === Drive.Rotor) {
-                    this.blow(place, profile, corpses, dt);
+                    if (!landAir.isUsed) {
+                        this.blow(place, profile, corpses, dt);
+                    }
                 }
                 else if (PUSHING.includes(profile.drive) && !unit.rules.crusher && Math.hypot(place.vx, place.vz) > CREEP) {
                     this.push(place, profile, corpses);
@@ -87,6 +96,22 @@ export class Passers {
             }
         }
     }
+    /** In the 3D view he lies in the same air as the grass around him. */
+    private flutter(corpse: Corpse, dt: number): void {
+        const { doll, x, y, z } = corpse;
+        if (!doll || doll.isFlat || corpse.pose === Pose.Sinking) {
+            return;
+        }
+        flow.x = flow.y = flow.z = 0;
+        if (landAir.blow(x, y, z, flow)) {
+            const gust = 1 + GUST * Math.sin(this.time * GUSTS * 2 + x) * Math.sin(this.time * GUSTS * 1.3 + z), speed = Math.hypot(flow.x, flow.z) * gust;
+            if (speed >= BREEZE || doll.limp) {
+                const limp = doll.letGo();
+                corpse.isLimp ||= !!limp;
+                limp?.blow(flow.x * gust, speed * LIFT, flow.z * gust, dt);
+            }
+        }
+    }
     /** The air hits the ground below the rotor and runs away to all sides. */
     private blow({ x, y, z, vx, vz }: SolidPlace, { front }: UnitProfile, corpses: readonly Corpse[], dt: number): void {
         const height = y - this.ctx.ground.floorY(x, z, y);
@@ -107,7 +132,7 @@ export class Passers {
             }
             const limp = doll.letGo();
             corpse.isLimp ||= !!limp;
-            limp?.blow((dx / distance) * speed, speed * 0.12, (dz / distance) * speed, dt);
+            limp?.blow((dx / distance) * speed, speed * LIFT, (dz / distance) * speed, dt);
         }
     }
 }

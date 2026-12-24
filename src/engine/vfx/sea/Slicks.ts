@@ -55,6 +55,8 @@ const RAIN = 1.4;
 /** How fast the wake of a ship thins and spreads what it goes through. */
 const TEAR = 1.1;
 const TEAR_REACH = 70;
+/** What a storm right above it does, compared with that. */
+const BLOWN = 0.4;
 const MOST_STRETCH = 2.4;
 const STRETCH_SECONDS = 26;
 const TURN_SECONDS = 6;
@@ -159,9 +161,9 @@ export class Slicks {
         if (slick.age <= 0) {
             return;
         }
-        this.flow.carry(slick.x, slick.z, 0, way);
+        const blown = this.flow.carry(slick.x, slick.z, 0, way);
         const current = Math.hypot(way.x, way.z);
-        const churn = this.flow.stir(slick.x, slick.z, way);
+        const churn = Math.max(this.flow.stir(slick.x, slick.z, way), BLOWN * blown);
         const x = slick.x + (slick.vx + way.x) * dt;
         const z = slick.z + (slick.vz + way.z) * dt;
         if (this.coast.isWater(x, z)) {

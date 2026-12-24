@@ -1,0 +1,195 @@
+import * as THREE from "three";
+import type { Figure } from "@/engine/view3d/model/Figure";
+import type { AnimDef, ModelDef } from "@/engine/view3d/model/ModelPack";
+import { METER } from "@/engine/view3d/things/proportions";
+import { AirKind } from "../air/AirField";
+import { getDiscSpeed } from "../air/rotor";
+import { soft } from "../air/shapes";
+import type { VfxContext } from "../core/VfxContext";
+import type { Mover } from "./Mover";
+import { Drive } from "./UnitProfile";
+type SpinDef = Extract<AnimDef, { kind: "spin" }>;
+/** Weight in tons, length of a blade in metres and number of rotors of the machines in life: Black Hawk, two kinds of Hind, Osprey. */
+const MACHINES: Record<string, readonly [tons: number, blade: number, rotors: number]> = {
+    SHAD: [8.5, 8.2, 1], HIND: [11.5, 8.7, 1], SCHP: [11.5, 8.7, 1], ASW: [21.5, 5.8, 2],
+};
+/** A rotor lies level, more or less: its axis points up by this share. */
+const LEVEL = 0.7;
+/** Radius of a rotor compared with the length of the body, when its model is not known. */
+const USUAL_BLADES = 0.8;
+/** Blades of height from which on nobody on the ground would feel anything, not even in the grid of the sources. */
+const TOO_HIGH = 12;
+/** A jump jet stands on the gas of its engines below this speed, above the second one its wings carry it. World units per second. */
+const HOVERING = [250, 700] as const;
+/** Radius of that column compared with the length of its nose, and its speed: far less air than below a rotor, but three times as fast. */
+const NOZZLES = 0.42;
+const NOZZLE_SPEED = 21 * METER;
+/** Gas behind the engine of a jet, in the metres behind it where its fire is seen: 120 m/s. Weight in tons and wing span in metres of a Harrier. */
+const EXHAUST = 120 * METER;
+const EXHAUST_RADIUS = 11;
+/** Air behind a propeller. */
+const PROPELLER = 34 * METER;
+/**
+ * How strong the whirls behind wings are: lift / (density * speed * span). At the speed of life a Harrier (8.5 t, 9.3 m) makes 58 m²/s. Planes
+ * fly ten times slower here, so they would have to turn the air ten times harder. That would be a tornado, three times is what one sees.
+ */
+const WING_LIFT = 180 * METER * METER;
+const WING_HEAVY = 420 * METER * METER;
+/** World units per second below which a plane is not carried by its wings. */
+const STALL = 350;
+/** Two small jets carry a trooper: their size, their gas and what he weighs with his pack. */
+const PACK_RADIUS = 7;
+const PACK_SPEED = 60 * METER;
+const PACK_WASH = { radius: 34, speed: 8 * METER, height: 50 };
+/** An air cushion lets its air escape below the skirt all around: 85 m/s in a gap of a hand, that is a layer of a metre with a tenth of it. */
+const CUSHION = { speed: 7.5 * METER, size: 0.62, idle: 0.75 };
+/** Vehicles drag the air along from this speed on. */
+const FAST = 240;
+/** Gas of a tank engine at full load, 30 m/s and hot, and the size of its pipe. */
+const PIPE_SPEED = 30 * METER;
+const PIPE_RADIUS = 3.5;
+/** Pipes blow only as long as there is room for what matters more. */
+const MOST_PIPES = 20;
+/** World units around the view in which exhausts matter. */
+const PIPE_MARGIN = 60;
+const point = new THREE.Vector3();
+/** What a machine with several rotors or engines tells the air needs a name for each of them. */
+interface Voices {
+    readonly parts: object[];
+    readonly pipe: object;
+    readonly wake: object;
+}
+/** Tells the air about everything that drives, floats and flies: rotors and cushions press it down, engines blow, and what is fast drags it along. */
+export class Airflow {
+    private readonly voices = new WeakMap<Mover, Voices>();
+    private readonly rotors = new WeakMap<ModelDef, readonly SpinDef[]>();
+    constructor(private readonly ctx: VfxContext) { }
+    update(mover: Mover): void {
+        switch (mover.unit.profile.drive) {
+            case Drive.Rotor:
+                this.hover(mover);
+                break;
+            case Drive.Wings:
+            case Drive.Jet:
+                this.hover(mover);
+                this.fly(mover);
+                break;
+            case Drive.Jetpack:
+                this.jump(mover);
+                break;
+            case Drive.Hover:
+                this.float(mover);
+                this.drag(mover);
+                break;
+            case Drive.Tracks:
+            case Drive.Wheels:
+                this.drag(mover);
+                this.exhaust(mover);
+                break;
+        }
+    }
+    /** Every rotor by itself, exactly where it is. A jump jet stands on the gas of its nozzles instead. */
+    private hover(mover: Mover): void {
+        const { air, ground } = this.ctx, { x, y, z, unit: { thing, profile } } = mover;
+        const height = Math.min(y - ground.floorY(x, z, y), y - ground.roofY(x, z));
+        if (!mover.moving && height < 1) {
+            return;
+        }
+        const floor = y - Math.max(0, height), figure = thing && this.ctx.models.find(thing), spins = figure ? this.findRotors(figure) : [];
+        const machine = MACHINES[(thing as { name?: string } | undefined)?.name ?? ""];
+        const { parts } = this.speakFor(mover);
+        if (spins.length && figure) {
+            const speed = machine ? getDiscSpeed(...machine) : getDiscSpeed(4 + 7 * profile.heft, 8);
+            spins.forEach(({ part, blades }, i) => {
+                const radius = blades!.radius * figure.scale;
+                figure.pose.locate(part, [0, 0, 0], point);
+                point.multiplyScalar(figure.scale).applyQuaternion(figure.turn).add(figure.place as THREE.Vector3);
+                if (point.y - floor < TOO_HIGH * radius) {
+                    air.wash(parts[i] ??= {}, { x: point.x, y: point.y, z: point.z, floor, radius, power: 1, speed });
+                }
+            });
+        }
+        else if (profile.drive === Drive.Rotor || machine) {
+            const radius = profile.front * USUAL_BLADES;
+            if (height < TOO_HIGH * radius) {
+                air.wash(parts[0] ??= {}, {
+                    x, y: y + profile.top, z, floor, radius, power: 1, speed: machine ? getDiscSpeed(...machine) : getDiscSpeed(4 + 7 * profile.heft, 8),
+                });
+            }
+        }
+        else if (profile.drive === Drive.Jet) {
+            const power = 1 - soft(HOVERING[0], HOVERING[1], mover.speed), radius = profile.front * NOZZLES;
+            if (power > 0 && height < TOO_HIGH * radius) {
+                air.wash(parts[0] ??= {}, { x, y: y + profile.middle, z, floor, radius, power, speed: NOZZLE_SPEED });
+            }
+        }
+    }
+    /** The gas of its engines, and the two whirls that its wings leave. */
+    private fly(mover: Mover): void {
+        const { air, models } = this.ctx, { x, y, z, vx, vy, vz, dirX, dirZ, speed, unit: { thing, profile } } = mover;
+        if (speed < STALL) {
+            return;
+        }
+        const { parts, wake } = this.speakFor(mover), isJet = profile.drive === Drive.Jet, model = thing && models.find(thing), count = model?.count("exhaust") ?? 0;
+        // What is thrown out to the back flies along with the plane at first.
+        const gas = Math.max(0, (isJet ? EXHAUST : PROPELLER) - speed), radius = isJet ? EXHAUST_RADIUS : profile.side * 0.3;
+        for (let i = 0; i < Math.max(1, Math.min(4, count)); i++) {
+            if (!model?.locate("exhaust", point, i)) {
+                point.set(x - dirX * profile.rear * 0.9, y + profile.middle, z - dirZ * profile.rear * 0.9);
+            }
+            air.jet(parts[i + 1] ??= {}, point.x, point.y, point.z, -dirX, 0, -dirZ, gas, radius);
+        }
+        const carried = soft(STALL, 2 * STALL, speed);
+        air.pass(wake, x, y + profile.middle, z, vx, vy, vz, profile.side * 0.35, Math.PI / 4 * 2 * profile.side, carried * (isJet ? WING_LIFT : WING_HEAVY));
+    }
+    private jump(mover: Mover): void {
+        const { air, ground } = this.ctx, { x, y, z, dirX, dirZ } = mover, floor = Math.max(ground.floorY(x, z, y), Math.min(y, ground.roofY(x, z)));
+        if (y - floor < 15) {
+            return;
+        }
+        const { parts } = this.speakFor(mover);
+        air.jet(parts[0] ??= {}, x - dirX * 14, y + 20, z - dirZ * 14, 0, -1, 0, PACK_SPEED, PACK_RADIUS);
+        air.wash(parts[1] ??= {}, { x, y: Math.max(floor + PACK_WASH.height, y), z, floor, radius: PACK_WASH.radius, power: 1, speed: PACK_WASH.speed });
+    }
+    private float(mover: Mover): void {
+        const { x, y, z, unit: { profile } } = mover, radius = CUSHION.size * (profile.front + profile.side) / 2;
+        this.ctx.air.wash(this.speakFor(mover).wake, {
+            x, y: y + profile.middle, z, floor: this.ctx.ground.floorY(x, z, y), radius, power: CUSHION.idle + (1 - CUSHION.idle) * Math.min(1, mover.speed / 450), speed: CUSHION.speed,
+        });
+    }
+    private drag(mover: Mover): void {
+        const { x, y, z, vx, vy, vz, speed, dirX, dirZ, unit: { profile } } = mover;
+        if (speed > FAST) {
+            const back = profile.rear * 0.7;
+            this.ctx.air.pass(this.speakFor(mover), x - dirX * back, y + profile.middle, z - dirZ * back, vx, vy, vz, profile.side);
+        }
+    }
+    /** Out of the pipe of its model as hard as the engine works. */
+    private exhaust(mover: Mover): void {
+        const { air, view, models } = this.ctx, { x, y, z, dirX, dirZ, revving, traction: { effort }, unit: { thing, profile } } = mover;
+        if (!mover.moving && revving <= 0 || !view.contains(x, y, z, PIPE_MARGIN) || air.countOf(AirKind.Jet) > MOST_PIPES) {
+            return;
+        }
+        const model = thing && models.find(thing);
+        if (model?.locate("exhaust", point)) {
+            const load = revving > 0 ? 1 : 0.35 + 0.65 * Math.min(1, Math.max(0, effort));
+            air.jet(this.speakFor(mover).pipe, point.x, point.y, point.z, -dirX * 0.8, 0.6, -dirZ * 0.8, PIPE_SPEED * load * (0.4 + 0.6 * profile.heft), PIPE_RADIUS);
+        }
+    }
+    private speakFor(mover: Mover): Voices {
+        let voices = this.voices.get(mover);
+        if (!voices) {
+            this.voices.set(mover, (voices = { parts: [], pipe: {}, wake: {} }));
+        }
+        return voices;
+    }
+    /** Rotors that hold it up, not the one at its tail. */
+    private findRotors({ model: { def } }: Figure): readonly SpinDef[] {
+        let rotors = this.rotors.get(def);
+        if (!rotors) {
+            rotors = Object.values(def.anims ?? {}).filter((anim): anim is SpinDef => anim.kind === "spin" && !!anim.blades && Math.abs(anim.axis[1]) > LEVEL);
+            this.rotors.set(def, rotors);
+        }
+        return rotors;
+    }
+}

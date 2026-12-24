@@ -37,6 +37,9 @@ uniform vec2 uDrift;
 uniform vec3 uSea;
 uniform vec3 uGlint;
 uniform vec3 uWaterTones[${WATER_TONES * 2}];
+/** What the caller may say about the wind at the point: how high its waves are, 1 = on open water, and a gust that passes, 0 = none. */
+float waterOpen = 1.0;
+float waterGust = 0.0;
 const vec3 WATER_FOAM = vec3(0.90, 0.95, 0.90);
 /** Towards the sun on the ground. */
 #ifdef WATER_SOFT
@@ -301,7 +304,7 @@ vec4 waterIce(vec2 p, float shore) {
 Water paintWater(vec2 p, Bank bank, vec3 ripple) {
     Water water;
     float shore = bank.shore;
-    float rough = uSea.x;
+    float rough = uSea.x * waterOpen;
 #ifdef WATER_ICE
     if (shore < WATER_ICE_REACH && ripple.z < 0.3) {
         vec4 ice = waterIce(p, shore);
@@ -322,6 +325,7 @@ Water paintWater(vec2 p, Bank bank, vec3 ripple) {
     vec4 fields = broad.gbra;
     float gusts = broad.r;
 #endif
+    gusts += waterGust;
     // Swell: long crests, some higher than others, that come and go.
     float phase = drift.x * 0.017635 + drift.y * 0.007594 + fields.r * 9.0 - uTime * 0.7;
     float height = 0.35 + 1.1 * fields.g;
@@ -394,8 +398,10 @@ Water paintWater(vec2 p, Bank bank, vec3 ripple) {
     if (ripple.z > 0.08) {
         float flakes = textureLod(uNoise, p / 620.0, 0.0).g * 0.8 + 0.1 - 1.0 + ripple.z;
 #ifdef WATER_SOFT
-        flakes += (textureLod(uNoise, p / 190.0, 0.0).g - 0.5) * 0.3;
-        foam = max(foam, smoothstep(0.0, 0.16, flakes) * min(1.0, 0.5 + ripple.z));
+        // First a white sheet with holes, then a net of bubbles, and at last only its knots.
+        float net = 1.0 - 3.4 * abs(textureLod(uNoise, p / 240.0, 0.0).g - 0.5);
+        flakes += 0.3 * net - 0.2 + (textureLod(uNoise, p / 85.0, 0.0).g - 0.5) * 0.24;
+        foam = max(foam, smoothstep(0.0, 0.2, flakes) * min(1.0, 0.45 + ripple.z));
 #else
         foam = max(foam, step(0.0, flakes) * min(1.0, 0.5 + ripple.z));
 #endif

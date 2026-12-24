@@ -7,6 +7,7 @@ import type { TileParts } from "../TileParts";
 import { Coast } from "./Coast";
 import { RippleSources } from "./RippleSources";
 import { createShoreField, shoreAt } from "./ShoreField";
+import { waterAir } from "./WaterAir";
 import { WaterLayer } from "./WaterLayer";
 /** Detail of the painter per quality level, 0 leaves the pictures of the map as they are. */
 const DETAILS: Record<QualityProfile["tier"], number> = {
@@ -70,6 +71,7 @@ export class LivingWater {
             this.ground.remove(this.layer.root);
             this.layer.dispose();
             this.layer = this.sources = this.ctx.water.shore = undefined;
+            waterAir.clear();
         }
     }
     private get detail(): number {
@@ -89,7 +91,7 @@ export class LivingWater {
             this.sources = new RippleSources(ctx, this.layer.ripples, world.scan, new UnitProfiles(world.voxels), (x, z) => shoreAt(field, x, z) > 0);
             this.ground.add(this.layer.root);
             const { uShore, uField } = this.layer.uniforms;
-            ctx.water.shore = { texture: uShore.value, area: uField.value };
+            ctx.water.shore = { texture: uShore.value, area: uField.value, distanceAt: (x, z) => shoreAt(field, x, z) };
         }
     }
     private blow({ x, z, power }: Blast): void {
@@ -101,11 +103,12 @@ export class LivingWater {
             this.sources?.splash(x, z, radius, height);
         }
     }
+    private readonly distanceAt = (x: number, z: number): number => shoreAt(this.layer!.field, x, z);
     private moveRipples(dt: number): void {
         const { ripples } = this.layer!;
         for (let left = dt; ripples.advance(left); left = 0) {
             this.sources!.step(ripples.stepSeconds);
-            ripples.step(this.world!.renderer.getWebGLRenderer(), this.ctx.view);
+            ripples.step(this.world!.renderer.getWebGLRenderer(), this.ctx.view, waterAir.isStirred(this.ctx.view, this.distanceAt));
         }
     }
     private run(action: () => void): void {

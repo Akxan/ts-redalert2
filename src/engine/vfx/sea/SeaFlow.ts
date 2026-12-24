@@ -1,3 +1,4 @@
+import type { Flow } from "../air/AirField";
 import type { VfxContext } from "../core/VfxContext";
 import type { Hulls } from "./Hulls";
 export interface Way {
@@ -30,6 +31,12 @@ const TURN_SECONDS = 170;
 const TURN = 1.1;
 /** Share of the wind that moves the uppermost water. */
 const WIND_SHARE = 0.026;
+/** The same for gusts, rotors, whirls and explosions, which hit the water steeply. World units above it at which they are felt, and the fastest that they carry something. */
+const GUST_SHARE = 0.05;
+const LOW = 12;
+const FASTEST = 130;
+/** World units per second of air that stirs the water as much as it can. */
+const TEARING = 1200;
 /** How far a ship moves the water: beside it in half widths, in front and behind in half lengths. */
 const BESIDE = 2.6;
 const AHEAD = 1.15;
@@ -50,6 +57,7 @@ const WELL_FAR = 5;
 export class SeaFlow {
     private time: number;
     private wells: Well[] = [];
+    private readonly air: Flow = { x: 0, y: 0, z: 0 };
     /** Mean direction of the current in radians. */
     readonly heading: number;
     constructor(private ctx: VfxContext, private hulls: Hulls) {
@@ -73,8 +81,9 @@ export class SeaFlow {
     /**
      * World units per second at a place.
      * @param sail Share of the wind that something catches above the water, 0 for a film on it
+     * @returns How hard a rotor, a gust, a whirl or an explosion blows there, 0 to 1
      */
-    carry(x: number, z: number, sail: number, target: Way): void {
+    carry(x: number, z: number, sail: number, target: Way): number {
         const { time, ctx: { wind } } = this;
         const heading = this.heading + TURN * Math.sin((time / TURN_SECONDS) * TAU);
         target.x = Math.cos(heading) * CURRENT_SPEED + wind.x * (WIND_SHARE + sail);
@@ -94,6 +103,18 @@ export class SeaFlow {
                 target.z += dz * speed;
             }
         }
+        return this.blow(x, z, sail, target);
+    }
+    /** Air that is not the steady wind. */
+    private blow(x: number, z: number, sail: number, target: Way): number {
+        const { air, ctx } = this;
+        if (!ctx.air.extraAt(x, ctx.ground.mapY(x, z) + LOW, z, air)) {
+            return 0;
+        }
+        const speed = Math.hypot(air.x, air.z), share = Math.min(GUST_SHARE + sail, FASTEST / (speed || 1));
+        target.x += air.x * share;
+        target.z += air.z * share;
+        return Math.min(1, speed / TEARING);
     }
     /** Adds what ships that pass do. Returns how much they churn the water here, 0 to 1. */
     stir(x: number, z: number, target: Way): number {
