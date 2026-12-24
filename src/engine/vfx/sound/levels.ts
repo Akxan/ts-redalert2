@@ -100,6 +100,8 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     treeFall: small(-23, 0.5),
     branch: small(-30, 0.3),
     leaves: small(-33, 0.4),
+    acidFizz: small(-32, 0.35),
+    acidErupt: big(-23, 0.8, 0.05),
     snowSlide: small(-31, 0.6),
     sandPuff: small(-33, 0.14),
     snowPuff: small(-33, 0.14),
@@ -187,6 +189,11 @@ export const LOOP_SPECS: Readonly<Record<LoopName, LoopSpec>> = {
     whirlFar: around(-22),
     whirlDebris: around(-26),
     rollIce: things(-29),
+    geigerSlow: things(-37),
+    geigerFast: things(-31),
+    geigerWild: things(-28),
+    radiationHum: around(-27),
+    radiationBrew: around(-29),
 };
 /** The recordings that one part of the game plays, and their place in the mixture. */
 export interface SoundBook<Single extends string, Loop extends string> {

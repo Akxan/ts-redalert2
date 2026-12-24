@@ -1,5 +1,6 @@
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import { WIND_WRAP } from "./LandWind";
+import { GROUND_MAP } from "./landKinds";
 import { nameRamps } from "./landTones";
 /**
  * GLSL shared by the painters of all kinds of ground: uniforms, random numbers, and what they all
@@ -7,7 +8,7 @@ import { nameRamps } from "./landTones";
  */
 export const LAND_COMMON = `
 uniform highp sampler2D uNoise;
-uniform highp sampler2D uGroundMap;
+${GROUND_MAP}
 uniform highp sampler2D uLandTones;
 /** Seconds, wraps at 2048. */
 uniform float uTime;
@@ -53,6 +54,10 @@ float landThaw = 0.0;
 float landIced = 0.0;
 float landParched = 0.0;
 float landBeaten = 0.0;
+/** Killed by radiation, what grows there again after a long time, and what is ill around it, 0..1. */
+float landKilled = 0.0;
+float landHealing = 0.0;
+float landSick = 0.0;
 /** Sun on drops that hang in the grass, 0..1. */
 float landDrops = 0.0;
 bool landPlain = false;
@@ -62,7 +67,7 @@ vec2 landRight;
 float landDepth;
 vec4 landBroad;
 vec4 landFine;
-/** Kind of ground, distance to water, distance to rock, lushness. */
+/** Distance to water in the second part, lushness in the last one. */
 vec4 landFacts;
 /** Random number of this pixel. */
 float landGrain;

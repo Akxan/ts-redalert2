@@ -355,10 +355,10 @@ export class BlastFx {
     private poison(x: number, y: number, z: number, power: number, share: number): void {
         const { ctx, types } = this;
         const { kit, random, particles, palette } = ctx;
-        const toxic = palette.row("toxic");
+        const toxic = palette.row("acid");
         const force = Math.sqrt(power);
         this.flash(x, y + 20, z, power * 0.6, share, toxic);
-        kit.flash(x, y, z, 260 + 240 * force, "toxic", 0.7, 0.9);
+        kit.flash(x, y, z, 260 + 240 * force, "acid", 0.7, 0.9);
         const count = ctx.amount((6 + 16 * force) * share);
         for (let i = 0; i < count; i++) {
             const angle = random.next() * TAU;

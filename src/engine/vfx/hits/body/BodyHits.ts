@@ -230,7 +230,7 @@ export class BodyHits {
         }
         if (state.reaction?.kind === Reaction.Retch && random.chance(share * dt * 9)) {
             const heading = ((target.direction ?? 0) * Math.PI) / 180;
-            particles.spawn(kit.droplet, chest.x, chest.y, chest.z, -Math.sin(heading) * 90, 40, -Math.cos(heading) * 90, 1, palette.row("toxic"));
+            particles.spawn(kit.droplet, chest.x, chest.y, chest.z, -Math.sin(heading) * 90, 40, -Math.cos(heading) * 90, 1, palette.row("acid-slime"));
         }
     }
     /** Somewhere between his feet and another place on him. */

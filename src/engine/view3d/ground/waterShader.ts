@@ -1,5 +1,7 @@
 import { WATER_PAINTER } from '@/engine/vfx/terrain/paint/waterSurface';
 import { BANK, RIPPLES } from '@/engine/vfx/terrain/water/waterShader';
+import { POISON_UNIFORMS } from '@/engine/vfx/terrain/paint/LandPoison';
+import { POISONED_WATER } from './poisonShader';
 /** How far the water lies below the level of the ground around it, in world units. */
 export const WATER_DROP = 9;
 export const WATER_VERTEX_SHADER = `
@@ -28,6 +30,8 @@ vec4 shoreAt(vec2 p) {
 }
 ${WATER_PAINTER}
 ${BANK}
+${POISON_UNIFORMS}
+${POISONED_WATER}
 ${RIPPLES}
 void main() {
 #ifndef SHADOW
@@ -48,6 +52,8 @@ void main() {
     vec3 ripple = vec3(0.0);
 #endif
     Water water = paintWater(p, bank, ripple);
-    writeSurface(water.color * vLamp, water.normal, water.gloss * 0.4, 0.0, 0);
+    vec3 shine = uPoisoned > 0.0 ? poisonWater(p, bank, water) : vec3(0.0);
+    float shines = max(shine.r, max(shine.g, shine.b));
+    writeSurface(mix(water.color * vLamp, shine / max(shines, 0.001), min(1.0, shines)), water.normal, water.gloss * 0.4, min(1.0, shines), 0);
 #endif
 }`;

@@ -3,6 +3,7 @@ import { createSolidMesh, skipMeasuring, type SolidMaterial } from '../material/
 import type { Figure } from './Figure';
 import type { LoadedPack } from './ModelLibrary';
 import type { Range } from './ModelPack';
+import { packSickness } from './sicknessShader';
 const FLOATS = 20;
 const FIRST_ROOM = 8;
 const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore'];
@@ -47,7 +48,7 @@ export class FigureBatch {
         at = this.put(at, turn.x, turn.y, turn.z, turn.w);
         at = this.put(at, figure.rust, figure.soot, figure.mud, packShares(figure.snow, figure.ice));
         at = this.put(at, figure.team, hasLine ? figure.id : 0, figure.flash, this.isPiece ? packShares(figure.heat, figure.eaten) : figure.built);
-        this.put(at, figure.opacity, figure.hasPower ? 1 : 0, slot, packShares(figure.wet, figure.dust));
+        this.put(at, figure.opacity, (figure.hasPower ? 1 : 0) + packSickness(figure), slot, packShares(figure.wet, figure.dust));
     }
     /** Hands over what has changed since the last frame. */
     end(): void {

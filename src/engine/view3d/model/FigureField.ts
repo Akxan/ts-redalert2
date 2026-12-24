@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import type { PaletteTexture } from '../material/PaletteTexture';
 import { SolidMaterial, type SolidShader } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
@@ -213,11 +214,11 @@ export class FigureField {
         return material;
     }
     private createMaterial(picture: THREE.Texture, more?: Partial<SolidShader>): SolidMaterial {
-        const { uTime, uWind, uClimate, uFrost, uPixel3 } = this.uniforms;
+        const { uTime, uWind, uClimate, uFrost, uPixel3 } = this.uniforms, { uPoison, uPoisonScale, uPoisonLight } = landPoison.uniforms;
         return new SolidMaterial({
             vertex: MODEL_VERTEX_SHADER, fragment: MODEL_FRAGMENT_SHADER,
             uniforms: {
-                uTime, uWind, uClimate, uFrost, uPixel3, uPoses: this.poses.uniform, uPicture: { value: picture },
+                uTime, uWind, uClimate, uFrost, uPixel3, uPoison, uPoisonScale, uPoisonLight, uPoses: this.poses.uniform, uPicture: { value: picture },
                 uPalette: { value: this.palette.texture }, uSurfaces: this.palette.surfaces, uCoarsest: { value: Math.max(1, picture.mipmaps?.length ?? 0) - 1 },
             },
             ...more,

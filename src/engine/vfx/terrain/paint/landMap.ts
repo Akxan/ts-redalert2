@@ -5,14 +5,13 @@ export const LAND_REACH = 8;
 /** Tiles from a road or a field of sand until a meadow is at its best. */
 const LUSH_REACH = 3;
 /**
- * Facts for the painters that do not change during a match, four bytes per tile:
- * kind of ground, distance to water, distance to rock, lushness (deep in a meadow high, next to roads and sand low).
+ * Facts for the painters that do not change during a match, four bytes per tile: lower half of the number in `TileParts`,
+ * distance to water, upper half of that number, lushness (deep in a meadow high, next to roads and sand low).
  */
 export function createLandMap(ground: GroundModel, parts: TileParts): Uint8Array {
     const { width, height } = ground;
     const count = width * height;
     const water = new Float32Array(count).fill(LAND_REACH);
-    const rock = new Float32Array(count).fill(LAND_REACH);
     const bare = new Float32Array(count).fill(LAND_REACH);
     const shares = new Float32Array(8);
     for (let index = 0; index < count; index++) {
@@ -21,20 +20,19 @@ export function createLandMap(ground: GroundModel, parts: TileParts): Uint8Array
         }
         readShares(parts, index, shares);
         water[index] = shares[Surface.Water] > 0 ? 0 : LAND_REACH;
-        rock[index] = shares[Surface.Rock] > 0 ? 0 : LAND_REACH;
         const grass = shares[Surface.Grass];
         bare[index] = grass < 1 ? grass : LAND_REACH;
     }
-    for (const distances of [water, rock, bare]) {
+    for (const distances of [water, bare]) {
         spread(distances, width, height);
     }
     const data = new Uint8Array(count * 4);
     for (let index = 0; index < count; index++) {
         const damp = Math.max(0, 1 - water[index] / 3) * 0.3;
         const lush = Math.min(1, bare[index] / LUSH_REACH) * (0.8 + damp) + damp * 0.4;
-        data[index * 4] = parts.kinds[index];
+        data[index * 4] = parts.numbers[index * 2];
         data[index * 4 + 1] = (water[index] / LAND_REACH) * 255;
-        data[index * 4 + 2] = (rock[index] / LAND_REACH) * 255;
+        data[index * 4 + 2] = parts.numbers[index * 2 + 1];
         data[index * 4 + 3] = Math.min(1, lush) * 255;
     }
     return data;

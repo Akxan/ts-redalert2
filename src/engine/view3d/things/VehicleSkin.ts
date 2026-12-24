@@ -3,6 +3,7 @@ import { ObjectType } from '@/engine/type/ObjectType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import { AttackState } from '@/game/gameobject/trait/AttackTrait';
 import { HarvesterStatus } from '@/game/gameobject/trait/HarvesterTrait';
+import { taintOf } from '@/engine/vfx/radiation/Sufferers';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { WATER_DROP } from '../ground/waterShader';
 import type { Figure } from '../model/Figure';
@@ -108,6 +109,7 @@ export class VehicleSkin extends FigureSkin {
         figure.team = this.wardrobe.figures.team(this.color);
         this.wear.update(figure, unit.healthTrait?.health ?? 100, moment, this.cover);
         figure.mud = dirtOf(unit);
+        figure.taint = taintOf(unit);
         figure.state = unit.healthTrait?.health <= 50 ? 'damaged' : '';
         const degrees = this.direction.at(unit.direction, moment), angle = (degrees + 90) * DEGREE;
         this.tilt(moment.dt);

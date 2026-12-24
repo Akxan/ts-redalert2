@@ -34,8 +34,9 @@ export function strokeCrackle({ front, beat }: Stage, base: Point, { width, heig
 /** The charge that is left on something after a hit. */
 export class Crackle implements Act {
     private age = 0;
+    /** @param sparks Name of their colours, if those of the arcs do not tell it */
     constructor(private anchor: Anchor, private shape: ObjectShape, private seconds: number, private arcs: number,
-        private colors: BeamColors = ELECTRIC) { }
+        private colors: BeamColors = ELECTRIC, private sparks?: string) { }
     play(stage: Stage, dt: number): boolean {
         this.age += dt;
         const base = this.anchor();
@@ -47,7 +48,7 @@ export class Crackle implements Act {
         if (ctx.random.chance(dt * 7 * stage.detail)) {
             const right = ctx.random.spread(this.shape.width * 0.35);
             ctx.particles.spawn(kinds.spark, base.x + right * 4, base.y + this.shape.height * 4, base.z - right * 4,
-                ctx.random.spread(160), ctx.random.range(100, 300), ctx.random.spread(160), 1, getSparkRow(stage, this.colors.bright));
+                ctx.random.spread(160), ctx.random.range(100, 300), ctx.random.spread(160), 1, this.sparks ? ctx.palette.row(this.sparks) : getSparkRow(stage, this.colors.bright));
         }
         return true;
     }

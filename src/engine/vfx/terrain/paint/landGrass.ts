@@ -36,12 +36,23 @@ vec2 landBlown = vec2(0.0);
 /** How much of the light the standing grass beside it takes away, 0..1. */
 float landTrench = 0.0;
 #endif
+#ifdef FINE_MEADOW
+/** Poison takes the green first, then it eats rust into every blade, and at last they are black. Some hold out for a little longer. */
+vec3 withered(vec3 color, float tone, float chance) {
+    float way = clamp(max(landKilled * 1.5 - 0.5 * chance, landSick * 0.66 - 0.34 * chance), 0.0, 1.0);
+    color = mix(color, blend(STRAW, tone + 0.6), smoothstep(0.0, 0.22, way));
+    vec3 rust = blend(RUST, tone + 0.5);
+    color = mix(color, rust, smoothstep(0.24, 0.5, way));
+    return mix(color, mix(blend(CINDER, tone + 0.2), rust * 0.62, step(0.84, fract(chance * 7.0))), smoothstep(0.55, 0.92, way));
+}
+#endif
 vec3 grassColor(Meadow m, float tone, float chance) {
 #ifdef FINE_MEADOW
     vec3 soft = mix(blend(MEADOW_SHADE, tone), blend(MEADOW_SUN, tone), clamp(m.sun + (chance - 0.5) * 0.5, 0.0, 1.0));
     soft = mix(soft, blend(GRASS_DRY, tone), clamp(m.dry * 0.8 + (chance - 0.6) * 0.4, 0.0, 0.9));
     soft = m.straw > 0.0 ? mix(soft, blend(STRAW, tone + 0.5), clamp(m.straw * 1.25 + (chance - 0.7) * 0.7, 0.0, 0.96)) : soft;
-    return mix(soft, vec3(1.0, 0.9, 0.7) * (0.25 + 0.1 * clamp(tone, 0.0, 7.0)), 0.55 * landFrost);
+    soft = mix(soft, vec3(1.0, 0.9, 0.7) * (0.25 + 0.1 * clamp(tone, 0.0, 7.0)), 0.55 * landFrost);
+    return landSick > 0.0 ? withered(soft, tone, chance) : soft;
 #endif
     int at = tone8(tone);
     vec3 color = mix(ink(GRASS_SHADE, at), ink(GRASS_SUN, at), clamp(floor(m.sun * 5.0 + chance), 0.0, 5.0) / 5.0);
@@ -92,6 +103,10 @@ Meadow meadowAt(vec2 p, float soil, float mud) {
     m.straw = landParched > 0.0 ? smoothstep(0.0, 0.6, landParched * 1.6 - landFine.r * 0.65 - landBroad.b * 0.45) : 0.0;
     m.tall *= 1.0 - 0.2 * m.straw;
     m.gaps += 0.16 * m.straw;
+    // Dead stalks break and leave the crust below them bare. The first new ones are short.
+    float broken = smoothstep(0.5, 1.0, landKilled);
+    m.tall *= (1.0 - 0.52 * broken) * (1.0 - 0.6 * landHealing);
+    m.gaps += 0.08 * landKilled + 0.6 * broken + 0.25 * landHealing;
     m.laid = min(1.0, length(landLie));
     m.lie = m.laid > 0.001 ? landLie / m.laid : vec2(0.0);
     // Lying blades show their light undersides.

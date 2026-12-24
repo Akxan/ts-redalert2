@@ -109,7 +109,8 @@ bool paintStanding(vec2 p, int kind, float soil, float mud, out Ground g) {
         floorAt = stands ? floorAt : 0.0;
         float head = m.tall * 0.72;
 #ifdef FINE_MEADOW
-        if (m.laid < 0.3 && head > floorAt && soil < 0.2 && landFrost < 0.5 && paintColony(p, m, head, g.color)) {
+        g.color = stands && landSick > 0.0 ? withered(g.color, 1.0 + 6.0 * dot(g.color, vec3(0.32, 0.5, 0.18)), 0.4) : g.color;
+        if (m.laid < 0.3 && head > floorAt && soil < 0.2 && landFrost < 0.5 && landSick < 0.5 && paintColony(p, m, head, g.color)) {
 #else
         if (head > floorAt && soil < 0.2 && landFrost < 0.5 && paintColony(p, m, head, g.color)) {
 #endif

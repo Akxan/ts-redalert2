@@ -1,9 +1,11 @@
+import { POISON_COLOR } from '@/engine/vfx/terrain/paint/LandPoison';
 import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SUN_DIRECTION } from '../light/Sun';
 import { RAMP_START } from './MasterPalette';
 import { POSITION_STEP } from './ModelPack';
+import { SICKNESS, WITHERING } from './sicknessShader';
 /**
  * One instance = one thing on the map. Its parts are placed by matrices of three texels each in `uPoses`.
  * aPart   number of the part, material (weathering in the lower three bits, surface above them), how far it sways, see PIECE
@@ -11,7 +13,7 @@ import { POSITION_STEP } from './ModelPack';
  * aTurn   rotation as a quaternion
  * aWear   rust, soot, mud, snow and ice (see `packShares`, below 0 = as on everything around)
  * aLook   row of the player's colour, number for the outline, white flash, share that is built (1 = finished)
- * aMore   share that can be seen, power, number of the first part in the poses, water and dust
+ * aMore   share that can be seen, power + how sick it is / 64 (see `packSickness`: what withers does not rust, its share stands there), number of the first part in the poses, water and dust
  *
  * With PIECE it draws pieces that were cut out of a model. The last byte of `aPart` says what they show there:
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
@@ -21,7 +23,7 @@ import { POSITION_STEP } from './ModelPack';
  * travels in `vMarks`, a byte for each, lowest first:
  * x  rust, soot, mud, flash
  * y  half of the snow, ice, water, dust
- * z  material, row of the player's colour, number for the outline, 1 has power + 2 stands upright + 4 is not finished yet
+ * z  material, row of the player's colour, number for the outline, 1 has power + 2 stands upright + 4 is not finished yet + 8 * how sick it is
  * w  the directions in the world of what is x and y on the part, folded to two bytes each
  */
 export const MODEL_VERTEX_SHADER = `
@@ -42,6 +44,8 @@ uniform vec2 uFrost;
 out vec2 vTexel;
 /** Place on the part in world units, and the height in the model. */
 out vec4 vPlace;
+/** Place in the world, seen from above. */
+out vec2 vGround;
 out vec3 vNormal;
 flat out uvec4 vMarks;
 #ifdef PIECE
@@ -84,6 +88,7 @@ void main() {
     vTexel = aTexel;
     // Patterns move with the part that they are on.
     vPlace = vec4(own.xyz * aPlace.w, local.y);
+    vGround = place.xz;
     // Snow piles up around the feet of what stands. What was thrown over has none.
     uint bits = (aMore.y > 0.5 ? 1u : 0u) | (aTurn.x * aTurn.x + aTurn.z * aTurn.z < 0.1 ? 2u : 0u);
 #ifdef PIECE
@@ -92,7 +97,9 @@ void main() {
 #else
     bits |= aLook.w < 1.0 ? 4u : 0u;
 #endif
-    vMarks = uvec4(0u, 0u, aPart.y | uint(aLook.x + 0.5) << 8 | uint(aLook.y + 0.5) << 16 | bits << 24, 0u);
+    bits |= uint(fract(aMore.y) * 64.0 + 0.5) << 3;
+    // The shadow has the holes of what withers too.
+    vMarks = uvec4(four(aWear.xxxx), 0u, aPart.y | uint(aLook.x + 0.5) << 8 | uint(aLook.y + 0.5) << 16 | bits << 24, 0u);
 #ifdef SHADOW
     vNormal = vec3(0.0, 1.0, 0.0);
 #else
@@ -107,6 +114,7 @@ void main() {
 export const MODEL_FRAGMENT_SHADER = `
 in vec2 vTexel;
 in vec4 vPlace;
+in vec2 vGround;
 in vec3 vNormal;
 flat in uvec4 vMarks;
 uniform sampler2D uPicture;
@@ -122,6 +130,7 @@ vec4 bytes(uint four) {
 }
 #ifdef PIECE
 flat in uint vPiece;
+#endif
 float corner(vec3 cell) {
     return fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
 }
@@ -140,7 +149,7 @@ float body(vec3 p) {
 float weakness(vec3 p) {
     return clamp((body(p / 17.0) * 0.62 + body(p / 6.0 + 9.0) * 0.38 - 0.5) * 1.45 + 0.5, 0.02, 1.0);
 }
-#endif
+${WITHERING}
 #ifndef SHADOW
 ${WEATHERING}
 ${SURFACE_DETAIL}
@@ -157,6 +166,8 @@ vec3 unfolded(vec2 shares) {
     vec2 h = y >= 0.0 ? e : (1.0 - abs(e.yx)) * vec2(e.x >= 0.0 ? 1.0 : -1.0, e.y >= 0.0 ? 1.0 : -1.0);
     return normalize(vec3(h.x, y, h.y));
 }
+${POISON_COLOR}
+${SICKNESS}
 /** Weights of four texels for a place between them. */
 vec4 weigh(vec2 share) {
     return vec4(1.0 - share.x, share.x, 1.0 - share.x, share.x) * vec4(1.0 - share.yy, share.yy);
@@ -191,6 +202,11 @@ void main() {
         discard;
     }
 #endif
+    uint sick = bits >> 3;
+    float withered = sick > 7u && sick < STILL ? bytes(vMarks.x).x : 0.0, left = withered > 0.0 ? remaining(vPlace.xyz + float(vMarks.z >> 16 & 255u) * vec3(3.7, 0.0, 2.3), sick, withered, kindOf(index, vMarks.z)) : 1.0;
+    if (left < 0.0) {
+        discard;
+    }
 #ifndef SHADOW
     int team = int(vMarks.z >> 8 & 255u), number = int(vMarks.z >> 16 & 255u), made = int(vMarks.z & 255u);
     // Holes are cut out, nothing of them shines through.
@@ -285,6 +301,9 @@ void main() {
         seen = Weathered(mix(seen.color, ember, smoothstep(0.12, 0.3, heat)), 0.0, max(seen.glow, heat), 0.0);
     }
 #endif
+    if (sick > 0u) {
+        sicken(seen, normal, kind, sick, withered, left, own);
+    }
     seen.color = mix(seen.color, vec3(1.0, 0.98, 0.92), wear.w);
     writeSurface(seen.color, normal, seen.gloss, max(seen.glow, wear.w * 0.8), number);
 #endif

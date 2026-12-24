@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { EffectsQuality, type QualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
 import type { ScenePipeline } from '@/engine/gfx/Renderer';
+import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import { ViewArea } from '../camera/ViewArea';
 import type { ViewRig } from '../camera/ViewRig';
 import { Lamps } from '../light/Lamps';
@@ -91,7 +92,7 @@ export class ViewPipeline implements ScenePipeline {
         this.lamps = new Lamps(this.surfaceUniforms);
         const { lightState } = this;
         this.light = new FullScreen(LIGHT_SHADER, {
-            ...this.surfaceUniforms, uTime: this.uniforms.uTime, uClimate: this.uniforms.uClimate,
+            ...this.surfaceUniforms, ...landPoison.uniforms, uTime: this.uniforms.uTime, uClimate: this.uniforms.uClimate,
             uSunDepth: texture(), uSunMatrix: { value: this.sun.matrix }, uSunTexel: { value: 1 }, uSunDirection: { value: SUN_DIRECTION },
             uSunLight: { value: lightState.sun }, uShade: { value: lightState.shade }, uSky: { value: 0 }, uTint: { value: lightState.tint },
             uOvercast: { value: 0 }, uFlash: { value: 0 },

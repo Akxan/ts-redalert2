@@ -5,6 +5,7 @@ import type { Signal } from "../core/Signal";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { Blows } from "./Blows";
 import { Fires } from "./Fires";
+import { Fallout } from "./Fallout";
 import { Gusts } from "./Gusts";
 import { Impacts } from "./Impacts";
 import type { SingleName } from "./levels";
@@ -72,6 +73,7 @@ export class VfxSoundModule implements VfxModule {
     private blows!: Blows;
     private trees!: Trees;
     private fires!: Fires;
+    private fallout!: Fallout;
     private nature!: Nature;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
@@ -95,6 +97,7 @@ export class VfxSoundModule implements VfxModule {
         this.impacts = new Impacts(tools);
         this.blows = new Blows(tools);
         this.fires = new Fires(tools);
+        this.fallout = new Fallout(tools);
         this.nature = new Nature(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
@@ -140,6 +143,7 @@ export class VfxSoundModule implements VfxModule {
         this.impacts.update(dt);
         this.blows.update(dt);
         this.fires.update(dt);
+        this.fallout.update(dt);
         this.nature.update(dt);
         this.rolling.update(realDt);
         voices.update(realDt);
@@ -156,7 +160,7 @@ export class VfxSoundModule implements VfxModule {
         this.isOver = true;
         globalThis.document?.removeEventListener("visibilitychange", this.handleVisibility);
         this.tools?.voices.stop();
-        [this.weather, this.rare, this.rolling, this.fires, this.nature].forEach((loops) => loops?.stop());
+        [this.weather, this.rare, this.rolling, this.fires, this.fallout, this.nature].forEach((loops) => loops?.stop());
         this.desk.dispose();
     }
     private listen(): void {
@@ -171,6 +175,7 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
         this.hear(signals.fire, ({ x, y, z, seconds, size }) => this.fires.burn(x, y, z, seconds, size));
+        this.hear(signals.corrode, ({ x, y, z, strength }) => this.fallout.corrode(x, y, z, strength));
         this.hear(signals.lightning, ({ x, z, strength }) => {
             if (this.hasWeather) {
                 this.thunder.strike(x, z, strength);

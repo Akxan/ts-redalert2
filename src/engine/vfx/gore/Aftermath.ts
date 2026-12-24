@@ -285,7 +285,7 @@ export class Aftermath {
             kit.burst(kit.spark, 3, x + random.spread(50), y + 10, z + random.spread(50), 160, 260, 1, palette.row("electric"));
         }
         if (since < fumes) {
-            at(this.smoke, 7, palette.row("toxic"), 45);
+            at(this.smoke, 2.5, palette.row("acid-fume"), 25);
         }
     }
 }

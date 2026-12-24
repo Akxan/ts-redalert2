@@ -20,7 +20,9 @@ import {
 } from "./deaths/fallen";
 import { burstsKneeling, fightsItself, goesMad, goesOut, headBursts } from "./deaths/maddened";
 import { armTorn, draggedOff, mauled, mownDown, shredded, throatTorn } from "./deaths/mauled";
-import { burstsGreen, melts, meltsCrawling, meltsKneeling, meltsLying, wilts } from "./deaths/melted";
+import {
+    burstsGreen, kneelsAsBones, melts, meltsCrawling, meltsKneeling, meltsLying, walksToBones, wilts,
+} from "./deaths/melted";
 import { catchesFire, curlsUp, jolted, shocked, staggersBlind, turnsToAsh } from "./deaths/shocked";
 import {
     crawlsAway, crumples, diesProne, dropsLikeSack, fallsAsEver, fallsLikeBoard, holdsWound, knockedBack, lastShot, runsOn, shaken,
@@ -44,6 +46,8 @@ const isProne: Test = ({ casualty }) => casualty.isProne;
 const isMoving: Test = ({ casualty }) => casualty.isMoving && !casualty.isProne;
 const isArmed: Test = ({ casualty }) => casualty.weapon !== undefined;
 const hangsOnChute: Test = ({ casualty }) => !!casualty.chute;
+/** Shown with a figure, and not with pictures. */
+const isSolid: Test = ({ doll }) => !!doll;
 const all = (...tests: Test[]): Test => (victim) => tests.every((test) => test(victim));
 /** World units above the ground from which a parachute takes too long. */
 const HIGH = 550;
@@ -126,6 +130,7 @@ const HUMANS: Record<Harm, readonly Option[]> = {
     [Harm.Radiation]: [
         { death: melts, weight: 1.2 }, { death: meltsKneeling, weight: 1 }, { death: meltsLying, weight: 1 },
         { death: meltsCrawling, weight: 1 }, { death: burstsGreen, weight: 0.9, needsBlood: true }, { death: wilts, weight: 0.9 },
+        { death: walksToBones, weight: 1.3, fits: all(isStanding, isSolid) }, { death: kneelsAsBones, weight: 1.2, fits: isSolid },
     ],
     [Harm.Gas]: [
         { death: coughs, weight: 1 }, { death: gasps, weight: 1 }, { death: convulses, weight: 1 }, { death: crumples, weight: 0.5 },

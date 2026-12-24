@@ -2,6 +2,8 @@ import { Surface } from '@/engine/vfx/core/GroundModel';
 import { LEAST_GRIT } from '@/engine/vfx/terrain/crater/strata';
 import { LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
 import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
+import { POISON_UNIFORMS } from '@/engine/vfx/terrain/paint/LandPoison';
+import { TONE_ROWS } from '@/engine/vfx/terrain/paint/landTones';
 import { LAND_PAINTER } from '@/engine/vfx/terrain/paint/landPainter';
 import { PUDDLE_DEPTH } from '@/engine/vfx/terrain/TerrainFlow';
 import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage';
@@ -9,6 +11,7 @@ import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/
 import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
 import { PIT_PAINTER } from './pitPainter';
+import { POISON_PAINTER } from './poisonShader';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
 import { SNOW_COVER } from './snowShader';
 export const LAND_VERTEX_SHADER = `
@@ -44,7 +47,6 @@ uniform highp sampler2DArray uGround;
 uniform highp sampler2DArray uMarks;
 uniform highp sampler2DArray uMuds;
 uniform highp sampler2D uPages;
-uniform highp sampler2D uTones;
 /** Wetness, snow, puddle level, rain. */
 uniform vec4 uWeather;
 /** How soaked untouched ground is. */
@@ -94,7 +96,8 @@ float hollow(vec2 p) {
 vec3 pick(int row, float tone) {
     float at = clamp(tone - 0.5, 0.0, ${TONE_STEPS - 1}.0);
     int low = int(at);
-    return mix(texelFetch(uTones, ivec2(low, row), 0).rgb, texelFetch(uTones, ivec2(min(low + 1, ${TONE_STEPS - 1}), row), 0).rgb, fract(at));
+    row += ${TONE_ROWS};
+    return mix(texelFetch(uLandTones, ivec2(low, row), 0).rgb, texelFetch(uLandTones, ivec2(min(low + 1, ${TONE_STEPS - 1}), row), 0).rgb, fract(at));
 }
 `;
 export const LAND_FRAGMENT_SHADER = `
@@ -128,6 +131,8 @@ ${LAND_AIR}
 ${PAGES}
 ${PIT_PAINTER}
 ${COVER_PAINTER}
+${POISON_UNIFORMS}
+${POISON_PAINTER}
 ${SNOW_COVER}
 #ifdef SHORE
 uniform highp sampler2D uShore;
@@ -256,6 +261,9 @@ void main() {
     landIced = iced * (1.0 - 0.8 * broken);
     landParched = uCovers.z;
     landBeaten = uCovers.x;
+    vec4 poison = uPoisoned > 0.0 ? poisonAt(p) : vec4(0.0);
+    landKilled = poison.g > 0.0 ? witheredAt(p, poison) : 0.0;
+    vec3 seeping = vec3(0.0);
     landDrops = uSunny * min(1.0, 2.0 * uWeather.x) * (1.0 - uFrozen);
     // Only what a hit has moved comes from somewhere, not what wheels have pressed down.
     vec4 dug = HAS_PITS ? pit(p) : UNTOUCHED_PIT;
@@ -270,6 +278,8 @@ void main() {
     float covered = isPitted ? smoothstep(0.2, 0.8, cover) : cover;
     if (fall * covered > 0.004 && (water < 0.6 || isFrozen)) {
         snow = snowAt(p, fall, surface, length(slope), -relief, water);
+        // What seethes below it eats holes into it that grow together.
+        snow.over -= landKilled * (0.12 + 1.25 * poison.r);
         // It slips off steep walls, but not off every clod on the rim.
         snow.over -= isPitted ? smoothstep(0.55, 1.1, length(slope - vSlope)) * (relief < -5.0 ? 0.9 : 0.25) : 0.0;
         landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered;
@@ -325,8 +335,11 @@ void main() {
                     crackClay(p, deep, wet, base.color, base.normal);
                 }
             }
+            if (landKilled > 0.0) {
+                poisonFloor(p, below, isPitted ? 0.35 : 0.06, poison, base.color, base.normal, base.gloss, seeping);
+            }
             if (landFrost > 0.0 && !isBare && surface != ${Surface.Snow}) {
-                vec4 frost = frostFilm(p) * landFrost;
+                vec4 frost = frostFilm(p) * landFrost * (1.0 - landKilled);
                 base.color = frost.rgb + base.color * (1.0 - frost.a);
             }
             if (landSnow > 0.0) {
@@ -338,6 +351,11 @@ void main() {
         }
         if (closed > 0.0) {
             Ground white = paintSnowCover(p, snow, mud);
+            if (landKilled > 0.0) {
+                white.color = mix(white.color, blend(SALLOW, 7.4 * dot(white.color, vec3(0.32, 0.5, 0.18)) - 1.4 * landKilled + (landFine.g - 0.5) * 2.0), 0.9 * landKilled);
+                // Thin snow lets the light through.
+                seeping = max(seeping * (1.0 - closed), poisonColor(0.5) * landKilled * poison.r * 0.5 * smoothstep(0.35, 0.0, lies));
+            }
             if (closed < 1.0) {
                 white = Ground(mix(base.color, white.color, closed), mix(base.normal, white.normal, closed), mix(base.gloss, white.gloss, closed), mix(base.lift, white.lift, closed));
             }
@@ -428,6 +446,9 @@ void main() {
         }
         normal = normalize(vec3(tilt.x, 1.0, tilt.y));
         base.lift = 0.0;
+        if (landKilled > 0.0 && !isFrozen) {
+            poisonPool(p, water, poison, color, gloss, seeping);
+        }
     }
     else if (iced > 0.0 && lies > 0.0) {
         // A crust on the snow.
@@ -461,6 +482,9 @@ void main() {
     // What is white already does not get whiter by the light of a lamp, or all its forms would be lost.
     vec3 light = info.rgb * 1.99;
     light /= lies > 0.0 ? max(1.0, max(light.r, light.g) * 0.98) : 1.0;
+    // What stands in it is lit from below.
+    seeping = max(seeping, stands && landKilled > 0.0 ? poisonColor(0.45) * poison.r * landKilled * 0.3 * smoothstep(40.0, 1.0, base.lift) : vec3(0.0));
+    glow = max(glow, seeping);
     float shines = max(glow.r, max(glow.g, glow.b));
     writeSurface(mix(color * light, glow / max(shines, 0.001), min(1.0, shines)), normal, gloss, min(1.0, shines), 0);
 #endif

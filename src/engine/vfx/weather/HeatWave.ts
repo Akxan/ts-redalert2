@@ -1,5 +1,6 @@
 import { ParticleType } from "../core/ParticlePool";
 import type { VfxContext } from "../core/VfxContext";
+import { landPoison } from "../terrain/paint/LandPoison";
 import { ParchedLayer } from "./layers/ParchedLayer";
 import { ShimmerLayer } from "./layers/ShimmerLayer";
 import type { WeatherFrame, WeatherPart } from "./WeatherPart";
@@ -33,7 +34,8 @@ export class HeatWave implements WeatherPart {
         this.time += dt;
         const { fogLayers, postProcess } = this.ctx.quality;
         this.parched.update(this.time, fogLayers > 0 ? ground.parched : 0, fogLayers > 0 ? air.heat : 0);
-        this.shimmer.update(dt, postProcess && !this.stage.isGentle ? air.heat : 0);
+        const isWobbling = postProcess && !this.stage.isGentle;
+        this.shimmer.update(dt, isWobbling ? air.heat : 0, isWobbling && landPoison.isHot);
     }
     dispose(): void {
         this.parched.dispose();

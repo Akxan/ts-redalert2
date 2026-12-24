@@ -84,6 +84,8 @@ export class VfxSignals {
     readonly farAction = new Signal<FarAction>();
     /** A heavy gun fired and shakes what hangs loose around it. `strength` 1 = like the explosion of a tank. */
     readonly shock = new Signal<{ x: number; y: number; z: number; strength: number }>();
+    /** Radiation eats into something. `strength` 1 = a desolator poisons the land around him, less than that = drops, bodies. */
+    readonly corrode = new Signal<{ x: number; y: number; z: number; strength: number }>();
     /** Somebody on the screen makes a step. */
     readonly step = new Signal<Footfall>();
     /** A unit on the screen drives or swims. Comes about five times a second as long as it moves. */
@@ -105,6 +107,7 @@ export class VfxSignals {
         this.surge.clear();
         this.farAction.clear();
         this.shock.clear();
+        this.corrode.clear();
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();

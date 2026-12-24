@@ -1,5 +1,6 @@
 import { Coords } from '@/game/Coords';
 import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
+import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import type { Figure } from '../model/Figure';
 import { Bedding } from './Bedding';
 import type { Cover } from './Cover';
@@ -15,6 +16,14 @@ const HEAP_REACH = 90;
 const EMPTIED = 110;
 /** World units that the last nuggets look out of the earth in a crater. */
 const LAID_BARE = 14;
+/** Seconds in which the leaves of a tree on dead land have fallen, and in which new ones grow when the land has healed. */
+const WITHERING = 9;
+const GROWING = 50;
+/** How dead the land has to be for the first leaf to turn brown, and for the last one to fall. */
+const WEAK = 0.15;
+const DEAD = 0.75;
+/** A few shreds never let go. */
+const BARE = [0.88, 0.99] as const;
 /** Numbers of a high bridge along one direction: whole, then more and more broken. */
 const BRIDGE_STATES = 9;
 /** The layer of the classic view in which many things of the map share one mesh. */
@@ -73,12 +82,25 @@ export class TreeSkin extends ScenerySkin {
             figure.place.y = this.drawn.getPosition().y + this.bedding.level;
         }
         figure.isVisible = this.drawn.get3DObject().visible;
+        this.wither(figure, dt);
         const { anims } = figure.model.def;
         if (anims && (figure.isInView || figure.slot < 0)) {
             figure.pose.reset();
             figure.pose.animate({ time: time + hash(this.rx, this.ry, 2) * 20, way: 0 });
             figure.pose.compute();
         }
+    }
+    /** On land that radiation has killed every tree dies at its own pace. */
+    private wither(figure: Figure, dt: number): void {
+        const { x, z, rx, ry } = this, dead = landPoison.deadAt(x, z);
+        if (dead <= 0 && figure.withered <= 0) {
+            return;
+        }
+        const pace = 0.6 + 0.8 * hash(rx, ry, 5), most = BARE[0] + (BARE[1] - BARE[0]) * hash(rx, ry, 6);
+        const way = most * Math.min(1, Math.max(0, (dead - WEAK) / (DEAD - WEAK))) - figure.withered;
+        figure.isPlant = true;
+        figure.withered += way > 0 ? Math.min(way, dt * pace / WITHERING) : Math.max(way, -dt * pace / GROWING);
+        figure.taint = 0.6 * landPoison.glowAt(x, z);
     }
 }
 /** Ore, walls, fences, bridges, crates and everything else that lies on the ground. */
@@ -109,6 +131,7 @@ export class OverlaySkin extends ScenerySkin {
     protected dress(figure: Figure, { dt }: Moment): void {
         const { thing, cover, bedding } = this, { overlayId, value } = thing, isDamaged = thing.healthTrait?.health <= 50;
         figure.isVisible = this.drawn.get3DObject().visible;
+        figure.taint = landPoison.isHot ? -1 : 0;
         if (cover) {
             cover.update(dt);
             cover.apply(figure);

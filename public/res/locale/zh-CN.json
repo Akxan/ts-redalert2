@@ -1226,10 +1226,5 @@
     "ts:lannotice:no-address": "浏览器没有找到这台电脑的网络地址，请检查网络连接。",
     "ts:lannotice:hidden-address": "浏览器隐藏了这台电脑的网络地址。如果连接不上，请允许使用摄像头，然后重新生成联机码。",
     "ts:playerassetssplit": "%s 的部队和资金已分给剩下的盟友。",
-    "ts:botmissing": "有一个位置选用的AI已被删除或从未上传。请重新上传，或为该位置选择其他AI。",
-    "ts:resultline": "战斗结束",
-    "ts:resultvictory": "胜利！",
-    "ts:resultdefeat": "战败",
-    "ts:resultwatchedline": "观战",
-    "ts:resultwatched": "战斗结束"
+    "ts:botmissing": "有一个位置选用的AI已被删除或从未上传。请重新上传，或为该位置选择其他AI。"
 }

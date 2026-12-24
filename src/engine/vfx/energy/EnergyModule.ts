@@ -4,7 +4,6 @@ import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxConte
 import type { BeamColors } from "./beamColors";
 import type { Anchor } from "./electricity";
 import { MatchEvents } from "./matchEvents";
-import { RadiationField } from "./RadiationField";
 import type { Point } from "./ScreenLine";
 import { Sweep } from "./shimmer";
 import { Shots } from "./shots";
@@ -12,10 +11,9 @@ import { Stage } from "./Stage";
 import { SuperWeapons } from "./superWeapons";
 import { UnitStates } from "./unitStates";
 import type { ObjectShape } from "./weaponEnergy";
-/** Beams, electricity, radiation, jumps through time and super weapons. */
+/** Beams, electricity, jumps through time and super weapons. */
 export class EnergyModule implements VfxModule {
     readonly name = "energy";
-    readonly radiation = new RadiationField();
     stage!: Stage;
     shots!: Shots;
     superWeapons!: SuperWeapons;
@@ -39,14 +37,12 @@ export class EnergyModule implements VfxModule {
         this.states?.update(dt);
         this.superWeapons.update(dt);
         stage.play(dt);
-        this.radiation.update(stage, dt);
         stage.end();
     }
     onQualityChange(profile: QualityProfile): void {
         this.stage.setQuality(profile);
     }
     dispose(): void {
-        this.radiation.clear();
         this.superWeapons.dispose();
         this.stage.dispose();
     }

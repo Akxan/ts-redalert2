@@ -1,7 +1,7 @@
 import { BatchMode, SpriteBatch, SpriteFlag } from "../core/SpriteBatch";
 import { NEUTRAL_TINT } from "../core/LightGrid";
 import { Shine } from "../core/cloudShader";
-import { Animation, GroundRule, ParticleType } from "../core/ParticlePool";
+import { GroundRule, ParticleType } from "../core/ParticlePool";
 import type { SpriteRef } from "../core/SpriteBank";
 import type { VfxContext, VfxFrame } from "../core/VfxContext";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
@@ -21,6 +21,8 @@ const FRONT_CAPACITY = 2400;
 const FLOOR_CAPACITY = 900;
 const SPRITE_CAPACITY = 128;
 const TICKS_PER_SECOND = 15;
+/** World units around a drop of acid that it burns black. */
+const EATEN = 15;
 /** Particles that only this module needs. */
 interface EnergyParticles {
     spark: ParticleType;
@@ -29,10 +31,9 @@ interface EnergyParticles {
     /** Charged dust that hangs in the air for a moment. */
     mote: ParticleType;
     glint: ParticleType;
-    /** What rises from contaminated ground: motes, blisters and strands of vapour. */
-    spore: ParticleType;
-    bubble: ParticleType;
-    haze: ParticleType;
+    /** What a ray of radiation spits out: it eats into the ground where it falls. */
+    acid: ParticleType;
+    fume: ParticleType;
     /** Strands of steam or thin smoke. */
     vapor: ParticleType;
 }
@@ -125,9 +126,16 @@ export class Stage {
         this.puffMaterial.dispose();
     }
 }
-function createParticles({ kit, palette }: VfxContext, sprites: EnergySprites): EnergyParticles {
+function createParticles({ kit, palette, particles, random, terrain }: VfxContext, sprites: EnergySprites): EnergyParticles {
     const row = (name: string) => palette.row(name);
-    const { spark, dot } = kit.sprites;
+    const { spark, dot, wisp } = kit.sprites;
+    // It goes on glowing in its hole for a while.
+    const hole = new ParticleType({
+        sprite: dot, palettes: [row("acid")], life: [0.8, 2], lit: false, coverage: [1, 0.9, 0.5, 0.8, 0.3, 0.5, 0], nearer: 4, priority: 0, shine: Shine.Trace,
+    });
+    const fume = new ParticleType({
+        sprite: wisp, palettes: [row("acid-fume")], life: [0.5, 1.3], drag: 2, gravity: -60, wind: 0.7, jitter: 40, coverage: [0.2, 0.8, 0.5, 0], priority: 0,
+    });
     return {
         spark: new ParticleType({
             sprite: spark, palettes: [row("electric")], life: [0.18, 0.5], lit: false, streak: true, gravity: 900, drag: 1.4,
@@ -144,17 +152,14 @@ function createParticles({ kit, palette }: VfxContext, sprites: EnergySprites): 
         glint: new ParticleType({
             sprite: sprites.glint, palettes: [row("electric")], life: [0.18, 0.4], lit: false, nearer: 10, drag: 2, shine: Shine.Star,
         }),
-        spore: new ParticleType({
-            sprite: sprites.mote, palettes: [row("toxic")], life: [0.9, 2.2], lit: false, drag: 1.2, gravity: -26, jitter: 260,
-            wind: 0.35, nearer: 4, priority: 0,
-        }),
-        bubble: new ParticleType({
-            sprite: sprites.bubble, palettes: [row("toxic")], life: [0.6, 1.1], lit: false, animation: Animation.Life, nearer: 1,
-            priority: 0,
-        }),
-        haze: new ParticleType({
-            sprite: sprites.haze, palettes: [row("toxic")], life: [1.5, 2.6], lit: false, coverage: [0.5], wind: 0.3, drag: 1,
-            nearer: 2, priority: 0,
+        fume,
+        acid: new ParticleType({
+            sprite: dot, palettes: [row("acid")], life: [0.9, 1.6], lit: false, gravity: 900, drag: 0.4, ground: GroundRule.Die, nearer: 8, priority: 0, shine: Shine.Trace,
+            onGround: (x, y, z) => {
+                particles.spawn(hole, x, y + 2, z, 0, 0, 0, random.range(1, 2.2));
+                particles.spawn(fume, x, y + 4, z, random.spread(15), random.range(20, 70), random.spread(15), random.range(0.6, 1.1));
+                terrain.scorch(x, z, EATEN, 0.3);
+            },
         }),
         vapor: new ParticleType({
             sprite: sprites.plume, palettes: [row("steam")], life: [0.7, 1.4], coverage: [0.9, 0.8, 0.65, 0.4], gravity: -45, drag: 1.8,

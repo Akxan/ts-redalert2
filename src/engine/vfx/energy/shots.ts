@@ -1,6 +1,6 @@
 import { PIXEL_RISE } from "../core/SpriteBatch";
 import type { LightColor } from "../core/VfxKit";
-import { ELECTRIC, getBeamColors, getLightColor, TOXIC } from "./beamColors";
+import { ELECTRIC, getBeamColors, getLightColor, type BeamColors } from "./beamColors";
 import { CoilAfterglow } from "./charging";
 import { Crackle, Creep, getSparkRow, type Anchor } from "./electricity";
 import { ScreenLine, type Point } from "./ScreenLine";
@@ -99,21 +99,30 @@ export class Shots {
         this.heatGround(target, 26 + power * 8, 0.3 + power * 0.08, hit);
         this.boilWay(source, target);
     }
-    radiation({ source, target, hit }: Shot): void {
+    radiation({ source, target, hit }: Shot, colors: BeamColors): void {
         const { stage } = this;
         const { ctx, kinds } = stage;
         const { kit, random, particles } = ctx;
-        this.lightWay(source, target, "toxic", 0.4, 0.5);
-        kit.flash(target.x, target.y, target.z, 260, "toxic", 0.5, 0.8);
-        kit.burst(kinds.spore, ctx.amount(12), target.x, target.y, target.z, 170, 130);
+        const acid = ctx.palette.row("acid");
+        this.lightWay(source, target, "acid", 0.55, 0.75);
+        kit.flash(source.x, source.y, source.z, 200, "acid", 0.4, 0.9);
+        kit.flash(target.x, target.y, target.z, 330, "acid", 0.7, 1);
+        kit.burst(kinds.spark, ctx.amount(8), target.x, target.y, target.z, 270, 330, 1, acid);
+        kit.burst(kinds.acid, ctx.amount(6), target.x, target.y, target.z, 170, 260);
+        kit.burst(kinds.fume, ctx.amount(5), target.x, target.y, target.z, 60, 120);
+        ctx.signals.corrode.emit({ x: target.x, y: target.y, z: target.z, strength: 0.9 });
         if (hit) {
-            stage.add(new Crackle(hit.anchor, hit.shape, 0.45, 2, TOXIC));
+            stage.add(new Crackle(hit.anchor, hit.shape, 0.6, 3, colors, "acid"));
         }
+        else {
+            this.heatGround(target, 34, 0.5);
+        }
+        // What it spits out falls down on its way.
         line.set(source, target);
-        const motes = ctx.amount(Math.min(14, line.length / 18));
-        for (let i = 0; i < motes; i++) {
-            const { x, y, z } = line.at(random.next(), random.spread(5));
-            particles.spawn(kinds.spore, x, y, z, random.spread(40), random.range(0, 60), random.spread(40), 1, -1, 0.7);
+        const drops = ctx.amount(Math.min(12, line.length / 15));
+        for (let i = 0; i < drops; i++) {
+            const { x, y, z } = line.at(random.next(), random.spread(4));
+            particles.spawn(i % 3 ? kinds.spark : kinds.acid, x, y, z, random.spread(90), random.range(-30, 130), random.spread(90), 1, acid);
         }
     }
     /** A ray that takes things out of time. */

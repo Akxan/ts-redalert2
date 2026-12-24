@@ -1,3 +1,4 @@
+import { POISON_SHINE } from '@/engine/vfx/terrain/paint/LandPoison';
 import { SURFACE_INPUT } from '../material/surface.glsl';
 /** Turns surfaces into the lit picture: sun in few clear steps, shadows, bluish shade, outlines, own light, shroud. */
 export const LIGHT_SHADER = `
@@ -25,6 +26,7 @@ const vec3 FILL = vec3(0.76, 0.17, 0.63);
 /** Towards the viewer in the classic view. Highlights are made for it and stay where they are when the view turns. */
 const vec3 VIEWER = vec3(0.6124, 0.5, 0.6124);
 const ivec2 NEXT[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+${POISON_SHINE}
 /** 0 in the shadow .. 1 in the sun. SHADOWS = samples per pixel, 1 or 2, each one is the mean of four texels. */
 float sunReaches(vec3 place, vec3 normal) {
 #ifdef SHADOWS
@@ -84,6 +86,10 @@ void main() {
     // White things in the sun keep their forms: what is bright comes near to white, but not all of it gets there.
     color = mix(color, 1.0 - 0.2 * exp((0.8 - color) / 0.2), step(0.8, color));
     color += surface.rgb * uFlash * (0.4 + 0.6 * max(normal.y, 0.0));
+    if (uPoisoned > 0.0 && id > 0) {
+        // Edges catch more of it, so that it creeps around whoever stands in it.
+        color += poisonShine(place, normal) * (surface.rgb * 1.2 + 0.1 + 0.35 * pow(1.0 - max(dot(normal, uBack), 0.0), 3.0));
+    }
     color = mix(color, surface.rgb * 1.05, surface.a);
     // A dark line around things that stand in front of something farther away.
     float line = 0.0;

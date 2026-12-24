@@ -6,6 +6,8 @@ import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
 import type { Movement } from '@/engine/vfx/hits/body/movement';
+import { chargeOf } from '@/engine/vfx/radiation/Desolators';
+import { taintOf } from '@/engine/vfx/radiation/Sufferers';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { WATER_DROP } from '../ground/waterShader';
 import type { Figure } from '../model/Figure';
@@ -16,6 +18,7 @@ import type { Cover } from './Cover';
 import { findPersonScale } from './proportions';
 import type { Remains } from './Remains';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
+import { lightTanks } from './tanks';
 /** How fast somebody turns round: share of the way per second. */
 const TURNING = 13;
 const FULL_TURN = Math.PI * 2;
@@ -145,6 +148,7 @@ export class PersonSkin extends FigureSkin {
         });
         this.cover.apply(figure);
         figure.mud = dirtOf(unit);
+        figure.taint = taintOf(unit);
         this.rest = dt > 0 && walked < STANDING * dt ? this.rest + dt : 0;
         this.face(figure, dt, movement?.heading);
         figure.turn.premultiply(lean);
@@ -171,6 +175,10 @@ export class PersonSkin extends FigureSkin {
                 pose.animate({ time: moment.time, way: 0 });
             }
             pose.compute();
+        }
+        const charge = figure.isInView ? chargeOf(unit) : 0;
+        if (charge) {
+            lightTanks(figure, this.wardrobe.lamps, charge, unit.stance === StanceType.Deployed);
         }
     }
     /**

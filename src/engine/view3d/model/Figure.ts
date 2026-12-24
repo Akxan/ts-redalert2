@@ -12,8 +12,7 @@ export class Figure implements PlacedModel {
     state = '';
     /** Row of the owner's colour, see `PaletteTexture.team`. */
     team: number;
-    /** All 0..1. */
-    rust = 0;
+    /** All 0..1, and `rust` too. */
     soot = 0;
     mud = 0;
     /**
@@ -24,6 +23,11 @@ export class Figure implements PlacedModel {
     ice = 0;
     wet = -1;
     dust = 0;
+    /** How much of the poison of radiation is on it, 0..1: skin glows, on a hull lies fallout. Below 0 as much as there is around whatever stands still. */
+    taint = 0;
+    /** Radiation eats its flesh, see `withered`, or the leaves of a plant. */
+    isWithering = false;
+    isPlant = false;
     /** White flash 0..1. */
     flash = 0;
     /** Share that is built, 1 = finished. What is not built yet lies below the ground. */
@@ -47,9 +51,26 @@ export class Figure implements PlacedModel {
     /** First part in the pose texture. */
     slot = -1;
     private ownPose?: Pose;
+    private rusted = 0;
+    private eatenAway = 0;
     /** @param id Number for the outline, 1..255 */
     constructor(readonly model: LoadedModel, readonly id: number, team: number) {
         this.team = team;
+    }
+    /** What withers does not rust: its share goes to the graphics card in the place of the rust, whoever counts that meanwhile. */
+    get rust(): number {
+        return this.isWithering ? this.eatenAway : this.rusted;
+    }
+    set rust(share: number) {
+        this.rusted = share;
+    }
+    /** What radiation has eaten of it, 0..1. */
+    get withered(): number {
+        return this.eatenAway;
+    }
+    set withered(share: number) {
+        this.isWithering = share > 0;
+        this.eatenAway = share;
     }
     /** Parts that move on their own. Only ask for it if they do: figures without one share the pose at rest. */
     get pose(): Pose {

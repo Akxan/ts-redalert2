@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
 import { landAir } from '@/engine/vfx/terrain/paint/LandAir';
+import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import { landCovers } from '@/engine/vfx/terrain/paint/LandCovers';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { shoreAt, softnessAt } from '@/engine/vfx/terrain/water/ShoreField';
@@ -63,7 +64,7 @@ export class Ground3D {
         const layer = terrain.water.layer;
         const { uTime, uPixel3, uView, uReach, uNearer, uClimate } = view;
         this.built = new BuiltPicture(ground);
-        const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate };
+        const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate, ...landPoison.uniforms };
         const createLand = (pits: number) => new SolidMaterial({
             vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(layer && { SHORE: '' }) },
             uniforms: {

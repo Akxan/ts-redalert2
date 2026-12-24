@@ -3,8 +3,10 @@ import { DeathType } from "@/game/gameobject/common/DeathType";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { SuperWeaponType } from "@/game/type/SuperWeaponType";
 import { getDrawnPlace, getWorldPlace, toDrawnGround, toDrawnMuzzle, toWorldPlace } from "../core/drawnPlace";
+import { readRadColor } from "../core/poisonColors";
 import type { VfxWorld } from "../core/VfxContext";
-import { ELECTRIC, GOLD, TOXIC } from "./beamColors";
+import { litThrough } from "../radiation/litThrough";
+import { ELECTRIC, getPoisonColors, GOLD, TOXIC, type BeamColors } from "./beamColors";
 import type { Anchor } from "./electricity";
 import type { EnergyModule } from "./EnergyModule";
 import type { Point } from "./ScreenLine";
@@ -16,25 +18,21 @@ import {
 } from "./weaponEnergy";
 const TILE = 256;
 const TICKS_PER_SECOND = 15;
-const RAD_LEVEL_FULL = 500;
 /** Turns what happens in a match into effects. It only looks at the objects of the match. */
 export class MatchEvents {
     /** Mirage tanks that look like a tree. The match reports the change again and again while they drive. */
     private disguised = new WeakSet<object>();
     private boltPalette?: BoltPalette;
+    /** Of the ray of a desolator. */
+    private readonly poison: BeamColors;
     constructor(private world: VfxWorld, private energy: EnergyModule) {
         const { game } = world;
         this.boltPalette = findBoltPalette(world.palettes);
+        this.poison = getPoisonColors(readRadColor(game.rules));
         const objects = game.getWorld();
         const handleSpawn = world.guard((object: any) => this.handleSpawn(object));
         objects.onObjectSpawned.subscribe(handleSpawn);
         world.onDispose(() => objects.onObjectSpawned.unsubscribe(handleSpawn));
-        const radiation = game.mapRadiationTrait;
-        if (radiation) {
-            const handleRadiation = world.guard((tiles: Iterable<any>) => this.handleRadiation(tiles));
-            radiation.onChange.subscribe(handleRadiation);
-            world.onDispose(() => radiation.onChange.unsubscribe(handleRadiation));
-        }
         world.on(EventType.SuperWeaponActivate, (event) => this.handleSuperWeapon(event));
         world.on(EventType.LightningStormManifest, ({ target }) => {
             const { lightningStorm, flightLevel } = game.rules.general;
@@ -108,7 +106,10 @@ export class MatchEvents {
                 shots.laser({ ...shot, power: getLaserPower(projectile) }, getLaserColor(fromWeapon.rules, projectile.fromPlayer));
                 break;
             case EnergyKind.Radiation:
-                shots.radiation(shot);
+                shots.radiation(shot, this.poison);
+                if (obj?.isInfantry?.()) {
+                    litThrough.add(obj);
+                }
                 break;
             case EnergyKind.Chrono:
                 shots.chrono(shot);
@@ -187,13 +188,6 @@ export class MatchEvents {
         const place = getWorldPlace(this.world, this.energy.stage.ctx.ground, target, getObjectShape(target).height * 5);
         if (this.isSeen(place)) {
             this.energy.shots.cut(place);
-        }
-    }
-    private handleRadiation(tiles: Iterable<any>): void {
-        const { mapRadiationTrait, rules } = this.world.game;
-        const full = rules.radiation?.radLevelMax || RAD_LEVEL_FULL;
-        for (const tile of tiles) {
-            this.energy.radiation.set(tile, (mapRadiationTrait.getRadLevel(tile) ?? 0) / full);
         }
     }
     /** Keeps up with an object of the match for as long as it exists. */

@@ -4,6 +4,7 @@ import { DamageType } from '@/engine/renderable/entity/building/DamageType';
 import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
 import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObject3D';
 import { Coords } from '@/game/Coords';
+import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
 import type { Cover } from './Cover';
@@ -108,6 +109,7 @@ export class BuildingSkin extends FigureSkin {
         this.wear.update(figure, isRuin ? 30 : unit.healthTrait.health, moment, this.cover);
         drawn.poseObj.updateWorldMatrix(true, false);
         figure.place.setFromMatrixPosition(drawn.poseObj.matrixWorld);
+        figure.taint = landPoison.isHot ? -1 : 0;
         this.build(figure, moment.dt);
         this.cover.update(moment.dt, { isSheltered: this.built < 1, warmth: isRuin ? 0 : figure.state === 'damaged' ? 0.3 : figure.hasPower && !unit.owner.isNeutral ? 0.1 : 0 });
         this.cover.apply(figure);
