@@ -7,6 +7,7 @@ import { compareOpaqueItems } from './drawOrder';
 import { GpuClock } from './GpuClock';
 import { PixelEnlarger } from './PixelEnlarger';
 import { hearRefusal } from './recovery/askForContext';
+import { getFlightRecorder } from './recovery/FlightRecorder';
 import { getGraphicsHealth, type GraphicsHealth } from './recovery/GraphicsHealth';
 import { rememberUnpackState } from './unpackState';
 /** More than the game uses. Protects old graphics cards should a mod or effect create new shaders all the time. */
@@ -87,6 +88,7 @@ export class Renderer {
     private keptPrograms = new Set<ShaderProgram>();
     private stats?: Stats;
     private gpuClock?: GpuClock;
+    private readonly recorder = getFlightRecorder();
     private _onFrame = new EventDispatcher<string, number>();
     /**
      * @param outputScale Drawing buffer pixels per game pixel. All other sizes are in game pixels.
@@ -198,6 +200,7 @@ export class Renderer {
         const context = renderer.getContext() as WebGL2RenderingContext;
         rememberUnpackState(context);
         takeFirstCorner(context);
+        this.recorder.watch(context);
         renderer.setPixelRatio(this.outputScale);
         renderer.setSize(this.width, this.height);
         renderer.autoClear = false;
@@ -261,8 +264,10 @@ export class Renderer {
         try {
             this.renderer.info.reset();
             this.gpuClock?.begin();
+            this.recorder.begin(this.gpuClock?.time);
             this.renderer.clear();
             this.scenes.forEach((scene) => this.renderScene(scene));
+            this.recorder.end();
             this.gpuClock?.end();
             this.keepPrograms();
         }
@@ -292,6 +297,7 @@ export class Renderer {
         scene.camera.userData.pixelScale = pixelScale;
         renderer.clearDepth();
         renderer.setViewport(x, y, width / reduction, height / reduction);
+        this.recorder.enter(scene.pipeline ? 'pictures' : 'flat');
         this.prepareShaders(scene);
         // Three.js uploads a geometry once per frame number and starts a new one between a scene and its shadows.
         // Without a number of its own, a frame that leaves out the shadows would show the geometry of the last frame.
@@ -305,6 +311,7 @@ export class Renderer {
             renderer.render(scene.scene, scene.camera);
         }
         if (scene.postPass) {
+            this.recorder.enter('screen');
             this.runPostPass(scene, area, pixelScale);
         }
         if (isEnlarged) {
@@ -408,6 +415,7 @@ export class Renderer {
     private handleContextLost = (event: Event): void => {
         event.preventDefault();
         this.isContextLost = true;
+        console.warn(`The graphics card is gone. Black box: ${this.recorder.report((event as WebGLContextEvent).statusMessage || 'lost')}`);
         this.health.lose(performance.now());
         clearInterval(this.watch);
         this.watch = setInterval(() => {

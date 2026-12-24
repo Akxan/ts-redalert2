@@ -213,7 +213,8 @@ vec3 embers(vec2 p, vec4 dug, float water) {
     vec2 way = p - (cell + 0.3 + 0.4 * r.xy) * 24.0, along = vec2(cos(r.z * 6.3), sin(r.z * 6.3));
     float size = max(3.0 + 5.0 * r.x * r.x, 0.8 * uPixel3.x);
     float far = length(vec2(dot(way, along), 1.8 * (way.x * along.y - way.y * along.x))) / size;
-    float glow = heat * (0.75 + 0.25 * sin(uTime * (2.0 + 7.0 * r.y) + r.x * 90.0)) * (1.15 - 0.55 * far);
+    // They breathe slowly, as the wind passes over them. Many that blink fast make the whole ground flicker.
+    float glow = heat * (0.86 + 0.14 * sin(uTime * (0.5 + 0.9 * r.y) + r.x * 90.0)) * (1.15 - 0.55 * far);
     return far > 1.0 ? vec3(0.0) : mix(vec3(0.5, 0.05, 0.0), vec3(1.0, 0.62, 0.2), clamp(glow * 1.4 - 0.3, 0.0, 1.0)) * smoothstep(0.05, 0.3, glow);
 }
 /**

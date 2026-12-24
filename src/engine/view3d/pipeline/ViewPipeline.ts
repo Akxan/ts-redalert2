@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { EffectsQuality, type QualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
+import { getFlightRecorder } from '@/engine/gfx/recovery/FlightRecorder';
 import type { ScenePipeline } from '@/engine/gfx/Renderer';
 import { ViewArea } from '../camera/ViewArea';
 import type { ViewRig } from '../camera/ViewRig';
@@ -9,7 +10,7 @@ import { LIGHT_SHADER } from '../light/lightShader';
 import { Sun, SUN_DIRECTION } from '../light/Sun';
 import { BLUR_SHADER, BRIGHT_SHADER, LAY_SHADER, PRESENT_SHADER } from './finishShader';
 import { FullScreen } from './FullScreen';
-import { Sharpness } from './Sharpness';
+import { Sharpness, type PixelSizes } from './Sharpness';
 import { beginTarget, forget, Targets } from './Targets';
 import { createViewUniforms, type ViewUniforms } from './ViewUniforms';
 interface Area {
@@ -66,6 +67,8 @@ export class ViewPipeline implements ScenePipeline {
     private readonly present: FullScreen;
     private tier: QualityTier = EffectsQuality.Medium;
     private readonly sharpness = new Sharpness();
+    private readonly recorder = getFlightRecorder();
+    private pixels?: PixelSizes;
     private bloom = 0;
     private hasShroud = false;
     private isCareful = false;
@@ -82,6 +85,11 @@ export class ViewPipeline implements ScenePipeline {
             camera.matrixAutoUpdate = false;
             camera.matrixWorldAutoUpdate = false;
         }
+        this.recorder.describe('view', () => {
+            const { rig, camera } = this.view, { targets, tier, pixels, isCareful, bloom } = this;
+            return { yaw: rig.yaw, pitch: rig.pitch, zoom: camera.zoom, place: camera.position.toArray().map(Math.round),
+                size: [targets.width, targets.height], shadows: this.sun.target?.width, tier, pixels, isCareful, bloom };
+        });
         const texture = (): THREE.IUniform<THREE.Texture | null> => ({ value: null });
         this.surfaceUniforms = {
             uColor: texture(), uShape: texture(), uDepth: texture(), uEye: { value: new THREE.Vector4() },
@@ -140,14 +148,17 @@ export class ViewPipeline implements ScenePipeline {
         if (this.isEmpty) {
             return;
         }
-        const { things: pixel, land: landPixel } = this.sharpness.find(this.tier, pixelScale, gpuTime, performance.now(), this.isCareful);
+        const { things: pixel, land: landPixel } = this.pixels = this.sharpness.find(this.tier, pixelScale, gpuTime, performance.now(), this.isCareful);
         this.frame(viewport, pixel);
         this.updateUniforms();
         this.sun.fit(view.rig, this.focus, this.area.halfWidth, this.area.halfHeight);
+        this.recorder.enter('sun');
         sun.render(renderer, land, solids);
+        this.recorder.enter('land and solids');
         this.drawLand(renderer, landPixel / pixel);
         renderer.render(solids, this.camera);
         this.bindSurfaces();
+        this.recorder.enter('light, water, effects');
         beginTarget(renderer, targets.picture);
         this.light.render(renderer, targets.picture);
         if (!this.lamps.isEmpty) {
@@ -157,9 +168,11 @@ export class ViewPipeline implements ScenePipeline {
         renderer.render(view.scene, this.camera);
         renderer.render(this.late, this.camera);
         forget(renderer, 'depth');
+        this.recorder.enter('glow');
         if (this.bloom) {
             this.spreadGlow(renderer);
         }
+        this.recorder.enter('show');
         this.show(renderer, viewport, pixel);
     }
     /**

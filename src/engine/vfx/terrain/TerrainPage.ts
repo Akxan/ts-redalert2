@@ -85,6 +85,8 @@ export class TerrainPage {
     moving = false;
     /** Has a crater. Such pages are kept longer. */
     dug = false;
+    /** Something has burnt here. */
+    burnt = false;
     /** `Climate.mud` at the last flow step. */
     mud?: number;
     /** Match seconds of the last flow step and of the last change from outside. */

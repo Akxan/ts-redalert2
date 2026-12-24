@@ -7,7 +7,6 @@ import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 import { CanvasLayer } from "@/engine/gfx/pixel/CanvasLayer";
 import { PixelIcons, type PixelIcon } from "@/engine/gfx/pixel/PixelIcons";
-import { isAppleKeyboard } from "@/util/keyboard";
 import { drawPixelIcon, drawPixelPanel, drawPixelText, fillNotched, HUD_FONT, strokeNotched } from "@/engine/gfx/pixel/PixelPainter";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
 type ControlHintsProps = UiComponentProps & {
@@ -21,19 +20,21 @@ type ControlHintsProps = UiComponentProps & {
         get: (key: string) => string;
     };
 };
-/** What the mouse does, while a key is held or on a tile of the unit bar. */
+/** What the mouse does. */
 enum Gesture {
     Wheel = 0,
-    Move = 1,
-    Click = 2
+    /** Moves while the right button is held. */
+    Turn = 1,
+    /** The left button, on a tile of the unit bar. */
+    Click = 2,
+    /** The wheel is a button as well. */
+    Middle = 3
 }
 interface Hint {
     label: string;
-    /** Any one of these keys. */
-    keys: readonly string[];
-    gesture?: Gesture;
+    gesture: Gesture;
 }
-const WIDTH = 330;
+const WIDTH = 286;
 const TITLE_HEIGHT = 24;
 const ROW_HEIGHT = 26;
 const PADDING = 10;
@@ -47,6 +48,7 @@ const MOUSE_ROWS = [7, 9, 11, 11, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 11, 11
 /** The upper ones are the buttons. */
 const BUTTON_ROWS = 8;
 const TILE_WIDTH = 28;
+const LABEL_LEFT = 92;
 const { ink, steel, olive } = PixelRamps;
 const checkIcon: PixelIcon = [
     "......a",
@@ -56,20 +58,16 @@ const checkIcon: PixelIcon = [
     ".aaa...",
     "..a....",
 ];
-function getHints(): Record<Lesson, Hint> {
-    const isApple = isAppleKeyboard();
-    return {
-        [Lesson.Zoom]: { label: "TS:HintZoom", keys: [], gesture: Gesture.Wheel },
-        [Lesson.Turn]: { label: "TS:HintTurn", keys: isApple ? ["fn", "⌘", "⌥"] : ["Alt"], gesture: Gesture.Move },
-        [Lesson.Reset]: { label: "TS:HintReset", keys: isApple ? ["⌫"] : ["Delete", "⌫"] },
-        [Lesson.Roster]: { label: "TS:HintRoster", keys: [], gesture: Gesture.Click },
-    };
-}
+const HINTS: Record<Lesson, Hint> = {
+    [Lesson.Zoom]: { label: "TS:HintZoom", gesture: Gesture.Wheel },
+    [Lesson.Turn]: { label: "TS:HintTurn", gesture: Gesture.Turn },
+    [Lesson.Reset]: { label: "TS:HintReset", gesture: Gesture.Middle },
+    [Lesson.Roster]: { label: "TS:HintRoster", gesture: Gesture.Click },
+};
 /** Teaches the special controls at the edge of the battlefield. What the player has tried gets a tick. */
 export class ControlHints extends HudPart<ControlHintsProps> {
     declare private layer: CanvasLayer;
     declare private panel: UiObject;
-    private readonly hints = getHints();
     private version = -1;
     private match = -1;
     private closesAt = Infinity;
@@ -140,32 +138,18 @@ export class ControlHints extends HudPart<ControlHintsProps> {
         this.layer.commit();
     }
     private paintRow(lesson: Lesson, middle: number): void {
-        const { ctx } = this.layer, { keys, gesture, label } = this.hints[lesson];
+        const { ctx } = this.layer, { gesture, label } = HINTS[lesson];
         const theme = getActiveHudTheme(), isKnown = controlLessons.knows(lesson);
         strokeNotched(ctx, PADDING, middle - 7, 14, 14, 2, isKnown ? olive[4] : steel[1]);
         if (isKnown) {
             drawPixelIcon(ctx, checkIcon, PADDING + 3, middle - 4, 1.2, [olive[5]]);
         }
-        let x = PADDING + 22;
-        keys.forEach((key, i) => {
-            if (i) {
-                this.write("/", x, middle, theme.textDim);
-                x += 8;
-            }
-            x += this.paintCap(key, x, middle) + 4;
-        });
+        const x = PADDING + 28;
         if (gesture === Gesture.Click) {
-            this.paintTile(x, middle);
-            this.paintMouse(gesture, x + TILE_WIDTH + 8, middle - 9, theme.accent[4]);
+            this.paintTile(x - 6, middle);
         }
-        else if (gesture !== undefined && !keys.length) {
-            this.paintMouse(gesture, x, middle - 9, theme.accent[4]);
-        }
-        else if (gesture !== undefined) {
-            this.write("+", x + 1, middle, theme.textDim);
-            this.paintMouse(gesture, x + 19, middle - 9, theme.accent[4]);
-        }
-        this.write(this.props.strings.get(label), 172, middle, isKnown ? theme.textDim : theme.text);
+        this.paintMouse(gesture, gesture === Gesture.Click ? x + TILE_WIDTH + 2 : x, middle - 9, theme.accent[4]);
+        this.write(this.props.strings.get(label), LABEL_LEFT, middle, isKnown ? theme.textDim : theme.text);
     }
     /** Small copy of a tile of the unit bar. */
     private paintTile(x: number, middle: number): void {
@@ -177,26 +161,26 @@ export class ControlHints extends HudPart<ControlHintsProps> {
     }
     /** A mouse seen from above, with a lit button or small arrows for the way it or its wheel goes. */
     private paintMouse(gesture: Gesture, x: number, top: number, accent: string): void {
-        const { ctx } = this.layer, middle = x + 6.5, isWheel = gesture === Gesture.Wheel, isClick = gesture === Gesture.Click;
+        const { ctx } = this.layer, middle = x + 6.5, isWheel = gesture === Gesture.Wheel, isTurn = gesture === Gesture.Turn;
         MOUSE_ROWS.forEach((width, row) => {
             ctx.fillStyle = steel[4];
             ctx.fillRect(middle - width / 2, top + row, width, 1);
-            if (isClick && row < BUTTON_ROWS) {
-                ctx.fillStyle = accent;
-                ctx.fillRect(middle - width / 2, top + row, width / 2, 1);
-            }
             ctx.fillStyle = steel[2];
             ctx.fillRect(middle + width / 2 - 2, top + row, 2, 1);
+            if ((isTurn || gesture === Gesture.Click) && row < BUTTON_ROWS) {
+                ctx.fillStyle = accent;
+                ctx.fillRect(isTurn ? middle : middle - width / 2, top + row, width / 2, 1);
+            }
         });
         // Two buttons above the palm, and the wheel between them.
         ctx.fillStyle = ink[1];
         ctx.fillRect(x, top + BUTTON_ROWS, 13, 1);
         ctx.fillRect(middle - 0.5, top, 1, BUTTON_ROWS);
         ctx.fillRect(middle - 2.5, top + 1, 5, 6);
-        ctx.fillStyle = isWheel ? accent : steel[3];
+        ctx.fillStyle = isWheel || gesture === Gesture.Middle ? accent : steel[3];
         ctx.fillRect(middle - 1.5, top + 2, 3, 4);
         ctx.fillStyle = accent;
-        for (const way of isClick ? [] : [-1, 1]) {
+        for (const way of isWheel || isTurn ? [-1, 1] : []) {
             for (let i = 0; i < 3; i++) {
                 if (isWheel) {
                     ctx.fillRect(x + 16 + i, top + 9 + way * (5 - i) - 0.5, 5 - 2 * i, 1);

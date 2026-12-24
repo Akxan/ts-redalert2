@@ -6,6 +6,7 @@ import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObj
 import { Coords } from '@/game/Coords';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
+import { getSurface } from '../model/ModelSurface';
 import type { Cover } from './Cover';
 import { hash } from './hash';
 import { Wear } from './look';
@@ -34,6 +35,8 @@ const LARGEST_HOUSE = 5;
 const HOUSES = 3;
 const LAMPS = [['lamp', 420, 0xffc070, 0.8], ['beacon', 260, 0xff5030, 0.5], ['window', 210, 0xffd9a0, 0.4]] as const;
 const MOST_LAMPS = 5;
+/** World units. Something flat is still easy to hit with the mouse. */
+const LOWEST_TARGET = 40;
 const place = new THREE.Vector3();
 export class BuildingSkin extends FigureSkin {
     private readonly wear: Wear;
@@ -41,7 +44,9 @@ export class BuildingSkin extends FigureSkin {
     private readonly aim = new TickValue(360);
     private readonly image: string;
     private readonly house?: string;
-    private readonly picked: THREE.Object3D;
+    private readonly picked: BoxIntersectObject3D;
+    /** Of the box that the mouse meets, as long as no model tells better. */
+    private readonly drawnHeight: number;
     private pictureTargets?: unknown;
     private built = 0;
     private door = 0;
@@ -60,7 +65,8 @@ export class BuildingSkin extends FigureSkin {
         this.wear = new Wear(unit.owner.isNeutral ? OLD * (0.5 + hash(tile.ry, tile.rx)) : 0);
         // What somebody builds is clean at first, and rooms that are heated melt some of the snow above them.
         this.cover = wardrobe.expose(unit, unit.owner.isNeutral || wardrobe.isBeginning, unit.owner.isNeutral ? 1 : 0.8 + hash(tile.rx, tile.ry, 5) * 0.14);
-        this.picked = this.createTarget(width, height, Math.max(1, unit.art.height ?? 2));
+        this.drawnHeight = Math.max(1, unit.art.height ?? 2) * 0.42 * Coords.LEPTONS_PER_TILE;
+        this.picked = this.createTarget(width, height);
     }
     override dispose(): void {
         this.wardrobe.forget(this.unit, this.cover);
@@ -75,8 +81,11 @@ export class BuildingSkin extends FigureSkin {
         return wardrobe.has(name) ? name : house && wardrobe.has(house) ? house : undefined;
     }
     protected showPicture(isShown: boolean): void {
-        const { drawn } = this;
+        const { drawn, figure } = this;
         drawn.spriteWrap.visible = isShown;
+        const roof = !isShown && figure ? getSurface(figure.model, '', true).roof : undefined;
+        drawn.pipOverlay?.setRoof(roof);
+        this.picked.setHeight(Math.max(LOWEST_TARGET, roof ?? this.drawnHeight));
         const placeholder = drawn.placeholderObj?.get3DObject();
         if (placeholder) {
             placeholder.visible = isShown;
@@ -210,12 +219,11 @@ export class BuildingSkin extends FigureSkin {
         }
     }
     /** What the mouse meets in place of the pictures. */
-    private createTarget(width: number, height: number, levels: number): THREE.Object3D {
-        const size = new THREE.Vector3(width, levels * 0.42, height).multiplyScalar(Coords.LEPTONS_PER_TILE);
-        const target = new BoxIntersectObject3D(size);
-        target.position.copy(size).multiplyScalar(0.5);
+    private createTarget(width: number, height: number): BoxIntersectObject3D {
+        const target = new BoxIntersectObject3D(new THREE.Vector3(width, 0, height).multiplyScalar(Coords.LEPTONS_PER_TILE).setY(this.drawnHeight));
+        target.position.set(width, 0, height).multiplyScalar(Coords.LEPTONS_PER_TILE / 2);
         target.matrixAutoUpdate = false;
-        target.updateMatrix();
+        target.setHeight(this.drawnHeight);
         return target;
     }
 }

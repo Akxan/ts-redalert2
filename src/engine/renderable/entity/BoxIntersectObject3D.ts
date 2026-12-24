@@ -9,6 +9,12 @@ export class BoxIntersectObject3D extends THREE.Object3D {
         super();
         this.boxSize = boxSize;
     }
+    /** The box stands on the ground. */
+    setHeight(height: number): void {
+        this.boxSize.y = height;
+        this.position.y = height / 2;
+        this.updateMatrix();
+    }
     raycast(raycaster: THREE.Raycaster, intersects: THREE.Intersection[]): void {
         if (this.parent) {
             BoxIntersectObject3D.matrix.copy(this.parent.matrixWorld).invert();

@@ -1435,6 +1435,14 @@ body > noscript a {
     line-height: 22px;
 }
 
+#ra2web-root .graphics-notice-left {
+    position: relative;
+    z-index: 1;
+    float: right;
+    margin-left: 16px;
+    font-variant-numeric: tabular-nums;
+}
+
 #ra2web-root .graphics-notice-match {
     margin-top: 4px;
     color: var(--fc-text);

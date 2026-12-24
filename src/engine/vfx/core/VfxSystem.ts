@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, getQualityProfile, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { getFlightRecorder } from "@/engine/gfx/recovery/FlightRecorder";
 import { ShroudType } from "@/game/map/MapShroud";
 import { BodyPool } from "./BodyPool";
 import { DecalPool } from "./DecalPool";
@@ -101,6 +102,11 @@ export class VfxSystem {
             kit.splash(x, y, z, size, terrain.waterAt(x, z) > 0 ? palette.row(isBloody ? "blood" : "murky") : -1);
             this.signals.splash.emit({ x, y, z, size });
         };
+        getFlightRecorder().describe("effects", () => {
+            const { frame, particles, bodies, solid, glow, lights, marks, ctx: { weather } } = this;
+            return { time: frame.time, speed: source.speed.value, weather, particles: particles.count, bodies: bodies.count,
+                drawn: [solid.count, glow.count, lights.count, marks.count], failed: this.slots.filter((slot) => slot.failed).map((slot) => slot.module.name) };
+        });
         const quality = this.quality;
         this.ctx = {
             source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,

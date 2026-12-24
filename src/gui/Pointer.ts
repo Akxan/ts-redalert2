@@ -12,6 +12,8 @@ import { IniSection } from "../data/IniSection";
 import { BoxedVar } from "../util/BoxedVar";
 import { CanvasMetrics } from "./CanvasMetrics";
 import { passOnEscape } from "./passOnEscape";
+/** Milliseconds after a touch in which mouse events come from the finger. */
+const TOUCH_ECHO = 1000;
 interface Position {
     x: number;
     y: number;
@@ -26,6 +28,9 @@ export class Pointer {
     private userLockMode: boolean = false;
     private userPointerVisible: boolean = true;
     private userPermissionGranted: boolean = false;
+    /** The mouse rests on the battlefield itself, not on a page above it. Only known while the browser moves the pointer. */
+    private isOverCanvas = false;
+    private lastTouch = -Infinity;
     private position: Position = { x: 0, y: 0 };
     private disposables: CompositeDisposable = new CompositeDisposable();
     private pointerType: PointerType = PointerType.Default;
@@ -60,6 +65,8 @@ export class Pointer {
             const pointerPosition = this.canvasMetrics.toCanvasPosition(event.pageX, event.pageY);
             position.x = pointerPosition.x;
             position.y = pointerPosition.y;
+            // Browsers send mouse events after a touch as well.
+            this.setOverCanvas(event.target === this.canvas && event.timeStamp - this.lastTouch > TOUCH_ECHO);
         }
         position.x = clamp(position.x, 0, this.canvasMetrics.width - 1);
         position.y = clamp(position.y, 0, this.canvasMetrics.height - 1);
@@ -74,7 +81,7 @@ export class Pointer {
     init(): void {
         this.listenForFirstCanvasClick();
         this.pointerLock.onChange.subscribe((isActive: boolean) => {
-            this.sprite.setVisible(this.userPointerVisible && isActive);
+            this.updateVisibility();
             const requestLock = (): void => {
                 if (this.userLockMode) {
                     this.pointerLock
@@ -94,6 +101,24 @@ export class Pointer {
         });
         this.document.addEventListener("mousemove", this.onMouseMove, true);
         this.disposables.add(() => this.document.removeEventListener("mousemove", this.onMouseMove, true));
+        const handleMouseOut = (event: MouseEvent): void => {
+            if (!event.relatedTarget) {
+                this.setOverCanvas(false);
+            }
+        };
+        const handleTouch = (event: TouchEvent): void => {
+            this.lastTouch = event.timeStamp;
+            this.setOverCanvas(false);
+        };
+        this.document.addEventListener("mouseout", handleMouseOut);
+        this.document.addEventListener("touchstart", handleTouch, { capture: true, passive: true });
+        this.document.addEventListener("touchend", handleTouch, { capture: true, passive: true });
+        this.disposables.add(() => {
+            this.document.removeEventListener("mouseout", handleMouseOut);
+            this.document.removeEventListener("touchstart", handleTouch, true);
+            this.document.removeEventListener("touchend", handleTouch, true);
+            this.canvas.style.cursor = "";
+        });
         this.disposables.add(passOnEscape(this.pointerLock, this.document));
         this.listenForClicks();
     }
@@ -129,8 +154,25 @@ export class Pointer {
         this.canvas.addEventListener("click", handleClick, { once: true });
         this.disposables.add(() => this.canvas.removeEventListener("click", handleClick));
     }
+    private setOverCanvas(isOverCanvas: boolean): void {
+        if (this.isOverCanvas !== isOverCanvas) {
+            this.isOverCanvas = isOverCanvas;
+            this.updateVisibility();
+        }
+    }
+    /**
+     * In a match the pointer of the game tells what a click does. The browser often refuses to lock the mouse, for example
+     * for a while after Esc. The pointer of the game then follows the free mouse, instead of leaving the player with an arrow.
+     */
+    private updateVisibility(): void {
+        const isLocked = this.pointerLock.isActive();
+        const isFollowing = !isLocked && this.userLockMode && this.isOverCanvas;
+        this.sprite.setVisible(this.userPointerVisible && (isLocked || isFollowing));
+        this.canvas.style.cursor = this.userPointerVisible && isFollowing ? "none" : "";
+    }
     lock(): void {
         this.userLockMode = true;
+        this.updateVisibility();
         if (this.userPermissionGranted) {
             this.pointerLock
                 .request({
@@ -145,13 +187,14 @@ export class Pointer {
     }
     unlock(): void {
         this.userLockMode = false;
+        this.updateVisibility();
         this.pointerLock
             .exit()
             .catch((error) => console.error("Couldn't release pointer lock. This should never happen", error));
     }
     setVisible(visible: boolean): void {
         this.userPointerVisible = visible;
-        this.sprite.setVisible(visible && this.pointerLock.isActive());
+        this.updateVisibility();
     }
     getUserLockMode(): boolean {
         return this.userLockMode;

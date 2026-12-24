@@ -464,7 +464,8 @@ export class GameRes {
         }
         const logger = AppLogger.get("vfs");
         logger.info("Initializing virtual filesystem...");
-        const vfs = await Engine.initVfs(rfs, logger);
+        // Browsers store no files for pages that come over http from another machine. The game is played without them then.
+        const vfs = await Engine.initVfs(rfs ?? new RealFileSystem(), logger);
         await vfs.loadStandaloneFiles({
             exclude: ["keyboard.ini", "theme.ini"].map((fileName) => Engine.getFileNameVariant(fileName)),
         });

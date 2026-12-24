@@ -16,6 +16,9 @@ import { getPuddleDepth, getPuddleLevel, stepPage, type Climate } from "./Terrai
 import { Bed, CELL, getTileBit, PAGE, PAGE_SIZE, PAGE_TILES, reachesSide, SIDES, STRIDE, TerrainPage, TILE_CELLS, type Side } from "./TerrainPage";
 import { hollowNoise } from "./terrainNoise";
 import { getPartKind, type TileParts } from "./TileParts";
+/** Seconds by which a page counts as younger when there are too many of them, because of its craters or burnt ground and because it is on the screen. */
+const CRATER_WORTH = 3600;
+const SEEN_WORTH = 1200;
 const TILE = 256;
 /** How much later ground on a slope gets soft: the water runs off. */
 const SLOPE_FIRMNESS = 0.45;
@@ -74,6 +77,7 @@ export class TerrainGrid implements TerrainSurface {
     private digging: Digging;
     private parts?: TileParts;
     private freeSlots: number[] = [];
+    private isSeen: (page: TerrainPage) => boolean = () => false;
     private pagesWide: number;
     private pagesHigh: number;
     private cursor = 0;
@@ -112,6 +116,7 @@ export class TerrainGrid implements TerrainSurface {
             const r = Math.hypot(cx - x, cz - z) / (radius * outline(Math.atan2(cz - z, cx - x)));
             if (r < 1) {
                 const heat = Math.min(1, strength * (1 - r * r) * this.random.range(0.75, 1.15));
+                page.burnt = true;
                 page.soot[i] = Math.max(page.soot[i], heat);
                 page.cover[i] = Math.min(page.cover[i], 1 - heat);
                 page.oil[i] *= 1 - heat;
@@ -313,6 +318,7 @@ export class TerrainGrid implements TerrainSurface {
     /** Lets time pass. `budget` is the number of cells that may be worked on. */
     update(dt: number, budget: number, isVisible: (page: TerrainPage) => boolean): void {
         this.time += dt;
+        this.isSeen = isVisible;
         this.followMap();
         const all = [...this.pages.values()];
         for (const page of all) {
@@ -529,12 +535,12 @@ export class TerrainGrid implements TerrainSurface {
         }
         return false;
     }
-    /** Gives up the page that was left alone for longest. Craters count more than tracks. */
+    /** Gives up the page that was left alone for longest. Craters stay for the whole match if they can, and what one looks at does too. */
     private reuseSlot(): number | undefined {
         let oldest: TerrainPage | undefined;
         let lowest = Infinity;
         for (const page of this.pages.values()) {
-            const value = page.touchedAt + (page.dug ? 600 : 0);
+            const value = page.touchedAt + (page.dug || page.burnt ? CRATER_WORTH : 0) + (this.isSeen(page) ? SEEN_WORTH : 0);
             if (value < lowest) {
                 lowest = value;
                 oldest = page;

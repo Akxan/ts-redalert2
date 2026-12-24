@@ -702,5 +702,18 @@
     "ts:toolrunning": "Running the checks…",
     "ts:toolpassed": "All checks passed, nothing got slower",
     "ts:toolfailed": "Some checks got slower",
-    "ts:toolrawdata": "Raw Data"
+    "ts:toolrawdata": "Raw Data",
+    "ts:offergarrison": "Click to garrison",
+    "ts:offerfull": "Every place is taken",
+    "ts:offerheal": "Click to go in and heal",
+    "ts:offerhealthy": "Not wounded",
+    "ts:offerrecycle": "Click to recycle for credits",
+    "ts:offerinfiltrate": "Click to infiltrate",
+    "ts:offercapture": "Click to capture",
+    "ts:offerweaken": "Too healthy to capture: an engineer damages it first",
+    "ts:offerboard": "Click to get in",
+    "ts:offernoroom": "No way in now: full or moving",
+    "ts:offerdock": "Click to drive in",
+    "ts:offerrepair": "Click to repair",
+    "ts:offerclosed": "No way in now"
 }

@@ -258,6 +258,10 @@ export class DefaultActionHandler {
                 : best;
         }, undefined);
     }
+    /** Undefined while a click would select something or do nothing. */
+    getOrderType(): any {
+        return this.mostSignificantAction instanceof SelectAction ? undefined : this.mostSignificantAction?.orderType;
+    }
     getPointerType(minimap: boolean): PointerType {
         if (this.mostSignificantAction instanceof SelectAction) {
             return this.mostSignificantAction.getPointerType();

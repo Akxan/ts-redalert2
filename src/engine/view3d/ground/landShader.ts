@@ -183,18 +183,20 @@ void main() {
         if (known.g + known.b > 3.0) {
             // Follows the line of sight down until it meets the ground: this makes craters deep.
             vec2 sight = -uView * uReach;
-            float top = known.b;
+            // The levels it looks at are the same however deep the page is. Otherwise a new crater beside an old one would shift everything in the
+            // old one a little with every clod that slides down its wall, and the ground there would flicker.
             float span = known.b + known.g + 1.0;
-            int steps = int(min(24.0, ceil(span / 4.0)));
-            float stride = span / float(steps);
+            float stride = span > 176.0 ? span > 352.0 ? 32.0 : 16.0 : span > 88.0 ? 8.0 : 4.0;
+            float top = ceil(known.b / stride) * stride;
+            int steps = int(ceil((top + known.g + 1.0) / stride));
             float above = max(0.0, top - heightOf(ground(place + sight * top)));
             height = -known.g;
             for (int i = 1; i <= 24 && i <= steps; i++) {
                 float level = top - stride * float(i);
                 float gap = level - heightOf(ground(place + sight * level));
                 if (gap <= 0.0) {
-                    // Where a wall is in between, the last step is divided further.
-                    for (int part = 0; HAS_PITS && part < 3 && stride > 3.0 && above - gap > stride + 1.5; part++) {
+                    // Down to the finest levels, and where a wall is in between, the last step is divided further.
+                    for (int part = 0; part < 5 && (stride > 4.0 || HAS_PITS && stride > 3.0 && above - gap > stride + 1.5); part++) {
                         stride *= 0.5;
                         float middle = level + stride, between = middle - heightOf(ground(place + sight * middle));
                         if (between <= 0.0) {
@@ -363,7 +365,9 @@ void main() {
         gloss *= 1.0 - burnt;
     }
     else {
-        color = mix(color, grain > 0.96 ? vec3(0.3, 0.28, 0.27) : vec3(0.045, 0.035, 0.03), burnt);
+        // Flakes of ash. Where they are hardly larger than a pixel only their mean is shown: they would jump from pixel to pixel whenever the view moves.
+        float flakes = mix(smoothstep(0.66, 0.84, textureLod(uNoise, p / 1700.0, 0.0).a), 0.17, smoothstep(3.6, 6.5, uPixel3.x));
+        color = mix(color, vec3(0.045, 0.035, 0.03) + vec3(0.115, 0.108, 0.104) * flakes, burnt);
     }
     float stained = stands ? 0.0 : smoothstep(0.0, 0.12, m.a - 0.08 - 0.55 * clump);
     color = stained > 0.0 ? mix(color, pick(${Tone.Stain}, 3.4 + (grain - 0.5)), stained) : color;

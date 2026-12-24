@@ -20,7 +20,7 @@ import type { Viewport, ViewportRect } from './gui/Viewport';
 import { Gui, type MenuRoute } from './Gui';
 import { BasicErrorBoxApi } from './gui/component/BasicErrorBoxApi';
 import { isBlock } from './engine/gfx/recovery/askForContext';
-import { createBlockedBox, listWaysOut } from './gui/recovery/GraphicsNotice';
+import { showBlockedPage } from './gui/recovery/GraphicsNotice';
 import { MainMenuScreenType } from './gui/screen/ScreenType';
 import { TEST_MENU_ROUTE } from './gui/screen/mainMenu/main/testTools';
 import { Engine } from './engine/Engine';
@@ -584,7 +584,7 @@ export class Application {
             const isShutOut = isBlock(error.reason);
             if (isShutOut || this.localPrefs.getBool(StorageKey.HadPicture)) {
                 // The machine is good enough, so this is the end of an accident with the graphics card.
-                this.rootEl!.append(createBlockedBox(this.strings, [...listWaysOut(this.strings, isShutOut), this.strings.get('TS:GraphicsUpdate')]));
+                showBlockedPage(this.rootEl!, this.strings, isShutOut);
                 return;
             }
         }
