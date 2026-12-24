@@ -3,6 +3,8 @@ import { HtmlView } from '@/gui/jsx/HtmlView';
 import { DiploForm } from '@/gui/screen/game/gameMenu/DiploForm';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { GameMenuScreen } from '@/gui/screen/game/GameMenuScreen';
+import type { MatchSession } from '@/network/online/MatchSession';
+import { describeConnections } from './describeConnections';
 interface Strings {
     get(key: string, ...args: any[]): string;
 }
@@ -43,6 +45,7 @@ interface Game {
         destroyableBridges: boolean;
         multiEngineer: boolean;
         noDogEngiKills: boolean;
+        burningTrees?: boolean;
     };
     rules: {
         mpDialogSettings: {
@@ -74,6 +77,7 @@ interface DiploScreenParams {
     game: Game;
     chatHistory?: ChatHistory;
     gservCon?: GservConnection;
+    matchSession?: MatchSession;
     onCancel: () => void;
     onToggleAlliance: (player: Player, enabled: boolean) => void;
     onSendMessage: (message: string) => void;
@@ -160,6 +164,9 @@ export class DiploScreen extends GameMenuScreen {
                 options.playerInfos = this.buildPlayerInfos(this.params.game, this.params.localPlayer);
                 options.taunts = this.taunts.value;
                 options.messages = this.params.chatHistory?.getAll();
+                if (this.params.matchSession) {
+                    options.conInfos = describeConnections(this.params.matchSession);
+                }
             }
         });
     };
@@ -220,6 +227,7 @@ export class DiploScreen extends GameMenuScreen {
                 mapName: game.gameOpts.mapTitle,
                 messages: params.chatHistory?.getAll(),
                 chatHistory: params.chatHistory,
+                conInfos: params.matchSession && describeConnections(params.matchSession),
                 onToggleTaunts: (enabled: boolean) => (this.taunts.value = enabled),
                 onToggleAlliance: params.onToggleAlliance,
                 onToggleChat: (player: Player, enabled: boolean) => {

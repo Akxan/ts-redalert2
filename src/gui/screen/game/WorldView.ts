@@ -1,4 +1,7 @@
+import { BoxedVar } from '@/util/BoxedVar';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
+import { getOutputScale } from '@/engine/gfx/OutputScale';
+import { findStartZoom } from '@/engine/renderable/CameraZoom';
 import { WorldScene } from '@/engine/renderable/WorldScene';
 import { WorldViewportHelper } from '@/engine/util/WorldViewportHelper';
 import { MapTileIntersectHelper } from '@/engine/util/MapTileIntersectHelper';
@@ -19,42 +22,58 @@ import { CrateFxHandler } from '@/engine/renderable/fx/handler/CrateFxHandler';
 import { BeaconFxHandler } from '@/engine/renderable/fx/handler/BeaconFxHandler';
 import { VxlBuilderFactory } from '@/engine/renderable/builder/VxlBuilderFactory';
 import { Coords } from '@/game/Coords';
+import { createBattlefieldVfx } from '@/engine/vfx/createBattlefieldVfx';
+import { getVisualQuality } from '@/performance/quality/QualityManager';
+import { controlLessons, Lesson } from './ControlLessons';
+import { PerformancePanel, type LineDelay } from './PerformancePanel';
+import type { VfxSystem } from '@/engine/vfx/core/VfxSystem';
+import { Battlefield3D } from '@/engine/view3d/Battlefield3D';
+import { ViewMode } from '@/performance/quality/VisualQuality';
 export class WorldView {
     private disposables = new CompositeDisposable();
     private worldScene?: WorldScene;
     private worldSound?: WorldSound;
     private mapRenderable?: MapRenderable;
     private renderableManager?: RenderableManager;
+    private vfx?: VfxSystem;
+    private battlefield3D?: Battlefield3D;
+    /** Whose eyes the match is seen with. Cloaked and disguised units depend on it. Undefined shows everything. */
+    private viewer = new BoxedVar<any>(undefined);
+    /** Not only watching. */
+    private isPlaying = false;
     constructor(private hudDimensions: {
         width: number;
         height: number;
-    }, private game: any, private sound: any, private renderer: any, private runtimeVars: any, private minimap: any, private strings: any, private generalOptions: any, private vxlGeometryPool: any, private buildingImageDataCache: any) { }
+    }, private game: any, private sound: any, private renderer: any, private runtimeVars: any, private minimap: any, private strings: any, private generalOptions: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private getDelay: () => LineDelay | undefined = () => undefined) { }
     init(localPlayer: any, viewport: any, theater: any): any {
+        this.viewer.value = localPlayer;
         const mapScreenBounds = this.computeMapScreenBounds(this.game.map.mapBounds.getLocalSize());
         const worldViewport = this.computeWorldViewport(viewport, mapScreenBounds);
-        try {
-            console.log('[WorldView.init]', {
-                hud: this.hudDimensions,
-                viewport,
-                mapScreenBounds,
-                worldViewport
-            });
-        }
-        catch { }
         const worldScene = WorldScene.factory(worldViewport, this.runtimeVars.freeCamera, this.generalOptions.graphics.shadows);
         this.disposables.add(worldScene);
         this.worldScene = worldScene;
-        this.updatePanLimits(this.game.map, worldScene.cameraPan, worldViewport);
+        this.updateZoomLimits();
+        this.isPlaying = !!localPlayer && !localPlayer.isObserver;
+        controlLessons.begin(this.getLessons());
+        this.disposables.add(() => controlLessons.end());
+        const { cameraZoom } = worldScene;
+        this.updateStartZoom();
+        cameraZoom.setZoom(cameraZoom.home);
+        this.updatePanLimits();
+        cameraZoom.onChange.subscribe(this.updatePanLimits);
+        worldScene.onTurn.subscribe(this.updatePanLimits);
+        getVisualQuality().profile.onChange.subscribe(this.updateZoomLimits);
+        this.disposables.add(() => {
+            cameraZoom.onChange.unsubscribe(this.updatePanLimits);
+            worldScene.onTurn.unsubscribe(this.updatePanLimits);
+            getVisualQuality().profile.onChange.unsubscribe(this.updateZoomLimits);
+        });
         const startLocationIndex = (!localPlayer || localPlayer.isObserver)
             ? this.game.getCombatants()[0].startLocation
             : localPlayer.startLocation;
         const startPos = this.game.map.startingLocations[startLocationIndex];
         const panningHelper = new MapPanningHelper(this.game.map);
         worldScene.cameraPan.setPan(panningHelper.computeCameraPanFromTile(startPos.x, startPos.y));
-        try {
-            console.log('[WorldView.init] startLocation', { startLocationIndex, startPos });
-        }
-        catch { }
         const fullSize = this.game.map.mapBounds.getFullSize();
         const lightFocus = IsoCoords.screenTileToWorld(fullSize.width / 2, fullSize.height / 2);
         worldScene.setLightFocusPoint(lightFocus.x, lightFocus.y);
@@ -83,10 +102,6 @@ export class WorldView {
         const imageFinder = new ImageFinder(images as any, theater);
         const mapRenderable = new MapRenderable(this.game.map, playerShroud, this.game.mapRadiationTrait, lighting, theater, this.game.rules, this.game.art, imageFinder, worldScene.camera, this.runtimeVars.debugWireframes, this.game.speed, worldSound, true);
         (worldScene as any).add(mapRenderable as any);
-        try {
-            console.log('[WorldView.init] MapRenderable added');
-        }
-        catch { }
         const debugRoot = ((window as any).__ra2debug ??= {});
         debugRoot.worldView = this;
         debugRoot.worldScene = worldScene;
@@ -97,8 +112,8 @@ export class WorldView {
         this.mapRenderable = mapRenderable;
         const useInstancing = this.renderer.supportsInstancing?.() ?? false;
         const vxlBuilderFactory = new VxlBuilderFactory(this.vxlGeometryPool, useInstancing, worldScene.camera);
-        const renderableFactory = new RenderableFactory(localPlayer, this.game.getUnitSelection(), this.game.alliances, this.game.rules, this.game.art, mapRenderable, imageFinder, palettes, voxels, voxelAnims, theater, worldScene.camera, lighting, lightingDirector as any, this.runtimeVars.debugWireframes, this.runtimeVars.debugText, this.game.speed, worldSound, this.strings, this.generalOptions.flyerHelper, this.generalOptions.hiddenObjects, vxlBuilderFactory, this.buildingImageDataCache, true, useInstancing);
-        const renderableManager = new RenderableManager(this.game.getWorld(), worldScene, worldScene.camera as any, renderableFactory);
+        const renderableFactory = new RenderableFactory(this.viewer as any, this.game.getUnitSelection(), this.game.alliances, this.game.rules, this.game.art, mapRenderable, imageFinder, palettes, voxels, voxelAnims, theater, worldScene.camera, lighting, lightingDirector as any, this.runtimeVars.debugWireframes, this.runtimeVars.debugText, this.game.speed, worldSound, this.strings, this.generalOptions.flyerHelper, this.generalOptions.hiddenObjects, vxlBuilderFactory, this.buildingImageDataCache, true, useInstancing);
+        const renderableManager = new RenderableManager(this.game.getWorld(), worldScene, worldScene.camera as any, renderableFactory, this.game);
         renderableManager.init();
         this.disposables.add(renderableManager, () => (this.renderableManager = undefined));
         this.renderableManager = renderableManager;
@@ -114,9 +129,19 @@ export class WorldView {
         const crateFxHandler = new CrateFxHandler(this.game, renderableManager as any);
         crateFxHandler.init();
         this.disposables.add(crateFxHandler);
-        const beaconFxHandler = new BeaconFxHandler(this.game, localPlayer, renderableManager as any, this.renderer, worldSound);
+        const beaconFxHandler = new BeaconFxHandler(this.game, this.viewer, renderableManager as any, this.renderer, worldSound);
         beaconFxHandler.init();
         this.disposables.add(beaconFxHandler);
+        this.initEffects(localPlayer, { theater, worldScene, worldSound, lighting, lightingDirector, mapRenderable, renderableManager, imageFinder, palettes, voxels, voxelAnims, explosions: warheadFx });
+        this.initView3D(playerShroud);
+        const { view } = this.generalOptions.graphics;
+        const handleViewChange = () => this.initView3D(this.viewer.value ? this.game.mapShroudTrait.getPlayerShroud(this.viewer.value) : undefined);
+        view.onChange.subscribe(handleViewChange);
+        this.disposables.add(() => {
+            view.onChange.unsubscribe(handleViewChange);
+            this.battlefield3D?.dispose();
+            this.battlefield3D = undefined;
+        });
         const handleLightingChange = (lightingData: any) => {
             worldScene.applyLighting(lighting);
             renderableManager.updateLighting();
@@ -124,6 +149,11 @@ export class WorldView {
         };
         lighting.onChange.subscribe(handleLightingChange);
         this.disposables.add(() => lighting.onChange.unsubscribe(handleLightingChange));
+        this.disposables.add(new PerformancePanel(this.renderer.getCanvas(), this.generalOptions.performance.telemetry, this.strings, {
+            countObjects: () => this.game.getWorld().getAllObjects().length,
+            getDrawCalls: () => this.renderer.getDrawCalls(),
+            getDelay: this.getDelay,
+        }));
         this.minimap.initWorld(worldScene);
         const onBoundsResize = () => {
             this.handleMapBoundsOrViewportChange(viewport);
@@ -139,13 +169,48 @@ export class WorldView {
             beaconFxHandler
         };
     }
+    /** The display teaches what a player would not find out alone. */
+    private getLessons(): Lesson[] {
+        return [Lesson.Zoom, ...this.battlefield3D ? [Lesson.Turn] : [], Lesson.Reset, ...this.isPlaying ? [Lesson.Roster] : []];
+    }
+    private initEffects(localPlayer: any, parts: any): void {
+        try {
+            const vfx = createBattlefieldVfx({ game: this.game, localPlayer, renderer: this.renderer, sound: this.sound, ...parts }, this.generalOptions.graphics);
+            this.vfx = vfx;
+            parts.worldScene.add(vfx);
+            this.disposables.add(vfx, () => (this.vfx = undefined));
+        }
+        catch (error) {
+            console.error('The match runs without battlefield effects', error);
+        }
+    }
+    /** Changes to the view the player has chosen. It is only another way to draw the same match. */
+    private initView3D(shroud: any): void {
+        const { graphics } = this.generalOptions, { worldScene, mapRenderable, renderableManager, vfx, game } = this;
+        this.battlefield3D?.dispose();
+        this.battlefield3D = undefined;
+        if (graphics.view.value !== ViewMode.Classic && worldScene && mapRenderable && renderableManager && vfx) {
+            try {
+                this.battlefield3D = Battlefield3D.create({ game, worldScene, mapRenderable, renderableManager, vfx, shroud, shadows: graphics.shadows });
+            }
+            catch (error) {
+                console.error('The match runs in the classic view', error);
+            }
+        }
+        this.updateStartZoom();
+        controlLessons.offer(this.getLessons());
+        (window as any).__ra2debug.battlefield3D = this.battlefield3D;
+    }
     handleViewportChange(viewport: any): void {
         this.handleMapBoundsOrViewportChange(viewport);
     }
     changeLocalPlayer(player: any): void {
+        this.viewer.value = player;
         const shroud = player ? this.game.mapShroudTrait.getPlayerShroud(player) : undefined;
         this.worldSound?.changeLocalPlayer(player, shroud);
         this.mapRenderable?.setShroud(shroud);
+        this.vfx?.changeLocalPlayer(player);
+        this.battlefield3D?.setShroud(shroud);
     }
     private handleMapBoundsOrViewportChange(viewport: any): void {
         if (!this.worldScene)
@@ -153,7 +218,9 @@ export class WorldView {
         const mapScreenBounds = this.computeMapScreenBounds(this.game.map.mapBounds.getLocalSize());
         const newViewport = this.computeWorldViewport(viewport, mapScreenBounds);
         this.worldScene.updateViewport(newViewport);
-        this.updatePanLimits(this.game.map, this.worldScene.cameraPan, newViewport);
+        this.updateStartZoom();
+        this.updateZoomLimits();
+        this.updatePanLimits();
     }
     private computeWorldViewport(viewport: any, mapScreenBounds: {
         x: number;
@@ -172,11 +239,24 @@ export class WorldView {
             height,
         };
     }
-    private updatePanLimits(map: any, cameraPan: any, worldViewport: any): void {
-        const p = new MapPanningHelper(map);
-        const mapScreenBounds = this.computeMapScreenBounds(map.mapBounds.getLocalSize());
-        cameraPan.setPanLimits(p.computeCameraPanLimits(worldViewport, mapScreenBounds));
+    private readonly updatePanLimits = (): void => {
+        const { viewport, cameraPan, cameraZoom, rig } = this.worldScene!;
+        const zoom = cameraZoom.getZoom();
+        const mapScreenBounds = this.computeMapScreenBounds(this.game.map.mapBounds.getLocalSize());
+        cameraPan.setPanLimits(new MapPanningHelper(this.game.map).computeCameraPanLimits(
+            { ...viewport, width: viewport.width / zoom, height: viewport.height / zoom }, mapScreenBounds, rig));
+    };
+    /** One key leads back to it. */
+    private updateStartZoom(): void {
+        const { viewport, cameraZoom } = this.worldScene!;
+        cameraZoom.home = findStartZoom(viewport.height, getOutputScale(), this.generalOptions.graphics.view.value !== ViewMode.Classic);
     }
+    /** From far away the whole map would be in view, more than weak devices can draw. */
+    private readonly updateZoomLimits = (): void => {
+        const { viewport, cameraZoom } = this.worldScene!;
+        const { width, height } = this.computeMapScreenBounds(this.game.map.mapBounds.getLocalSize());
+        cameraZoom.setLimits(Math.max(getVisualQuality().profile.value.minZoom, viewport.width / (width - 1), viewport.height / (height - 1)));
+    };
     private computeMapScreenBounds(localSize: {
         x: number;
         y: number;

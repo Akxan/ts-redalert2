@@ -122,6 +122,9 @@ class Lzo1xImpl {
 
     match() {
         for (;;) {
+            if (this.ip >= this.ip_end) {
+                return this.INPUT_OVERRUN;
+            }
             if (this.t >= 64) {
                 this.m_pos = (this.op - 1) - ((this.t >> 2) & 7) - (this.buf![this.ip++] << 3);
                 this.t = (this.t >> 5) - 1;
@@ -202,6 +205,9 @@ class Lzo1xImpl {
             }
         }
         for (;;) {
+            if (this.ip >= this.ip_end) {
+                return this.INPUT_OVERRUN;
+            }
             if (!this.skipToFirstLiteralFun) {
                 this.t = this.buf[this.ip++];
                 if (this.t >= 16) {

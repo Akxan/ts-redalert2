@@ -24,6 +24,8 @@ export class TriggerManager {
     private pendingGameEvents: any[];
     private globalVariables: Map<string, Variable>;
     private localVariables: Map<string, Variable>;
+    /** Forced triggers whose actions are being executed: a map may let triggers force each other in a circle. */
+    private readonly runningTriggers = new Set<string>();
     constructor() {
         this.disposables = new CompositeDisposable();
         this.triggerInstances = new Map();
@@ -154,8 +156,10 @@ export class TriggerManager {
     }
     forceTrigger(triggerId: string, context: GameContext): void {
         const instance = this.triggerInstances.get(triggerId);
-        if (instance) {
+        if (instance && !this.runningTriggers.has(triggerId)) {
+            this.runningTriggers.add(triggerId);
             this.executeActions(instance.trigger, instance.targets, context);
+            this.runningTriggers.delete(triggerId);
         }
     }
     destroyTrigger(triggerId: string): void {

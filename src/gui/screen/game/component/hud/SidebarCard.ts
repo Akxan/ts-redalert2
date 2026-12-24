@@ -1,18 +1,36 @@
+import * as THREE from "three";
 import * as jsx from "@/gui/jsx/jsx";
-import * as SidebarModel from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
-import { SidebarItemStatus } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
 import { UiObject } from "@/gui/UiObject";
-import { UiComponent, UiComponentProps } from "@/gui/jsx/UiComponent";
-import { OverlayUtils } from "@/engine/gfx/OverlayUtils";
+import type { UiComponentProps } from "@/gui/jsx/UiComponent";
+import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { clamp } from "@/util/math";
 import { ObjectArt } from "@/game/art/ObjectArt";
 import { resolveSidebarItemTooltipText } from "@/gui/screen/game/TooltipTextResolver";
-declare const THREE: any;
-enum LabelType {
-    Ready = 0,
-    OnHold = 1
-}
+import { CanvasLayer } from "@/engine/gfx/pixel/CanvasLayer";
+import { PictureSheet } from "@/engine/gfx/pixel/PictureSheet";
+import { drawBrackets, drawGlowFrame } from "@/engine/gfx/pixel/PixelPainter";
+import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
+import { getCameoKey, isCameoViewEmpty, MAX_QUANTITY, paintCameoOverlay, READY_PULSE_FRAMES, readCameoView, type CameoTag, type CameoView } from "@/gui/screen/game/component/hud/CameoOverlay";
+import { describeSidebarItem } from "@/gui/screen/game/component/hud/SidebarItemTooltip";
+import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
+import { SidebarItemStatus } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
+import { getSidebarIcons } from "@/gui/screen/game/component/hud/icons/SidebarIcons";
+import { SlotIcon } from "@/gui/screen/game/component/hud/icons/SlotIcon";
+const HORIZONTAL_SPACING = 3;
+const VERTICAL_SPACING = 2;
+const READY_PULSE_INTERVAL = 180;
+const HOVER_STEP_INTERVAL = 50;
+/** Length of the corner marks while they close in on the icon under the pointer. */
+const HOVER_ARMS = [24, 16, 9];
+const HOVER_STEPS = HOVER_ARMS.length;
+const HOVER_GLOW = 4;
+const TAB_REVEAL_INTERVAL = 20;
+const DISABLED_LIGHT = 0.45;
+const HOVER_LIGHT = 1.25;
+const PRESSED_LIGHT = 0.85;
+const REVEAL_LIGHT = 0.2;
+const HIDDEN_KEY = -1;
 interface SidebarCardProps extends UiComponentProps {
     x?: number;
     y?: number;
@@ -23,10 +41,9 @@ interface SidebarCardProps extends UiComponentProps {
         height: number;
     };
     cameoImages: any;
-    cameoPalette: string;
+    cameoPalette: any;
     sidebarModel: any;
-    onSlotClick?: (event: any) => void;
-    textColor: string;
+    onSlotClick?: (event: SlotClickEvent) => void;
     cameoNameToIdMap: Map<string, number>;
     strings: any;
     persistentHoverTags?: {
@@ -43,137 +60,114 @@ interface SlotClickEvent {
     isTouch: boolean;
     touchDuration: number;
 }
-export class SidebarCard extends UiComponent<SidebarCardProps> {
-    static readonly MAX_QUANTITY = 99;
-    static readonly labelImageCache = new Map<string, any[]>();
-    static readonly quantityImageCache = new Map<string, any[]>();
+/** What a slot shows right now. Everything is compared before it is drawn again. */
+interface SlotState {
+    overlayKey: number;
+    light: number;
+    rules?: any;
+    cost?: number;
+    tag?: CameoTag;
+    paintedTag?: CameoTag;
+    captionTop?: number;
+}
+export class SidebarCard extends HudPart<SidebarCardProps> {
+    static readonly MAX_QUANTITY = MAX_QUANTITY;
     private slotContainers: any[] = [];
     private slotObjects: any[] = [];
-    private progressOverlays: any[] = [];
+    private slotStates: SlotState[] = [];
     private visible: boolean = true;
-    private labelObjects: any[] = [];
-    private quantityObjects: any[] = [];
-    private tagObjects: any[] = [];
     private justCreated: boolean = true;
     private lastItemCount: number = 0;
     private pagingOffset: number = 0;
-    private declare slotOutline: UiObject;
-    private declare labelImages: any[];
-    private declare quantityImages: any[];
-    private declare tagImages: any[];
-    private declare tagFrameByText: Map<string, number>;
     private lastActiveTab?: any;
+    private tabShownAt?: number;
+    private revealedRows: number = Infinity;
+    private lightKey: number = HIDDEN_KEY;
+    private pulse: number = 0;
+    private hasReadySlot: boolean = false;
+    private overlaysDue: boolean = false;
     private hoverSlotIndex?: number;
-    constructor(props: SidebarCardProps) {
-        super(props);
-        this.handleWheel = (e: any) => {
-            this.scrollToOffset(this.pagingOffset + (0 < e.wheelDeltaY ? 2 : -2));
-        };
-    }
-    private handleWheel: (e: any) => void;
+    private pressedSlotIndex?: number;
+    private hoverChangedAt?: number;
+    private hoverKey: number = HIDDEN_KEY;
+    private scrollKey: number = HIDDEN_KEY;
+    private readonly view: CameoView = { status: SidebarItemStatus.Idle, sweep: 0, percent: 0, quantity: 0, pulse: 0 };
+    private iconRevision: number = 0;
+    private declare iconSheet: PictureSheet;
+    private declare icons: SlotIcon[];
+    private declare overlays: CanvasLayer[];
+    private declare highlight: CanvasLayer;
+    private declare highlightObject: UiObject;
+    private declare scrollBar: CanvasLayer;
+    private readonly handleWheel = (event: any): void => {
+        this.scrollToOffset(this.pagingOffset + (0 < event.wheelDeltaY ? 2 : -2));
+    };
     createUiObject(): UiObject {
+        const { x = 0, y = 0, zIndex = 0, slots } = this.props;
+        const { width, height } = this.getSlotSize();
         const uiObject = new UiObject(new THREE.Object3D(), new HtmlContainer());
-        uiObject.setPosition(this.props.x || 0, this.props.y || 0);
-        uiObject.onFrame.subscribe(() => this.handleFrame());
-        this.slotOutline = new UiObject(this.createSlotOutline());
-        this.slotOutline.setVisible(false);
-        this.slotOutline.setZIndex((this.props.zIndex ?? 0) + 1);
-        uiObject.add(this.slotOutline);
-        let labelImages = SidebarCard.labelImageCache.get(this.props.textColor);
-        if (!labelImages) {
-            labelImages = this.createLabelImages(this.props.textColor);
-            SidebarCard.labelImageCache.set(this.props.textColor, labelImages);
-        }
-        this.labelImages = labelImages;
-        let quantityImages = SidebarCard.quantityImageCache.get(this.props.textColor);
-        if (!quantityImages) {
-            quantityImages = this.createQuantityImages(this.props.textColor);
-            SidebarCard.quantityImageCache.set(this.props.textColor, quantityImages);
-        }
-        this.quantityImages = quantityImages;
-        this.tagImages = [
-            this.createTextBox("", this.props.textColor, {
-                fontSize: 12,
-                fontWeight: "400",
-                paddingTop: 2,
-                paddingBottom: 2,
-                paddingLeft: 2,
-                paddingRight: 2,
-            }),
-        ];
-        this.tagFrameByText = new Map();
-        this.tagFrameByText.set("", 0);
+        uiObject.setPosition(x, y);
+        this.highlight = new CanvasLayer(width, height);
+        this.highlightObject = new UiObject(this.highlight.mesh);
+        this.highlightObject.setVisible(false);
+        this.highlightObject.setZIndex(zIndex + 3);
+        uiObject.add(this.highlightObject);
+        const rows = Math.ceil(slots / 2);
+        this.scrollBar = new CanvasLayer(2, Math.max(1, rows * (height + VERTICAL_SPACING) - VERTICAL_SPACING));
+        this.scrollBar.mesh.visible = false;
+        const scrollBarObject = new UiObject(new THREE.Object3D());
+        scrollBarObject.get3DObject()!.add(this.scrollBar.mesh);
+        scrollBarObject.setPosition(2 * width + HORIZONTAL_SPACING + 1, 0);
+        scrollBarObject.setZIndex(zIndex);
+        uiObject.add(scrollBarObject);
         return uiObject;
     }
     defineChildren(): any[] {
-        const { slots, cameoImages, cameoPalette, sidebarModel, onSlotClick, zIndex, } = this.props;
+        const { slots, cameoImages, cameoPalette, zIndex, } = this.props;
         const slotSize = this.getSlotSize();
-        const horizontalSpacing = 3;
-        const verticalSpacing = 2;
+        this.iconSheet = new PictureSheet(2 * slotSize.width, Math.ceil(slots / 2) * slotSize.height);
+        this.icons = [];
+        this.overlays = [];
         const children = [];
         for (let slotIndex = 0; slotIndex < slots; slotIndex++) {
-            const position = {
-                x: (horizontalSpacing + slotSize.width) * (slotIndex % 2),
-                y: (verticalSpacing + slotSize.height) * Math.floor(slotIndex / 2),
-            };
+            const overlay = new CanvasLayer(slotSize.width, slotSize.height);
+            overlay.mesh.visible = false;
+            this.overlays.push(overlay);
+            const icon = new SlotIcon(this.iconSheet.add(slotSize.width, slotSize.height));
+            this.icons.push(icon);
+            this.slotStates.push({ overlayKey: HIDDEN_KEY, light: 1 });
             children.push(jsx.jsx("container", {
-                x: position.x,
-                y: position.y,
+                ...this.getSlotPosition(slotIndex),
                 zIndex: zIndex,
                 ref: (element: any) => this.slotContainers.push(element),
                 onWheel: this.handleWheel,
                 onClick: (event: any) => {
-                    const item = sidebarModel.activeTab.items[this.getItemIndexAtSlot(slotIndex)];
+                    const item = this.getItemAtSlot(slotIndex);
                     if (item && !item.disabled) {
-                        onSlotClick?.(this.createSlotClickEvent(item, event));
+                        this.props.onSlotClick?.(this.createSlotClickEvent(item, event));
                     }
                 },
-                onMouseEnter: () => {
-                    const item = sidebarModel.activeTab.items[this.getItemIndexAtSlot(slotIndex)];
-                    if (item) {
-                        if (!item.disabled) {
-                            this.slotOutline.setPosition(position.x, position.y);
-                        }
-                        this.slotOutline.setVisible(!item.disabled);
+                onMouseEnter: (event: any) => {
+                    if (!event.isTouch && this.getItemAtSlot(slotIndex)) {
                         this.hoverSlotIndex = slotIndex;
+                        this.hoverChangedAt = undefined;
                     }
                 },
                 onMouseLeave: () => {
+                    this.pressedSlotIndex = undefined;
                     if (this.hoverSlotIndex === slotIndex) {
-                        this.slotOutline.setVisible(false);
                         this.hoverSlotIndex = undefined;
                     }
                 },
-            }, jsx.jsx("sprite", {
-                image: "gclock2.shp",
-                palette: "sidebar.pal",
-                zIndex: 1,
-                frame: 0,
-                opacity: 0.5,
-                transparent: true,
-                ref: (element: any) => this.progressOverlays.push(element),
-            }), jsx.jsx("sprite", {
-                images: this.tagImages,
-                zIndex: 0.5,
-                x: slotSize.width / 2,
-                y: slotSize.height / 2,
-                transparent: true,
-                ref: (element: any) => this.tagObjects.push(element),
-            }), jsx.jsx("sprite", {
-                images: this.labelImages,
-                zIndex: 2,
-                x: slotSize.width / 2,
-                transparent: true,
-                ref: (element: any) => this.labelObjects.push(element),
-            }), jsx.jsx("sprite", {
-                images: this.quantityImages,
-                zIndex: 2,
-                x: slotSize.width,
-                alignX: 1,
-                alignY: -1,
-                transparent: true,
-                ref: (element: any) => this.quantityObjects.push(element),
-            }), jsx.jsx("sprite", {
+                onMouseDown: () => {
+                    if (this.getItemAtSlot(slotIndex)) {
+                        this.pressedSlotIndex = slotIndex;
+                    }
+                },
+                onMouseUp: () => {
+                    this.pressedSlotIndex = undefined;
+                },
+            }, jsx.jsx("mesh", { zIndex: 1 }, overlay.mesh), jsx.jsx("mesh", null, icon.picture.mesh), jsx.jsx("sprite", {
                 image: cameoImages,
                 palette: cameoPalette,
                 ref: (element: any) => this.slotObjects.push(element),
@@ -193,183 +187,280 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
             touchDuration: event.touchDuration,
         };
     }
-    handleFrame(): void {
+    protected animate(now: number): void {
         const { sidebarModel, slots } = this.props;
-        const obj3D = this.getUiObject().get3DObject();
-        obj3D.visible = this.visible;
-        if (this.justCreated ||
-            sidebarModel.activeTab.needsUpdate ||
-            this.lastActiveTab !== sidebarModel.activeTab) {
+        this.getUiObject().get3DObject().visible = this.visible;
+        if (!this.visible) {
+            return;
+        }
+        const activeTab = sidebarModel.activeTab;
+        const tabChanged = this.lastActiveTab !== activeTab;
+        if (this.justCreated || activeTab.needsUpdate || tabChanged) {
+            if (tabChanged) {
+                this.tabShownAt = this.justCreated || !isUiMotionOn() ? undefined : now;
+            }
+            if (this.justCreated) {
+                this.connectTooltips();
+            }
             this.justCreated = false;
-            const itemCount = sidebarModel.activeTab.items.length;
-            if (this.lastActiveTab !== sidebarModel.activeTab ||
-                this.lastItemCount !== itemCount) {
+            const itemCount = activeTab.items.length;
+            if (tabChanged || this.lastItemCount !== itemCount) {
                 if (this.lastItemCount > itemCount) {
                     this.pagingOffset = 0;
                 }
                 this.lastItemCount = itemCount;
             }
-            this.lastActiveTab = sidebarModel.activeTab;
-            sidebarModel.activeTab.needsUpdate = false;
-            this.updateSlots(sidebarModel.activeTab.items, slots);
+            this.lastActiveTab = activeTab;
+            activeTab.needsUpdate = false;
+            this.updateSlots(activeTab.items, slots);
         }
+    }
+    protected decorate(now: number): void {
+        if (!this.visible) {
+            return;
+        }
+        const motion = isUiMotionOn();
+        const pulse = motion ? Math.floor(now / READY_PULSE_INTERVAL) % READY_PULSE_FRAMES : 1;
+        const pulseChanged = pulse !== this.pulse;
+        this.pulse = pulse;
+        const { revision } = getSidebarIcons();
+        if (this.overlaysDue || this.iconRevision !== revision || (pulseChanged && this.hasReadySlot)) {
+            this.overlaysDue = false;
+            this.iconRevision = revision;
+            this.updateOverlays();
+        }
+        this.updateTabReveal(now);
+        this.updateLights();
+        this.updateHighlight(now, motion);
+    }
+    protected clearDecoration(): void {
+        this.icons.forEach((icon) => icon.hide());
+        for (const { mesh } of [...this.overlays, this.highlight, this.scrollBar]) {
+            mesh.visible = false;
+        }
+        this.revealedRows = Infinity;
+        this.hoverSlotIndex = undefined;
+        // Shows all icons again, in full light.
+        this.lastActiveTab = undefined;
     }
     updateSlots(items: any[], slotCount: number): void {
         for (let slotIndex = 0; slotIndex < slotCount; slotIndex++) {
             const item = items[this.getItemIndexAtSlot(slotIndex)];
-            const slotObject = this.slotObjects[slotIndex];
-            const progressOverlay = this.progressOverlays[slotIndex];
-            const labelObject = this.labelObjects[slotIndex];
-            const quantityObject = this.quantityObjects[slotIndex];
-            const tagObject = this.tagObjects[slotIndex];
-            if (items.length - this.pagingOffset <= slotIndex) {
-                slotObject.get3DObject().visible = false;
-                progressOverlay.get3DObject().visible = false;
-                labelObject.get3DObject().visible = false;
-                quantityObject.get3DObject().visible = false;
-                tagObject.get3DObject().visible = false;
+            this.slotObjects[slotIndex].get3DObject().visible = !!item;
+            if (item) {
+                this.updateCameo(item, slotIndex);
+                this.updateTooltip(item, slotIndex);
             }
             else {
-                this.updateCameo(item, slotObject);
-                this.updatePersistentTag(item, tagObject);
-                this.updateProgressOverlay(item, progressOverlay);
-                this.updateStatusText(item, labelObject);
-                this.updateQuantities(item, quantityObject);
-                this.updateTooltip(item, this.slotContainers[slotIndex]);
+                this.clearSlot(slotIndex);
             }
         }
+        this.overlaysDue = true;
     }
-    updateCameo(item: any, slotObject: any): void {
+    private updateOverlays(): void {
+        this.hasReadySlot = false;
+        for (let slotIndex = 0; slotIndex < this.overlays.length; slotIndex++) {
+            const item = this.getItemAtSlot(slotIndex);
+            if (item) {
+                this.updateIcon(item, slotIndex);
+                this.updateOverlay(item, slotIndex);
+            }
+        }
+        this.updateScrollBar(this.props.sidebarModel.activeTab.items.length, this.overlays.length);
+    }
+    private clearSlot(slotIndex: number): void {
+        const state = this.slotStates[slotIndex];
+        this.icons[slotIndex].hide();
+        this.overlays[slotIndex].mesh.visible = false;
+        state.overlayKey = HIDDEN_KEY;
+        if (state.rules) {
+            state.rules = undefined;
+            this.slotContainers[slotIndex].setTooltip(undefined);
+        }
+        if (this.hoverSlotIndex === slotIndex) {
+            this.hoverSlotIndex = undefined;
+        }
+    }
+    private updateCameo(item: any, slotIndex: number): void {
         const cameoNameToIdMap = this.props.cameoNameToIdMap;
-        let cameoName = item.cameo + ".shp";
-        let frameId = cameoNameToIdMap.get(cameoName);
+        const frameId = cameoNameToIdMap.get(item.cameo + ".shp") ??
+            cameoNameToIdMap.get(ObjectArt["MISSING_CAMEO"] + ".shp");
         if (frameId === undefined) {
-            cameoName = (ObjectArt as any).MISSING_CAMEO + ".shp";
-            frameId = cameoNameToIdMap.get(cameoName);
+            throw new Error(`Missing cameo placeholder image "${ObjectArt["MISSING_CAMEO"]}.shp"`);
         }
-        if (frameId === undefined) {
-            throw new Error(`Missing cameo placeholder image "${(ObjectArt as any).MISSING_CAMEO}.shp"`);
-        }
-        slotObject.setFrame(frameId);
-        slotObject.get3DObject().visible = true;
-        slotObject.setLightMult(item.disabled ? 0.5 : 1);
+        this.slotObjects[slotIndex].setFrame(frameId);
+        this.updateLight(item, slotIndex);
     }
-    updateProgressOverlay(item: any, progressOverlay: any): void {
-        let frame = 0;
-        if ([SidebarItemStatus.Started, SidebarItemStatus.OnHold].includes(item.status)) {
-            const frameCount = progressOverlay.getFrameCount();
-            frame = Math.max(1, Math.ceil(item.progress * (frameCount - 1))) % frameCount;
-        }
-        progressOverlay.setFrame(frame);
-        progressOverlay.get3DObject().visible = frame > 0;
-    }
-    updateStatusText(item: any, labelObject: any): void {
-        const isVisible = [SidebarItemStatus.Ready, SidebarItemStatus.OnHold].includes(item.status);
-        if (!labelObject || !labelObject.get3DObject)
-            return;
-        labelObject.get3DObject().visible = isVisible;
-        if (typeof labelObject.setFrame !== 'function' || typeof labelObject.setPosition !== 'function')
-            return;
-        const labelAlign = (labelObject as any).builder?.setAlign ? (labelObject as any).builder.setAlign.bind((labelObject as any).builder) : undefined;
-        const slotSize = this.getSlotSize();
-        if (item.status === SidebarItemStatus.Ready) {
-            labelObject.setFrame(LabelType.Ready);
-            labelObject.setPosition(slotSize.width / 2, labelObject.getPosition().y);
-            if (labelAlign)
-                labelAlign(0, -1);
-        }
-        else if (item.status === SidebarItemStatus.OnHold) {
-            labelObject.setFrame(LabelType.OnHold);
-            const xPos = item.quantity > 1 ? 0 : slotSize.width / 2;
-            labelObject.setPosition(xPos, labelObject.getPosition().y);
-            if (labelAlign)
-                labelAlign(item.quantity > 1 ? -1 : 0, -1);
-        }
-    }
-    updateQuantities(item: any, quantityObject: any): void {
-        const threshold = item.status === SidebarItemStatus.InQueue ? 0 : 1;
-        if (item.quantity > threshold) {
-            const frame = item.quantity > SidebarCard.MAX_QUANTITY
-                ? SidebarCard.MAX_QUANTITY
-                : item.quantity - 1;
-            if (quantityObject && typeof quantityObject.setFrame === 'function') {
-                quantityObject.setFrame(frame);
-            }
-            quantityObject?.setVisible?.(true);
-            if (quantityObject && !quantityObject.setVisible && quantityObject.get3DObject) {
-                const obj = quantityObject.get3DObject();
-                if (obj)
-                    obj.visible = true;
-            }
-        }
-        else {
-            quantityObject?.setVisible?.(false);
-            if (quantityObject && !quantityObject.setVisible && quantityObject.get3DObject) {
-                const obj = quantityObject.get3DObject();
-                if (obj)
-                    obj.visible = false;
-            }
-        }
-    }
-    updateTooltip(item: any, container: any): void {
-        const tooltip = resolveSidebarItemTooltipText(item, this.props.sidebarModel, this.props.strings);
-        container.setTooltip(tooltip);
-    }
-    ensureTagFrame(text?: string): number {
-        const resolvedText = text ?? "";
-        const existingFrame = this.tagFrameByText.get(resolvedText);
-        if (existingFrame !== undefined) {
-            return existingFrame;
-        }
-        const frame = this.tagImages.length;
-        const image = this.createTextBox(resolvedText, this.props.textColor, {
-            fontSize: 12,
-            fontWeight: "400",
-            paddingTop: 2,
-            paddingBottom: 2,
-            paddingLeft: 2,
-            paddingRight: 2,
+    /** Puts our own icon in the place of the one of the game, if there is one. */
+    private updateIcon(item: any, slotIndex: number): void {
+        const { name, cost } = this.slotStates[slotIndex].tag!;
+        const isShown = this.icons[slotIndex].show({
+            cameo: item.cameo,
+            name,
+            cost: this.props.persistentHoverTags?.value ? cost : undefined,
+            disabled: item.disabled,
         });
-        this.tagImages = [...this.tagImages, image];
-        this.tagFrameByText.set(resolvedText, frame);
-        this.tagObjects.forEach((tagObject) => {
-            const builder = tagObject?.builder as any;
-            if (!builder) {
-                return;
-            }
-            const currentFrame = builder.getFrame?.() ?? 0;
-            builder.images = this.tagImages;
-            builder.atlas = undefined;
-            builder.initTexture?.();
-            builder.frameGeometries?.forEach((geometry: any) => geometry.dispose());
-            builder.frameGeometries?.clear?.();
-            if (builder.mesh) {
-                if (builder.mesh.material) {
-                    builder.mesh.material.map = builder.atlas?.getTexture?.();
-                    builder.mesh.material.needsUpdate = true;
-                }
-                builder.frameNo = -1;
-                builder.setFrame(Math.min(currentFrame, builder.frameCount - 1));
-            }
-        });
-        return frame;
+        this.slotObjects[slotIndex].get3DObject().visible = !isShown;
     }
-    updatePersistentTag(item: any, tagObject: any): void {
-        if (!tagObject) {
+    private updateLight(item: any, slotIndex: number): void {
+        let light = 1;
+        if (item.disabled) {
+            light = DISABLED_LIGHT;
+        }
+        else if (Math.floor(slotIndex / 2) >= this.revealedRows) {
+            light = REVEAL_LIGHT;
+        }
+        else if (this.pressedSlotIndex === slotIndex) {
+            light = PRESSED_LIGHT;
+        }
+        else if (this.hoverSlotIndex === slotIndex) {
+            light = HOVER_LIGHT;
+        }
+        const state = this.slotStates[slotIndex];
+        if (state.light !== light) {
+            state.light = light;
+            this.slotObjects[slotIndex].setLightMult(light);
+            this.icons[slotIndex].picture.setLight(item.disabled ? 1 : light);
+        }
+    }
+    private updateOverlay(item: any, slotIndex: number): void {
+        const view = readCameoView(item, this.pulse, this.view);
+        const state = this.slotStates[slotIndex];
+        const { captionTop } = this.icons[slotIndex];
+        const tag = this.props.persistentHoverTags?.value && captionTop === undefined ? state.tag : undefined;
+        const overlay = this.overlays[slotIndex];
+        if (view.status === SidebarItemStatus.Ready) {
+            this.hasReadySlot = true;
+        }
+        overlay.mesh.visible = !!tag || !isCameoViewEmpty(view);
+        if (!overlay.mesh.visible) {
             return;
         }
-        if (!this.props.persistentHoverTags?.value) {
-            tagObject.setVisible(false);
+        const key = getCameoKey(view);
+        if (state.overlayKey !== key || state.paintedTag !== tag || state.captionTop !== captionTop) {
+            state.overlayKey = key;
+            state.paintedTag = tag;
+            state.captionTop = captionTop;
+            const { strings } = this.props;
+            paintCameoOverlay(overlay.ctx, overlay.width, overlay.height, view, getActiveHudTheme(), {
+                ready: strings.get("TXT_READY"),
+                hold: strings.get("TXT_HOLD"),
+            }, tag, captionTop);
+            overlay.commit();
+        }
+    }
+    private updateTooltip(item: any, slotIndex: number): void {
+        const { sidebarModel, strings } = this.props;
+        const state = this.slotStates[slotIndex];
+        const rules = item.target.rules;
+        const cost = rules.cost === undefined ? undefined : sidebarModel.computePurchaseCost?.(rules) ?? rules.cost;
+        if (state.rules !== rules || state.cost !== cost) {
+            state.rules = rules;
+            state.cost = cost;
+            state.tag = { name: strings.get(rules.uiName), cost };
+            this.slotContainers[slotIndex].setTooltip(resolveSidebarItemTooltipText(item, sidebarModel, strings));
+        }
+    }
+    /** The plain tooltip text stays on the slot; the detailed panel is built only when it is shown. */
+    private connectTooltips(): void {
+        this.slotContainers.forEach((container, slotIndex) => {
+            container.get3DObject().userData.tooltipDetails = () => {
+                const item = this.getItemAtSlot(slotIndex);
+                return item && describeSidebarItem(item, this.props.sidebarModel, this.props.strings);
+            };
+        });
+    }
+    /** After a tab change the rows light up from top to bottom. They can be clicked from the first moment. */
+    private updateTabReveal(now: number): void {
+        if (this.tabShownAt === undefined) {
+            this.revealedRows = Infinity;
             return;
         }
-        const tooltip = resolveSidebarItemTooltipText(item, this.props.sidebarModel, this.props.strings);
-        if (!tooltip) {
-            tagObject.setVisible(false);
+        this.revealedRows = Math.floor((now - this.tabShownAt) / TAB_REVEAL_INTERVAL) + 1;
+        if (this.revealedRows * 2 >= this.props.slots) {
+            this.tabShownAt = undefined;
+            this.revealedRows = Infinity;
+        }
+    }
+    private updateLights(): void {
+        const reveal = Math.min(this.revealedRows, this.props.slots);
+        const key = (reveal * 1024 + (this.hoverSlotIndex ?? 1023)) * 1024 + (this.pressedSlotIndex ?? 1023);
+        if (key === this.lightKey) {
             return;
         }
-        const frame = this.ensureTagFrame(tooltip);
-        tagObject.setFrame(frame);
-        tagObject.setVisible(true);
+        this.lightKey = key;
+        for (let slotIndex = 0; slotIndex < this.slotStates.length; slotIndex++) {
+            const item = this.getItemAtSlot(slotIndex);
+            if (item) {
+                this.updateLight(item, slotIndex);
+            }
+        }
+    }
+    private updateHighlight(now: number, motion: boolean): void {
+        const slotIndex = this.pressedSlotIndex ?? this.hoverSlotIndex;
+        const item = slotIndex === undefined ? undefined : this.getItemAtSlot(slotIndex);
+        const active = !!item && !item.disabled;
+        if (active !== this.highlightObject.isVisible()) {
+            this.highlightObject.setVisible(active);
+        }
+        if (!active) {
+            this.hoverKey = HIDDEN_KEY;
+            return;
+        }
+        this.hoverChangedAt ??= now;
+        const step = motion ? Math.min(HOVER_STEPS - 1, Math.floor((now - this.hoverChangedAt) / HOVER_STEP_INTERVAL)) : HOVER_STEPS - 1;
+        const pressed = this.pressedSlotIndex === slotIndex;
+        const key = slotIndex! * 16 + step * 2 + Number(pressed);
+        if (key !== this.hoverKey) {
+            this.hoverKey = key;
+            const position = this.getSlotPosition(slotIndex!);
+            this.highlightObject.setPosition(position.x, position.y);
+            this.paintHighlight(step, pressed);
+        }
+    }
+    private paintHighlight(step: number, pressed: boolean): void {
+        const { ctx, width, height } = this.highlight;
+        const { digits } = getActiveHudTheme();
+        this.highlight.clear();
+        const inset = pressed ? 1.5 : 0;
+        const color = pressed ? digits[3] : digits[step === 0 ? 0 : 1];
+        drawGlowFrame(ctx, inset, inset, width - 2 * inset, height - 2 * inset, HOVER_GLOW, color);
+        drawBrackets(ctx, inset, inset, width - 2 * inset, height - 2 * inset, HOVER_ARMS[step], 2, color);
+        this.highlight.commit();
+    }
+    /** Thin thumb beside the icons, only while there is something to scroll to. */
+    private updateScrollBar(itemCount: number, slotCount: number): void {
+        const key = itemCount > slotCount ? itemCount * 1000 + this.pagingOffset : HIDDEN_KEY;
+        if (key === this.scrollKey) {
+            return;
+        }
+        this.scrollKey = key;
+        this.scrollBar.mesh.visible = key !== HIDDEN_KEY;
+        if (this.scrollBar.mesh.visible) {
+            const { ctx, width, height } = this.scrollBar;
+            const theme = getActiveHudTheme();
+            const totalRows = Math.ceil(itemCount / 2);
+            const thumb = Math.max(12, Math.round((height * slotCount) / 2 / totalRows));
+            const top = Math.round(((height - thumb) * this.pagingOffset) / 2 / Math.max(1, totalRows - slotCount / 2));
+            ctx.fillStyle = theme.accent[0];
+            ctx.fillRect(0, 0, width, height);
+            ctx.fillStyle = theme.digits[1];
+            ctx.fillRect(0, Math.min(height - thumb, top), width, thumb);
+            this.scrollBar.commit();
+        }
+    }
+    private getSlotPosition(slotIndex: number): {
+        x: number;
+        y: number;
+    } {
+        const { width, height } = this.getSlotSize();
+        return {
+            x: (HORIZONTAL_SPACING + width) * (slotIndex % 2),
+            y: (VERTICAL_SPACING + height) * Math.floor(slotIndex / 2),
+        };
+    }
+    private getItemAtSlot(slotIndex: number): any {
+        return this.props.sidebarModel.activeTab.items[this.getItemIndexAtSlot(slotIndex)];
     }
     getItemIndexAtSlot(slotIndex: number): number {
         return slotIndex + this.pagingOffset;
@@ -388,26 +479,6 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
         height: number;
     } {
         return this.props.slotSize ?? this.getCameoSize();
-    }
-    createSlotOutline(): any {
-        const slotSize = this.getSlotSize();
-        const width = slotSize.width;
-        const height = slotSize.height;
-        const geometry = new THREE.BufferGeometry();
-        const positions = new Float32Array([
-            0, 0, 0,
-            0, height, 0,
-            width, height, 0,
-            width, 0, 0,
-            0, 0, 0,
-        ]);
-        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        const material = new THREE.LineBasicMaterial({
-            color: this.props.textColor,
-            transparent: true,
-            side: THREE.DoubleSide,
-        });
-        return new THREE.Line(geometry, material);
     }
     hide(): void {
         this.visible = false;
@@ -431,83 +502,10 @@ export class SidebarCard extends UiComponent<SidebarCardProps> {
     pageUp(): boolean {
         return this.scrollToOffset(this.pagingOffset - this.props.slots);
     }
-    createLabelImages(textColor: string): any[] {
-        const labels = [
-            { text: this.props.strings.get("TXT_READY"), type: LabelType.Ready },
-            { text: this.props.strings.get("TXT_HOLD"), type: LabelType.OnHold },
-        ];
-        return labels.map((label) => this.createTextBox(label.text, textColor));
-    }
-    createQuantityImages(textColor: string): any[] {
-        const style = { paddingRight: 2 };
-        const images = new Array(SidebarCard.MAX_QUANTITY)
-            .fill(0)
-            .map((_, index) => this.createTextBox("" + (index + 1), textColor, style));
-        images.push(this.createTextBox("∞", textColor, style));
-        return images;
-    }
-    createTextBox(text: string, color: string, additionalStyle?: any): any {
-        const style = {
-            color,
-            backgroundColor: "rgba(0, 0, 0, .5)",
-            fontFamily: "'Fira Sans Condensed', Arial, sans-serif",
-            fontSize: 12,
-            fontWeight: "500",
-            paddingTop: 5,
-            paddingBottom: 5,
-            paddingLeft: 2,
-            paddingRight: 4,
-            ...additionalStyle,
-        };
-        if (typeof text === "string" && text.includes("\n")) {
-            const lines = text.split(/\r?\n/);
-            const fontSize = Math.max(1, style.fontSize ?? 12);
-            const lineSpacing = 2;
-            const canvas = document.createElement("canvas");
-            const alphaContext = canvas.getContext("2d", {
-                alpha: !style.backgroundColor || !!style.backgroundColor.match(/^rgba/),
-            });
-            if (!alphaContext) {
-                throw new Error("Failed to create sidebar tag canvas context");
-            }
-            alphaContext.font = `${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
-            let maxWidth = 0;
-            const capHeight = alphaContext.measureText("A");
-            const lineHeight = Math.ceil(capHeight.actualBoundingBoxAscent + capHeight.actualBoundingBoxDescent || fontSize * 1.2);
-            for (const line of lines) {
-                const metrics = alphaContext.measureText(line);
-                maxWidth = Math.max(maxWidth, Math.ceil(Math.max(metrics.width, Math.abs(metrics.actualBoundingBoxLeft || 0) +
-                    Math.abs(metrics.actualBoundingBoxRight || 0))));
-            }
-            const paddingLeft = style.paddingLeft ?? 0;
-            const paddingRight = style.paddingRight ?? 0;
-            const paddingTop = style.paddingTop ?? 0;
-            const paddingBottom = style.paddingBottom ?? 0;
-            const textHeight = lines.length * lineHeight + Math.max(0, lines.length - 1) * lineSpacing;
-            canvas.width = Math.max(1, maxWidth + paddingLeft + paddingRight);
-            canvas.height = Math.max(1, textHeight + paddingTop + paddingBottom);
-            const context = canvas.getContext("2d", {
-                alpha: !style.backgroundColor || !!style.backgroundColor.match(/^rgba/),
-            });
-            if (!context) {
-                throw new Error("Failed to create sidebar tag render context");
-            }
-            if (style.backgroundColor) {
-                context.fillStyle = style.backgroundColor;
-                context.fillRect(0, 0, canvas.width, canvas.height);
-            }
-            context.font = `${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
-            context.fillStyle = style.color;
-            context.textAlign = "center";
-            context.textBaseline = "top";
-            const centerX = canvas.width / 2;
-            const topY = (canvas.height - textHeight) / 2;
-            const maxTextWidth = Math.max(1, canvas.width - paddingLeft - paddingRight);
-            for (let index = 0; index < lines.length; index += 1) {
-                context.fillText(lines[index], centerX + 0.5, topY + index * (lineHeight + lineSpacing) + 0.5, maxTextWidth);
-            }
-            return canvas;
-        }
-        return OverlayUtils.createTextBox(text, style);
+    onDispose(): void {
+        this.iconSheet.dispose();
+        this.overlays.forEach((overlay) => overlay.dispose());
+        this.highlight.dispose();
+        this.scrollBar.dispose();
     }
 }

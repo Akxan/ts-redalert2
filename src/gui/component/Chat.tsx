@@ -67,7 +67,13 @@ export class Chat extends Component<ChatProps> {
         </div>
       </div>);
     }
-    componentDidUpdate(prevProps: ChatProps) {
+    componentDidMount() {
+        this.followMessages();
+    }
+    componentDidUpdate() {
+        this.followMessages();
+    }
+    private followMessages() {
         if (this.props.messages[0] === this.prevOldestMessage &&
             this.props.messages.length === this.prevMessageCount) {
             return;

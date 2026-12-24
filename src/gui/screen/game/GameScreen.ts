@@ -25,14 +25,19 @@ import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { Replay } from '@/network/gamestate/Replay';
 import { ReplayRecorder } from '@/network/gamestate/ReplayRecorder';
 import { SoloPlayTurnManager } from '@/network/gamestate/SoloPlayTurnManager';
-import { LanLockstepTurnManager } from '@/network/lan/LanLockstepTurnManager';
-import { LanMatchSession } from '@/network/lan/LanMatchSession';
+import { MatchOverReason } from '@/network/online/matchMessages';
+import { createMatchReport, findDifferences } from '@/network/online/matchReport';
+import type { MatchSession, MatchSplit } from '@/network/online/MatchSession';
+import { NetworkTurnManager } from '@/network/online/NetworkTurnManager';
+import { computeStartChecksum } from '@/network/online/stateChecksum';
 import { CombatantSidebarModel } from '@/gui/screen/game/component/hud/viewmodel/CombatantSidebarModel';
 import { ActionFactoryReg } from '@/game/action/ActionFactoryReg';
 import { MessageList } from '@/gui/screen/game/component/hud/viewmodel/MessageList';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { ChatNetHandler } from '@/gui/screen/game/ChatNetHandler';
 import { ChatTypingHandler } from '@/gui/screen/game/ChatTypingHandler';
+import { MatchChatHandler } from '@/gui/screen/game/MatchChatHandler';
+import { MatchNotices } from '@/gui/screen/game/MatchNotices';
 import { IrcConnection } from '@/network/IrcConnection';
 import { CancellationTokenSource, OperationCanceledError } from '@puzzl/core/lib/async/cancellation';
 import { MusicType } from '@/engine/sound/Music';
@@ -43,10 +48,9 @@ import { CommandBarButtonType } from '@/gui/screen/game/component/hud/commandBar
 import { LoadingScreenType } from '@/gui/screen/game/loadingScreen/LoadingScreenApiFactory';
 import { MapFile } from '@/data/MapFile';
 import { VirtualFile } from '@/data/vfs/VirtualFile';
-import { base64StringToUint8Array, binaryStringToUint8Array } from '@/util/string';
+import { binaryStringToUint8Array } from '@/util/string';
 import { MapDigest } from '@/engine/MapDigest';
 import { MapSupport } from '@/engine/MapSupport';
-import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { RootRoute } from '@/gui/screen/RootRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
@@ -59,7 +63,18 @@ import { ActionsApi } from '@/game/api/ActionsApi';
 import { OrderType } from '@/game/order/OrderType';
 import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { Coords } from '@/game/Coords';
+import { ReplaySnapshot } from '@/gui/replay/ReplaySnapshot';
+import { PictureLossCare } from './PictureLossCare';
 import * as THREE from 'three';
+const matchOverTexts = new Map<MatchOverReason, string>([
+    [MatchOverReason.Dropped, 'TS:NetOverDropped'],
+    [MatchOverReason.TooSlow, 'TS:NetOverTooSlow'],
+    [MatchOverReason.BrokenRules, 'TS:NetOverBrokenRules'],
+    [MatchOverReason.ServerStopped, 'TS:NetOverServerStopped'],
+    [MatchOverReason.FilesDiffer, 'TS:NetOverFilesDiffer'],
+    [MatchOverReason.TooLate, 'TS:NetOverTooLate'],
+    [MatchOverReason.LineLost, 'TS:NetOverLineLost'],
+]);
 export class GameScreen extends RootScreen {
     private disposables = new CompositeDisposable();
     private avgPing = new MedianPing();
@@ -68,6 +83,7 @@ export class GameScreen extends RootScreen {
     private game?: any;
     private replay?: any;
     private replayRecorderInstance?: ReplayRecorder;
+    private replaySnapshot?: ReplaySnapshot;
     private gameTurnMgr?: any;
     private gameAnimationLoop?: any;
     private hud?: any;
@@ -82,9 +98,9 @@ export class GameScreen extends RootScreen {
     private lagState = false;
     private chatTypingHandler?: any;
     private chatNetHandler?: any;
-    private lanMatchSession?: LanMatchSession;
+    private matchSession?: MatchSession;
+    private matchNotices?: MatchNotices;
     private isSinglePlayer = false;
-    private isLanGame = false;
     private isTournament = false;
     private playerName = '';
     private returnTo?: any;
@@ -113,7 +129,7 @@ export class GameScreen extends RootScreen {
         this.controller = controller;
     }
     private usesServerConnection(): boolean {
-        return !this.isSinglePlayer && !this.isLanGame;
+        return !this.isSinglePlayer && !this.matchSession;
     }
     async onEnter(params: any): Promise<void> {
         this.gameEndHandled = false;
@@ -124,20 +140,20 @@ export class GameScreen extends RootScreen {
         this.disposables.add(() => cancellationTokenSource.cancel());
         const cancellationToken = cancellationTokenSource.token;
         let gameOpts: any;
-        const lanLaunch = params.lanLaunch;
-        this.lanMatchSession = params.lanMatchSession;
-        const gameId = lanLaunch?.gameId ?? params.gameId;
-        const timestamp = lanLaunch?.timestamp ?? params.timestamp;
-        this.returnTo = params.returnTo ?? lanLaunch?.returnRoute;
+        const matchSession: MatchSession | undefined = this.matchSession = params.matchSession;
+        const match = matchSession?.descriptor;
+        const gameId = match?.gameId ?? params.gameId;
+        const timestamp = match?.timestamp ?? params.timestamp;
+        this.returnTo = params.returnTo;
         this.isTournament = params.tournament;
-        const playerName = this.playerName = lanLaunch?.localPlayerName ?? params.playerName;
+        const playerName = this.playerName = match?.gameOpts.humanPlayers[match.localSlot].name ?? params.playerName;
         const isSinglePlayer = this.isSinglePlayer = params.create && params.singlePlayer;
-        const isLanGame = this.isLanGame = Boolean(lanLaunch);
         if (isSinglePlayer) {
             gameOpts = params.gameOpts;
         }
-        else if (isLanGame) {
-            gameOpts = lanLaunch.gameOpts;
+        else if (matchSession) {
+            gameOpts = match!.gameOpts;
+            this.enterMatch(matchSession);
         }
         else {
             const credentials = this.wolService.getCredentials();
@@ -169,9 +185,14 @@ export class GameScreen extends RootScreen {
         else if (!this.isSinglePlayer) {
             this.runtimeVars.cheatsEnabled.value = false;
         }
+        if (!this.isSinglePlayer) {
+            this.speedCheat.value = false;
+        }
         let mapFile: any;
         try {
-            const mapFileData = await this.transferAndLoadMapFile(params, gameOpts.mapName, gameOpts.mapDigest, cancellationToken);
+            const mapFileData = matchSession
+                ? await this.loadMatchMap(matchSession, params.map, gameOpts)
+                : await this.transferAndLoadMapFile(params, gameOpts.mapName, gameOpts.mapDigest, cancellationToken);
             if (!gameOpts.mapOfficial) {
                 this.debugMapFile = mapFileData;
                 this.disposables.add(() => this.debugMapFile = undefined);
@@ -190,23 +211,23 @@ export class GameScreen extends RootScreen {
         const loadingScreenType =
             isSinglePlayer
                 ? LoadingScreenType.SinglePlayer
-                : isLanGame
-                    ? LoadingScreenType.Lan
+                : matchSession
+                    ? LoadingScreenType.Network
                     : LoadingScreenType.MultiPlayer;
-        const loadingScreenApi = this.loadingScreenApiFactory.create(loadingScreenType, this.lanMatchSession);
-        this.loadingScreenApi = loadingScreenApi;
-        this.disposables.add(loadingScreenApi, () => this.loadingScreenApi = undefined);
-        this.disposables.add(() => this.gameLoader.clearStaticCaches());
         if (cancellationToken.isCancelled()) {
             return;
         }
+        const loadingScreenApi = this.loadingScreenApiFactory.create(loadingScreenType, matchSession);
+        this.loadingScreenApi = loadingScreenApi;
+        this.disposables.add(loadingScreenApi, () => this.loadingScreenApi = undefined);
+        this.disposables.add(() => this.gameLoader.clearStaticCaches());
         let gameLoadResult: any;
         try {
             gameLoadResult = await this.gameLoader.load(gameId, timestamp, gameOpts, mapFile, playerName, this.isSinglePlayer, loadingScreenApi, cancellationToken);
         }
         catch (error) {
             console.error('[GameScreen] Failed to load game', {
-                isLanGame: this.isLanGame,
+                isNetworkGame: Boolean(matchSession),
                 isSinglePlayer: this.isSinglePlayer,
                 playerName,
                 gameId,
@@ -229,7 +250,7 @@ export class GameScreen extends RootScreen {
         }
         catch (error) {
             console.error('[GameScreen] Failed to resolve local player after load', {
-                isLanGame: this.isLanGame,
+                isNetworkGame: Boolean(matchSession),
                 playerName,
                 players: game.getAllPlayers?.().map((player: any) => player.name),
                 gameOpts,
@@ -254,7 +275,9 @@ export class GameScreen extends RootScreen {
         const actionQueue = new ActionQueue();
         const replay = this.replay = new Replay();
         replay.gameId = gameId;
-        replay.gameTimestamp = Math.floor(timestamp / 1000);
+        // Must be the exact value the simulation was seeded with: playback feeds it
+        // back into the PRNG, so rounding it to seconds yields a different game.
+        replay.gameTimestamp = timestamp;
         replay.gameOpts = gameOpts;
         replay.engineVersion = this.engineVersion;
         replay.modHash = this.engineModHash;
@@ -268,13 +291,8 @@ export class GameScreen extends RootScreen {
         if (this.isSinglePlayer) {
             this.gameTurnMgr = new SoloPlayTurnManager(game, localPlayer, actionQueue, this.actionLogger, replayRecorder);
         }
-        else if (this.isLanGame) {
-            if (!this.lanMatchSession) {
-                this.handleError(new Error('Missing LAN match session'), this.strings.get('TS:ConnectFailed'));
-                return;
-            }
-            this.gameTurnMgr = this.initLockstep(game, localPlayer, actionFactory, actionQueue, replayRecorder, this.lanMatchSession);
-            this.lagState = false;
+        else if (matchSession) {
+            this.gameTurnMgr = new NetworkTurnManager(game, actionQueue, actionFactory, matchSession, this.actionLogger, replayRecorder);
         }
         else {
             this.gameTurnMgr = new GameTurnManager(game, actionQueue);
@@ -300,7 +318,7 @@ export class GameScreen extends RootScreen {
         const startGameHandler = () => {
             if (game.status !== GameStatus.Started) {
                 try {
-                    this.onGameStart(localPlayer, game, uiInitResult, actionQueue, actionFactory, replay);
+                    this.onGameStart(localPlayer, game, uiInitResult, actionQueue, actionFactory, replay, hudSide);
                 }
                 catch (error) {
                     const errorMessage = error.message?.match(/memory|allocation/i)
@@ -322,9 +340,10 @@ export class GameScreen extends RootScreen {
             DevToolsApi.registerVar('cheats', this.runtimeVars.cheatsEnabled);
             this.disposables.add(() => DevToolsApi.unregisterVar('cheats'));
         }
-        else if (isLanGame) {
+        else if (matchSession) {
             loadingScreenApi.onLoadProgress(100);
-            await this.waitForLanPlayersLoaded(cancellationToken);
+            matchSession.reportLoaded(computeStartChecksum(game));
+            await this.waitForFirstTurn(matchSession);
             if (cancellationToken.isCancelled()) {
                 return;
             }
@@ -340,10 +359,82 @@ export class GameScreen extends RootScreen {
         }
     }
 
-    private async waitForLanPlayersLoaded(cancellationToken: any): Promise<void> {
-        while (!cancellationToken.isCancelled() && this.lanMatchSession && !this.lanMatchSession.areAllPlayersLoaded()) {
-            await sleep(50);
+    private enterMatch(session: MatchSession): void {
+        const handleSplit = (split: MatchSplit) => this.showSplit(session, split);
+        const handleOver = (reason: MatchOverReason) => this.endMatch(reason);
+        session.onSplit.subscribe(handleSplit);
+        session.onOver.subscribe(handleOver);
+        this.disposables.add(() => session.onSplit.unsubscribe(handleSplit), () => session.onOver.unsubscribe(handleOver));
+        session.start();
+        if (session.over !== undefined) {
+            this.endMatch(session.over);
         }
+    }
+
+    /** After a reload of the page a map that a player has made comes once more over the line. */
+    private async loadMatchMap(session: MatchSession, map: Promise<Uint8Array>, gameOpts: any): Promise<VirtualFile> {
+        const notice = setTimeout(() => this.messageBoxApi.show(this.strings.get('TS:MatchMapArriving'), []), 500);
+        try {
+            const file = VirtualFile.fromBytes(await map, gameOpts.mapName);
+            if (MapDigest.compute(file) !== gameOpts.mapDigest) {
+                throw new Error(`${gameOpts.mapName} is not the map of this match`);
+            }
+            return file;
+        }
+        finally {
+            clearTimeout(notice);
+            // The box tells something else if the match has ended meanwhile.
+            if (session.over === undefined) {
+                this.messageBoxApi.destroy();
+            }
+        }
+    }
+
+    /** The authority closes the first turn when everybody has loaded, or when it waited long enough. */
+    private waitForFirstTurn(session: MatchSession): Promise<void> {
+        return new Promise((resolve) => {
+            if (session.receivedTurns) {
+                resolve();
+            }
+            else {
+                session.onTurns.subscribeOnce(() => resolve());
+            }
+        });
+    }
+
+    /** The computers no longer calculate the same battle: nobody can repair that, but everybody shall know it. */
+    private showSplit(session: MatchSession, split: MatchSplit): void {
+        const { humanPlayers } = session.descriptor.gameOpts;
+        const names = findDifferences(split).map(({ slot }) => humanPlayers[slot]?.name).join(', ');
+        const { game, gameTurnMgr } = this;
+        const goOn = () => {
+            if (this.playerUi) {
+                this.pointer.lock();
+                this.playerUi.worldInteraction.setEnabled(true);
+            }
+        };
+        this.pointer.unlock();
+        this.playerUi?.worldInteraction.setEnabled(false);
+        this.messageBoxApi.show(this.strings.get('TS:NetSplit', names), [
+            {
+                label: this.strings.get('TS:NetSaveReport'),
+                onClick: () => {
+                    const report = createMatchReport(game, session, split, gameTurnMgr?.checksums ?? new Map(), this.engineVersion, this.engineModHash);
+                    saveTextFile(`match-${report.gameId.slice(0, 8)}-${session.localSlot + 1}.json`, JSON.stringify(report));
+                    goOn();
+                },
+            },
+            { label: this.strings.get('GUI:Ok'), onClick: goOn },
+        ]);
+    }
+
+    /** The match is over for this computer although the battle is not. */
+    private endMatch(reason: MatchOverReason): void {
+        if (this.replay && this.game) {
+            this.replay.finish(this.game.currentTick);
+            this.saveReplay(this.replay);
+        }
+        this.handleError(new Error(`Match over: ${MatchOverReason[reason]}`), this.strings.get(matchOverTexts.get(reason) ?? 'TS:NetOverLineLost'));
     }
 
     async onLeave(): Promise<void> {
@@ -362,9 +453,7 @@ export class GameScreen extends RootScreen {
         }
         this.gameTurnMgr?.dispose();
         this.gameTurnMgr = undefined;
-        this.lanMatchSession?.leaveRoom();
-        this.lanMatchSession?.dispose();
-        this.lanMatchSession = undefined;
+        this.matchSession?.leave();
         this.disposables.dispose();
         this.activeWorldScene = undefined;
         if (hadGameAnimationLoop) {
@@ -375,6 +464,7 @@ export class GameScreen extends RootScreen {
             this.gservCon.onClose.unsubscribe(this.onGservClose);
             this.gservCon.close();
         }
+        this.matchSession = undefined;
     }
     private restoreRendererToUiOnly(): void {
         if (!this.renderer) {
@@ -414,6 +504,7 @@ export class GameScreen extends RootScreen {
             'localPlayer',
             'minimap',
             'game',
+            'matchSession',
             'actionQueue',
             'actionFactory',
             'actionsApi',
@@ -445,6 +536,7 @@ export class GameScreen extends RootScreen {
                 this.uiScene.add(newHud);
                 this.menu?.handleHudChange(newHud);
                 this.playerUi.handleHudChange(newHud);
+                this.matchNotices?.handleHudChange(newHud);
                 if (this.chatTypingHandler) {
                     this.initHudChatTypingEvents(this.chatTypingHandler, this.chatNetHandler, newHud);
                 }
@@ -467,6 +559,8 @@ export class GameScreen extends RootScreen {
         if (this.gameTurnMgr) {
             this.gameTurnMgr.setErrorState();
         }
+        // Nothing goes on here any more, so the others need not wait for this computer.
+        this.matchSession?.leave();
         this.pointer.unlock();
         const cleanup = () => {
             if (!this.usesServerConnection()) {
@@ -480,7 +574,7 @@ export class GameScreen extends RootScreen {
         };
         this.errorHandler.handle(error, message, skipGoToMenu ? undefined : () => {
             cleanup();
-            this.controller?.goToScreen(ScreenType.MainMenuRoot);
+            this.controller?.goToScreen(ScreenType.MainMenuRoot, this.matchSession && this.returnTo ? { route: this.returnTo } : undefined);
         });
         if (skipGoToMenu) {
             cleanup();
@@ -492,9 +586,11 @@ export class GameScreen extends RootScreen {
             console.warn('[GameScreen.saveReplay] replayManager.saveReplay is unavailable');
             return;
         }
+        const { replaySnapshot } = this;
         (async () => {
             try {
                 await this.replayManager.saveReplay(replay);
+                await replaySnapshot?.drop();
             }
             catch (error) {
                 console.error(error);
@@ -563,10 +659,7 @@ export class GameScreen extends RootScreen {
     }
     private async transferAndLoadMapFile(params: any, mapName: string, mapDigest: string, cancellationToken: any): Promise<any> {
         let mapFileData: any;
-        if (params.lanMapDataBase64) {
-            mapFileData = VirtualFile.fromBytes(base64StringToUint8Array(params.lanMapDataBase64), mapName);
-        }
-        else if ((params.create && params.singlePlayer) || !params.mapTransfer) {
+        if ((params.create && params.singlePlayer) || !params.mapTransfer) {
             mapFileData = await this.mapFileLoader.load(mapName, cancellationToken);
         }
         else {
@@ -619,10 +712,7 @@ export class GameScreen extends RootScreen {
         if (!localPlayer.isObserver) {
             commandBarButtonList.fromIni(uiIni.getOrCreateSection(this.isSinglePlayer ? 'AdvancedCommandBar' : 'MultiplayerAdvancedCommandBar'));
         }
-        if (this.config.discordUrl) {
-            commandBarButtonList.buttons.push(CommandBarButtonType.BugReport);
-        }
-        this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, localPlayer.isObserver ? undefined : localPlayer, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, commandBarButtonList.buttons, this.runtimeVars.persistentHoverTags);
+        this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, localPlayer.isObserver ? undefined : localPlayer, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, commandBarButtonList.buttons, this.runtimeVars.persistentHoverTags, this.generalOptions?.graphics.hdIcons);
         this.disposables.add(() => this.hudFactory = undefined);
         const hud = this.hudFactory.create();
         this.hud = hud;
@@ -631,7 +721,7 @@ export class GameScreen extends RootScreen {
         this.disposables.add(minimap, () => this.minimap = undefined);
         minimap.setPointerEvents(this.pointer.pointerEvents);
         const hudDimensions = { width: hud.sidebarWidth, height: hud.actionBarHeight } as any;
-        const worldView = new WorldView(hudDimensions, game, this.sound, this.renderer, this.runtimeVars, minimap, this.strings, this.generalOptions, this.vxlGeometryPool, this.buildingImageDataCache);
+        const worldView = new WorldView(hudDimensions, game, this.sound, this.renderer, this.runtimeVars, minimap, this.strings, this.generalOptions, this.vxlGeometryPool, this.buildingImageDataCache, () => this.gameTurnMgr?.getDelay?.());
         const worldViewInit = worldView.init(localPlayer, this.viewport.value, theater);
         console.log('[GameScreen.loadUi] hudDimensions', {
             sidebarWidth: hud.sidebarWidth,
@@ -653,22 +743,14 @@ export class GameScreen extends RootScreen {
             minimap
         };
     }
-    private initLockstep(game: any, localPlayer: any, actionFactory: any, actionQueue: any, replayRecorder: any, lanMatchSession: LanMatchSession): any {
-        const lockstepManager = new LanLockstepTurnManager(game, localPlayer, actionQueue, actionFactory, lanMatchSession, this.actionLogger, this.lockstepLogger, replayRecorder);
-        const onLagStateChange = (lagState: boolean) => {
-            this.lagState = lagState;
-        };
-        lockstepManager.onLagStateChange.subscribe(onLagStateChange);
-        this.disposables.add(() => lockstepManager.onLagStateChange.unsubscribe(onLagStateChange));
-        return lockstepManager;
-    }
-    private onGameStart(localPlayer: any, game: any, uiInitResult: any, actionQueue: any, actionFactory: any, replay: any): void {
+    private onGameStart(localPlayer: any, game: any, uiInitResult: any, actionQueue: any, actionFactory: any, replay: any, hudSide: SideType): void {
         this.localPrefs.removeItem(StorageKey.LastConnection);
         this.loadingScreenApi?.dispose();
         this.music?.play(MusicType.Normal);
-        const evaSpecs = new EvaSpecs(SideType.GDI).readIni(Engine.getIni('eva.ini'));
+        const evaSpecs = new EvaSpecs(hudSide).readIni(Engine.getIni('eva.ini'));
         const eva = new Eva(evaSpecs, this.sound, this.renderer);
         eva.init();
+        eva.play('EVA_BattlefieldControlOnline');
         this.disposables.add(eva);
         this.initUi(localPlayer, game, undefined, actionQueue, actionFactory, this.hud, eva, uiInitResult);
         const worldScene = uiInitResult.worldViewInitResult?.worldScene;
@@ -702,14 +784,7 @@ export class GameScreen extends RootScreen {
         debugRoot.actionFactory = actionFactory;
         debugRoot.actionsApi = actionsApi;
         debugRoot.unitSelection = game.getUnitSelection();
-        if (this.lanMatchSession) {
-            const updateLanMatchDebugState = (snapshot: any) => {
-                debugRoot.lanMatch = snapshot;
-            };
-            updateLanMatchDebugState(this.lanMatchSession.getSnapshot());
-            this.lanMatchSession.onSnapshotChange.subscribe(updateLanMatchDebugState);
-            this.disposables.add(() => this.lanMatchSession?.onSnapshotChange.unsubscribe(updateLanMatchDebugState));
-        }
+        debugRoot.matchSession = this.matchSession;
         const serializeOwnedUnit = (unit: any) => ({
             id: unit.id,
             name: unit.name,
@@ -1078,9 +1153,15 @@ export class GameScreen extends RootScreen {
         if (this.usesServerConnection()) {
             this.initNetStats(localPlayer);
         }
+        const snapshot = this.replaySnapshot = new ReplaySnapshot(this.replayManager);
+        this.disposables.add(new PictureLossCare({
+            isHeld: this.isSinglePlayer, pointer: this.pointer, sound: this.sound, isMenuOpen: () => !!this.menu?.getCurrentScreen(),
+            save: () => snapshot.save(replay, this.strings.get('TS:ReplayInterrupted', replay.name), game.currentTick),
+        }));
         this.gameAnimationLoop = new GameAnimationLoop(localPlayer, this.renderer, this.sound, this.gameTurnMgr, {
             skipFrames: true,
             skipBudgetMillis: 8,
+            waitsForPicture: this.isSinglePlayer,
             onError: this.config.devMode ? undefined : (error: any, isCritical?: boolean) => this.handleError(error, this.strings.get('TS:GameCrashed') +
                 (isCritical || game.gameOpts.mapOfficial
                     ? ''
@@ -1100,7 +1181,7 @@ export class GameScreen extends RootScreen {
         soundHandler.init?.();
         this.disposables.add(soundHandler);
         this.uiScene.add(hud);
-        const menu = this.menu = new GameMenu(this.gameMenuSubScreens, game, localPlayer, chatHistory, this.gservCon, this.isSinglePlayer, this.isTournament);
+        const menu = this.menu = new GameMenu(this.gameMenuSubScreens, game, localPlayer, chatHistory, this.gservCon, this.isSinglePlayer, this.isTournament, this.matchSession);
         menu.init(hud);
         this.initGameMenuEvents(menu, eva, game, localPlayer, actionQueue, actionFactory);
         this.disposables.add(menu, () => this.menu = undefined);
@@ -1108,7 +1189,7 @@ export class GameScreen extends RootScreen {
             const worldScene = uiInitResult.worldViewInitResult.worldScene;
             const renderableManager = uiInitResult.worldViewInitResult.renderableManager;
             const worldInteractionFactory = new A.WorldInteractionFactory(undefined, game, game.unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, this.runtimeVars.freeCamera, this.runtimeVars.debugPaths, this.config.devMode, document, this.minimap, this.strings, hud.getTextColor?.(), this.runtimeVars.debugText, this.battleControlApi);
-            this.playerUi = new ObserverUi(game, undefined, this.sidebarModel, this.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi, this.config.discordUrl);
+            this.playerUi = new ObserverUi(game, undefined, this.sidebarModel, this.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi);
         }
         else {
             const worldScene = uiInitResult.worldViewInitResult.worldScene;
@@ -1117,16 +1198,31 @@ export class GameScreen extends RootScreen {
             const renderableManager = uiInitResult.worldViewInitResult.renderableManager;
             const textColor = hud.getTextColor?.();
             const worldInteractionFactory = new A.WorldInteractionFactory(localPlayer, game, game.unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, this.runtimeVars.freeCamera, this.runtimeVars.debugPaths, this.config.devMode, document, this.minimap, this.strings, textColor, game.debugText, this.battleControlApi);
-            this.playerUi = new CombatantUi(game, localPlayer, this.isSinglePlayer, actionQueue, actionFactory, this.sidebarModel, this.renderer, worldScene, soundHandler, messageList, this.sound, eva, worldInteractionFactory, menu, this.pointer, this.runtimeVars, this.speedCheat, this.strings, undefined, renderableManager, superWeaponFxHandler, beaconFxHandler, this.messageBoxApi, this.config.discordUrl);
+            this.playerUi = new CombatantUi(game, localPlayer, this.isSinglePlayer, actionQueue, actionFactory, this.sidebarModel, this.renderer, worldScene, soundHandler, messageList, this.sound, eva, worldInteractionFactory, menu, this.pointer, this.runtimeVars, this.speedCheat, this.strings, undefined, renderableManager, superWeaponFxHandler, beaconFxHandler, this.messageBoxApi);
         }
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);
-        if (this.usesServerConnection()) {
-            const chatNetHandler = new ChatNetHandler(this.gservCon, this.wolService, messageList, chatHistory, new ChatMessageFormat(this.strings, localPlayer.name), localPlayer, game, this.replayRecorderInstance, this.mutedPlayers ?? new Set<string>());
+        if (this.matchSession) {
+            const { strings, uiScene, jsxRenderer, viewport } = this;
+            const notices = this.matchNotices = new MatchNotices(this.matchSession, this.gameTurnMgr, game, {
+                strings, uiScene, jsxRenderer, viewport, messageList, audioSystem: this.sound.audioSystem,
+            });
+            notices.init(hud);
+            this.disposables.add(notices, () => this.matchNotices = undefined);
+        }
+        if (!this.isSinglePlayer) {
+            const format = new ChatMessageFormat(this.strings, localPlayer.name);
+            const chatNetHandler = this.matchSession
+                ? new MatchChatHandler(this.matchSession, messageList, chatHistory, format, localPlayer, game, this.replayRecorderInstance!, this.mutedPlayers)
+                : new ChatNetHandler(this.gservCon, this.wolService, messageList, chatHistory, format, localPlayer, game, this.replayRecorderInstance, this.mutedPlayers);
             chatNetHandler.init();
+            this.disposables.add(chatNetHandler);
+            menu.onSendMessage.subscribe((message: any) => chatNetHandler.submitMessage(message.value, message.recipient));
             const worldInteraction = this.playerUi.worldInteraction;
             const chatTypingHandler = new ChatTypingHandler(worldInteraction.keyboardHandler, worldInteraction.arrowScrollHandler, messageList, chatHistory);
+            worldInteraction.chatTypingHandler = chatTypingHandler;
             this.chatTypingHandler = chatTypingHandler;
+            worldInteraction.chatTypingHandler = chatTypingHandler;
             this.chatNetHandler = chatNetHandler;
             this.disposables.add(() => {
                 this.chatTypingHandler = this.chatNetHandler = undefined;
@@ -1145,32 +1241,43 @@ export class GameScreen extends RootScreen {
                 this.mixer.setMuted(ChannelType.Ambient, true);
             }
         });
+        this.disposables.add(() => {
+            this.mixer.setMuted(ChannelType.Effect, false);
+            this.mixer.setMuted(ChannelType.Ambient, false);
+        });
         menu.onQuit.subscribe(async () => {
             console.log('[Quit] onQuit start', {
                 isSinglePlayer: this.isSinglePlayer,
                 pausedAtSpeed: this.pausedAtSpeed
             });
-            if (!this.controller)
+            // When the others leave at the same moment, the match may just have been won.
+            if (!this.controller || this.gameEndHandled)
                 return;
+            this.gameEndHandled = true;
             if (this.isSinglePlayer && this.pausedAtSpeed) {
                 this.mixer.setMuted(ChannelType.Effect, false);
                 this.mixer.setMuted(ChannelType.Ambient, false);
             }
             if (!localPlayer.isObserver) {
                 console.log('[Quit] play EVA_BattleControlTerminated');
-                eva.play('EVA_BattleControlTerminated');
+                eva.playFinal('EVA_BattleControlTerminated');
             }
             this.pointer.lock();
             this.pointer.setVisible(false);
             this.playerUi.dispose();
-            if (!localPlayer.isObserver && !this.isSinglePlayer && !this.lagState) {
+            if (this.matchSession) {
+                // The battle goes on for the others; here it stops, and the picture stays for the farewell.
+                this.gameTurnMgr.setErrorState();
+                if (!localPlayer.isObserver && !localPlayer.defeated) {
+                    this.matchSession.giveOrders([{ type: ActionType.ResignGame, payload: actionFactory.create(ActionType.ResignGame).serialize() }]);
+                }
+                this.matchSession.leave();
+            }
+            else if (!localPlayer.isObserver && !this.isSinglePlayer && !this.lagState) {
                 actionQueue.push(actionFactory.create(ActionType.ResignGame));
                 await new Promise<void>((resolve) => {
                     this.gameTurnMgr.onActionsSent.subscribeOnce(() => resolve());
                 });
-            }
-            if (this.isLanGame) {
-                this.lanMatchSession?.leaveRoom();
             }
             if (this.usesServerConnection()) {
                 try {
@@ -1194,9 +1301,6 @@ export class GameScreen extends RootScreen {
                     finished: false
                 });
             }
-            if (!localPlayer.isObserver) {
-                this.logGame(game, false);
-            }
             console.log('[Quit] waiting before navigate');
             await sleep(2000);
             console.log('[Quit] navigating to Score');
@@ -1214,7 +1318,6 @@ export class GameScreen extends RootScreen {
             this.pointer.lock();
             this.playerUi.worldInteraction.setEnabled(true);
             actionQueue.push(actionFactory.create(ActionType.ObserveGame));
-            this.logGame(game, false);
         });
         menu.onCancel.subscribe(() => {
             this.pointer.lock();
@@ -1261,9 +1364,7 @@ export class GameScreen extends RootScreen {
             this.pointer?.setVisible(false);
             this.gameTurnMgr?.setErrorState?.();
             this.gameAnimationLoop?.stop?.();
-            if (this.isLanGame) {
-                this.lanMatchSession?.leaveRoom();
-            }
+            this.matchSession?.leave();
 
             if (this.usesServerConnection() && this.gservCon) {
                 this.gservCon.onClose.unsubscribe(this.onGservClose);
@@ -1275,7 +1376,7 @@ export class GameScreen extends RootScreen {
             }
 
             if (!isObserver) {
-                eva?.play?.(isVictory ? 'EVA_YouAreVictorious' : 'EVA_YouHaveLost', true);
+                eva?.playFinal?.(isVictory ? 'EVA_YouAreVictorious' : 'EVA_YouHaveLost');
             }
 
             if (replay) {
@@ -1290,10 +1391,6 @@ export class GameScreen extends RootScreen {
                     quit: false,
                     finished: !game.alliances.getHostilePlayers().length
                 });
-            }
-
-            if (!isObserver && game) {
-                this.logGame(game, Boolean(isVictory));
             }
 
             await sleep(5000);
@@ -1325,16 +1422,6 @@ export class GameScreen extends RootScreen {
                 route: new MainMenuRoute(MainMenuScreenType.Home, undefined)
             });
         }
-    }
-    private logGame(game: any, won: boolean): void {
-        (window as any).gtag?.('event', 'game_finish', {
-            singlePlayer: Number(this.isSinglePlayer),
-            numPlayers: game.gameOpts.humanPlayers.filter((p: any) => p.countryId !== OBS_COUNTRY_ID).length +
-                game.gameOpts.aiPlayers.filter((p: any) => !!p).length,
-            won: Number(won),
-            tournament: Number(this.isTournament),
-            duration: game.currentTime
-        });
     }
     private handleGservConError(error: any): void {
         if (error instanceof OperationCanceledError) {
@@ -1415,4 +1502,12 @@ export class GameScreen extends RootScreen {
             pingsSent: 0
         };
     }
+}
+function saveTextFile(name: string, text: string): void {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    link.click();
+    URL.revokeObjectURL(url);
 }

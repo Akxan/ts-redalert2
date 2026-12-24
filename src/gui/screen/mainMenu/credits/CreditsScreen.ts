@@ -14,7 +14,7 @@ export class CreditsScreen implements Screen {
     constructor(strings: Strings, jsxRenderer: JsxRenderer) {
         this.strings = strings;
         this.jsxRenderer = jsxRenderer;
-        this.title = this.strings.get("GUI:Credits") || "Credits";
+        this.title = this.strings.get("TS:CreditsTitle");
     }
     setController(controller: MainMenuController): void {
         this.controller = controller;
@@ -76,7 +76,6 @@ export class CreditsScreen implements Screen {
         }
         catch (error) {
             console.error('[CreditsScreen] Error rendering credits:', error);
-            this.controller?.setMainComponent(this.createFallbackElement(finalContent));
         }
     }
     async onLeave(): Promise<void> {
@@ -92,34 +91,11 @@ export class CreditsScreen implements Screen {
         this.onEnter();
     }
     private getFallbackCreditsContent(): string {
-        return `网页红井制作组\t\n\n` +
-            `原项目开发\tChronodivide\n` +
-            `React迁移\t网页红井制作组\n` +
-            `技术支持\t思牛逼公众号\n\n` +
+        return `{TS:CreditsTeam}\t\n\n` +
+            `{TS:CreditsOriginal}\tChronodivide\n` +
+            `{TS:CreditsPort}\t{TS:CreditsTeam}\n` +
+            `{TS:CreditsSupport}\t{TS:CreditsSupportName}\n\n` +
             `{TS:Disclaimer}\n\n` +
             `{TXT_Copyright}`;
-    }
-    private createFallbackElement(content: string): HTMLElement {
-        const div = document.createElement('div');
-        div.className = 'credits-container';
-        div.style.cssText = `
-      width: 100%;
-      height: 100%;
-      overflow-y: auto;
-      padding: 20px;
-      color: white;
-      background: rgba(0, 0, 0, 0.8);
-    `;
-        const creditsDiv = document.createElement('div');
-        creditsDiv.className = 'credits';
-        creditsDiv.innerHTML = content
-            .replace(/\{([^}]+)\}/g, (match, key) => this.strings.get(key) || match)
-            .replace(/\t*\r?\n/g, "<br />")
-            .replace(/([^>]+)\t+([^<]+)<br \/>/g, `<div style="display: flex; justify-content: space-between; margin: 5px 0;">
-          <span>$1</span>
-          <span>$2</span>
-        </div>`);
-        div.appendChild(creditsDiv);
-        return div;
     }
 }

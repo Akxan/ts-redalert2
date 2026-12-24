@@ -1,11 +1,21 @@
 import React, { useEffect, useEffectEvent, useRef, useState } from 'react';
-import jsQR from 'jsqr';
 
 interface QrScannerPanelProps {
+    strings: {
+        get(key: string, ...args: any[]): string;
+    };
+    title: string;
+    description: string;
+    step?: number;
     onDetected: (payloadText: string) => Promise<void>;
 }
 
-async function decodeQrFromFile(file: File): Promise<string | undefined> {
+async function readQrCode({ data, width, height }: ImageData): Promise<string | undefined> {
+    const { default: jsQR } = await import('jsqr');
+    return jsQR(data, width, height, { inversionAttempts: 'attemptBoth' })?.data;
+}
+
+async function decodeQrFromFile(file: File, readerErrorText: string): Promise<string | undefined> {
     const bitmap = await createImageBitmap(file);
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
@@ -15,18 +25,14 @@ async function decodeQrFromFile(file: File): Promise<string | undefined> {
         willReadFrequently: true,
     });
     if (!context) {
-        throw new Error('无法创建二维码识别画布。');
+        throw new Error(readerErrorText);
     }
 
     context.drawImage(bitmap, 0, 0);
-    const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-    const result = jsQR(imageData.data, imageData.width, imageData.height, {
-        inversionAttempts: 'attemptBoth',
-    });
-    return result?.data;
+    return readQrCode(context.getImageData(0, 0, canvas.width, canvas.height));
 }
 
-export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) => {
+export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ strings, title, description, step, onDetected }) => {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const frameRequestRef = useRef<number | undefined>(undefined);
@@ -64,7 +70,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) =>
             willReadFrequently: true,
         });
         if (!context) {
-            setErrorText('无法创建二维码识别画布。');
+            setErrorText(strings.get('TS:LanReaderError'));
             setActive(false);
             return;
         }
@@ -82,15 +88,15 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) =>
                     canvas.width = width;
                     canvas.height = height;
                     context.drawImage(video, 0, 0, width, height);
-                    const imageData = context.getImageData(0, 0, width, height);
-                    const result = jsQR(imageData.data, imageData.width, imageData.height, {
-                        inversionAttempts: 'attemptBoth',
-                    });
-                    if (result?.data && result.data !== lastDetectedText && !busy) {
+                    const text = await readQrCode(context.getImageData(0, 0, width, height));
+                    if (cancelled) {
+                        return;
+                    }
+                    if (text && text !== lastDetectedText && !busy) {
                         setBusy(true);
-                        setLastDetectedText(result.data);
+                        setLastDetectedText(text);
                         try {
-                            await handleDetected(result.data);
+                            await handleDetected(text);
                             stopScanner();
                             setErrorText(undefined);
                             setBusy(false);
@@ -162,9 +168,9 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) =>
         }
         setBusy(true);
         try {
-            const decoded = await decodeQrFromFile(file);
+            const decoded = await decodeQrFromFile(file, strings.get('TS:LanReaderError'));
             if (!decoded) {
-                throw new Error('没有在图片里识别到二维码。');
+                throw new Error(strings.get('TS:LanNoCodeFound'));
             }
             setLastDetectedText(decoded);
             await handleDetected(decoded);
@@ -184,8 +190,8 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) =>
     return (
         <div className="lan-panel lan-scanner-panel" data-lan-card="scanner">
             <div className="lan-panel-header">
-                <h3>扫码加入</h3>
-                <span>支持摄像头和图片导入。</span>
+                <h3>{step ? <b className="lan-step">{step}</b> : null}{title}</h3>
+                <span>{description}</span>
             </div>
 
             <div className="lan-scanner-preview">
@@ -193,7 +199,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) =>
                     <video ref={videoRef} muted={true} autoPlay={true} />
                 ) : (
                     <div className="lan-qr-placeholder">
-                        摄像头未开启，也可以直接导入二维码图片。
+                        {strings.get('TS:LanCameraOff')}
                     </div>
                 )}
             </div>
@@ -213,7 +219,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) =>
                         setActive(true);
                     }}
                 >
-                    {active ? '停止扫码' : '开启摄像头扫码'}
+                    {strings.get(active ? 'TS:LanCameraStop' : 'TS:LanCameraOn')}
                 </button>
                 <button
                     type="button"
@@ -221,7 +227,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ onDetected }) =>
                     disabled={busy}
                     onClick={() => fileInputRef.current?.click()}
                 >
-                    导入二维码图片
+                    {strings.get('TS:LanImportPicture')}
                 </button>
                 <input
                     ref={fileInputRef}

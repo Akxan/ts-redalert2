@@ -7,10 +7,22 @@ import { IsoCoords } from "../../../../engine/IsoCoords";
 import { CompositeDisposable } from "../../../../util/disposable/CompositeDisposable";
 import { EventDispatcher } from "../../../../util/event";
 import { EventType } from "../../../../game/event/EventType";
-import { MinimapPing, RadarRules as MinimapPingRadarRules } from "./MinimapPing";
+import { getPingStyle, MinimapPing, RadarRules as MinimapPingRadarRules } from "./MinimapPing";
 import { RadarEventType } from "../../../../game/rules/general/RadarRules";
 import { MinimapModel } from "../../../../engine/renderable/entity/map/MinimapModel";
 import { GameSpeed } from "../../../../game/GameSpeed";
+import { CanvasLayer, cropRectGeometry } from "../../../../engine/gfx/pixel/CanvasLayer";
+import { drawBrackets, strokeNotched } from "../../../../engine/gfx/pixel/PixelPainter";
+import { PixelRamps } from "../../../../engine/gfx/pixel/PixelRamps";
+import { QuadPainter } from "../../../../engine/gfx/pixel/QuadPainter";
+import { reportFailure } from "../../../../engine/gfx/pixel/reportFailure";
+import { isUiMotionOn } from "../../../../engine/gfx/pixel/UiMotion";
+import { onCanvasEmptied } from "../../../../engine/gfx/recovery/onCanvasEmptied";
+import { EffectsQuality } from "../../../../performance/quality/VisualQuality";
+import { getVisualQuality } from "../../../../performance/quality/QualityManager";
+import { getActiveHudTheme } from "./hud/HudTheme";
+import { RadarBlips, type BlipUnit, type BlipViewer } from "./hud/radar/RadarBlips";
+import { RadarSweep } from "./hud/radar/RadarSweep";
 import * as THREE from "three";
 interface Size {
     width: number;
@@ -22,20 +34,10 @@ interface Position {
 }
 interface Rect extends Position, Size {
 }
-interface PingColorConfig {
-    high: number;
-    low: number;
-}
 interface MinimapPingData {
     obj: MinimapPing;
     startTime: number | undefined;
     duration: number;
-}
-interface RenderResult {
-    mesh: THREE.Mesh;
-    texture: THREE.Texture;
-    wrapperObj: THREE.Object3D;
-    canvasLayoutSize: Size;
 }
 interface TileUpdateEvent {
     tiles: any[];
@@ -65,51 +67,67 @@ interface PointerEvent {
 interface ExtendedRadarRules extends MinimapPingRadarRules {
     getEventVisibilityDuration(eventType: RadarEventType): number;
 }
-const PING_COLORS = new Map<RadarEventType, PingColorConfig>([
-    [
-        RadarEventType.EnemyObjectSensed,
-        { high: 16776960, low: 8684544 },
-    ],
-    [RadarEventType.GenericNonCombat, { high: 65535, low: 33924 }],
+const CANVAS_SCALE = 2;
+const FRAME = 2;
+const VIEW_ARM = 8;
+/** Room for the outline of a turned view, dot by dot, twice. */
+const MARK_QUADS = 2400;
+const REVEAL_DURATION = 420;
+const REVEAL_CELL = 4;
+/** Milliseconds between two redraws of map and blips. */
+const REDRAW_INTERVALS = new Map<EffectsQuality, number>([
+    [EffectsQuality.Minimal, 400],
+    [EffectsQuality.Low, 250],
+    [EffectsQuality.Medium, 125],
 ]);
+const DEFAULT_REDRAW_INTERVAL = 100;
+const { ink } = PixelRamps;
 export class Minimap extends UiObject {
     private game: any;
     private localPlayer: any;
-    private borderColor: number;
+    private frameColor: string;
     private radarRules: ExtendedRadarRules;
-    private disposables: CompositeDisposable;
-    private tilesForRecalc: Set<any>;
-    private tilesForRedraw: Set<any>;
-    private needsFullRedraw: boolean;
-    private pings: MinimapPingData[];
-    private _onClick: EventDispatcher<any>;
-    private _onRightClick: EventDispatcher<any>;
-    private _onMouseOver: EventDispatcher<any>;
-    private _onMouseMove: EventDispatcher<any>;
-    private _onMouseOut: EventDispatcher<any>;
+    private disposables = new CompositeDisposable();
+    private meshListeners = new CompositeDisposable();
+    private tilesForRecalc = new Set<any>();
+    private tilesForRedraw = new Set<any>();
+    private needsFullRedraw = false;
+    private pings: MinimapPingData[] = [];
+    private units = new Set<BlipUnit>();
+    private _onClick = new EventDispatcher<any>();
+    private _onRightClick = new EventDispatcher<any>();
+    private _onMouseOver = new EventDispatcher<any>();
+    private _onMouseMove = new EventDispatcher<any>();
+    private _onMouseOut = new EventDispatcher<any>();
     private shroud: any;
     private minimapModel: MinimapModel;
+    private blipViewer: BlipViewer;
     private fitSize?: Size;
     private mesh?: THREE.Mesh;
     private texture?: THREE.Texture;
     private wrapperObj?: THREE.Object3D;
     private size?: Size;
+    private frame?: CanvasLayer;
+    private blips?: RadarBlips;
+    private sweep?: RadarSweep;
+    private viewMarks?: QuadPainter;
     private worldScene?: any;
     private mapTileIntersectHelper?: MapTileIntersectHelper;
     private minimapRenderer?: MinimapRenderer;
-    private lastCanvasUpdate?: number;
+    private lastRedraw?: number;
+    private stopWaiting?: () => void;
+    private hasFailed = false;
+    private revealStart?: number;
+    private revealing = false;
     private lastPan?: Position;
     private lastViewport?: Rect;
     private lastZoom?: number;
-    private viewportOutline?: THREE.Line;
+    private lastRigVersion?: number;
     private queuedHoverUv?: {
         x: number;
         y: number;
     };
-    private handleTileUpdate: (event: TileUpdateEvent) => void;
-    private handleShroudUpdate: (event: ShroudUpdateEvent, helper: any) => void;
-    private handleObjectChange: (event: ObjectChangeEvent) => void;
-    private handleRadarEvent: (event: RadarEvent) => void;
+    private readonly isUnitSelected = (unit: BlipUnit): boolean => !!this.game.unitSelection?.isSelected(unit);
     get onClick() {
         return this._onClick.asEvent();
     }
@@ -125,70 +143,88 @@ export class Minimap extends UiObject {
     get onMouseOut() {
         return this._onMouseOut.asEvent();
     }
-    constructor(game: any, localPlayer: any, borderColor: number, radarRules: ExtendedRadarRules) {
+    constructor(game: any, localPlayer: any, frameColor: number | string, radarRules: ExtendedRadarRules) {
         super(new THREE.Object3D());
         this.game = game;
         this.localPlayer = localPlayer;
-        this.borderColor = borderColor;
+        this.frameColor = typeof frameColor === "number" ? "#" + frameColor.toString(16).padStart(6, "0") : frameColor;
         this.radarRules = radarRules;
-        this.disposables = new CompositeDisposable();
-        this.tilesForRecalc = new Set();
-        this.tilesForRedraw = new Set();
-        this.needsFullRedraw = false;
-        this.pings = [];
-        this._onClick = new EventDispatcher();
-        this._onRightClick = new EventDispatcher();
-        this._onMouseOver = new EventDispatcher();
-        this._onMouseMove = new EventDispatcher();
-        this._onMouseOut = new EventDispatcher();
-        this.handleTileUpdate = ({ tiles }: TileUpdateEvent) => {
-            tiles.forEach((tile) => {
-                this.tilesForRecalc.add(tile);
-                this.tilesForRedraw.add(tile);
-            });
-        };
-        this.handleShroudUpdate = (event: ShroudUpdateEvent, mapTileIntersectHelper: any) => {
-            if (event.type === "incremental") {
-                event.coords?.forEach((coord) => {
-                    for (const tile of mapTileIntersectHelper.findTilesAtShroudCoords(coord, this.map.tiles)) {
-                        this.tilesForRedraw.add(tile);
-                    }
-                });
-            }
-            else {
-                this.needsFullRedraw = true;
-            }
-        };
-        this.handleObjectChange = (event: ObjectChangeEvent) => {
-            if (event.target.isSpawned) {
-                this.map.tileOccupation
-                    .calculateTilesForGameObject(event.target.tile, event.target)
-                    .forEach((tile: any) => {
-                    this.tilesForRecalc.add(tile);
-                    this.tilesForRedraw.add(tile);
-                });
-            }
-        };
-        this.handleRadarEvent = (event: RadarEvent) => {
-            if (event.target === this.localPlayer) {
-                const canvasPos = this.minimapRenderer!.dxyToCanvas(event.tile.dx, event.tile.dy);
-                const colorConfig = PING_COLORS.get(event.radarEventType);
-                const ping = new MinimapPing(this.radarRules, colorConfig?.high ?? 16711935, colorConfig?.low ?? 8650884);
-                ping.setPosition(this.wrapperObj!.position.x + canvasPos.x, this.wrapperObj!.position.y + canvasPos.y);
-                this.pings.push({
-                    obj: ping,
-                    startTime: undefined,
-                    duration: this.radarRules.getEventVisibilityDuration(event.radarEventType),
-                });
-            }
-        };
-        this.shroud = this.localPlayer &&
-            game.mapShroudTrait.getPlayerShroud(this.localPlayer);
-        this.minimapModel = new MinimapModel(game.map.tiles, game.map.tileOccupation, this.shroud, this.localPlayer, this.game.alliances, this.game.rules.general.paradrop);
+        this.shroud = this.findShroud();
+        this.minimapModel = this.createModel();
+        this.blipViewer = this.createBlipViewer();
     }
     get map() {
         return this.game.map;
     }
+    private findShroud(): any {
+        return this.localPlayer && this.game.mapShroudTrait.getPlayerShroud(this.localPlayer);
+    }
+    private createModel(): MinimapModel {
+        return new MinimapModel(this.map.tiles, this.map.tileOccupation, this.shroud, this.localPlayer, this.game.alliances, this.game.rules.general.paradrop);
+    }
+    private createBlipViewer(): BlipViewer {
+        return {
+            player: this.localPlayer,
+            alliances: this.game.alliances,
+            shroud: this.shroud,
+            paradropPlane: this.game.rules.general.paradrop.paradropPlane,
+        };
+    }
+    private readonly handleTileUpdate = ({ tiles }: TileUpdateEvent): void => {
+        for (const tile of tiles) {
+            this.tilesForRecalc.add(tile);
+            this.tilesForRedraw.add(tile);
+        }
+    };
+    private readonly handleShroudUpdate = (event: ShroudUpdateEvent, mapTileIntersectHelper: any): void => {
+        if (event.type === "incremental") {
+            event.coords?.forEach((coord) => {
+                for (const tile of mapTileIntersectHelper.findTilesAtShroudCoords(coord, this.map.tiles)) {
+                    this.tilesForRedraw.add(tile);
+                }
+            });
+        }
+        else {
+            this.needsFullRedraw = true;
+        }
+    };
+    private readonly handleObjectChange = (event: ObjectChangeEvent): void => {
+        if (event.target.isSpawned) {
+            this.updateObjectTiles(event.target);
+        }
+    };
+    private readonly handleObjectDestroy = (event: ObjectChangeEvent): void => {
+        if (event.target.isBuilding() && event.target.rules.leaveRubble) {
+            this.updateObjectTiles(event.target);
+        }
+    };
+    private updateObjectTiles(object: any): void {
+        this.handleTileUpdate({ tiles: this.map.tileOccupation.calculateTilesForGameObject(object.tile, object) });
+    }
+    private readonly handleObjectSpawned = (object: any): void => {
+        if (object.isTechno() && !object.isBuilding()) {
+            this.units.add(object);
+        }
+    };
+    private readonly handleObjectRemoved = (object: any): void => {
+        this.units.delete(object);
+    };
+    private readonly handleRadarEvent = (event: RadarEvent): void => {
+        if (event.target !== this.localPlayer || !this.wrapperObj || this.hasFailed) {
+            return;
+        }
+        const canvasPos = this.minimapRenderer!.dxyToCanvas(event.tile.dx, event.tile.dy);
+        const x = Math.round(canvasPos.x);
+        const y = Math.round(canvasPos.y);
+        const ping = new MinimapPing(this.radarRules, getPingStyle(event.radarEventType), { x: FRAME - x, y: FRAME - y, width: this.size!.width - 2 * FRAME, height: this.size!.height - 2 * FRAME });
+        ping.setPosition(this.wrapperObj.position.x + x, this.wrapperObj.position.y + y);
+        ping.setZIndex(1);
+        this.pings.push({
+            obj: ping,
+            startTime: undefined,
+            duration: this.radarRules.getEventVisibilityDuration(event.radarEventType),
+        });
+    };
     setFitSize(size: Size): void {
         const oldFitSize = this.fitSize;
         this.fitSize = size;
@@ -198,16 +234,9 @@ export class Minimap extends UiObject {
     }
     forceRerender(): void {
         if (this.wrapperObj && this.fitSize) {
-            this.get3DObject().remove(this.wrapperObj);
+            this.get3DObject()!.remove(this.wrapperObj);
             this.destroyMesh();
-            const { mesh, texture, wrapperObj, canvasLayoutSize } = this.renderMinimap(this.fitSize);
-            this.mesh = mesh;
-            this.texture = texture;
-            this.wrapperObj = wrapperObj;
-            this.size = canvasLayoutSize;
-            this.get3DObject().add(wrapperObj);
-            this.setupListeners(mesh);
-            this.lastViewport = undefined;
+            this.renderMinimap(this.fitSize);
         }
     }
     initWorld(worldScene: any): void {
@@ -217,65 +246,85 @@ export class Minimap extends UiObject {
     changeLocalPlayer(localPlayer: any): void {
         this.localPlayer = localPlayer;
         this.shroud?.onChange.unsubscribe(this.handleShroudUpdate);
-        this.shroud = this.localPlayer &&
-            this.game.mapShroudTrait.getPlayerShroud(this.localPlayer);
+        this.shroud = this.findShroud();
         this.shroud?.onChange.subscribe(this.handleShroudUpdate);
-        this.minimapModel = new MinimapModel(this.game.map.tiles, this.game.map.tileOccupation, this.shroud, this.localPlayer, this.game.alliances, this.game.rules.general.paradrop);
+        this.minimapModel = this.createModel();
+        this.blipViewer = this.createBlipViewer();
         this.forceRerender();
+    }
+    /** The picture runs in behind the sweep line, for the moment when the radar comes online. */
+    playReveal(): void {
+        this.revealing = isUiMotionOn();
+        this.revealStart = undefined;
     }
     create3DObject(): void {
         super.create3DObject();
         if (!this.mesh) {
-            const fitSize = this.fitSize;
-            if (!fitSize) {
+            if (!this.fitSize) {
                 throw new Error("setFitSize must be called before first render");
             }
-            const { mesh, texture, wrapperObj, canvasLayoutSize } = this.renderMinimap(fitSize);
-            this.mesh = mesh;
-            this.texture = texture;
-            this.wrapperObj = wrapperObj;
-            this.size = canvasLayoutSize;
-            this.get3DObject().add(wrapperObj);
-            this.setupListeners(this.mesh);
+            this.renderMinimap(this.fitSize);
+            const { events } = this.game;
+            const world = this.game.getWorld();
+            world.getAllObjects().forEach(this.handleObjectSpawned);
+            world.onObjectSpawned.subscribe(this.handleObjectSpawned);
+            world.onObjectRemoved.subscribe(this.handleObjectRemoved);
             this.map.tileOccupation.onChange.subscribe(this.handleTileUpdate);
-            this.disposables.add(() => this.map.tileOccupation.onChange.unsubscribe(this.handleTileUpdate));
             this.shroud?.onChange.subscribe(this.handleShroudUpdate);
-            this.disposables.add(this.game.events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), this.game.events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), this.game.events.subscribe(EventType.ObjectDestroy, (event: any) => {
-                if (event.target.isBuilding()) {
-                    const target = event.target;
-                    if (target.rules.leaveRubble) {
-                        this.map.tileOccupation
-                            .calculateTilesForGameObject(target.tile, target)
-                            .forEach((tile: any) => {
-                            this.tilesForRecalc.add(tile);
-                            this.tilesForRedraw.add(tile);
-                        });
-                    }
-                }
-            }), this.game.events.subscribe(EventType.RadarEvent, this.handleRadarEvent));
+            this.disposables.add(() => {
+                world.onObjectSpawned.unsubscribe(this.handleObjectSpawned);
+                world.onObjectRemoved.unsubscribe(this.handleObjectRemoved);
+                this.map.tileOccupation.onChange.unsubscribe(this.handleTileUpdate);
+            }, events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), events.subscribe(EventType.ObjectDestroy, this.handleObjectDestroy), events.subscribe(EventType.RadarEvent, this.handleRadarEvent));
         }
     }
-    renderMinimap(fitSize: Size): RenderResult {
-        this.minimapRenderer = new MinimapRenderer(this.map, this.minimapModel, fitSize, `#${this.borderColor.toString(16).padStart(6, '0')}`, 2);
+    private renderMinimap(fitSize: Size): void {
+        const renderer = this.minimapRenderer = new MinimapRenderer(this.map, this.minimapModel, fitSize, ink[0], CANVAS_SCALE);
         this.minimapModel.computeAllColors();
-        const canvas = this.minimapRenderer.renderFull();
-        const canvasLayoutSize = { width: 0.5 * canvas.width, height: 0.5 * canvas.height };
-        const position = this.computeMinimapPosition(fitSize, canvasLayoutSize);
+        const canvas = renderer.renderFull();
+        this.stopWaiting = onCanvasEmptied(canvas, () => this.forceRerender());
+        const width = canvas.width / CANVAS_SCALE;
+        const height = canvas.height / CANVAS_SCALE;
         const texture = this.createTexture(canvas);
-        const mesh = this.createMesh(texture, canvasLayoutSize.width, canvasLayoutSize.height);
+        const mesh = this.createMesh(texture, width, height);
         const wrapperObj = new THREE.Object3D();
         wrapperObj.matrixAutoUpdate = false;
-        wrapperObj.position.x = position.x;
-        wrapperObj.position.y = position.y;
+        wrapperObj.position.x = Math.floor((fitSize.width - width) / 2);
+        wrapperObj.position.y = Math.floor((fitSize.height - height) / 2);
         wrapperObj.updateMatrix();
         wrapperObj.add(mesh);
-        return { mesh, texture, wrapperObj, canvasLayoutSize };
+        this.mesh = mesh;
+        this.texture = texture;
+        this.wrapperObj = wrapperObj;
+        this.size = { width, height };
+        this.createOverlays(width, height);
+        this.get3DObject()!.add(wrapperObj);
+        this.setupListeners(mesh);
+        this.needsFullRedraw = false;
+        this.tilesForRecalc.clear();
+        this.tilesForRedraw.clear();
+        this.lastViewport = undefined;
+        this.lastRedraw = undefined;
     }
-    computeMinimapPosition(fitSize: Size, canvasSize: Size): Position {
-        return {
-            x: Math.floor((fitSize.width - canvasSize.width) / 2),
-            y: Math.floor((fitSize.height - canvasSize.height) / 2),
-        };
+    /** Everything above the map picture, from the bottom up: blips, sweep line, view marks, frame. */
+    private createOverlays(width: number, height: number): void {
+        const theme = getActiveHudTheme();
+        const origin = this.minimapRenderer!.canvasToDxy(0, 0);
+        const scale = this.minimapRenderer!.dxyToCanvas(origin.x + 1, origin.y).x;
+        this.blips = new RadarBlips(width, height, scale, origin.x, origin.y);
+        this.sweep = new RadarSweep(width, height, theme);
+        this.viewMarks = new QuadPainter(MARK_QUADS);
+        this.viewMarks.setClip(FRAME, FRAME, width - 2 * FRAME, height - 2 * FRAME);
+        this.frame = new CanvasLayer(width, height);
+        strokeNotched(this.frame.ctx, 0, 0, width, height, FRAME, theme.accent[3]);
+        drawBrackets(this.frame.ctx, 0, 0, width, height, 10, FRAME, this.frameColor);
+        this.frame.commit();
+        [this.blips.layer.mesh, this.sweep.layer.mesh, this.viewMarks.mesh, this.frame.mesh].forEach((mesh, index) => {
+            mesh.position.z = -0.1 * (index + 1);
+            mesh.matrixAutoUpdate = false;
+            mesh.updateMatrix();
+            this.wrapperObj!.add(mesh);
+        });
     }
     createTexture(canvas: HTMLCanvasElement): THREE.Texture {
         const texture = new THREE.Texture(canvas);
@@ -283,6 +332,8 @@ export class Minimap extends UiObject {
         texture.flipY = false;
         texture.minFilter = THREE.NearestFilter;
         texture.magFilter = THREE.NearestFilter;
+        texture.generateMipmaps = false;
+        texture.colorSpace = THREE.SRGBColorSpace;
         return texture;
     }
     createMesh(texture: THREE.Texture, width: number, height: number): THREE.Mesh {
@@ -303,7 +354,7 @@ export class Minimap extends UiObject {
         if (!pointerEvents) {
             throw new Error("Must call setPointerEvents before rendering");
         }
-        this.disposables.add(pointerEvents.addEventListener(mesh, "click", (event: PointerEvent) => {
+        this.meshListeners.add(pointerEvents.addEventListener(mesh, "click", (event: PointerEvent) => {
             const tile = this.computeIntersectionTile(event.intersection.uv);
             if (tile) {
                 if (event.button === 2 || event.isTouch) {
@@ -328,129 +379,183 @@ export class Minimap extends UiObject {
         return this.map.tiles.getByDisplayCoords(coords.x, coords.y + ((coords.x % 2) - (coords.y % 2)));
     }
     update(time: number): void {
-        super.update(time);
-        if (!this.lastCanvasUpdate || time - this.lastCanvasUpdate >= 1000 / 30) {
-            if (this.tilesForRecalc.size) {
-                this.minimapModel.updateColors(Array.from(this.tilesForRecalc));
-                this.tilesForRecalc.clear();
-            }
-            if (this.needsFullRedraw) {
-                this.minimapRenderer!.renderFull();
-                this.texture!.needsUpdate = true;
-                this.needsFullRedraw = false;
-                this.tilesForRedraw.clear();
-            }
-            if (this.tilesForRedraw.size) {
-                this.lastCanvasUpdate = time;
-                this.minimapRenderer!.renderIncremental(Array.from(this.tilesForRedraw));
-                this.texture!.needsUpdate = true;
-                this.tilesForRedraw.clear();
-            }
-            if (this.worldScene) {
-                const pan = this.worldScene.cameraPan.getPan();
-                const viewport = this.worldScene.viewport;
-                const zoom = this.worldScene.cameraZoom?.getZoom?.() ?? 1;
-                const viewportChanged = !this.lastViewport || !geometry.rectEquals(viewport, this.lastViewport);
-                const zoomChanged = this.lastZoom === undefined || Math.abs(zoom - this.lastZoom) > 0.001;
-                if (!geometry.pointEquals(pan, this.lastPan) || viewportChanged || zoomChanged) {
-                    this.lastPan = pan;
-                    this.lastViewport = viewport;
-                    this.lastZoom = zoom;
-                    const origin = IsoCoords.worldToScreen(0, 0);
-                    const visibleRect = {
-                        x: origin.x + pan.x - viewport.width / (2 * zoom),
-                        y: origin.y + pan.y - viewport.height / (2 * zoom),
-                        width: viewport.width / zoom,
-                        height: viewport.height / zoom,
-                    };
-                    const topLeftTile = IsoCoords.screenToScreenTile(visibleRect.x, visibleRect.y);
-                    const bottomRightTile = IsoCoords.screenToScreenTile(
-                        visibleRect.x + visibleRect.width,
-                        visibleRect.y + visibleRect.height,
-                    );
-                    const viewportRect = {
-                        x: topLeftTile.x,
-                        y: topLeftTile.y,
-                        width: bottomRightTile.x - topLeftTile.x,
-                        height: bottomRightTile.y - topLeftTile.y,
-                    };
-                    if (!this.viewportOutline || viewportChanged || zoomChanged) {
-                        const topLeft = this.minimapRenderer!.dxyToCanvas(viewportRect.x, viewportRect.y);
-                        const bottomRight = this.minimapRenderer!.dxyToCanvas(viewportRect.x + viewportRect.width, viewportRect.y + viewportRect.height);
-                        const outlineSize = {
-                            width: bottomRight.x - topLeft.x,
-                            height: bottomRight.y - topLeft.y,
-                        };
-                        if (this.viewportOutline) {
-                            this.updateOutlineSize(this.viewportOutline, outlineSize.width, outlineSize.height);
-                        }
-                        else {
-                            this.viewportOutline = this.createViewportOutline(outlineSize.width, outlineSize.height);
-                            this.viewportOutline.matrixAutoUpdate = false;
-                            this.wrapperObj!.add(this.viewportOutline);
-                        }
-                    }
-                    const outlinePosition = this.minimapRenderer!.dxyToCanvas(viewportRect.x, viewportRect.y);
-                    this.viewportOutline!.position.x = Math.max(2, Math.floor(outlinePosition.x));
-                    this.viewportOutline!.position.y = Math.max(1, Math.floor(outlinePosition.y));
-                    this.viewportOutline!.updateMatrix();
-                }
-            }
-            if (this.queuedHoverUv) {
-                const tile = this.computeIntersectionTile(this.queuedHoverUv);
-                if (tile) {
-                    this._onMouseMove.dispatch(this, tile);
-                }
-                this.queuedHoverUv = undefined;
-            }
-            this.pings.forEach((ping) => {
-                if (ping.startTime) {
-                    const elapsed = time - ping.startTime;
-                    const adjustedDuration = ping.duration /
-                        ((GameSpeed.BASE_TICKS_PER_SECOND / 1000) * this.game.speed.value);
-                    if (elapsed > adjustedDuration) {
-                        this.remove(ping.obj);
-                        ping.obj.destroy();
-                        this.pings.splice(this.pings.indexOf(ping), 1);
-                    }
-                }
-                else {
-                    ping.startTime = time;
-                    this.add(ping.obj);
-                }
-            });
+        const interval = REDRAW_INTERVALS.get(getVisualQuality().profile.value.tier) ?? DEFAULT_REDRAW_INTERVAL;
+        const isRedrawDue = this.lastRedraw === undefined || time - this.lastRedraw >= interval;
+        if (isRedrawDue) {
+            this.lastRedraw = time;
+            this.redrawTiles();
+        }
+        this.updateHover();
+        if (this.hasFailed) {
+            return;
+        }
+        try {
+            super.update(time);
+            this.updateMarks(time, isRedrawDue);
+        }
+        catch (error) {
+            this.hasFailed = true;
+            this.hideMarks();
+            reportFailure("Radar marks", error);
         }
     }
-    createViewportOutline(width: number, height: number): THREE.Line {
-        const geometry = new THREE.BufferGeometry();
-        const vertices = new Float32Array([
-            0, 0, 0,
-            0, height, 0,
-            width, height, 0,
-            width, 0, 0,
-            0, 0, 0,
-        ]);
-        geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-        const material = new THREE.LineBasicMaterial({
-            color: this.borderColor,
-            transparent: true,
-            side: THREE.DoubleSide,
-        });
-        return new THREE.Line(geometry, material);
+    private updateHover(): void {
+        if (this.queuedHoverUv) {
+            const tile = this.computeIntersectionTile(this.queuedHoverUv);
+            if (tile) {
+                this._onMouseMove.dispatch(this, tile);
+            }
+            this.queuedHoverUv = undefined;
+        }
     }
-    updateOutlineSize(outline: THREE.Line, width: number, height: number): void {
-        const geometry = outline.geometry as THREE.BufferGeometry;
-        const vertices = new Float32Array([
-            0, 0, 0,
-            0, height, 0,
-            width, height, 0,
-            width, 0, 0,
-            0, 0, 0,
-        ]);
-        geometry.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-        geometry.attributes.position.needsUpdate = true;
-        geometry.computeBoundingBox();
-        geometry.computeBoundingSphere();
+    /** Everything that lies on top of the map and moves. */
+    private updateMarks(time: number, isRedrawDue: boolean): void {
+        if (isRedrawDue) {
+            this.blips!.update(this.units, this.blipViewer, this.isUnitSelected);
+        }
+        if (this.worldScene) {
+            this.updateView();
+        }
+        this.updateSweep(time);
+        this.updatePings(time);
+    }
+    /** The map stays usable without its marks. */
+    private hideMarks(): void {
+        const { width } = this.size!;
+        cropRectGeometry(this.mesh!.geometry, width, 0, width);
+        for (const mesh of [this.blips?.layer.mesh, this.sweep?.layer.mesh, this.viewMarks?.mesh]) {
+            if (mesh) {
+                mesh.visible = false;
+            }
+        }
+        for (const { obj } of this.pings.splice(0)) {
+            this.remove(obj);
+            obj.destroy();
+        }
+    }
+    private redrawTiles(): void {
+        if (this.tilesForRecalc.size) {
+            this.minimapModel.updateColors(Array.from(this.tilesForRecalc));
+            this.tilesForRecalc.clear();
+        }
+        if (this.needsFullRedraw) {
+            this.minimapRenderer!.renderFull();
+        }
+        else if (this.tilesForRedraw.size) {
+            this.minimapRenderer!.renderIncremental(Array.from(this.tilesForRedraw));
+        }
+        else {
+            return;
+        }
+        this.texture!.needsUpdate = true;
+        this.needsFullRedraw = false;
+        this.tilesForRedraw.clear();
+    }
+    private updateSweep(time: number): void {
+        const { width } = this.size!;
+        if (!this.revealing) {
+            this.sweep!.update(time, isUiMotionOn());
+            return;
+        }
+        this.revealStart ??= time;
+        const progress = (time - this.revealStart) / REVEAL_DURATION;
+        this.revealing = progress < 1;
+        const edge = this.revealing ? REVEAL_CELL * Math.floor((progress * width) / REVEAL_CELL) : width;
+        cropRectGeometry(this.mesh!.geometry, width, 0, edge);
+        this.sweep!.show(this.revealing ? edge : -1);
+        this.sweep!.rest(time);
+        this.blips!.layer.mesh.visible = !this.revealing;
+        this.viewMarks!.mesh.visible = !this.revealing;
+    }
+    private updatePings(time: number): void {
+        const ticksPerMs = (GameSpeed.BASE_TICKS_PER_SECOND / 1000) * this.game.speed.value;
+        for (let i = this.pings.length - 1; i >= 0; i--) {
+            const ping = this.pings[i];
+            if (ping.startTime === undefined) {
+                ping.startTime = time;
+                this.add(ping.obj);
+            }
+            else if (time - ping.startTime > ping.duration / ticksPerMs) {
+                this.remove(ping.obj);
+                ping.obj.destroy();
+                this.pings.splice(i, 1);
+            }
+        }
+    }
+    private updateView(): void {
+        const pan = this.worldScene.cameraPan.getPan();
+        const viewport = this.worldScene.viewport;
+        const zoom = this.worldScene.cameraZoom?.getZoom?.() ?? 1;
+        const rig = this.worldScene.rig;
+        if (geometry.pointEquals(pan, this.lastPan) &&
+            this.lastRigVersion === rig?.version &&
+            this.lastViewport &&
+            geometry.rectEquals(viewport, this.lastViewport) &&
+            this.lastZoom !== undefined &&
+            Math.abs(zoom - this.lastZoom) <= 0.001) {
+            return;
+        }
+        this.lastPan = pan;
+        this.lastViewport = viewport;
+        this.lastZoom = zoom;
+        this.lastRigVersion = rig?.version;
+        const origin = IsoCoords.worldToScreen(0, 0);
+        if (rig && !rig.isClassic) {
+            const across = viewport.width / (2 * zoom), down = viewport.height / (2 * zoom);
+            this.paintTurnedViewMarks([[-across, -down], [across, -down], [across, down], [-across, down]].map(([x, y]) => {
+                const way = rig.screenToPan(x, y);
+                const tile = IsoCoords.screenToScreenTile(origin.x + pan.x + way.x, origin.y + pan.y + way.y);
+                return this.minimapRenderer!.dxyToCanvas(tile.x, tile.y);
+            }));
+            return;
+        }
+        const left = origin.x + pan.x - viewport.width / (2 * zoom);
+        const top = origin.y + pan.y - viewport.height / (2 * zoom);
+        const topLeftTile = IsoCoords.screenToScreenTile(left, top);
+        const bottomRightTile = IsoCoords.screenToScreenTile(left + viewport.width / zoom, top + viewport.height / zoom);
+        const topLeft = this.minimapRenderer!.dxyToCanvas(topLeftTile.x, topLeftTile.y);
+        const bottomRight = this.minimapRenderer!.dxyToCanvas(bottomRightTile.x, bottomRightTile.y);
+        const x = Math.floor(topLeft.x);
+        const y = Math.floor(topLeft.y);
+        this.paintViewMarks(x, y, Math.round(bottomRight.x - topLeft.x), Math.round(bottomRight.y - topLeft.y));
+    }
+    /** Thin sides with strong corners, so the marks stay readable on any ground. */
+    private paintViewMarks(x: number, y: number, width: number, height: number): void {
+        const painter = this.viewMarks!;
+        const theme = getActiveHudTheme();
+        const arm = Math.max(4, Math.min(VIEW_ARM, Math.floor(Math.min(width, height) / 3)));
+        painter.begin();
+        painter.fillStyle = theme.digits[4];
+        painter.fillRect(x + arm, y, width - 2 * arm, 1);
+        painter.fillRect(x + arm, y + height - 1, width - 2 * arm, 1);
+        painter.fillRect(x, y + arm, 1, height - 2 * arm);
+        painter.fillRect(x + width - 1, y + arm, 1, height - 2 * arm);
+        drawBrackets(painter, x - 1, y - 1, width + 2, height + 2, arm + 2, 4, ink[0]);
+        drawBrackets(painter, x, y, width, height, arm, 2, theme.digits[0]);
+        painter.end();
+    }
+    /** The same marks around a view that has been turned: a thin outline with strong corners, the near side brighter. */
+    private paintTurnedViewMarks(corners: { x: number; y: number }[]): void {
+        const painter = this.viewMarks!, { digits } = getActiveHudTheme();
+        const dots: [number, number, string][] = [];
+        corners.forEach((from, side) => {
+            const to = corners[(side + 1) % 4];
+            const steps = Math.max(1, Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y))));
+            const arm = Math.min(VIEW_ARM, Math.max(4, Math.floor(steps / 3)));
+            for (let step = 0; step < steps; step++) {
+                const x = Math.round(from.x + (to.x - from.x) * step / steps), y = Math.round(from.y + (to.y - from.y) * step / steps);
+                const isCorner = step < arm || step >= steps - arm;
+                dots.push([x, y, side === 2 || isCorner ? digits[0] : digits[4]]);
+            }
+        });
+        painter.begin();
+        painter.fillStyle = ink[0];
+        dots.forEach(([x, y]) => painter.fillRect(x - 1, y - 1, 3, 3));
+        for (const [x, y, color] of dots) {
+            painter.fillStyle = color;
+            painter.fillRect(x, y, 1, 1);
+        }
+        painter.end();
     }
     destroy(): void {
         super.destroy();
@@ -458,30 +563,18 @@ export class Minimap extends UiObject {
         this.shroud?.onChange.unsubscribe(this.handleShroudUpdate);
         this.disposables.dispose();
     }
-    destroyMesh(): void {
+    private destroyMesh(): void {
+        this.stopWaiting?.();
+        this.meshListeners.dispose();
+        this.meshListeners = new CompositeDisposable();
         if (this.mesh) {
             this.mesh.geometry.dispose();
-            if (Array.isArray(this.mesh.material)) {
-                this.mesh.material.forEach(material => material.dispose());
-            }
-            else {
-                this.mesh.material.dispose();
-            }
+            (this.mesh.material as THREE.Material).dispose();
         }
         this.texture?.dispose();
-        this.destroyViewportOutline();
-    }
-    destroyViewportOutline(): void {
-        if (this.viewportOutline) {
-            this.wrapperObj?.remove(this.viewportOutline);
-            this.viewportOutline.geometry.dispose();
-            if (Array.isArray(this.viewportOutline.material)) {
-                this.viewportOutline.material.forEach(material => material.dispose());
-            }
-            else {
-                this.viewportOutline.material.dispose();
-            }
-            this.viewportOutline = undefined;
-        }
+        this.blips?.dispose();
+        this.sweep?.dispose();
+        this.viewMarks?.dispose();
+        this.frame?.dispose();
     }
 }

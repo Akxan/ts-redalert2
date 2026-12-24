@@ -30,6 +30,7 @@ import { StalemateDetectTrait } from './trait/StalemateDetectTrait';
 import { GameOptSanitizer } from './gameopts/GameOptSanitizer';
 import { GameOptRandomGen } from './gameopts/GameOptRandomGen';
 import { MapLightingTrait } from './trait/MapLightingTrait';
+import { TreeFireTrait } from './trait/TreeFireTrait';
 import { Prng } from './Prng';
 import { Ai } from './ai/Ai';
 import { BotFactory } from './bot/BotFactory';
@@ -81,6 +82,7 @@ export class GameFactory {
         const multiplayerColors: string[] = [...baseMultiplayerRules.getMultiplayerColors().values()] as any;
         const prng: Prng = Prng.factory(randomSeed1, randomSeed2);
         const gameMap: GameMap = new GameMap(gameOptions as any, mapData, rules, prng.generateRandomInt.bind(prng));
+        GameOptSanitizer.sanitizeChoices(gameOpts, multiplayerCountries.length, multiplayerColors.length, gameMap.startingLocations.length);
         const world: World = new World();
         const gameMode: GameMode = gameModeRegistry.getById(gameOpts.gameMode as any);
         const playerList: PlayerList = new PlayerList();
@@ -135,6 +137,11 @@ export class GameFactory {
             const stalemateDetectTrait: StalemateDetectTrait = new StalemateDetectTrait();
             game.stalemateDetectTrait = stalemateDetectTrait;
             game.traits.add(stalemateDetectTrait);
+        }
+        if (gameOpts.burningTrees) {
+            const treeFireTrait: TreeFireTrait = new TreeFireTrait();
+            game.treeFireTrait = treeFireTrait;
+            game.traits.add(treeFireTrait);
         }
     }
     private static createPlayers(game: Game, allPlayers: (HumanPlayerInfo | AiPlayerInfo)[], playerFactory: PlayerFactory, multiplayerCountries: MultiplayerCountry[], multiplayerColors: string[], rules: Rules, generatedCountries: Map<PlayerInfo, string>, generatedColors: Map<PlayerInfo, string>, generatedStartLocations: Map<PlayerInfo, number>): void {

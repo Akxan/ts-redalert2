@@ -149,6 +149,8 @@ export class ReplaySelScreen extends MainMenuScreen {
     }
     private initForm(): void {
         this.controller?.setMainComponent(this.jsxRenderer!.render(jsx(HtmlView, {
+            width: '100%',
+            height: '100%',
             innerRef: (ref: any) => (this.form = ref),
             component: ReplaySel,
             props: {

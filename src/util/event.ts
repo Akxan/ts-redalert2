@@ -23,8 +23,16 @@ export class EventDispatcher<TSource = any, TData = any> implements IEvent<TSour
     unsubscribe(listener: EventListener<TSource, TData>): void {
         this.listeners.delete(listener);
     }
+    /** A listener that fails neither keeps the news from the others nor breaks off what the sender is doing. */
     dispatch(source: TSource, data?: TData): void {
-        this.listeners.forEach((listener) => listener(data as TData, source));
+        this.listeners.forEach((listener) => {
+            try {
+                listener(data as TData, source);
+            }
+            catch (error) {
+                console.error('An event listener failed', error);
+            }
+        });
     }
     asEvent(): IEvent<TSource, TData> {
         return this;

@@ -30,6 +30,7 @@ export class DebugLabel {
         const material = new THREE.MeshBasicMaterial({
             map: texture,
             side: THREE.DoubleSide,
+            forceSinglePass: true,
             transparent: true,
             depthTest: false,
         });

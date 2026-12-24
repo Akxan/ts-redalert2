@@ -25,32 +25,38 @@ export class TriggerReader {
                 }
             }
         }
+        const untaggedTriggers = new Set<any>();
         for (const rootTrigger of rootTriggers) {
             const tag = tagList.find(t => t.triggerId === rootTrigger.id);
-            if (tag) {
-                let currentTrigger = rootTrigger;
-                while (currentTrigger) {
-                    currentTrigger.tag = tag;
-                    currentTrigger = currentTrigger.attachedTrigger;
+            for (const trigger of this.getAttachedTriggers(rootTrigger)) {
+                if (tag) {
+                    trigger.tag = tag;
                 }
-            }
-            else {
-                let currentTrigger = rootTrigger;
-                while (currentTrigger) {
-                    console.warn(`Trigger ${currentTrigger.id} has no associated tag or valid root trigger. Skipping.`);
-                    const index = triggerList.indexOf(currentTrigger);
-                    if (index !== -1) {
-                        triggerList.splice(index, 1);
-                    }
-                    currentTrigger = currentTrigger.attachedTrigger;
+                else {
+                    untaggedTriggers.add(trigger);
                 }
             }
         }
+        const taggedTriggers = triggerList.filter(trigger => {
+            const isTagged = trigger.tag && !untaggedTriggers.has(trigger);
+            if (!isTagged) {
+                console.warn(`Trigger ${trigger.id} has no associated tag or valid root trigger. Skipping.`);
+            }
+            return isTagged;
+        });
         return {
-            triggers: triggerList,
+            triggers: taggedTriggers,
             unknownEventTypes,
             unknownActionTypes,
         };
+    }
+    /** The trigger itself and all behind it. Broken maps attach triggers in a circle. */
+    private getAttachedTriggers(rootTrigger: any): Set<any> {
+        const chain = new Set<any>();
+        for (let trigger = rootTrigger; trigger && !chain.has(trigger); trigger = trigger.attachedTrigger) {
+            chain.add(trigger);
+        }
+        return chain;
     }
     private readTriggers(triggers: IniSection) {
         const result: any[] = [];

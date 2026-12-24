@@ -83,12 +83,12 @@ export class Config {
         const url = this.generalData.getString("modsBaseUrl");
         return url === "" ? undefined : url;
     }
+    /** Server for online play, when it is not the one this page came from. */
+    get onlineServerUrl(): string | undefined {
+        return this.generalData.getString("onlineServerUrl") || undefined;
+    }
     get devMode(): boolean {
         return this.generalData.getBool("dev");
-    }
-    get discordUrl(): string | undefined {
-        const url = this.generalData.getString("discordUrl");
-        return url.length > 0 ? url : undefined;
     }
     get patchNotesUrl(): string | undefined {
         const url = this.generalData.getString("patchNotesUrl");

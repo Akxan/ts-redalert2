@@ -27,10 +27,12 @@ import { CommandBarButtonType } from '@/gui/screen/game/component/hud/commandBar
 import { isIpad } from '@/util/userAgent';
 import { RootScreen } from '@/gui/screen/RootScreen';
 import { LoadingScreenApiFactory, LoadingScreenType } from '@/gui/screen/game/loadingScreen/LoadingScreenApiFactory';
+import { PictureLossCare } from '@/gui/screen/game/PictureLossCare';
 import { MapFile } from '@/data/MapFile';
 import { ResourceLoader } from '@/engine/ResourceLoader';
 import { MapDigest } from '@/engine/MapDigest';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
+import type { BoxedVar } from '@/util/BoxedVar';
 interface Replay {
     gameId: string;
     gameTimestamp: number;
@@ -53,7 +55,6 @@ interface ReplayParams {
 }
 interface Config {
     devMode: boolean;
-    discordUrl?: string;
 }
 interface Strings {
     get(key: string, ...args: any[]): string;
@@ -88,6 +89,7 @@ interface JsxRenderer {
 interface Pointer {
     lock(): void;
     unlock(): void;
+    getUserLockMode(): boolean;
     setVisible(visible: boolean): void;
     pointerEvents: any;
 }
@@ -98,6 +100,9 @@ interface Sound {
 interface KeyBinds {
 }
 interface GeneralOptions {
+    graphics: {
+        hdIcons: BoxedVar<boolean>;
+    };
 }
 interface ActionLogger {
 }
@@ -200,6 +205,7 @@ interface GameMenuType {
         subscribe(callback: () => void): void;
     };
     handleHudChange(hud: Hud): void;
+    getCurrentScreen(): unknown;
 }
 export class ReplayScreen extends RootScreen {
     public preventUnload = true;
@@ -302,7 +308,7 @@ export class ReplayScreen extends RootScreen {
             CommandBarButtonType.ReplayPause,
             CommandBarButtonType.ReplaySpeed
         ];
-        this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, undefined, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, replayCommandButtons, undefined);
+        this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, undefined, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, replayCommandButtons, undefined, this.generalOptions?.graphics.hdIcons);
         this.disposables.add(() => (this.hudFactory = undefined));
         const hud = this.hudFactory.create();
         this.hud = hud;
@@ -391,9 +397,11 @@ export class ReplayScreen extends RootScreen {
         this.renderer.addScene(this.uiScene);
         this.pointer.setVisible(true);
         game.start();
+        this.disposables.add(new PictureLossCare({ isHeld: true, pointer: this.pointer, sound: this.sound, isMenuOpen: () => !!this.menu?.getCurrentScreen() }));
         this.gameAnimationLoop = new GameAnimationLoop(undefined, this.renderer as any, this.sound, this.gameTurnMgr!, {
             skipFrames: true,
             skipBudgetMillis: 8,
+            waitsForPicture: true,
             onError: this.config.devMode ? undefined : (error: any, isCritical?: boolean) => this.handleError(error, this.strings.get("TS:GameCrashed") +
                 (isCritical || game.gameOpts.mapOfficial
                     ? ""
@@ -409,11 +417,6 @@ export class ReplayScreen extends RootScreen {
         const soundHandler = new SoundHandler(game, worldSound, eva, this.sound, game.events, messageList, this.strings, undefined);
         soundHandler.init();
         this.disposables.add(soundHandler);
-        messageList.onNewMessage.subscribe((message: any) => {
-            if (message.animate) {
-                this.sound.play(SoundKey.IncomingMessage, ChannelType.Ui);
-            }
-        });
         if (isIpad()) {
             const handleFullScreenChange = (value: boolean) => {
                 this.sidebarModel!.topTextLeftAlign = value;
@@ -433,8 +436,7 @@ export class ReplayScreen extends RootScreen {
         const debugText = this.runtimeVars.debugText;
         const devMode = this.config.devMode;
         const worldInteractionFactory = new WorldInteractionFactory(undefined, game, unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, freeCamera, debugPaths, devMode, document, minimap, this.strings, this.hud!.getTextColor(), debugText, this.battleControlApi);
-        const discordUrl = this.config.discordUrl;
-        const playerUi = this.playerUi = new ObserverUi(game, undefined, this.sidebarModel!, this.params!.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi, discordUrl) as any;
+        const playerUi = this.playerUi = new ObserverUi(game, undefined, this.sidebarModel!, this.params!.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi) as any;
         playerUi.onPlayerChange.subscribe(({ player, sidebarModel }) => {
             this.sidebarModel = sidebarModel;
             this.rerenderHud();

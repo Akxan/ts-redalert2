@@ -6,10 +6,17 @@ import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
 import { Anim } from "@/engine/renderable/entity/Anim";
 import { LightingType } from "@/engine/type/LightingType";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
-import { BufferGeometryUtils } from "@/engine/gfx/BufferGeometryUtils";
 import { PaletteBasicMaterial } from "@/engine/gfx/material/PaletteBasicMaterial";
 import { getRandomInt } from "@/util/math";
+import { CellAttribute, CellStrips, type CellStrip } from "./CellStrips";
 import * as THREE from "three";
+interface TileSprite {
+    drawable: any;
+    positions?: Float32Array;
+    uvs?: Float32Array;
+    triangles?: number[];
+}
+const STALE = -1;
 export class MapTileLayer {
     private theater: any;
     private art: any;
@@ -20,13 +27,19 @@ export class MapTileLayer {
     private worldSound: any;
     private lighting: any;
     private useSpriteBatching: any;
-    private tileIndexes: Map<any, any>;
-    private tileAnimLightMultsByTile: Map<any, any>;
-    private disposables: CompositeDisposable;
+    private cellByTile = new Map<any, number>();
+    /** Tiles with an image, in drawing order. */
+    private tiles: any[] = [];
+    private tileAnimLightMultsByTile = new Map<any, THREE.Vector3>();
+    private disposables = new CompositeDisposable();
     private allTiles: any[];
-    private target: any;
-    private colorMultAttribute: any;
-    private anims: any[];
+    private target?: THREE.Object3D;
+    private strips!: CellStrips;
+    private lights!: CellAttribute;
+    /** Counts changes of the whole map's light. A block is computed again when it is shown after a change. */
+    private lightVersion = 0;
+    private blockLightVersions: Int32Array[] = [];
+    private anims: any[] = [];
     constructor(mapData: any, theater: any, art: any, imageFinder: any, camera: any, debugFrame: any, gameSpeed: any, worldSound: any, lighting: any, useSpriteBatching: any) {
         this.theater = theater;
         this.art = art;
@@ -37,190 +50,114 @@ export class MapTileLayer {
         this.worldSound = worldSound;
         this.lighting = lighting;
         this.useSpriteBatching = useSpriteBatching;
-        this.tileIndexes = new Map();
-        this.tileAnimLightMultsByTile = new Map();
-        this.disposables = new CompositeDisposable();
         this.allTiles = mapData.tiles.getAll();
     }
     get3DObject(): any {
         return this.target;
     }
     create3DObject(): void {
-        let object3D = this.get3DObject();
-        if (!object3D) {
-            object3D = new (THREE as any).Object3D();
-            object3D.name = "map_tile_layer";
-            object3D.matrixAutoUpdate = false;
-            this.target = object3D;
-            this.createTileObjects(object3D);
+        if (!this.target) {
+            this.target = new THREE.Object3D();
+            this.target.name = "map_tile_layer";
+            this.target.matrixAutoUpdate = false;
+            this.createTileObjects(this.target);
         }
     }
-    createTileObjects(parent: any): void {
-        try {
-            console.log('[MapTileLayer] createTileObjects start');
-        }
-        catch { }
-        const tmpImageMap = new Map();
-        const tileImageMap = new Map();
+    private createTileObjects(parent: THREE.Object3D): void {
         const isoPalette = this.theater.isoPalette;
-        const paletteTexture = TextureUtils.textureFromPalette(isoPalette);
         const tileSets = this.theater.tileSets;
-        const validTiles: any[] = [];
+        const spritesByImage = new Map<any, TileSprite>();
+        const images: any[] = [];
+        let missingImages = 0;
         for (const tile of this.allTiles) {
-            const tileNum = tile.tileNum;
-            const tileData = tileSets.getTile(tileNum);
-            if (!tileData) {
-                try {
-                    console.warn('[MapTileLayer] missing tileData for tile', tile);
-                }
-                catch { }
-                ;
+            const tmpFile = tileSets.getTile(tile.tileNum)?.getTmpFile(tile.subTile, getRandomInt);
+            const tmpImage = tmpFile?.images[tile.subTile];
+            if (!tmpImage) {
+                missingImages++;
                 continue;
             }
-            const tmpFile = tileData.getTmpFile(tile.subTile, getRandomInt);
-            if (!tmpFile || tile.subTile >= tmpFile.images.length) {
-                try {
-                    console.warn('[MapTileLayer] bad tmpFile or subTile', { tile, tmpFileExists: !!tmpFile });
-                }
-                catch { }
-                ;
-                continue;
+            this.cellByTile.set(tile, this.tiles.length);
+            this.tiles.push(tile);
+            images.push(tmpImage);
+            if (!spritesByImage.has(tmpImage)) {
+                spritesByImage.set(tmpImage, { drawable: new TmpDrawable().draw(tmpImage, tmpFile.blockWidth, tmpFile.blockHeight) });
             }
-            const tmpImage = tmpFile.images[tile.subTile];
-            tileImageMap.set(tile, tmpImage);
-            validTiles.push(tile);
-            if (!tmpImageMap.get(tmpImage)) {
-                const drawable = new TmpDrawable().draw(tmpImage, tmpFile.blockWidth, tmpFile.blockHeight);
-                tmpImageMap.set(tmpImage, drawable);
-            }
+        }
+        if (missingImages) {
+            console.warn(`[MapTileLayer] ${missingImages} tiles have no image`);
         }
         const textureAtlas = new TextureAtlas();
-        const drawables: any[] = [];
-        tmpImageMap.forEach((drawable) => {
-            drawables.push(drawable);
-        });
-        textureAtlas.pack(drawables);
-        try {
-            console.log('[MapTileLayer] textureAtlas packed', { drawables: drawables.length });
-        }
-        catch { }
-        this.disposables.add(textureAtlas);
-        const geometries: any[] = [];
-        const lightingData: number[] = [];
-        for (let i = 0; i < validTiles.length; i++) {
-            const tile = validTiles[i];
-            const tmpImage = tileImageMap.get(tile)!;
-            let offsetX = 0;
-            let offsetY = 0;
-            if (tmpImage.hasExtraData) {
-                offsetX += Math.max(0, tmpImage.x - tmpImage.extraX);
-                offsetY += Math.max(0, tmpImage.y - tmpImage.extraY);
-            }
-            const worldPos = Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
-            const drawable = tmpImageMap.get(tmpImage);
-            const spriteGeometry = SpriteUtils.createSpriteGeometry({
-                texture: textureAtlas.getTexture(),
-                textureArea: textureAtlas.getImageRect(drawable),
-                align: { x: 0, y: -1 },
-                offset: { x: -offsetX, y: -offsetY },
-                camera: this.camera,
-                scale: Coords.ISO_WORLD_SCALE,
-            });
-            spriteGeometry.applyMatrix4(new (THREE as any).Matrix4().makeTranslation(worldPos.x, worldPos.y, worldPos.z));
-            geometries.push(spriteGeometry);
-            const { x, y, z } = this.lighting.compute(LightingType.Full, tile);
-            lightingData.push(x, y, z);
-            this.tileIndexes.set(tile, i);
-        }
+        textureAtlas.pack([...spritesByImage.values()].map(({ drawable }) => drawable));
         const material = new PaletteBasicMaterial({
             map: textureAtlas.getTexture(),
-            palette: paletteTexture,
+            palette: TextureUtils.textureFromPalette(isoPalette),
             alphaTest: 0.5,
             flatShading: true,
             useVertexColorMult: true,
         });
-        const mergedGeometry = BufferGeometryUtils.mergeBufferGeometries(geometries);
-        try {
-            console.log('[MapTileLayer] mergedGeometry', { geometries: geometries.length, vertexCount: mergedGeometry.getAttribute("position").count });
-        }
-        catch { }
-        const vertexCount = mergedGeometry.getAttribute("position").count;
-        const positionAttribute = mergedGeometry.getAttribute("position");
-        const uvAttribute = mergedGeometry.getAttribute("uv");
-        let invalidPositionValues = 0;
-        for (let i = 0; i < positionAttribute.array.length; i++) {
-            if (!Number.isFinite(positionAttribute.array[i])) {
-                invalidPositionValues++;
+        this.disposables.add(textureAtlas, material);
+        const size = SpriteUtils.VERTICES_PER_SPRITE * 3;
+        const positions = new Float32Array(this.tiles.length * size);
+        const sprites = images.map((image) => this.createSprite(image, spritesByImage.get(image)!, textureAtlas));
+        this.tiles.forEach((tile, cell) => {
+            const { x, y, z } = Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
+            const local = sprites[cell].positions!;
+            for (let i = 0; i < size; i += 3) {
+                positions[cell * size + i] = local[i] + x;
+                positions[cell * size + i + 1] = local[i + 1] + y;
+                positions[cell * size + i + 2] = local[i + 2] + z;
             }
-        }
-        let invalidUvValues = 0;
-        for (let i = 0; i < uvAttribute.array.length; i++) {
-            if (!Number.isFinite(uvAttribute.array[i])) {
-                invalidUvValues++;
-            }
-        }
-        console.log('[MapTileLayer] geometry sanity', {
-            invalidPositionValues,
-            invalidUvValues,
         });
-        if (vertexCount !== (SpriteUtils.VERTICES_PER_SPRITE * lightingData.length) / 3) {
-            throw new Error("Vertex count mismatch");
-        }
-        const colorMultBuffer = new Float32Array(4 * vertexCount);
-        this.updateColorMultBuffer(lightingData, colorMultBuffer);
-        const colorMultAttribute = new (THREE as any).BufferAttribute(colorMultBuffer, 4);
-        mergedGeometry.setAttribute("vertexColorMult", colorMultAttribute);
-        this.colorMultAttribute = colorMultAttribute;
-        geometries.forEach((geometry) => geometry.dispose());
-        const mesh = new (THREE as any).Mesh(mergedGeometry, material);
-        mesh.matrixAutoUpdate = false;
-        mesh.frustumCulled = false;
-        mesh.renderOrder = -2;
-        try {
-            const mapTex: any = (material as any).map;
-            const palTex: any = (material as any).uniforms?.palette?.value;
-            const uvAttr: any = mergedGeometry.getAttribute("uv");
-            console.log('[MapTileLayer] material debug', {
-                materialType: (material as any).type,
-                hasMap: !!mapTex,
-                mapSize: mapTex && mapTex.image ? { w: mapTex.image.width, h: mapTex.image.height } : null,
-                mapFlipY: mapTex ? mapTex.flipY : undefined,
-                paletteReady: !!palTex,
-                paletteSize: palTex && palTex.image ? { w: palTex.image.width, h: palTex.image.height } : null,
-                paletteFlipY: palTex ? palTex.flipY : undefined,
-                hasUV: !!uvAttr,
-                uvCount: uvAttr ? uvAttr.count : 0,
-                defines: (material as any).defines,
+        this.strips = new CellStrips(this.camera, material, -2, {
+            columns: this.tiles.map((tile) => tile.rx - tile.ry),
+            rows: this.tiles.map((tile) => tile.rx + tile.ry),
+            positions,
+            // The sprites keep their fold: with other triangles the depth of cells behind each other would round differently.
+            triangles: sprites[0]?.triangles ?? [],
+        });
+        const uvs = new CellAttribute(this.strips, "uv", 2);
+        sprites.forEach((sprite, cell) => uvs.set(cell, sprite.uvs!, 0));
+        this.lights = new CellAttribute(this.strips, "vertexColorMult", 3);
+        this.blockLightVersions = this.strips.strips.map(({ blockStart }) => new Int32Array(blockStart.length - 1).fill(STALE));
+        this.strips.onShow = this.refreshLights;
+        this.disposables.add(this.strips);
+        parent.add(this.strips);
+        this.createAnimations(parent, isoPalette);
+    }
+    private createSprite(tmpImage: any, sprite: TileSprite, textureAtlas: TextureAtlas): TileSprite {
+        if (!sprite.positions) {
+            const { x, y, extraX, extraY, hasExtraData } = tmpImage;
+            const geometry = SpriteUtils.createSpriteGeometry({
+                texture: textureAtlas.getTexture(),
+                textureArea: textureAtlas.getImageRect(sprite.drawable),
+                align: { x: 0, y: -1 },
+                offset: { x: hasExtraData ? -Math.max(0, x - extraX) : 0, y: hasExtraData ? -Math.max(0, y - extraY) : 0 },
+                camera: this.camera,
+                scale: Coords.ISO_WORLD_SCALE,
             });
+            sprite.positions = geometry.getAttribute("position").array as Float32Array;
+            sprite.uvs = geometry.getAttribute("uv").array as Float32Array;
+            sprite.triangles = Array.from(geometry.getIndex()!.array);
         }
-        catch { }
-        parent.add(mesh);
-        this.disposables.add(mergedGeometry, material);
-        const animations: any[] = [];
-        for (const tile of validTiles) {
-            const tileNum = tile.tileNum;
-            const tileData = tileSets.getTile(tileNum);
-            if (!tileData)
-                return;
-            const animData = tileData.getAnimation();
+        return sprite;
+    }
+    private createAnimations(parent: THREE.Object3D, isoPalette: any): void {
+        for (const tile of this.tiles) {
+            const animData = this.theater.tileSets.getTile(tile.tileNum).getAnimation();
             if (animData && tile.subTile === animData.subTile) {
-                const lightMult = this.lighting
-                    .compute(LightingType.Full, tile)
-                    .addScalar(-1);
+                const lightMult = this.computeAnimLight(tile, new THREE.Vector3());
                 this.tileAnimLightMultsByTile.set(tile, lightMult);
                 const anim = new Anim(animData.name, this.art.getAnimation(animData.name), {
                     x: animData.offsetX,
                     y: animData.offsetY + (Coords.ISO_TILE_SIZE + 1) / 2,
                 }, this.imageFinder, this.theater, this.camera, this.debugFrame, this.gameSpeed, this.useSpriteBatching, lightMult, this.worldSound, isoPalette);
-                const worldPos = Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
-                anim.setPosition(worldPos);
+                anim.setPosition(Coords.tile3dToWorld(tile.rx, tile.ry, tile.z));
                 anim.create3DObject();
-                animations.push(anim);
+                this.anims.push(anim);
                 parent.add(anim.get3DObject());
                 this.disposables.add(anim);
             }
         }
-        this.anims = animations;
     }
     update(deltaTime: number): void {
         for (const anim of this.anims) {
@@ -230,56 +167,50 @@ export class MapTileLayer {
     updateLighting(tiles?: any[]): void {
         if (tiles) {
             for (const tile of tiles) {
-                const tileIndex = this.tileIndexes.get(tile);
-                if (tileIndex !== undefined) {
-                    const { x, y, z } = this.lighting.compute(LightingType.Full, tile);
-                    this.updateColorMultBufferAtIndex(tileIndex, x, y, z, this.colorMultAttribute.array);
+                const cell = this.cellByTile.get(tile);
+                if (cell !== undefined) {
+                    this.updateCellLight(tile, cell);
                 }
-                const animLightMult = this.tileAnimLightMultsByTile.get(tile);
-                if (animLightMult) {
-                    animLightMult.copy(this.lighting.compute(LightingType.Full, tile));
+                const animLight = this.tileAnimLightMultsByTile.get(tile);
+                if (animLight) {
+                    this.computeAnimLight(tile, animLight);
                 }
             }
-            this.colorMultAttribute.needsUpdate = true;
         }
         else {
-            const lightingData: number[] = [];
-            for (const tile of this.allTiles) {
-                const { x, y, z } = this.lighting.compute(LightingType.Full, tile);
-                lightingData.push(x, y, z);
-            }
-            this.updateColorMultBuffer(lightingData, this.colorMultAttribute.array);
-            this.colorMultAttribute.needsUpdate = true;
-            this.tileAnimLightMultsByTile.forEach((lightMult, tile) => {
-                lightMult.copy(this.lighting.compute(LightingType.Full, tile));
-            });
+            this.lightVersion++;
+            this.strips.invalidate();
+            this.tileAnimLightMultsByTile.forEach((light, tile) => this.computeAnimLight(tile, light));
         }
     }
-    private updateColorMultBuffer(lightingData: number[], buffer: Float32Array): void {
-        const verticesPerSprite = SpriteUtils.VERTICES_PER_SPRITE;
-        const tileCount = lightingData.length / 3;
-        let bufferIndex = 0;
-        for (let i = 0; i < tileCount; i++) {
-            const r = lightingData[3 * i];
-            const g = lightingData[3 * i + 1];
-            const b = lightingData[3 * i + 2];
-            for (let j = 0; j < verticesPerSprite; j++) {
-                buffer[bufferIndex++] = r;
-                buffer[bufferIndex++] = g;
-                buffer[bufferIndex++] = b;
-                buffer[bufferIndex++] = 1;
-            }
+    private updateCellLight(tile: any, cell: number): void {
+        const versions = this.blockLightVersions[this.strips.stripOf[cell]], block = this.strips.getBlock(cell);
+        // A block that is out of date anyway is computed as a whole when it is shown.
+        if (versions[block] === this.lightVersion) {
+            const { x, y, z } = this.lighting.compute(LightingType.Full, tile);
+            this.lights.fill(cell, x, y, z);
+            this.lights.uploadCell(cell);
         }
     }
-    private updateColorMultBufferAtIndex(tileIndex: number, r: number, g: number, b: number, buffer: Float32Array): void {
-        const verticesPerSprite = SpriteUtils.VERTICES_PER_SPRITE;
-        let bufferIndex = tileIndex * verticesPerSprite * 4;
-        for (let i = 0; i < verticesPerSprite; i++) {
-            buffer[bufferIndex++] = r;
-            buffer[bufferIndex++] = g;
-            buffer[bufferIndex++] = b;
-            buffer[bufferIndex++] = 1;
+    private readonly refreshLights = (strip: CellStrip, firstBlock: number, lastBlock: number): void => {
+        const versions = this.blockLightVersions[strip.number];
+        for (let block = firstBlock; block <= lastBlock; block++) {
+            const start = strip.blockStart[block], end = strip.blockStart[block + 1];
+            if (versions[block] === this.lightVersion || start === end) {
+                continue;
+            }
+            versions[block] = this.lightVersion;
+            for (let slot = start; slot < end; slot++) {
+                const cell = strip.cellAtSlot[slot];
+                const { x, y, z } = this.lighting.compute(LightingType.Full, this.tiles[cell]);
+                this.lights.fill(cell, x, y, z);
+            }
+            this.lights.upload(strip.number, start, end - start);
         }
+    };
+    /** Animations add this to their own brightness, so neutral light is 0. */
+    private computeAnimLight(tile: any, light: THREE.Vector3): THREE.Vector3 {
+        return light.copy(this.lighting.compute(LightingType.Full, tile)).addScalar(-1);
     }
     dispose(): void {
         this.disposables.dispose();

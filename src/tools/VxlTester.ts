@@ -18,6 +18,7 @@ import { ResourceType } from '../engine/resourceConfigs';
 import { PipOverlay } from '../engine/renderable/entity/PipOverlay';
 import { TextureUtils } from '../engine/gfx/TextureUtils';
 import { TestToolSupport, type TestToolRuntimeContext } from './TestToolSupport';
+import { ToolList } from '@/tools/ToolPanel';
 import * as THREE from 'three';
 const VXL_FILES = [
     "1tnk.vxl", "1tnkbarl.vxl", "1tnktur.vxl", "2tnk.vxl", "2tnkbarl.vxl",
@@ -122,14 +123,13 @@ export class VxlTester {
     private static palette?: Palette;
     private static uiAnimationLoop?: UiAnimationLoop;
     private static currentVxl?: VxlWrapper;
-    private static listEl?: HTMLDivElement;
-    private static homeButton?: HTMLButtonElement;
+    private static list?: ToolList;
     private static hostElement?: HTMLElement;
     private static disposables = new CompositeDisposable();
     private static availableFiles: string[] = [];
     static async main(vfs: VirtualFileSystem, runtimeVars: any, context: TestToolRuntimeContext = {}): Promise<void> {
         await TestToolSupport.ensureResourceTypes([ResourceType.TheaterTemp, ResourceType.TheaterTemp2, ResourceType.Vxl], context.cdnResourceLoader);
-        const hostElement = this.hostElement = TestToolSupport.prepareHost(context, 1020, 600);
+        const hostElement = this.hostElement = TestToolSupport.prepareHost(context, 1012, 600);
         const renderer = this.renderer = new Renderer(800, 600);
         renderer.init(hostElement);
         TestToolSupport.placeRendererCanvas(renderer, 0, 0);
@@ -146,7 +146,7 @@ export class VxlTester {
         });
         const worldScene = this.worldScene = WorldScene.factory({ x: 0, y: 0, width: 800, height: 600 }, new BoxedVar(true), new BoxedVar(ShadowQuality.High));
         this.disposables.add(worldScene);
-        worldScene.scene.background = new THREE.Color(0xE0E0E0);
+        worldScene.scene.background = new THREE.Color(TestToolSupport.stageColor);
         worldScene.camera.far += 1000;
         worldScene.camera.updateProjectionMatrix();
         worldScene.create3DObject();
@@ -168,6 +168,7 @@ export class VxlTester {
         this.disposables.add(cameraZoomControls, pointerEvents);
         cameraZoomControls.init();
         this.createFloor();
+        TestToolSupport.addToolBar(context, 'TS:TestVxl', this.disposables);
         this.buildBrowser(hostElement);
         renderer.addScene(worldScene);
         const animationLoop = this.uiAnimationLoop = new UiAnimationLoop(renderer);
@@ -188,6 +189,7 @@ export class VxlTester {
             this.worldScene?.remove(this.currentVxl);
             this.currentVxl.destroy();
         }
+        this.list?.mark(filename);
         const file = this.vfs!.openFile(filename);
         const vxlFile = new VxlFile(file);
         const vxl = this.currentVxl = new VxlWrapper(vxlFile, undefined, this.palette!, this.vxlGeometryPool!, this.worldScene!.camera);
@@ -199,76 +201,8 @@ export class VxlTester {
         TestToolSupport.setState('vxl', state);
     }
     private static buildBrowser(hostElement: HTMLElement): void {
-        const homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(homeButton);
-        const listEl = this.listEl = document.createElement('div');
-        listEl.style.position = 'absolute';
-        listEl.style.right = '0';
-        listEl.style.top = '0';
-        listEl.style.height = '600px';
-        listEl.style.width = '200px';
-        listEl.style.overflowY = 'auto';
-        listEl.style.backgroundColor = 'rgba(255, 255, 255, 0.9)';
-        listEl.style.padding = '10px';
-        const title = document.createElement('h3');
-        title.textContent = 'VXL Files';
-        title.style.marginTop = '0';
-        title.style.marginBottom = '10px';
-        listEl.appendChild(title);
-        this.availableFiles.forEach(filename => {
-            const link = document.createElement('a');
-            link.style.display = 'block';
-            link.style.padding = '4px 0';
-            link.textContent = filename;
-            link.setAttribute('href', 'javascript:;');
-            link.onmouseover = () => {
-                link.style.backgroundColor = 'rgba(170, 16, 16, 0.95)';
-            };
-            link.onmouseout = () => {
-                link.style.backgroundColor = 'rgba(110, 6, 6, 0.72)';
-            };
-            link.addEventListener('click', () => {
-                console.log('Selected vxl', filename);
-                VxlTester.selectVxl(filename);
-            });
-            listEl.appendChild(link);
-        });
-        hostElement.appendChild(listEl);
-        TestToolSupport.applyPanelTheme(listEl);
-        this.homeButton = homeButton;
+        this.list = new ToolList('TS:ToolFiles', this.availableFiles, 'vxlFile', (filename) => void VxlTester.selectVxl(filename));
+        hostElement.appendChild(this.list.element);
         setTimeout(() => {
             const initialFile = this.availableFiles[0];
             if (initialFile) {
@@ -310,14 +244,8 @@ export class VxlTester {
             this.uiAnimationLoop.destroy();
             this.uiAnimationLoop = undefined;
         }
-        if (this.listEl) {
-            this.listEl.remove();
-            this.listEl = undefined;
-        }
-        if (this.homeButton) {
-            this.homeButton.remove();
-            this.homeButton = undefined;
-        }
+        this.list?.element.remove();
+        this.list = undefined;
         this.hostElement = undefined;
         if (this.renderer) {
             this.renderer.dispose();

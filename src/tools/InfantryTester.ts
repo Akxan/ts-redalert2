@@ -46,6 +46,7 @@ import { TextureUtils } from "@/engine/gfx/TextureUtils";
 import { ResourceType } from "@/engine/resourceConfigs";
 import { Color } from "@/util/Color";
 import { TestToolSupport, type TestToolRuntimeContext } from "@/tools/TestToolSupport";
+import { ToolList, ToolPanel, createToolButton, type ToolSelectOption } from "@/tools/ToolPanel";
 declare const THREE: any;
 export class InfantryTester {
     private static disposables = new CompositeDisposable();
@@ -59,7 +60,7 @@ export class InfantryTester {
     private static world: World;
     private static currentRenderable: any;
     private static currentInfantry: any;
-    private static listEl: HTMLDivElement;
+    private static list?: ToolList;
     private static controlsEl: HTMLDivElement | undefined;
     private static hostElement?: HTMLElement;
     private static vxlBuilderFactory: VxlBuilderFactory;
@@ -73,10 +74,10 @@ export class InfantryTester {
         renderer.init(hostElement);
         TestToolSupport.placeRendererCanvas(renderer, 212, 0);
         renderer.initStats(document.body);
-        this.buildHomeButton();
+        TestToolSupport.addToolBar(context, "TS:TestInfantry", this.disposables);
         const worldScene = WorldScene.factory({ x: 0, y: 0, width: 800, height: 600 }, new BoxedVar(true), new BoxedVar(ShadowQuality.High));
         this.disposables.add(worldScene);
-        (worldScene.scene.background as any) = new THREE.Color(12632256);
+        (worldScene.scene.background as any) = new THREE.Color(TestToolSupport.stageColor);
         IsoCoords.init({ x: 0, y: 0 });
         this.theater = await Engine.loadTheater(TheaterType.Snow);
         const rules = new Rules(Engine.getRules());
@@ -131,6 +132,7 @@ export class InfantryTester {
         const bridges = new Bridges(this.theater.tileSets, tileCollection, tileOccupation, mapBounds, this.rules);
         const infantry = (this.currentInfantry = new ObjectFactory(tileCollection, tileOccupation, bridges, new BoxedVar(1)).create(ObjectType.Infantry, infantryType, this.rules as any, this.art as any));
         this.currentInfantryType = infantryType;
+        this.list?.mark(infantryType);
         const selectedColor = this.currentInfantryColor?.clone()
             ?? this.rules.getMultiplayerColors().get("DarkRed")?.clone()
             ?? new Color(255, 0, 0);
@@ -150,186 +152,115 @@ export class InfantryTester {
         this.syncState();
     }
     static buildControls(): void {
-        if (this.controlsEl) {
-            this.controlsEl.remove();
-        }
-        const controls = (this.controlsEl = document.createElement("div"));
-        controls.dataset.testid = "infantry-controls";
-        controls.style.position = "absolute";
-        controls.style.left = "0";
-        controls.style.top = "0";
-        controls.style.width = "200px";
-        controls.style.padding = "5px";
-        controls.style.background = "rgba(255, 255, 255, 0.5)";
-        controls.style.border = "1px black solid";
-        controls.appendChild(document.createTextNode("Remap color:"));
-        const colorMap = new Map(this.rules.getMultiplayerColors());
-        const colorSelect = document.createElement("select");
-        colorSelect.dataset.testid = "infantry-color";
-        colorSelect.style.display = "block";
-        colorSelect.addEventListener("change", () => {
-            const nextColor = colorMap.get(colorSelect.value);
+        this.controlsEl?.remove();
+        const infantry = this.currentInfantry;
+        const colors = new Map(this.rules.getMultiplayerColors());
+        const currentColor = [...colors].find(([, color]) => color.asHex() === infantry.owner.color.asHex())?.[0];
+        const panel = new ToolPanel("TS:ToolControls", "infantry-controls");
+        this.controlsEl = panel.element;
+        panel.addSelect("TS:ToolColor", "infantry-color", [...colors.keys()].map((value) => ({ value })), currentColor, (name) => {
+            const nextColor = colors.get(name);
             if (nextColor && this.currentInfantryType) {
                 this.currentInfantryColor = nextColor.clone();
                 this.selectInfantry(this.currentInfantryType);
             }
         });
-        controls.appendChild(colorSelect);
-        colorMap.forEach((color, name) => {
-            const option = document.createElement("option");
-            option.innerHTML = name;
-            option.value = name;
-            option.selected = color.asHex() === this.currentInfantry.owner.color.asHex();
-            colorSelect.appendChild(option);
-        });
-        controls.appendChild(document.createTextNode("Selection level:"));
-        const selDiv = document.createElement("div");
-        controls.appendChild(selDiv);
-        [SelectionLevel.None, SelectionLevel.Hover, SelectionLevel.Selected].forEach((level) => {
-            const btn = document.createElement("button");
-            btn.innerHTML = SelectionLevel[level];
-            btn.dataset.testid = `infantry-selection-${SelectionLevel[level].toLowerCase()}`;
-            btn.addEventListener("click", () => {
-                this.currentRenderable.selectionModel.setSelectionLevel(level);
-                this.syncState();
-            });
-            selDiv.appendChild(btn);
-        });
-        controls.appendChild(document.createTextNode("Veteran level:"));
-        const vetDiv = document.createElement("div");
-        controls.appendChild(vetDiv);
-        [VeteranLevel.None, VeteranLevel.Veteran, VeteranLevel.Elite].forEach((lvl) => {
-            const btn = document.createElement("button");
-            btn.innerHTML = VeteranLevel[lvl];
-            btn.dataset.testid = `infantry-veteran-${VeteranLevel[lvl].toLowerCase()}`;
-            btn.addEventListener("click", () => {
-                if (this.currentInfantry.veteranTrait) {
-                    this.currentInfantry.veteranTrait.veteranLevel = lvl;
-                }
-                this.syncState();
-            });
-            vetDiv.appendChild(btn);
-        });
-        controls.appendChild(document.createTextNode("SubCell:"));
-        const subCell = document.createElement("select");
-        subCell.dataset.testid = "infantry-subcell";
-        subCell.style.display = "block";
-        subCell.addEventListener("change", () => {
-            this.currentInfantry.position.subCell = Number(subCell.value);
+        panel.addSelect("TS:ToolZone", "infantry-zone", this.getZoneValues().map((zone) => ({ value: String(zone), label: ZoneType[zone] })), String(infantry.zone), (value) => {
+            infantry.zone = Number(value);
             this.syncState();
         });
-        controls.appendChild(subCell);
-        for (let i = 0; i < 5; i++) {
-            const opt = document.createElement("option");
-            opt.innerHTML = String(i);
-            opt.value = String(i);
-            subCell.appendChild(opt);
-        }
-        controls.appendChild(document.createTextNode("Zone:"));
-        this.createZoneSelect(controls);
-        controls.appendChild(document.createTextNode("Stance:"));
-        this.createStanceSelect(controls);
-        controls.appendChild(document.createTextNode("isMoving:"));
-        const moving = document.createElement("input");
-        moving.dataset.testid = "infantry-moving";
-        moving.type = "checkbox";
-        moving.style.display = "block";
-        moving.addEventListener("change", (e) => {
-            this.currentInfantry.moveTrait.moveState = (e.target as HTMLInputElement).checked
-                ? MoveState.Moving
-                : MoveState.Idle;
+        panel.addSelect("TS:ToolSubCell", "infantry-subcell", ["0", "1", "2", "3", "4"].map((value) => ({ value })), String(infantry.position.subCell), (value) => {
+            infantry.position.subCell = Number(value);
             this.syncState();
         });
-        controls.appendChild(moving);
-        controls.appendChild(document.createTextNode("isFiring:"));
-        const firing = document.createElement("input");
-        firing.dataset.testid = "infantry-firing";
-        firing.type = "checkbox";
-        firing.disabled = !this.currentInfantry.rules.primary;
-        firing.style.display = "block";
-        firing.addEventListener("change", (e) => {
-            this.currentInfantry.isFiring = (e.target as HTMLInputElement).checked;
+        panel.addSelect("TS:ToolStance", "infantry-stance", this.getStanceValues().map((stance) => ({ value: String(stance), label: StanceType[stance] })), String(infantry.stance), (value) => {
+            infantry.stance = Number(value);
             this.syncState();
         });
-        controls.appendChild(firing);
-        controls.appendChild(document.createTextNode("isPanicked:"));
-        const panic = document.createElement("input");
-        panic.dataset.testid = "infantry-panic";
-        panic.type = "checkbox";
-        panic.disabled = !this.currentInfantry.rules.fraidycat;
-        panic.style.display = "block";
-        panic.addEventListener("change", (e) => {
-            this.currentInfantry.isPanicked = (e.target as HTMLInputElement).checked;
+        panel.addChoice("TS:ToolSelection", [
+            { value: SelectionLevel.None, label: "TS:ToolNone", testId: "infantry-selection-none" },
+            { value: SelectionLevel.Hover, label: "TS:ToolHover", testId: "infantry-selection-hover" },
+            { value: SelectionLevel.Selected, label: "TS:ToolSelected", testId: "infantry-selection-selected" },
+        ], this.currentRenderable.selectionModel.getSelectionLevel(), (level) => {
+            this.currentRenderable.selectionModel.setSelectionLevel(level);
             this.syncState();
         });
-        controls.appendChild(panic);
-        controls.appendChild(document.createTextNode("Warped out:"));
-        const warped = document.createElement("input");
-        warped.dataset.testid = "infantry-warped";
-        warped.type = "checkbox";
-        warped.style.display = "block";
-        warped.addEventListener("change", (e) => {
-            this.currentInfantry.warpedOutTrait.debugSetActive((e.target as HTMLInputElement).checked);
+        panel.addChoice("TS:ToolRank", [
+            { value: VeteranLevel.None, label: "TS:ToolNone", testId: "infantry-veteran-none", disabled: !infantry.veteranTrait },
+            { value: VeteranLevel.Veteran, label: "TS:ToolVeteran", testId: "infantry-veteran-veteran", disabled: !infantry.veteranTrait },
+            { value: VeteranLevel.Elite, label: "TS:ToolElite", testId: "infantry-veteran-elite", disabled: !infantry.veteranTrait },
+        ], infantry.veteranTrait?.veteranLevel, (level) => {
+            infantry.veteranTrait.veteranLevel = level;
             this.syncState();
         });
-        controls.appendChild(warped);
-        this.createDeathSelect(controls);
-        controls.appendChild(document.createElement("hr"));
-        controls.appendChild(document.createTextNode("Facing (0-7):"));
-        const facingSelect = document.createElement("select");
-        facingSelect.dataset.testid = "infantry-facing";
-        facingSelect.style.display = "block";
-        const facingLabels = ["0 上", "1 左上", "2 左", "3 左下", "4 下", "5 右下", "6 右", "7 右上"];
-        for (let i = 0; i < 8; i++) {
-            const opt = document.createElement("option");
-            opt.value = String(i);
-            opt.innerHTML = facingLabels[i];
-            facingSelect.appendChild(opt);
-        }
-        facingSelect.addEventListener("change", () => {
-            const n = Number(facingSelect.value) % 8;
-            const dir = (45 + (360 * n) / 8) % 360;
-            this.currentInfantry.direction = dir;
+        panel.addCheck("TS:ToolMoving", "infantry-moving", (checked) => {
+            infantry.moveTrait.moveState = checked ? MoveState.Moving : MoveState.Idle;
             this.syncState();
         });
-        controls.appendChild(facingSelect);
-        controls.appendChild(document.createTextNode("Direction (0-359):"));
-        const dirWrap = document.createElement("div");
-        const dirInput = document.createElement("input");
-        dirInput.dataset.testid = "infantry-direction-input";
-        dirInput.type = "number";
-        dirInput.min = "0";
-        dirInput.max = "359";
-        dirInput.style.width = "80px";
-        dirInput.value = String(this.currentInfantry?.direction ?? 0);
-        const dirBtn = document.createElement("button");
-        dirBtn.dataset.testid = "infantry-direction-apply";
-        dirBtn.innerHTML = "Apply";
-        dirBtn.addEventListener("click", () => {
-            let v = Number(dirInput.value);
-            if (isNaN(v))
-                v = 0;
-            v = ((Math.floor(v) % 360) + 360) % 360;
-            this.currentInfantry.direction = v;
+        panel.addCheck("TS:ToolFiring", "infantry-firing", (checked) => {
+            infantry.isFiring = checked;
+            this.syncState();
+        }, { disabled: !infantry.rules.primary });
+        panel.addCheck("TS:ToolPanicked", "infantry-panic", (checked) => {
+            infantry.isPanicked = checked;
+            this.syncState();
+        }, { disabled: !infantry.rules.fraidycat });
+        panel.addCheck("TS:ToolWarped", "infantry-warped", (checked) => {
+            infantry.warpedOutTrait.debugSetActive(checked);
             this.syncState();
         });
-        dirWrap.appendChild(dirInput);
-        dirWrap.appendChild(dirBtn);
-        controls.appendChild(dirWrap);
-        controls.appendChild(document.createTextNode("Auto rotate:"));
-        const autoRot = document.createElement("input");
-        autoRot.dataset.testid = "infantry-auto-rotate";
-        autoRot.type = "checkbox";
-        autoRot.style.display = "block";
-        autoRot.checked = this.autoRotate;
-        autoRot.addEventListener("change", (e) => {
-            this.autoRotate = (e.target as HTMLInputElement).checked;
+        panel.addCheck("TS:ToolAutoRotate", "infantry-auto-rotate", (checked) => {
+            this.autoRotate = checked;
             this.syncState();
-        });
-        controls.appendChild(autoRot);
-        this.hostElement?.appendChild(controls);
-        TestToolSupport.applyPanelTheme(controls);
+        }, { checked: this.autoRotate });
+        this.addDirectionRows(panel);
+        this.addDeathRows(panel);
+        this.hostElement?.appendChild(panel.element);
         this.syncState();
+    }
+    private static addDirectionRows(panel: ToolPanel): void {
+        const facings = ["\u2191", "\u2196", "\u2190", "\u2199", "\u2193", "\u2198", "\u2192", "\u2197"];
+        panel.addSelect("TS:ToolFacing", "infantry-facing", facings.map((arrow, index) => ({ value: String(index), label: `${index} ${arrow}` })), undefined, (value) => {
+            this.currentInfantry.direction = (45 + (360 * Number(value)) / 8) % 360;
+            this.syncState();
+        });
+        const input = document.createElement("input");
+        input.dataset.testid = "infantry-direction-input";
+        input.type = "number";
+        input.min = "0";
+        input.max = "359";
+        input.value = String(this.currentInfantry.direction ?? 0);
+        const group = document.createElement("span");
+        group.className = "tool-inline";
+        group.append(input, createToolButton("TS:ToolApply", "infantry-direction-apply", () => {
+            const direction = Math.floor(Number(input.value) || 0);
+            this.currentInfantry.direction = ((direction % 360) + 360) % 360;
+            this.syncState();
+        }));
+        panel.addRow("TS:ToolDirection", group);
+    }
+    private static addDeathRows(panel: ToolPanel): void {
+        const types: ToolSelectOption[] = [];
+        for (let type = 1; InfDeathType[type] !== undefined; type++) {
+            types.push({
+                value: String(type),
+                label: InfDeathType[type],
+                disabled: !this.currentInfantry.rules.isHuman && ![InfDeathType.Gunfire, InfDeathType.Explode].includes(type),
+            });
+        }
+        const select = panel.addSelect("TS:ToolDeath", "infantry-death", types, undefined);
+        panel.addButton("TS:ToolKill", "infantry-kill", () => {
+            this.currentInfantry.isDestroyed = true;
+            this.currentInfantry.infDeathType = Number(select.value);
+            this.world.removeObject(this.currentInfantry);
+            this.currentInfantry.dispose();
+            this.currentInfantry = undefined;
+            this.currentInfantryType = undefined;
+            this.list?.mark(undefined);
+            this.controlsEl?.remove();
+            this.controlsEl = undefined;
+            this.syncState();
+        }, true);
     }
     private static getZoneValues(): ZoneType[] {
         const values = [ZoneType.Ground];
@@ -357,7 +288,7 @@ export class InfantryTester {
         const selectionLevel = renderable?.selectionModel?.getSelectionLevel?.();
         const veteranLevel = infantry?.veteranTrait?.veteranLevel ?? infantry?.veteranLevel ?? VeteranLevel.None;
         TestToolSupport.setState('infantry', {
-            availableInfantry: this.listEl?.querySelectorAll('a').length ?? 0,
+            availableInfantry: this.list?.element.querySelectorAll('a').length ?? 0,
             selectedInfantry: this.currentInfantryType ?? null,
             rendered: Boolean(renderable?.get3DObject?.() ?? renderable),
             selectionLevelValue: selectionLevel ?? null,
@@ -384,75 +315,6 @@ export class InfantryTester {
             ownerColor: infantry?.owner?.color?.asHexString?.() ?? null,
         });
     }
-    static createZoneSelect(container: HTMLElement): void {
-        const select = document.createElement("select");
-        select.dataset.testid = "infantry-zone";
-        select.style.display = "block";
-        select.addEventListener("change", () => {
-            this.currentInfantry.zone = Number(select.value);
-            this.syncState();
-        });
-        container.appendChild(select);
-        this.getZoneValues().forEach((zoneValue) => {
-            const option = document.createElement("option");
-            option.value = String(zoneValue);
-            option.innerHTML = ZoneType[zoneValue];
-            option.selected = zoneValue === this.currentInfantry?.zone;
-            select.appendChild(option);
-        });
-    }
-    static createStanceSelect(container: HTMLElement): void {
-        const select = document.createElement("select");
-        select.dataset.testid = "infantry-stance";
-        select.style.display = "block";
-        select.addEventListener("change", () => {
-            this.currentInfantry.stance = Number(select.value);
-            this.syncState();
-        });
-        container.appendChild(select);
-        this.getStanceValues().forEach((stanceValue) => {
-            const option = document.createElement("option");
-            option.value = String(stanceValue);
-            option.innerHTML = StanceType[stanceValue];
-            option.selected = stanceValue === this.currentInfantry?.stance;
-            select.appendChild(option);
-        });
-    }
-    static createDeathSelect(container: HTMLElement): void {
-        container.appendChild(document.createTextNode("Death"));
-        const select = document.createElement("select");
-        select.dataset.testid = "infantry-death";
-        let i = 1;
-        let name: string | undefined = InfDeathType[i] as any;
-        while (name !== undefined) {
-            const option = document.createElement("option");
-            option.innerHTML = name;
-            option.value = String(i);
-            option.disabled = !this.currentInfantry.rules.isHuman && ![InfDeathType.Gunfire, InfDeathType.Explode].includes(i as any);
-            select.appendChild(option);
-            name = InfDeathType[++i] as any;
-        }
-        container.appendChild(select);
-        const kill = document.createElement("button");
-        kill.dataset.testid = "infantry-kill";
-        kill.style.display = "block";
-        kill.style.color = "red";
-        kill.innerHTML = "KILL";
-        kill.addEventListener("click", async () => {
-            this.currentInfantry.isDestroyed = true;
-            this.currentInfantry.infDeathType = Number(select.value);
-            this.world.removeObject(this.currentInfantry);
-            this.currentInfantry.dispose();
-            this.currentInfantry = undefined;
-            this.currentInfantryType = undefined;
-            if (this.controlsEl) {
-                this.controlsEl?.remove();
-                this.controlsEl = undefined;
-            }
-            this.syncState();
-        });
-        container.appendChild(kill);
-    }
     static buildBrowser(infantryRules: Map<string, any>): void {
         const allTypes = [...infantryRules.keys()];
         const withArt = allTypes.filter((name) => this.art.hasObject(name, ObjectType.Infantry));
@@ -472,33 +334,9 @@ export class InfantryTester {
             });
             console.warn('[InfantryTester] First missing-art infantry details:', sample);
         }
-        const browser = (this.listEl = document.createElement("div"));
-        browser.style.position = "absolute";
-        browser.style.right = "0";
-        browser.style.top = "0";
-        browser.style.height = "600px";
-        browser.style.width = "200px";
-        browser.style.overflowY = "auto";
-        browser.style.padding = "5px";
-        browser.style.width = "200px";
-        browser.style.background = "rgba(255, 255, 255, 0.5)";
-        browser.style.border = "1px black solid";
-        browser.appendChild(document.createTextNode("Infantry types:"));
         const types = withArt.sort();
-        types.forEach((name) => {
-            const link = document.createElement("a");
-            link.dataset.infantryType = name;
-            link.style.display = "block";
-            link.textContent = name;
-            link.setAttribute("href", "javascript:;");
-            link.addEventListener("click", () => {
-                console.log("Selected infantry", name);
-                this.selectInfantry(name);
-            });
-            browser.appendChild(link);
-        });
-        this.hostElement?.appendChild(browser);
-        TestToolSupport.applyPanelTheme(browser);
+        this.list = new ToolList("TS:ToolTypes", types, "infantryType", (name) => this.selectInfantry(name));
+        this.hostElement?.appendChild(this.list.element);
         this.syncState();
         setTimeout(() => {
             this.selectInfantry(types[0]);
@@ -511,48 +349,11 @@ export class InfantryTester {
         }
         setTimeout(() => this.animateInfantry(), 50);
     }
-    private static buildHomeButton(): void {
-        const homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(homeButton);
-        this.disposables.add(() => homeButton.remove());
-    }
     static destroy(): void {
         this.renderer.dispose();
         this.uiAnimationLoop.destroy();
-        this.listEl?.remove();
+        this.list?.element.remove();
+        this.list = undefined;
         if (this.controlsEl) {
             this.controlsEl.remove();
             this.controlsEl = undefined;

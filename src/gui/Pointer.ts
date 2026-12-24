@@ -2,6 +2,7 @@ import { PointerLock } from "../util/PointerLock";
 import { clamp } from "../util/math";
 import { CompositeDisposable } from "../util/disposable/CompositeDisposable";
 import { PointerSprite } from "./PointerSprite";
+import { ClickFeedback } from "./ClickFeedback";
 import { PointerEvents } from "./PointerEvents";
 import { PointerType } from "../engine/type/PointerType";
 import { SimpleRunner } from "../engine/animation/SimpleRunner";
@@ -92,6 +93,20 @@ export class Pointer {
         });
         this.document.addEventListener("mousemove", this.onMouseMove, true);
         this.disposables.add(() => this.document.removeEventListener("mousemove", this.onMouseMove, true));
+        this.listenForClicks();
+    }
+    private listenForClicks(): void {
+        const feedback = new ClickFeedback({
+            getPosition: () => this.position,
+            getPointerType: () => this.pointerType,
+            toCanvasPosition: (pageX, pageY) => this.canvasMetrics.toCanvasPosition(pageX, pageY),
+            getParent: () => this.sprite.getHtmlContainer().getElement()?.parentElement,
+        }, PointerSprite.HTML_ZINDEX - 1);
+        this.sprite.setFrameListener(feedback);
+        this.disposables.add(feedback.listen(this.document, this.canvas), () => {
+            this.sprite.setFrameListener(undefined);
+            feedback.dispose();
+        });
     }
     private listenForFirstCanvasClick(): void {
         const handleClick = async (): Promise<void> => {

@@ -19,6 +19,8 @@ export class Smudge {
     private extraLight: THREE.Vector3;
     private target?: THREE.Object3D;
     private builder?: ShpBuilder;
+    private container?: THREE.Object3D;
+    private visible: boolean = true;
     constructor(gameObject: any, imageFinder: ImageFinder, palette: any, camera: any, lighting: any, debugFrame: any, mapSmudgeLayer: any) {
         this.gameObject = gameObject;
         this.imageFinder = imageFinder;
@@ -71,8 +73,10 @@ export class Smudge {
             const wireframe = DebugUtils.createWireframe(size, 0);
             parent.add(wireframe);
         }
-        if (this.mapSmudgeLayer?.shouldBeBatched(this.gameObject)) {
-            this.mapSmudgeLayer.addObject(this.gameObject);
+        if (this.isBatched()) {
+            if (this.visible) {
+                this.mapSmudgeLayer.addObject(this.gameObject);
+            }
         }
         else {
             try {
@@ -89,6 +93,8 @@ export class Smudge {
                 container.position.x = anchorPointWorld.x;
                 container.position.z = anchorPointWorld.y;
                 container.updateMatrix();
+                container.visible = this.visible;
+                this.container = container;
                 parent.add(container);
             }
             catch (error) {
@@ -99,6 +105,30 @@ export class Smudge {
                 throw error;
             }
         }
+    }
+    /** Hides the image while something else shows the mark on the ground. */
+    public setVisible(visible: boolean): void {
+        if (visible === this.visible) {
+            return;
+        }
+        this.visible = visible;
+        if (!this.target) {
+            return;
+        }
+        if (this.container) {
+            this.container.visible = visible;
+        }
+        else if (this.isBatched()) {
+            if (visible) {
+                this.mapSmudgeLayer.addObject(this.gameObject);
+            }
+            else if (this.mapSmudgeLayer.hasObject(this.gameObject)) {
+                this.mapSmudgeLayer.removeObject(this.gameObject);
+            }
+        }
+    }
+    private isBatched(): boolean {
+        return !!this.mapSmudgeLayer?.shouldBeBatched(this.gameObject);
     }
     public onRemove(): void {
         if (this.mapSmudgeLayer?.hasObject(this.gameObject)) {

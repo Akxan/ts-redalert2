@@ -1,8 +1,8 @@
-import React from 'react';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { EventDispatcher } from '@/util/event';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
+import { controlLessons } from '@/gui/screen/game/ControlLessons';
 import { KeyCommandType } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommandType';
 export class ObserverUi {
     private disposables = new CompositeDisposable();
@@ -14,7 +14,7 @@ export class ObserverUi {
     get onPlayerChange() {
         return this._onPlayerChange.asEvent();
     }
-    constructor(private game: any, private player: any, private sidebarModel: any, private replay: any, private renderer: any, private worldScene: any, private sound: any, private worldInteractionFactory: any, private gameMenu: any, private runtimeVars: any, private strings: any, private renderableManager: any, private messageBoxApi: any, private discordUrl?: string) { }
+    constructor(private game: any, private player: any, private sidebarModel: any, private replay: any, private renderer: any, private worldScene: any, private sound: any, private worldInteractionFactory: any, private gameMenu: any, private runtimeVars: any, private strings: any, private renderableManager: any, private messageBoxApi: any) { }
     init(hud: any): void {
         this.worldInteraction = this.worldInteractionFactory.create();
         this.worldInteraction.init();
@@ -69,26 +69,17 @@ export class ObserverUi {
         hud.onSidebarTabClick.subscribe(() => {
             this.sound.play(SoundKey.GUITabSound, ChannelType.Ui);
         });
-        hud.onCommandBarButtonClick.subscribe((buttonType: any) => {
-            switch (buttonType) {
-                case 'BugReport':
-                    if (this.discordUrl) {
-                        this.gameMenu.open();
-                        this.messageBoxApi.show(React.createElement('div', {}, 'Bug Report'), this.strings.get('GUI:OK'));
-                    }
-                    break;
-            }
-        });
     }
     private initKeyboardCommands(worldInteraction: any): void {
         const unitSelection = worldInteraction.unitSelectionHandler;
         worldInteraction
             .registerKeyCommand(KeyCommandType.Options, () => this.gameMenu.open())
             .registerKeyCommand(KeyCommandType.Scoreboard, () => this.gameMenu.openDiplo())
+            .registerKeyCommand(KeyCommandType.ToggleControlHints, () => controlLessons.toggle())
             .registerKeyCommand(KeyCommandType.VeterancyNav, () => unitSelection.selectByVeterancy())
             .registerKeyCommand(KeyCommandType.HealthNav, () => unitSelection.selectByHealth())
             .registerKeyCommand(KeyCommandType.ToggleFps, () => {
-            this.runtimeVars.fps.value = !this.runtimeVars.fps.value;
+            this.runtimeVars.perfTelemetry.value = !this.runtimeVars.perfTelemetry.value;
         });
         const playerCommands = [
             KeyCommandType.TeamSelect_1,

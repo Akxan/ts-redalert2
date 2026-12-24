@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useContext, useState, useEffect } from 'react';
 import classNames from 'classnames';
 import { Select } from './Select';
 import { Option } from './Option';
+import { SelectRevision } from './SelectRevision';
 interface ColorSelectProps {
     color?: string;
     disabled?: boolean;
@@ -13,11 +14,12 @@ interface ColorSelectProps {
 }
 export const ColorSelect: React.FC<ColorSelectProps> = ({ color, disabled, availableColors, onSelect, strings, }) => {
     const [selectedColor, setSelectedColor] = useState(() => color);
+    const revision = useContext(SelectRevision);
     useEffect(() => {
         if (selectedColor !== color) {
             setSelectedColor(color);
         }
-    }, [color]);
+    }, [color, revision]);
     return (<Select className={classNames('player-color-select', {
             'bg-color': !!selectedColor,
         })} tooltip={strings.get("STT:HostComboColor")} initialValue={selectedColor || "random"} disabled={disabled} labelStyle={(value) => ({

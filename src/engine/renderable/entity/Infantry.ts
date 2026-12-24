@@ -24,6 +24,7 @@ import { BoxIntersectObject3D } from "@/engine/renderable/entity/BoxIntersectObj
 import { ExtraLightHelper } from "@/engine/renderable/entity/unit/ExtraLightHelper";
 import { DebugRenderable } from "@/engine/renderable/DebugRenderable";
 import { MathUtils } from "@/engine/gfx/MathUtils";
+import type { Movement } from "@/engine/vfx/hits/body/movement";
 export class Infantry {
     private gameObject: any;
     private rules: any;
@@ -53,6 +54,20 @@ export class Infantry {
     private extraLight: THREE.Vector3;
     private target: THREE.Object3D;
     private posWrap: THREE.Object3D;
+    /** Extra movement of the drawn soldier, set by src/engine/vfx/motion. Zero = exactly as the match has it. */
+    poseObj?: THREE.Object3D;
+    /** Picture that is shown instead of the one of the match, set by src/engine/vfx/exposure. */
+    poseFrame?: number;
+    /** Speed of his steps relative to the usual one, set by src/engine/vfx/motion. */
+    stepPace = 1;
+    /** For a model of him, set by the same: world units that it stands above the ground, below 0 in mud. */
+    rise = 0;
+    /** The same: share of its height by which its knees give way. */
+    duck = 0;
+    /** For the next frame of a model of him, set by src/engine/vfx/hits: what he does instead of what the match lets him do. */
+    movement?: Movement;
+    /** How far a model of him is with a round of its steps, 0 to 1, set by src/engine/view3d. */
+    modelStride?: number;
     private mainObject: THREE.Object3D;
     private shpRenderable: ShpRenderable;
     private placeholder: DebugRenderable;
@@ -80,6 +95,8 @@ export class Infantry {
     private lastPanicked: boolean;
     private lastStance: StanceType;
     private lastBridgeRenderOrder?: number;
+    /** Somebody else shows how he dies, set by src/engine/vfx/gore while the match reports the death. */
+    isDeathTaken = false;
     constructor(gameObject: any, rules: any, art: any, imageFinder: any, theater: any, palette: any, camera: any, lighting: any, debugFrame: any, gameSpeed: any, selectionModel: any, useSpriteBatching: boolean, useMeshInstancing: boolean, pipOverlay: any, worldSound: any) {
         this.gameObject = gameObject;
         this.rules = rules;
@@ -162,6 +179,19 @@ export class Infantry {
                 this.highlightAnimRunner.animate(2);
             }
         }
+    }
+    /** Lights the soldier up, 0 takes it back. A running highlight wins. */
+    flash(amount: number): void {
+        if (!this.highlightAnimRunner.shouldUpdate()) {
+            ExtraLightHelper.multiplyShp(this.extraLight as any, this.baseExtraLight as any, amount);
+        }
+    }
+    /** How far he is with a round of his pictures or of the steps of his model, 0 to 1. */
+    get stride(): number {
+        return this.modelStride ?? (this.currentSequenceParams ? this.animRunner.getCurrentFrame() / this.currentSequenceParams.frameCount : 0);
+    }
+    getParachute(): THREE.Object3D | undefined {
+        return this.paradropAnim?.get3DObject();
     }
     update(deltaTime: number): void {
         this.plugins.forEach((plugin) => plugin.update(deltaTime));
@@ -383,6 +413,7 @@ export class Infantry {
                     this.setAnimParams(nextSequence, deltaTime, !isFiring);
                 }
             }
+            this.animRunner.animation.pace = isMoving && !isFiring ? this.stepPace : 1;
             this.animRunner.tick(deltaTime);
             const facingNumber = this.computeFacingNumber(this.computedDirection);
             this.updateShapeFrame(facingNumber);
@@ -405,7 +436,7 @@ export class Infantry {
         const deadBodyArt = deadBodies[math.getRandomInt(0, deadBodies.length - 1)];
         this.deadBodyAnimRenderable = this.renderableManager.createAnim(deadBodyArt, undefined, true);
         this.deadBodyAnimRenderable.create3DObject();
-        this.posWrap.add(this.deadBodyAnimRenderable.get3DObject());
+        this.poseObj.add(this.deadBodyAnimRenderable.get3DObject());
     }
     findSequenceBy(zone: ZoneType, stance: StanceType, isMoving: boolean, isFiring: boolean, isPanicked: boolean): SequenceType | undefined {
         const sequence = sequenceMap.findSequence(zone, stance, isMoving, isFiring, isPanicked, [...this.objectArt.sequences.keys()]);
@@ -436,6 +467,7 @@ export class Infantry {
                 if ([SequenceType.Walk].includes(sequenceType)) {
                     props.rate /= 1.33;
                 }
+                this.animRunner.animation.pace = 1;
                 this.animRunner.animation.start(time);
             }
             else {
@@ -446,7 +478,7 @@ export class Infantry {
     updateShapeFrame(facingNumber: number): void {
         if (this.currentSequenceParams && this.shpRenderable && this.animRunner) {
             const { startFrame, facingMult } = this.currentSequenceParams;
-            const frameIndex = startFrame + facingMult * facingNumber + this.animRunner.animation.getCurrentFrame();
+            const frameIndex = this.poseFrame ?? startFrame + facingMult * facingNumber + this.animRunner.animation.getCurrentFrame();
             if (frameIndex < this.shpRenderable.frameCount) {
                 this.shpRenderable.setFrame(frameIndex);
             }
@@ -468,8 +500,11 @@ export class Infantry {
         const posWrap = this.posWrap = new THREE.Object3D();
         posWrap.matrixAutoUpdate = false;
         parent.add(posWrap);
+        const poseObj = this.poseObj = new THREE.Object3D();
+        poseObj.matrixAutoUpdate = false;
+        posWrap.add(poseObj);
         const mainObject = this.mainObject = this.createMainObject(this.objectArt);
-        posWrap.add(mainObject);
+        poseObj.add(mainObject);
         if ((this.gameObject.rules.movementZone !== MovementZone.Fly || this.objectArt.isVoxel) &&
             this.gameObject.stance !== StanceType.Paradrop) {
             this.blobShadow = new BlobShadow(this.gameObject, 3, this.useMeshInstancing);
@@ -536,11 +571,11 @@ export class Infantry {
     updateShpRenderableFromArt(art: any): void {
         const currentObject = (this.shpRenderable ?? this.placeholder)?.get3DObject();
         if (currentObject) {
-            this.posWrap.remove(currentObject);
+            this.poseObj.remove(currentObject);
             (this.shpRenderable ?? this.placeholder)?.dispose();
         }
         this.mainObject = this.createMainObject(art);
-        this.posWrap.add(this.mainObject);
+        this.poseObj.add(this.mainObject);
         this.lastBridgeRenderOrder = undefined;
         this.updateBridgeRenderOrder();
     }
@@ -555,6 +590,9 @@ export class Infantry {
         this.renderableManager = undefined;
         this.plugins.forEach((plugin) => plugin.onRemove(renderableManager));
         this.ambientSound?.stop();
+        if (this.isDeathTaken) {
+            return;
+        }
         if (this.gameObject.isDestroyed &&
             this.gameObject.deathType !== DeathType.Temporal &&
             this.gameObject.deathType !== DeathType.Crush &&
@@ -581,9 +619,11 @@ export class Infantry {
                     return;
                 const animData = this.art.getAnimation(deathAnim);
                 this.deathAnimRenderable = renderableManager.createAnim(deathAnim, undefined, true);
+                // The death itself is heard, whatever picture is shown.
+                this.deathAnimRenderable.worldSound = undefined;
                 this.deathAnimRenderable.create3DObject();
                 this.create3DObject();
-                this.posWrap.add(this.deathAnimRenderable.get3DObject());
+                this.poseObj.add(this.deathAnimRenderable.get3DObject());
                 if (animData.isFlamingGuy) {
                     const artClone = animData.art.clone();
                     artClone.set("Shadow", "yes");

@@ -42,28 +42,33 @@ export class SelectNextUnitCmd {
                 1000 * a.tile.dy -
                 (b.tile.dx + 1000 * b.tile.dy) +
                 0.1 * (b.position.subCell - a.position.subCell)));
+            let isExhausted = true;
             if (sortedUnits.length) {
                 let index = this.reverse ? sortedUnits.length : -1;
                 const selectedUnits = this.unitSelectionHandler.getSelectedUnits();
                 if (selectedUnits.length > 1 &&
                     selectedUnits[0].isUnit()) {
                     const foundIndex = sortedUnits.indexOf(selectedUnits[0]);
-                    if (foundIndex !== -1) {
+                    // After the last one it goes on with the first.
+                    if (foundIndex !== -1 && foundIndex !== (this.reverse ? 0 : sortedUnits.length - 1)) {
                         index = foundIndex;
                     }
                 }
                 while (this.reverse ? --index >= 0 : ++index < sortedUnits.length) {
                     if (this.unitSelectionHandler.getHash() !== this.lastSelectionHash) {
                         this.lastSelectionHash = this.unitSelectionHandler.getHash();
+                        isExhausted = false;
                         break;
                     }
                     const unit = sortedUnits[index];
                     if (unit.owner === this.player && unit.isSpawned) {
+                        isExhausted = false;
                         yield unit;
                     }
                 }
             }
-            else {
+            // Without this the loop would never return if no unit can be selected.
+            if (isExhausted) {
                 yield undefined;
             }
         }

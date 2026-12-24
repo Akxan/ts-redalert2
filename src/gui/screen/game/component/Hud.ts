@@ -22,6 +22,17 @@ import { commandButtonConfigs } from "@/gui/screen/game/component/hud/commandBar
 import { isNotNullOrUndefined } from "@/util/typeGuard";
 import { DebugText } from "@/gui/screen/game/component/hud/DebugText";
 import { ReplayStatsOverlay } from "@/gui/screen/game/component/hud/ReplayStatsOverlay";
+import { WEATHER_BADGE_WIDTH, WeatherBadge } from "@/gui/screen/game/component/hud/WeatherBadge";
+import { ControlHints } from "@/gui/screen/game/component/hud/ControlHints";
+import { UnitRosterBar, type RosterClickEvent } from "@/gui/screen/game/component/hud/UnitRosterBar";
+import type { RosterClicks } from "@/gui/screen/game/component/hud/roster/RosterClicks";
+import type { UnitRoster } from "@/gui/screen/game/component/hud/roster/UnitRoster";
+import { LINE_BADGE_WIDTH, LineBadge, type LineInfo } from "@/gui/screen/game/component/hud/LineBadge";
+import { getHudTheme, setActiveHudTheme, type HudTheme } from "@/gui/screen/game/component/hud/HudTheme";
+import { SheetCache } from "@/gui/screen/game/component/hud/SheetCache";
+import { PictureSheet } from "@/engine/gfx/pixel/PictureSheet";
+import type { HudSymbolName } from "@/gui/screen/game/component/hud/icons/hudSymbols";
+import { coverMobileTouchControls, hideMobileTouchControls, raiseMobileTouchControls, showMobileTouchControls } from "@/gui/MobileTouchControls";
 declare const THREE: any;
 interface Viewport {
     x: number;
@@ -37,8 +48,14 @@ interface SidebarModel {
     };
     selectTab(id: any): void;
 }
+const OBSERVER_MESSAGES_HEIGHT = 190;
+/** Between the command bar and what lies above it on the battlefield. */
+const CORNER_MARGIN = 8;
+const iconSheet = new SheetCache<ReturnType<ShpAggregator["aggregate"]>>();
+const cameoSheet = new SheetCache<ShpFile>();
 export class Hud extends UiObject {
     private sideType: SideType;
+    private theme: HudTheme;
     private viewport: Viewport;
     private images: Map<string, any>;
     private palettes: Map<string, any>;
@@ -68,7 +85,9 @@ export class Hud extends UiObject {
     private _onMessageCancel: EventDispatcher<this>;
     private _onScrollButtonClick: EventDispatcher<this, any>;
     private _onCommandBarButtonClick: EventDispatcher<this, CommandBarButtonType>;
+    private _onUnitRosterClick: EventDispatcher<this, RosterClickEvent>;
     private commandBarButtons: any[] = [];
+    private keySheet = new PictureSheet(256, 160);
     public sidebarWidth: number;
     private repeaterCount: number;
     private repeaterHeight: number;
@@ -89,12 +108,18 @@ export class Hud extends UiObject {
     private debugText?: any;
     private superWeaponTimers?: any;
     private replayStatsOverlay?: any;
+    private weatherBadge?: any;
+    private controlHints?: any;
+    private unitRosterBar?: UnitRosterBar;
+    private lineBadge?: any;
     private menuContentContainer?: any;
     private menuContentContainerInner?: any;
     private menuContent?: any;
     constructor(sideType: SideType, viewport: Viewport, images: Map<string, any>, palettes: Map<string, any>, cameoFilenames: string[], sidebarModel: SidebarModel, messageList: any, chatHistory: any, debugTextValue: any, debugTextEnabled: any, localPlayer: any, players: any, stalemateDetectTrait: any, countdownTimer: any, jsxRenderer: any, strings: any, commandBarButtonTypes: CommandBarButtonType[], persistentHoverTags: any) {
         super(new THREE.Object3D(), new HtmlContainer());
         this.sideType = sideType;
+        this.theme = getHudTheme(sideType);
+        setActiveHudTheme(this.theme);
         this.viewport = viewport;
         this.images = images;
         this.palettes = palettes;
@@ -124,8 +149,10 @@ export class Hud extends UiObject {
         this._onMessageCancel = new EventDispatcher();
         this._onScrollButtonClick = new EventDispatcher();
         this._onCommandBarButtonClick = new EventDispatcher();
+        this._onUnitRosterClick = new EventDispatcher();
         this.commandBarButtons = [];
         this.init();
+        showMobileTouchControls(this, this.actionBarHeight);
     }
     get onDiploButtonClick() {
         return this._onDiploButtonClick.asEvent();
@@ -163,6 +190,9 @@ export class Hud extends UiObject {
     get onCommandBarButtonClick() {
         return this._onCommandBarButtonClick.asEvent();
     }
+    get onUnitRosterClick() {
+        return this._onUnitRosterClick.asEvent();
+    }
     private getImage(name: string): any {
         const image = this.images.get(name);
         if (!image)
@@ -197,8 +227,8 @@ export class Hud extends UiObject {
         ]
             .map((icon) => (icon ? this.images.get(icon) : undefined))
             .filter(isNotNullOrUndefined);
-        const aggregator = new ShpAggregator();
-        const aggregatedImageData = aggregator.aggregate([diplobtnImg, optbtnImg, repairImg, sellImg, tab00Img, tab01Img, tab02Img, tab03Img, rDnImg, rUpImg, ...commandButtonImages].map((img) => ShpAggregator.getShpFrameInfo(img, false)), "agg_hud.shp");
+        const iconImages: ShpFile[] = [diplobtnImg, optbtnImg, repairImg, sellImg, tab00Img, tab01Img, tab02Img, tab03Img, rDnImg, rUpImg, ...commandButtonImages];
+        const aggregatedImageData = iconSheet.get(iconImages, () => new ShpAggregator().aggregate(iconImages.map((img) => ShpAggregator.getShpFrameInfo(img, false)), "agg_hud.shp"));
         this.sidebarWidth = creditsImg.width;
         const sidebarBounds = {
             x: this.viewport.width - this.sidebarWidth,
@@ -241,7 +271,8 @@ export class Hud extends UiObject {
         const cameoPalette = this.palettes.get("cameo.pal");
         if (!cameoPalette)
             throw new Error('Missing palette "cameo.pal"');
-        const cameoImages = this.buildCameoFile();
+        const cameoSources: ShpFile[] = this.cameoFilenames.map((filename) => this.getImage(filename));
+        const cameoImages = cameoSheet.get(cameoSources, () => this.buildCameoFile(cameoSources));
         const cameoNameToIdMap = this.createCameoNameToIdMap();
         const sidebarSlotSize = { width: slotClockImg.width, height: slotClockImg.height };
         const sidebarCardOffset = { x: 22, y: 1 };
@@ -251,20 +282,26 @@ export class Hud extends UiObject {
         const scrollButtonX = 38;
         const scrollButtonY = 7;
         const powerImg = this.getImage("powerp.shp");
-        const textColor = this.getTextColor();
+        const getIconImage = (img: ShpFile, symbol: HudSymbolName) => ({
+            symbol,
+            sheet: this.keySheet,
+            image: aggregatedImageData.file,
+            imageFrameOffset: aggregatedImageData.imageIndexes.get(img),
+            palette: sidebarPalette,
+            width: img.width,
+            height: img.height,
+        });
         this.add(...this.jsxRenderer.render(jsx.jsx("fragment", null, jsx.jsx("container", { x: sidebarBounds.x, y: sidebarBounds.y }, jsx.jsx("sprite-batch", null, jsx.jsx("sprite", { static: true, image: creditsImg, palette: sidebarPalette }), jsx.jsx("container", { ref: (ref: any) => (this.sidebarTop = ref), zIndex: 1 }, this.sidebarModel instanceof CombatantSidebarModel
             ? jsx.jsx(SidebarCredits, {
                 sidebarModel: this.sidebarModel,
                 height: creditsImg.height,
                 width: creditsImg.width,
-                textColor: textColor,
                 onTick: (data: any) => this._onCreditsTick.dispatch(this, data),
             })
             : jsx.jsx(SidebarGameTime, {
                 sidebarModel: this.sidebarModel,
                 height: creditsImg.height,
                 width: creditsImg.width,
-                textColor: textColor,
             })), jsx.jsx("sprite", {
             static: true,
             image: topImg,
@@ -321,7 +358,6 @@ export class Hud extends UiObject {
             x: sidebarCardOffset.x,
             y: side1Bottom + sidebarCardOffset.y,
             strings: this.strings,
-            textColor: textColor,
             persistentHoverTags: this.persistentHoverTags,
             ref: (ref: any) => (this.sidebarCard = ref),
             zIndex: 2,
@@ -346,25 +382,19 @@ export class Hud extends UiObject {
             ref: (ref: any) => (this.sidebarButtonsContainer = ref),
             zIndex: 2,
         }, jsx.jsx(SidebarIconButton, {
-            image: aggregatedImageData.file,
-            palette: sidebarPalette,
-            imageFrameOffset: aggregatedImageData.imageIndexes.get(diplobtnImg),
+            ...getIconImage(diplobtnImg, "diplomacy"),
             x: diploButtonOffset.x,
             y: creditsImg.height + diploButtonOffset.y,
             onClick: () => this._onDiploButtonClick.dispatch(this, undefined),
             tooltip: this.strings.get("Tip:DiplomacyButton"),
         }), jsx.jsx(SidebarIconButton, {
-            image: aggregatedImageData.file,
-            palette: sidebarPalette,
-            imageFrameOffset: aggregatedImageData.imageIndexes.get(optbtnImg),
+            ...getIconImage(optbtnImg, "options"),
             x: diploButtonOffset.x + diplobtnImg.width,
             y: creditsImg.height + diploButtonOffset.y,
             onClick: () => this._onOptButtonClick.dispatch(this, undefined),
             tooltip: this.strings.get("Tip:OptionsButton"),
         }), jsx.jsx(SidebarIconButton, {
-            image: aggregatedImageData.file,
-            palette: sidebarPalette,
-            imageFrameOffset: aggregatedImageData.imageIndexes.get(repairImg),
+            ...getIconImage(repairImg, "repair"),
             x: repairButtonOffset.x,
             y: radarBottom + repairButtonOffset.y,
             toggle: this.sidebarModel.repairMode,
@@ -372,9 +402,7 @@ export class Hud extends UiObject {
             onClick: () => this._onRepairButtonClick.dispatch(this, undefined),
             tooltip: this.strings.get("TXT_REPAIR_MODE"),
         }), jsx.jsx(SidebarIconButton, {
-            image: aggregatedImageData.file,
-            palette: sidebarPalette,
-            imageFrameOffset: aggregatedImageData.imageIndexes.get(sellImg),
+            ...getIconImage(sellImg, "sell"),
             x: repairButtonOffset.x + repairImg.width,
             y: radarBottom + repairButtonOffset.y,
             toggle: this.sidebarModel.sellMode,
@@ -395,19 +423,15 @@ export class Hud extends UiObject {
             x: tabOffset.x,
             y: side1Bottom - tab00Img.height + tabOffset.y,
         }), jsx.jsx(SidebarIconButton, {
-            image: aggregatedImageData.file,
-            palette: sidebarPalette,
+            ...getIconImage(rDnImg, "down"),
             disabled: true,
-            imageFrameOffset: aggregatedImageData.imageIndexes.get(rDnImg),
             x: scrollButtonX,
             y: side3Top + scrollButtonY,
             ref: (ref: any) => (this.pgDnButton = ref),
             onClick: () => this._onScrollButtonClick.dispatch(this, this.sidebarCard.pageDown()),
         }), jsx.jsx(SidebarIconButton, {
-            image: aggregatedImageData.file,
-            palette: sidebarPalette,
+            ...getIconImage(rUpImg, "up"),
             disabled: true,
-            imageFrameOffset: aggregatedImageData.imageIndexes.get(rUpImg),
             x: scrollButtonX + rDnImg.width,
             y: side3Top + scrollButtonY,
             ref: (ref: any) => (this.pgUpButton = ref),
@@ -432,8 +456,10 @@ export class Hud extends UiObject {
         }))), jsx.jsx(Messages, {
             messages: this.messageList,
             chatHistory: this.chatHistory,
+            localPlayer: this.localPlayer,
             width: sidebarBounds.x - 10,
-            height: 200,
+            // Observers have the player statistics along the top edge.
+            y: this.localPlayer ? 0 : actionBarY - OBSERVER_MESSAGES_HEIGHT,
             ref: (ref: any) => (this.messages = ref),
             strings: this.strings,
             onMessageTick: () => this._onMessagesTick.dispatch(this),
@@ -442,7 +468,6 @@ export class Hud extends UiObject {
         }), jsx.jsx(DebugText, {
             text: this.debugTextValue,
             visible: this.debugTextEnabled,
-            color: new THREE.Color(0xffffff),
             x: 20,
             y: 200,
             width: Math.floor(sidebarBounds.x / 2),
@@ -462,12 +487,33 @@ export class Hud extends UiObject {
         }), !this.localPlayer ? jsx.jsx(ReplayStatsOverlay, {
             players: this.players,
             strings: this.strings,
-            width: Math.min(sidebarBounds.x - 10, 920),
-            height: 400,
+            width: Math.min(sidebarBounds.x - WEATHER_BADGE_WIDTH - 15, 920),
             x: 5,
             y: 5,
             zIndex: 5,
             ref: (ref: any) => (this.replayStatsOverlay = ref),
+        }) : [], jsx.jsx(WeatherBadge, {
+            strings: this.strings,
+            x: sidebarBounds.x - WEATHER_BADGE_WIDTH - 4,
+            y: topHeight + 2,
+            ref: (ref: any) => (this.weatherBadge = ref),
+        }), jsx.jsx(ControlHints, {
+            strings: this.strings,
+            x: CORNER_MARGIN,
+            bottom: actionBarY - CORNER_MARGIN,
+            toggleKey: "I",
+            ref: (ref: any) => (this.controlHints = ref),
+        }), this.localPlayer ? jsx.jsx(UnitRosterBar, {
+            strings: this.strings,
+            cameoImages,
+            cameoPalette,
+            cameoNameToIdMap,
+            x: CORNER_MARGIN,
+            bottom: actionBarY - CORNER_MARGIN,
+            maxWidth: Math.floor(sidebarBounds.x / 3),
+            onTileClick: (event: RosterClickEvent) => this._onUnitRosterClick.dispatch(this, event),
+            onHeightChange: (height: number) => this.makeRoomAbove(height && height + CORNER_MARGIN),
+            ref: (ref: UnitRosterBar) => (this.unitRosterBar = ref),
         }) : [], jsx.jsx(GameMenuContentArea, {
             hidden: true,
             screenSize: this.viewport,
@@ -482,10 +528,18 @@ export class Hud extends UiObject {
             innerRef: (ref: any) => (this.menuContentContainerInner = ref),
         }))));
     }
+    /** Only in a match over a network. */
+    showLine(line: LineInfo): void {
+        [this.lineBadge] = this.jsxRenderer.render(jsx.jsx(LineBadge, {
+            line,
+            strings: this.strings,
+            x: this.viewport.width - this.sidebarWidth - LINE_BADGE_WIDTH - 4,
+            y: 4,
+        }));
+        this.add(this.lineBadge);
+    }
     public getTextColor(): string {
-        return this.sideType === SideType.GDI
-            ? "rgb(165,211,255)"
-            : "yellow";
+        return this.theme.text;
     }
     createSidebarMenu(buttons: any[]): any {
         return this.jsxRenderer.render(jsx.jsx(SidebarMenu, {
@@ -507,9 +561,14 @@ export class Hud extends UiObject {
         this.sidebarRadar?.hide();
         this.commandBarButtons?.forEach((button) => button.getUiObject().setVisible(false));
         this.messages.getUiObject().setVisible(false);
-        this.debugText.getUiObject().setVisible(false);
+        this.debugText.hide();
         this.superWeaponTimers.getUiObject().setVisible(false);
         this.replayStatsOverlay?.getUiObject().setVisible(false);
+        this.weatherBadge?.getUiObject().setVisible(false);
+        this.controlHints?.getUiObject().setVisible(false);
+        this.unitRosterBar?.getUiObject().setVisible(false);
+        this.lineBadge?.setVisible(false);
+        coverMobileTouchControls(this, true);
     }
     hideSidebarMenu(): void {
         this.sideCameoRepeaters.setVisible(true);
@@ -521,9 +580,14 @@ export class Hud extends UiObject {
         this.sidebarRadar?.show();
         this.commandBarButtons?.forEach((button) => button.getUiObject().setVisible(true));
         this.messages.getUiObject().setVisible(true);
-        this.debugText.getUiObject().setVisible(true);
+        this.debugText.show();
         this.superWeaponTimers.getUiObject().setVisible(true);
         this.replayStatsOverlay?.getUiObject().setVisible(true);
+        this.weatherBadge?.getUiObject().setVisible(true);
+        this.controlHints?.getUiObject().setVisible(true);
+        this.unitRosterBar?.getUiObject().setVisible(true);
+        this.lineBadge?.setVisible(true);
+        coverMobileTouchControls(this, false);
     }
     setMenuContentComponent(component: any): void {
         const container = this.menuContentContainerInner;
@@ -539,6 +603,18 @@ export class Hud extends UiObject {
     }
     setMinimap(minimap: any): void {
         this.sidebarRadar.setMinimap(minimap);
+    }
+    setUnitRoster(roster: UnitRoster, clicks: RosterClicks): void {
+        this.unitRosterBar?.setRoster(roster, clicks);
+    }
+    /** Whether a part of the HUD keeps the pointer away from this point of the battlefield. */
+    coversBattlefield(point: { x: number; y: number }): boolean {
+        return !!this.unitRosterBar?.covers(point);
+    }
+    /** The unit bar is in the corner, everything else there stands on top of it. */
+    private makeRoomAbove(height: number): void {
+        this.controlHints.setBottom(this.viewport.y + this.viewport.height - this.actionBarHeight - CORNER_MARGIN - height);
+        raiseMobileTouchControls(this, this.actionBarHeight + height);
     }
     toggleMenuContentVisibility(visible: boolean): void {
         this.menuContentContainer.setVisible(visible);
@@ -556,7 +632,11 @@ export class Hud extends UiObject {
                         buttons.push(jsx.jsx(SidebarIconButton, {
                             image: frameOffset !== undefined ? aggregatedImageData.file : image,
                             imageFrameOffset: frameOffset,
+                            width: image.width,
+                            height: image.height,
                             palette: "sidebar.pal",
+                            symbol: config.symbol,
+                            sheet: this.keySheet,
                             tooltip: config.tooltip(this.strings),
                             x: xOffset,
                             onClick: () => {
@@ -580,11 +660,10 @@ export class Hud extends UiObject {
         }
         return buttons;
     }
-    private buildCameoFile(): ShpFile {
+    private buildCameoFile(images: readonly ShpFile[]): ShpFile {
         const cameoFile = new ShpFile();
         cameoFile.filename = "agg_cameos.shp";
-        this.cameoFilenames.forEach((filename) => {
-            const image = this.getImage(filename);
+        images.forEach((image) => {
             if (!cameoFile.width)
                 cameoFile.width = image.width;
             if (!cameoFile.height)
@@ -618,6 +697,8 @@ export class Hud extends UiObject {
         this.sidebarButtonsContainer.destroy();
         this.destroySidebarMenu();
         this.sidebarRadar.setMinimap(undefined);
+        hideMobileTouchControls(this);
         super.destroy();
+        this.keySheet.dispose();
     }
 }

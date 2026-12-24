@@ -119,6 +119,7 @@ export class SuperWeaponFxHandler {
         if (anim) {
             this.renderableManager.getRenderableContainer()?.remove(anim);
             anim.dispose();
+            this.chronoSphereAnim = undefined;
         }
     }
     dispose(): void {

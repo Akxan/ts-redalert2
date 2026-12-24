@@ -45,6 +45,7 @@ import { WeaponType } from "./WeaponType";
 import { Warhead } from "./Warhead";
 import { NotifyObjectTraitAdd } from "./trait/interface/NotifyObjectTraitAdd";
 import { RadarOnOffEvent } from "./event/RadarOnOffEvent";
+import type { TreeFireTrait } from "./trait/TreeFireTrait";
 export enum GameStatus {
     NotStarted = 0,
     Started = 1,
@@ -87,6 +88,7 @@ export class Game {
     public lastGameEndCheck: number | undefined;
     public sellTrait: any;
     public stalemateDetectTrait: any;
+    public treeFireTrait?: TreeFireTrait;
     get onEnd() {
         return this._onEnd.asEvent();
     }
@@ -471,6 +473,7 @@ export class Game {
                     count: 1,
                 })));
             }
+            const mapSize = this.map.tiles.getMapSize();
             const spawnTiles: any[] = [];
             let useSpawnTiles = false;
             const tileFinder = new CardinalTileFinder(this.map.tiles, this.map.mapBounds, startTile, 4, 4, (tile: any) => !this.map
@@ -496,7 +499,8 @@ export class Game {
                         const baseTile = spawnTiles[tileIndex];
                         let finder = tileFinderMap.get(baseTile);
                         if (!finder) {
-                            finder = new CardinalTileFinder(this.map.tiles, this.map.mapBounds, baseTile, 1, 0, (tile: any) => !this.map
+                            // Where there is too little space the search has to end somewhere; the rest of the units is left out.
+                            finder = new CardinalTileFinder(this.map.tiles, this.map.mapBounds, baseTile, 1, Math.max(mapSize.width, mapSize.height), (tile: any) => !this.map
                                 .getGroundObjectsOnTile(tile)
                                 .find((obj: any) => !(obj.isSmudge() || (obj.isOverlay() && obj.isTiberium()))) &&
                                 this.map.terrain.getPassableSpeed(tile, SpeedType.Foot, false, false) > 0);
@@ -826,13 +830,19 @@ export class Game {
         this.updateDefeatedPlayers(this.playerList.getCombatants());
         const shouldEnd =
             (this.localPlayer?.defeated && !this.localPlayer.isObserver) ||
-            (!this.alliances.getHostilePlayers().some((pair: any) => !pair.first.isAi || !pair.second.isAi) &&
+            (!this.isContested() &&
                 this.gameOpts.humanPlayers.length +
                     this.gameOpts.aiPlayers.filter((p: any) => !!p).length >
                     1);
         if (shouldEnd) {
             this.end();
         }
+    }
+    /** Computers fight on without a human only where everybody came to watch just that. */
+    private isContested(): boolean {
+        const isOnlyWatched = this.gameOpts.humanPlayers.every((player) => player.countryId === OBS_COUNTRY_ID);
+        return this.alliances.getHostilePlayers()
+            .some((pair: any) => isOnlyWatched || !pair.first.isAi || !pair.second.isAi);
     }
     end() {
         if (this.status !== GameStatus.Ended) {
@@ -861,13 +871,13 @@ export class Game {
             }
             if (isDefeated) {
                 player.defeated = true;
-                const hasHumanConflict = this.alliances.getHostilePlayers().some((pair: any) => !pair.first.isAi || !pair.second.isAi);
-                if (hasHumanConflict) {
+                const isContested = this.isContested();
+                if (isContested) {
                     player.isObserver = true;
                 }
                 this.removeAllPlayerAssets(player);
                 this.events.dispatch(new PlayerDefeatedEvent(player));
-                if (hasHumanConflict) {
+                if (isContested) {
                     this.mapShroudTrait.getPlayerShroud(player)?.revealAll();
                     const wasRadarDisabled = player.radarTrait.isDisabled();
                     player.radarTrait.setDisabled(false);
@@ -941,6 +951,17 @@ export class Game {
             this.alliances.getHash(),
             ...this.traits.getAll().map((trait: any) => trait.getHash?.() ?? 0),
         ]);
+    }
+    /** The state hash in parts, in the order of CHECKSUM_PARTS, to see where two computers went different ways. */
+    getHashParts(): number[] {
+        return [
+            fnv32a([...new Uint8Array(new Float64Array([this.prng.getLastRandom()]).buffer)]),
+            this.nextObjectId.value >>> 0,
+            fnv32a(this.world.getAllObjects().map((obj: any) => obj.getHash())),
+            fnv32a(this.playerList.getAll().map((player: any) => player.getHash())),
+            this.alliances.getHash(),
+            fnv32a(this.traits.getAll().map((trait: any) => trait.getHash?.() ?? 0)),
+        ];
     }
     debugGetState() {
         return {

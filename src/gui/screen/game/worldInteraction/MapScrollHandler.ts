@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { pointEquals } from '@/util/geometry';
 import { clamp } from '@/util/math';
 import { PointerType } from '@/engine/type/PointerType';
+import type { Renderer } from '@/engine/gfx/Renderer';
+import { ScrollSpeed } from './ScrollSpeed';
+/** Pixels per step while a key is held. */
+const KEY_RATE = 30;
 export class MapScrollHandler {
     private isActive = false;
     private paused = false;
@@ -9,48 +13,32 @@ export class MapScrollHandler {
     private panDirection?: THREE.Vector2;
     private pointerFrameNo = 0;
     private forceScrollDirection?: THREE.Vector2;
-    private lastUpdate?: number;
-    constructor(private readonly canvas: HTMLCanvasElement, private readonly cameraPan: any, private readonly pointer: any, private readonly scrollRate: any, private readonly worldScene: any) { }
+    private readonly speed = new ScrollSpeed();
+    private readonly wantedSpeed = new THREE.Vector2();
+    constructor(private readonly renderer: Pick<Renderer, 'getSize'>, private readonly cameraPan: any, private readonly pointer: any, private readonly scrollRate: any, private readonly worldScene: any) { }
     private readonly onFrame = (time: number): void => {
-        if (this.paused ||
-            !this.isActive ||
-            (this.lastUpdate !== undefined && time - this.lastUpdate < 1000 / 60)) {
+        if (this.paused || !this.isActive) {
             return;
         }
-        this.lastUpdate = time;
-        const currentPan = this.cameraPan.getPan();
-        const panLimits = this.cameraPan.getPanLimits();
-        let nextPan: {
-            x: number;
-            y: number;
-        } | undefined;
-        let keepActive = false;
-        if (this.panDirection?.x || this.panDirection?.y) {
-            const rate = (this.scrollRate.value / 5) * 10;
-            nextPan = {
-                x: clamp(currentPan.x + this.panDirection.x * rate, panLimits.x, panLimits.x + panLimits.width),
-                y: clamp(currentPan.y + this.panDirection.y * rate, panLimits.y, panLimits.y + panLimits.height),
-            };
-            const moved = !pointEquals(nextPan, currentPan);
-            this.pointer.setPointerType(moved ? PointerType.Scroll : PointerType.NoScroll, this.pointerFrameNo);
-            if (moved) {
-                keepActive = true;
-            }
+        const { speed, wantedSpeed, panDirection, forceScrollDirection } = this;
+        wantedSpeed.set(0, 0);
+        if (panDirection?.x || panDirection?.y) {
+            const canMove = !pointEquals(this.clampPan(panDirection), this.cameraPan.getPan());
+            this.pointer.setPointerType(canMove ? PointerType.Scroll : PointerType.NoScroll, this.pointerFrameNo);
+            wantedSpeed.copy(panDirection).multiplyScalar((this.scrollRate.value / 5) * 10);
         }
-        if (this.forceScrollDirection) {
-            nextPan = {
-                x: clamp(currentPan.x + 30 * this.forceScrollDirection.x, panLimits.x, panLimits.x + panLimits.width),
-                y: clamp(currentPan.y + 30 * this.forceScrollDirection.y, panLimits.y, panLimits.y + panLimits.height),
-            };
-            if (!pointEquals(nextPan, currentPan)) {
-                keepActive = true;
-            }
+        if (forceScrollDirection) {
+            wantedSpeed.copy(forceScrollDirection).multiplyScalar(KEY_RATE);
         }
-        this.isActive = keepActive;
-        if (nextPan) {
+        const isWanted = wantedSpeed.x !== 0 || wantedSpeed.y !== 0;
+        const nextPan = this.clampPan(speed.advance(wantedSpeed, time));
+        const hasMoved = !pointEquals(nextPan, this.cameraPan.getPan());
+        if (hasMoved) {
             this.cameraPan.setPan(nextPan);
         }
+        this.isActive = isWanted ? !pointEquals(this.clampPan(wantedSpeed), nextPan) : hasMoved && !speed.isStill();
         if (!this.isActive) {
+            speed.stop();
             this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
         }
         if (this.forceScrollCancelRequested) {
@@ -58,6 +46,18 @@ export class MapScrollHandler {
             this.forceScrollDirection = undefined;
         }
     };
+    /** Where the view gets after a way in pixels of the screen. */
+    private clampPan(way: { x: number; y: number }): { x: number; y: number } {
+        const { x, y } = this.cameraPan.getPan();
+        const limits = this.cameraPan.getPanLimits();
+        const { cameraZoom, rig } = this.worldScene, zoom = cameraZoom.getZoom();
+        // Only a view that can be turned has a rig. In the flat view the ways on the screen are those of the map.
+        const shift = rig ? rig.screenToPan(way.x / zoom, way.y / zoom) : { x: way.x / zoom, y: way.y / zoom };
+        return {
+            x: clamp(x + shift.x, limits.x, limits.x + limits.width),
+            y: clamp(y + shift.y, limits.y, limits.y + limits.height),
+        };
+    }
     isScrolling(): boolean {
         return !!this.panDirection && (!!this.panDirection.x || !!this.panDirection.y);
     }
@@ -76,8 +76,7 @@ export class MapScrollHandler {
         x: number;
         y: number;
     }): void {
-        const height = this.canvas.height;
-        const width = this.canvas.width;
+        const { width, height } = this.renderer.getSize();
         let directionX = pointer.x < 3 ? -1 : pointer.x > width - 4 ? 1 : 0;
         let directionY = pointer.y < 3 ? -1 : pointer.y > height - 4 ? 1 : 0;
         if (directionX) {
@@ -108,10 +107,12 @@ export class MapScrollHandler {
         if (this.isActive) {
             this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
             this.isActive = false;
+            this.speed.stop();
         }
     }
     setPaused(paused: boolean): void {
         this.paused = paused;
+        this.speed.stop();
     }
     dispose(): void {
         this.cancel();

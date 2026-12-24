@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rectContainsPoint } from '../../util/geometry';
 import { Coords } from '../../game/Coords';
 import { IsoCoords } from '../IsoCoords';
+import { GroundRay, type RayView } from './GroundRay';
 import { isPerformanceFeatureEnabled, measurePerformanceFeature } from '@/performance/PerformanceRuntime';
 interface Point {
     x: number;
@@ -16,9 +17,15 @@ interface Viewport {
 interface CameraPan {
     getPan(): Point;
 }
+interface CameraZoom {
+    getZoom(): number;
+}
 interface Scene {
     viewport: Viewport;
     cameraPan: CameraPan;
+    cameraZoom?: CameraZoom;
+    /** Direction of the view. Without it the view is the classic one. */
+    rig?: RayView['rig'] & { readonly isClassic: boolean };
 }
 interface MapTile {
     rx: number;
@@ -37,9 +44,18 @@ export class MapTileIntersectHelper {
     private intersectTriangle?: THREE.Triangle;
     private intersectPoint?: THREE.Vector3;
     private intersectedTilesScratch: MapTile[] = [];
+    /** Finds the ground when the view is turned. */
+    private readonly ray: GroundRay<MapTile>;
     constructor(map: GameMap, scene: Scene) {
         this.map = map;
         this.scene = scene;
+        this.ray = new GroundRay(map.tiles, scene as Scene & RayView);
+    }
+    private get isTurned(): boolean {
+        return this.scene.rig !== undefined && !this.scene.rig.isClassic;
+    }
+    private get zoom(): number {
+        return this.scene.cameraZoom?.getZoom() ?? 1;
     }
     private collectCandidateTiles(centerTile: MapTile, tileElevation: number): MapTile[] {
         const candidateTiles: MapTile[] = [];
@@ -84,16 +100,25 @@ export class MapTileIntersectHelper {
         return undefined;
     }
     getTileCenterScreenPoint(tile: MapTile, tileElevation: number = 0): Point {
+        if (this.isTurned) {
+            return this.ray.project((tile.rx + 0.5) * Coords.LEPTONS_PER_TILE, Coords.tileHeightToWorld(tile.z + tileElevation), (tile.ry + 0.5) * Coords.LEPTONS_PER_TILE);
+        }
         const viewport = this.scene.viewport;
         const origin = IsoCoords.worldToScreen(0, 0);
         const pan = this.scene.cameraPan.getPan();
+        const zoom = this.zoom;
         const screenPos = IsoCoords.tile3dToScreen(tile.rx + 0.5, tile.ry + 0.5, tile.z + tileElevation);
         return {
-            x: screenPos.x - origin.x - pan.x + viewport.x + viewport.width / 2,
-            y: screenPos.y - origin.y - pan.y + viewport.y + viewport.height / 2
+            x: (screenPos.x - origin.x - pan.x) * zoom + viewport.x + viewport.width / 2,
+            y: (screenPos.y - origin.y - pan.y) * zoom + viewport.y + viewport.height / 2
         };
     }
+    /** All tiles whose picture covers a point, the nearest first. From another side only the nearest. */
     intersectTilesByScreenPos(screenPoint: Point, tileElevation: number = 0): MapTile[] {
+        if (this.isTurned) {
+            const tile = this.ray.cast(screenPoint, tileElevation);
+            return tile ? [tile] : [];
+        }
         return measurePerformanceFeature('mapTileHitTest', () => isPerformanceFeatureEnabled('mapTileHitTest')
             ? this.intersectTilesByScreenPosOptimized(screenPoint, tileElevation)
             : this.intersectTilesByScreenPosLegacy(screenPoint, tileElevation));
@@ -101,9 +126,10 @@ export class MapTileIntersectHelper {
     private intersectTilesByScreenPosLegacy(screenPoint: Point, tileElevation: number = 0): MapTile[] {
         const origin = IsoCoords.worldToScreen(0, 0);
         const pan = this.scene.cameraPan.getPan();
+        const zoom = this.zoom;
         const worldScreenPos = {
-            x: screenPoint.x + origin.x + pan.x - this.scene.viewport.width / 2,
-            y: screenPoint.y + origin.y + pan.y - this.scene.viewport.height / 2
+            x: origin.x + pan.x + (screenPoint.x - this.scene.viewport.width / 2) / zoom,
+            y: origin.y + pan.y + (screenPoint.y - this.scene.viewport.height / 2) / zoom
         };
         const projectedWorldScreenY = worldScreenPos.y + IsoCoords.tileHeightToScreen(tileElevation);
         const worldPos = IsoCoords.screenToWorld(worldScreenPos.x, projectedWorldScreenY);
@@ -112,7 +138,6 @@ export class MapTileIntersectHelper {
             .floor();
         const centerTile = this.map.tiles.getByMapCoords(tileCoords.x, tileCoords.y);
         if (!centerTile) {
-            console.warn(`Tile coordinates (${tileCoords.x},${tileCoords.y}) out of range`);
             return [];
         }
         const candidateTiles = this.collectCandidateTiles(centerTile, tileElevation);
@@ -140,7 +165,7 @@ export class MapTileIntersectHelper {
         if (intersectedTiles.length === 0) {
             return this.intersectTilesByScreenPosLegacy({
                 x: screenPoint.x,
-                y: screenPoint.y - IsoCoords.tileHeightToScreen(1)
+                y: screenPoint.y - IsoCoords.tileHeightToScreen(1) * zoom
             }, tileElevation);
         }
         return intersectedTiles;
@@ -151,19 +176,19 @@ export class MapTileIntersectHelper {
         const intersectedTiles = this.intersectedTilesScratch;
         const origin = IsoCoords.worldToScreen(0, 0);
         const pan = this.scene.cameraPan.getPan();
-        const fallbackOffsetY = IsoCoords.tileHeightToScreen(1);
+        const zoom = this.zoom;
+        const fallbackOffsetY = IsoCoords.tileHeightToScreen(1) * zoom;
         let currentY = screenPoint.y;
         for (let attempt = 0; attempt < 4; attempt += 1) {
             intersectedTiles.length = 0;
-            const worldScreenX = screenPoint.x + origin.x + pan.x - this.scene.viewport.width / 2;
-            const worldScreenY = currentY + origin.y + pan.y - this.scene.viewport.height / 2;
+            const worldScreenX = origin.x + pan.x + (screenPoint.x - this.scene.viewport.width / 2) / zoom;
+            const worldScreenY = origin.y + pan.y + (currentY - this.scene.viewport.height / 2) / zoom;
             const projectedWorldScreenY = worldScreenY + IsoCoords.tileHeightToScreen(tileElevation);
             const worldPos = IsoCoords.screenToWorld(worldScreenX, projectedWorldScreenY);
             const tileX = Math.floor(worldPos.x / Coords.LEPTONS_PER_TILE);
             const tileY = Math.floor(worldPos.y / Coords.LEPTONS_PER_TILE);
             const centerTile = this.map.tiles.getByMapCoords(tileX, tileY);
             if (!centerTile) {
-                console.warn(`Tile coordinates (${tileX},${tileY}) out of range`);
                 return [];
             }
             testPoint.set(worldScreenX, 0, worldScreenY);

@@ -12,6 +12,7 @@ import { BoxIntersectObject3D } from "@/engine/renderable/entity/BoxIntersectObj
 import { RotorHelper } from "@/engine/renderable/entity/unit/RotorHelper";
 import { ExtraLightHelper } from "@/engine/renderable/entity/unit/ExtraLightHelper";
 import { DebugRenderable } from "@/engine/renderable/DebugRenderable";
+import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import * as THREE from 'three';
 interface GameObject {
     id: string;
@@ -80,6 +81,7 @@ interface VxlBuilder {
     setExtraLight(light: THREE.Vector3): void;
     setOpacity(opacity: number): void;
     setPalette(palette: Palette): void;
+    setWear(wear: THREE.Vector4): void;
     dispose(): void;
     getSection(name: string): THREE.Object3D | undefined;
 }
@@ -136,8 +138,12 @@ export class Aircraft {
     private lastWarpedOut: boolean = false;
     private lastCloaked: boolean = false;
     private lastZone?: ZoneType;
-    private tiltObj: THREE.Object3D;
+    tiltObj: THREE.Object3D;
+    /** Extra movement of the drawn unit, set by src/engine/vfx/motion. Zero = exactly as the match has it. */
+    poseObj?: THREE.Object3D;
+    private crashesElsewhere = false;
     private posObj: THREE.Object3D;
+    mainObj?: THREE.Object3D;
     private rotors?: THREE.Object3D[];
     private placeholder?: DebugRenderable;
     private renderableManager?: RenderableManager;
@@ -219,11 +225,26 @@ export class Aircraft {
     registerPlugin(plugin: Plugin): void {
         this.plugins.push(plugin);
     }
+    /** From now on src/engine/vfx/wreck shows its crash and its explosion. */
+    crashElsewhere(): void {
+        this.crashesElsewhere = true;
+        // They would go on following the place it has in the match.
+        this.plugins.splice(0).forEach((plugin) => {
+            plugin.onRemove(this.renderableManager!);
+            plugin.dispose();
+        });
+    }
     highlight(): void {
         if (!this.plugins.some((plugin) => plugin.shouldDisableHighlight?.())) {
             if (this.highlightAnimRunner.animation.getState() !== AnimationState.RUNNING) {
                 this.highlightAnimRunner.animate(2);
             }
+        }
+    }
+    /** Lights the unit up, 0 takes it back. A running highlight wins. */
+    flash(amount: number): void {
+        if (!this.highlightAnimRunner.shouldUpdate() && !this.lastInvulnerable) {
+            ExtraLightHelper.multiplyVxl(this.extraLight as any, this.baseExtraLight as any, this.lighting.getAmbientIntensity(), amount);
         }
     }
     update(deltaTime: number): void {
@@ -308,11 +329,14 @@ export class Aircraft {
         }
         const tiltObj = this.tiltObj = new THREE.Object3D();
         tiltObj.rotation.order = "YXZ";
-        const mainObject = this.createMainObject();
+        const mainObject = this.mainObj = this.createMainObject();
         tiltObj.add(mainObject);
+        const poseObj = this.poseObj = new THREE.Object3D();
+        poseObj.matrixAutoUpdate = false;
+        poseObj.add(tiltObj);
         const posObj = this.posObj = new THREE.Object3D();
         posObj.matrixAutoUpdate = false;
-        posObj.add(tiltObj);
+        posObj.add(poseObj);
         target.add(posObj);
     }
     private createMainObject(): THREE.Object3D {
@@ -336,6 +360,7 @@ export class Aircraft {
         const vxlBuilder = this.vxlBuilderFactory.create(voxel, hvaFile, palettes, this.palette);
         this.vxlBuilders.push(vxlBuilder);
         const builtObject = vxlBuilder.build();
+        vxlBuilder.setWear(wearOf(this.gameObject).body);
         if (this.objectArt.rotors) {
             this.rotors = this.objectArt.rotors.map((rotorConfig: any) => {
                 const section = vxlBuilder.getSection(rotorConfig.name);
@@ -355,6 +380,7 @@ export class Aircraft {
         this.renderableManager = undefined;
         this.plugins.forEach((plugin) => plugin.onRemove(renderableManager));
         if (this.gameObject.isDestroyed &&
+            !this.crashesElsewhere &&
             this.objectRules.explosion.length &&
             this.gameObject.deathType !== DeathType.Temporal &&
             this.gameObject.deathType !== DeathType.None) {

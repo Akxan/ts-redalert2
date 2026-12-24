@@ -1,62 +1,69 @@
 import * as THREE from "three";
 import { jsx } from "@/gui/jsx/jsx";
 import { UiObject } from "@/gui/UiObject";
-import { UiComponent, UiComponentProps } from "@/gui/jsx/UiComponent";
+import type { UiComponentProps } from "@/gui/jsx/UiComponent";
+import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { HtmlContainer } from "@/gui/HtmlContainer";
-import { UiText } from "@/gui/component/UiText";
 import { formatTimeDuration } from "@/util/format";
+import { CanvasLayer } from "@/engine/gfx/pixel/CanvasLayer";
+import { measurePixelText } from "@/engine/gfx/pixel/PixelFont";
+import { drawPixelText } from "@/engine/gfx/pixel/PixelPainter";
+import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
+import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 type SidebarModel = {
     currentGameTime: number;
     replayTime?: number;
     topTextLeftAlign: boolean;
 };
 type SidebarGameTimeProps = UiComponentProps & {
-    textColor: string;
     width: number;
     height: number;
     zIndex?: number;
     sidebarModel: SidebarModel;
 };
-export class SidebarGameTime extends UiComponent<SidebarGameTimeProps> {
-    text!: UiText;
-    lastUpdate?: number;
-    lastGameTime?: number;
-    lastLeftAligned?: boolean;
+const LEFT_ALIGN_X = 15;
+const DIGIT_HEIGHT = 10;
+export class SidebarGameTime extends HudPart<SidebarGameTimeProps> {
+    private declare layer: CanvasLayer;
+    private shownTime?: number;
+    private leftAligned?: boolean;
     createUiObject(): UiObject {
+        this.layer = new CanvasLayer(this.props.width, this.props.height);
         return new UiObject(new THREE.Object3D(), new HtmlContainer());
     }
     defineChildren() {
-        const { textColor, width, height, zIndex } = this.props;
-        return jsx(UiText, {
-            ref: (e: UiText) => (this.text = e),
-            value: "",
-            textColor,
-            width,
-            height,
-            zIndex,
-        });
+        return jsx("mesh", { zIndex: this.props.zIndex }, this.layer.mesh);
     }
-    onFrame(now: number) {
-        const { sidebarModel: { currentGameTime, replayTime, topTextLeftAlign }, } = this.props;
-        if (!this.lastUpdate || now - this.lastUpdate >= 50) {
-            this.lastUpdate = now;
-            if (this.lastGameTime !== currentGameTime) {
-                this.text.setValue(formatTimeDuration(currentGameTime) +
-                    (replayTime ? " / " + formatTimeDuration(replayTime) : ""));
-                this.lastGameTime = currentGameTime;
-            }
-            if (topTextLeftAlign !== this.lastLeftAligned) {
-                if (topTextLeftAlign) {
-                    this.text.setTextAlign("left");
-                    this.text.getUiObject().setPosition(15, 0);
-                }
-                else {
-                    this.text.setTextAlign("center");
-                    this.text.getUiObject().setPosition(0, 0);
-                }
-                this.lastLeftAligned = topTextLeftAlign;
-            }
+    protected animate(): void {
+        const { currentGameTime, topTextLeftAlign } = this.props.sidebarModel;
+        if (this.shownTime !== currentGameTime || this.leftAligned !== topTextLeftAlign) {
+            this.shownTime = currentGameTime;
+            this.leftAligned = topTextLeftAlign;
+            this.paint();
         }
+    }
+    private paint(): void {
+        const { ctx, width, height } = this.layer;
+        const { currentGameTime, replayTime, topTextLeftAlign } = this.props.sidebarModel;
+        const theme = getActiveHudTheme();
+        const time = formatTimeDuration(currentGameTime);
+        const total = replayTime ? " / " + formatTimeDuration(replayTime) : "";
+        const textWidth = measurePixelText("counter", time + total);
+        const x = topTextLeftAlign ? LEFT_ALIGN_X : Math.floor((width - textWidth) / 2);
+        const y = Math.floor((height - DIGIT_HEIGHT) / 2) - (replayTime ? 1 : 0);
+        this.layer.clear();
+        drawPixelText(ctx, time, x, y, { font: "counter", scale: 1, color: theme.text, shades: theme.digits });
+        if (replayTime) {
+            drawPixelText(ctx, total.trim(), x + textWidth, y, { font: "counter", scale: 1, color: theme.textDim, align: "right" });
+            ctx.fillStyle = PixelRamps.ink[4];
+            ctx.fillRect(x, y + DIGIT_HEIGHT + 2, textWidth, 1);
+            ctx.fillStyle = theme.digits[1];
+            ctx.fillRect(x, y + DIGIT_HEIGHT + 2, Math.round(textWidth * Math.min(1, currentGameTime / replayTime)), 1);
+        }
+        this.layer.commit();
+    }
+    onDispose(): void {
+        this.layer.dispose();
     }
 }
 export default SidebarGameTime;

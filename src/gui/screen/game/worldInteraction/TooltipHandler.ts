@@ -1,6 +1,9 @@
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { Tooltip } from './Tooltip';
 import { resolveHoverTooltipText } from '@/gui/screen/game/TooltipTextResolver';
+import { reportFailure } from '@/engine/gfx/pixel/reportFailure';
+import type { TooltipDetails } from './TooltipDetails';
+const REFRESH_INTERVAL = 250;
 class HoverTarget {
     entity?: any;
     uiObject?: any;
@@ -18,11 +21,15 @@ export class TooltipHandler {
     private readonly currentHover = new HoverTarget();
     private readonly lastHover = new HoverTarget();
     private tooltip?: Tooltip;
+    private tooltipKey?: string;
+    private tooltipAnchor = { x: 0, y: 0 };
+    private refreshTime = 0;
     private hoverStartTime?: number;
     private lastUpdateTime?: number;
     private isTouch = false;
     private needsHoverTimeReset = false;
     private paused = false;
+    private hasFailed = false;
     constructor(private readonly mapHoverHandler: any, private readonly tooltipTextColor: string, private readonly pointer: any, private readonly uiScene: any, private readonly renderer: any, private readonly strings: any, private readonly debugText: any) { }
     private readonly handleUiMouseMove = (event: any): void => {
         const intersectionObject = event.intersection?.object;
@@ -63,15 +70,13 @@ export class TooltipHandler {
                 this.hoverStartTime = now;
             }
             const hoverDelay = this.currentHover.entity ? 800 : 400;
-            if (this.hoverStartTime !== undefined &&
-                now - this.hoverStartTime > hoverDelay) {
-                const tooltipText = this.getTooltipText(this.currentHover);
-                if (tooltipText && !this.tooltip && !this.isTouch) {
-                    const tooltip = new Tooltip(tooltipText, this.tooltipTextColor, this.pointer, this.uiScene.viewport);
-                    tooltip.setZIndex(TooltipHandler.ZINDEX);
-                    this.tooltip = tooltip;
-                    this.uiScene.add(tooltip);
-                }
+            if (!this.isTouch &&
+                !this.hasFailed &&
+                this.hoverStartTime !== undefined &&
+                now - this.hoverStartTime > hoverDelay &&
+                now - this.refreshTime >= REFRESH_INTERVAL) {
+                this.refreshTime = now;
+                this.tryShowTooltip();
             }
             return;
         }
@@ -97,7 +102,44 @@ export class TooltipHandler {
     private getTooltipText(hover: HoverTarget): string | undefined {
         return resolveHoverTooltipText(hover, this.strings, this.debugText.value);
     }
+    private getTooltipDetails(): TooltipDetails | undefined {
+        const title = this.getTooltipText(this.currentHover);
+        if (!title) {
+            return undefined;
+        }
+        return (!this.currentHover.entity && this.currentHover.uiObject?.userData.tooltipDetails?.()) || { title, rows: [] };
+    }
+    private tryShowTooltip(): void {
+        try {
+            this.showTooltip();
+        }
+        catch (error) {
+            this.hasFailed = true;
+            this.destroyTooltip();
+            reportFailure('Tooltips', error);
+        }
+    }
+    /** Shows the tooltip, or shows it again in the same place when its content has changed. */
+    private showTooltip(): void {
+        const details = this.getTooltipDetails();
+        const key = details && [details.title, ...details.rows.map((row) => row.text)].join('\n');
+        if (key === this.tooltipKey) {
+            return;
+        }
+        const animated = !this.tooltip;
+        this.destroyTooltip();
+        if (details) {
+            if (animated) {
+                this.tooltipAnchor = { ...this.pointer.getPosition() };
+            }
+            this.tooltip = new Tooltip(details, this.tooltipTextColor, this.tooltipAnchor, this.uiScene.viewport, animated);
+            this.tooltip.setZIndex(TooltipHandler.ZINDEX);
+            this.tooltipKey = key;
+            this.uiScene.add(this.tooltip);
+        }
+    }
     private destroyTooltip(): void {
+        this.tooltipKey = undefined;
         if (this.tooltip) {
             this.uiScene.remove(this.tooltip);
             this.tooltip.destroy();

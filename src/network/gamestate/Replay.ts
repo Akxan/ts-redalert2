@@ -15,6 +15,17 @@ const REPLAY_MAGIC = 0x52324152;
 const LEGACY_REPLAY_FORMAT_VERSION = 1;
 const CHRONO_DIVIDE_REPLAY_VERSIONS = new Set([5, 6]);
 const CHRONO_DIVIDE_REPLAY_TAG = 'RA2TSREPL_v';
+/**
+ * Project-specific trailer lines. Chrono Divide reads one optional base64
+ * debug-info line after END and ignores everything below it, so the trailer goes
+ * after an empty debug-info line to keep exports importable.
+ */
+const HASH_CHECKPOINTS_TAG = 'HASHES';
+/** Which uploaded bot played each custom AI slot. The options line has no field for it. */
+const CUSTOM_BOTS_TAG = 'BOTS';
+/** Rules the original game does not have, so the options line has no field for them either. */
+const EXTRA_RULES_TAG = 'RULES';
+const EXTRA_RULES = ['burningTrees'] as const;
 
 export interface ActionRecord {
     tick: number;
@@ -149,6 +160,23 @@ export class Replay {
         events.sort((a, b) => a.tick - b.tick || a.priority - b.priority || a.sequence - b.sequence);
         lines.push(...events.map((event) => event.line));
         lines.push(`END ${this.finishedTick}`);
+        const trailer: string[] = [];
+        if (this.hashCheckpoints.length) {
+            const checkpoints = this.hashCheckpoints.map(({ tick, hash }) => `${tick}:${hash}`).join(',');
+            trailer.push(`${HASH_CHECKPOINTS_TAG} ${checkpoints}`);
+        }
+        const customBots = ((this.gameOpts as GameOpts).aiPlayers ?? [])
+            .flatMap((ai, slot) => ai?.customBotId ? [`${slot}:${encodeURIComponent(ai.customBotId)}`] : []);
+        if (customBots.length) {
+            trailer.push(`${CUSTOM_BOTS_TAG} ${customBots.join(',')}`);
+        }
+        const extraRules = EXTRA_RULES.filter((rule) => (this.gameOpts as GameOpts)[rule]);
+        if (extraRules.length) {
+            trailer.push(`${EXTRA_RULES_TAG} ${extraRules.join(',')}`);
+        }
+        if (trailer.length) {
+            lines.push('', ...trailer);
+        }
         return `${lines.join('\n')}\n`;
     }
 
@@ -216,6 +244,10 @@ export class Replay {
                     throw new Error(`Invalid replay end tag "${line}"`);
                 }
                 this.finishedTick = Number(endMatch[1]);
+                const trailerLines = header.lines.slice(i + 1);
+                this.hashCheckpoints = parseHashCheckpoints(trailerLines);
+                restoreCustomBots(this.gameOpts, trailerLines);
+                restoreExtraRules(this.gameOpts, trailerLines);
                 foundEnd = true;
                 break;
             }
@@ -374,6 +406,39 @@ function parseChronoDivideHeader(data: string): ParsedChronoDivideHeader {
         gameOptsSerialized,
         lines,
     };
+}
+
+function readTrailerEntries(trailerLines: string[], tag: string): string[] {
+    const line = trailerLines.find((trailerLine) => trailerLine.startsWith(`${tag} `));
+    return line ? line.slice(tag.length + 1).split(',') : [];
+}
+
+function parseHashCheckpoints(trailerLines: string[]): HashCheckpoint[] {
+    return readTrailerEntries(trailerLines, HASH_CHECKPOINTS_TAG).map((entry) => {
+        const match = entry.match(/^(\d+):(-?\d+)$/);
+        if (!match) {
+            throw new Error(`Invalid replay hash checkpoint "${entry}"`);
+        }
+        return { tick: Number(match[1]), hash: Number(match[2]) };
+    });
+}
+
+function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[]): void {
+    const recorded = readTrailerEntries(trailerLines, EXTRA_RULES_TAG);
+    for (const rule of EXTRA_RULES) {
+        gameOpts[rule] = recorded.includes(rule);
+    }
+}
+
+function restoreCustomBots(gameOpts: GameOpts, trailerLines: string[]): void {
+    for (const entry of readTrailerEntries(trailerLines, CUSTOM_BOTS_TAG)) {
+        const match = entry.match(/^(\d+):(.+)$/);
+        const aiPlayer = match && gameOpts.aiPlayers[Number(match[1])];
+        if (!aiPlayer) {
+            throw new Error(`Invalid replay custom bot "${entry}"`);
+        }
+        aiPlayer.customBotId = decodeURIComponent(match[2]);
+    }
 }
 
 function normalizeEngineVersion(version: string): string {

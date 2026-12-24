@@ -16,10 +16,7 @@ export class DestroyedAllBuildingsCondition extends TriggerCondition {
                 return false;
             }
             const target = event.target;
-            const isTargetBuilding = target.isBuilding();
-            const isTargetOwner = target.owner.country?.id === this.houseId;
-            const hasNoBuildings = !target.owner.buildings.size;
-            return isTargetBuilding && isTargetOwner && hasNoBuildings;
+            return target.isBuilding() && target.owner.country?.id === this.houseId && !target.owner.buildings.size;
         });
         if (hasDestroyedAll) {
             this.allDestroyed = true;

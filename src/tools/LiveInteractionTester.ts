@@ -40,6 +40,7 @@ import { MissingImageError } from '@/engine/ImageFinder';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { BuildingAnimArtProps } from '@/engine/renderable/entity/building/BuildingAnimArtProps';
 import { TestToolSupport, type TestToolRuntimeContext } from '@/tools/TestToolSupport';
+import { ToolStats, setText } from '@/tools/ToolPanel';
 import { RadialTileFinder } from '@/game/map/tileFinder/RadialTileFinder';
 import { NO_TEAM_ID } from '@/game/gameopts/constants';
 
@@ -149,6 +150,11 @@ type BattleContext = {
     unitCatalog: UnitCatalog;
 };
 
+type BaseSummary = {
+    stats: ToolStats;
+    meter: HTMLMeterElement;
+};
+
 type UiRefs = {
     host?: HTMLDivElement;
     canvasPane?: HTMLDivElement;
@@ -158,11 +164,10 @@ type UiRefs = {
     panelContent?: HTMLDivElement;
     panelToggle?: HTMLButtonElement;
     log?: HTMLDivElement;
-    statusSummary?: HTMLDivElement;
-    leftSummary?: HTMLDivElement;
-    rightSummary?: HTMLDivElement;
-    catalogSummary?: HTMLDivElement;
-    mappingSummary?: HTMLPreElement;
+    statusSummary?: ToolStats;
+    leftSummary?: BaseSummary;
+    rightSummary?: BaseSummary;
+    catalogSummary?: ToolStats;
     statusBadge?: HTMLDivElement;
     modeSelect?: HTMLSelectElement;
     appIdInput?: HTMLInputElement;
@@ -183,10 +188,12 @@ type LiveLoadingScreenSession = {
 const TOOL_NAME = 'liveinteraction';
 const DEFAULT_VIEWPORT_WIDTH = 1280;
 const DEFAULT_VIEWPORT_HEIGHT = 720;
+const MIN_VIEWPORT_WIDTH = 960;
+const MIN_VIEWPORT_HEIGHT = 540;
 const PANEL_WIDTH = 360;
 const PANEL_MIN_WIDTH = 300;
 const PANEL_MARGIN = 16;
-const PANEL_COLLAPSED_VISIBLE_WIDTH = 30;
+const PANEL_COLLAPSED_VISIBLE_WIDTH = 40;
 const MIN_BATTLE_VIEWPORT_WIDTH = 720;
 const MINIMAP_SIZE = 248;
 const MINIMAP_MARGIN = 16;
@@ -212,6 +219,7 @@ export class LiveInteractionTester {
     private static statusPollTimer?: number;
     private static orderRefreshTimer?: number;
     private static panelCollapsed = false;
+    private static battleLabels: HTMLDivElement[] = [];
     private static state = {
         ready: false,
         mode: 'mock' as LiveMode,
@@ -243,6 +251,7 @@ export class LiveInteractionTester {
     static async main(_mixFileLoader: any, gameMapFile: any, parentElement: HTMLElement, strings: StringsLike, context: TestToolRuntimeContext = {}, deps: LiveInteractionRuntimeDeps = {}): Promise<void> {
         await this.destroy();
         const root = TestToolSupport.prepareHost(context, DEFAULT_VIEWPORT_WIDTH, DEFAULT_VIEWPORT_HEIGHT);
+        this.fitWindow(root);
         const loadingStartedAt = performance.now();
         const loadingScreen = this.createLoadingScreen(root, strings);
         try {
@@ -273,7 +282,7 @@ export class LiveInteractionTester {
             this.syncBattleViewport(true);
             this.bindRuntimeBridge();
             this.startSimulationLoops();
-            this.buildHomeButton();
+            TestToolSupport.addToolBar(context, 'TS:HomeLive', this.disposables);
             loadingScreen.api.onLoadProgress(100);
 
             const remainingLoadingTime = LOADING_SCREEN_MIN_DURATION_MS - (performance.now() - loadingStartedAt);
@@ -319,23 +328,12 @@ export class LiveInteractionTester {
         const host = this.ui.host;
         if (host) {
             host.replaceChildren();
-            host.style.position = 'relative';
-            host.style.inset = '';
-            host.style.display = 'block';
             host.style.width = '';
             host.style.height = '';
-            host.style.overflow = 'visible';
-            host.style.background = '';
-            host.style.zIndex = '';
-            host.style.left = '';
-            host.style.top = '';
-            host.style.right = '';
-            host.style.bottom = '';
-            host.style.cursor = '';
-            host.style.touchAction = '';
             delete host.dataset.ra2LiveInteractionReady;
         }
         this.ui = {};
+        this.battleLabels = [];
         this.panelCollapsed = false;
         this.state.ready = false;
         this.state.lastEvent = null;
@@ -353,122 +351,35 @@ export class LiveInteractionTester {
 
     private static buildLayout(root: HTMLElement, strings: StringsLike): void {
         root.replaceChildren();
-        root.style.position = 'fixed';
-        root.style.inset = '0';
-        root.style.display = 'block';
-        root.style.width = '100vw';
-        root.style.height = '100vh';
         root.style.overflow = 'hidden';
-        root.style.background = 'radial-gradient(circle at 50% 45%, #3f0f0f 0%, #180404 45%, #090202 100%)';
-        root.style.zIndex = '1';
+        this.fitWindow(root);
         this.panelCollapsed = false;
 
-        const canvasPane = document.createElement('div');
-        canvasPane.style.position = 'absolute';
-        canvasPane.style.inset = '0';
-        canvasPane.style.width = '100%';
-        canvasPane.style.height = '100%';
-        canvasPane.style.background = '#0d0d0d';
-        canvasPane.style.cursor = 'grab';
-        canvasPane.style.touchAction = 'none';
+        const create = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, text: string = ''): HTMLElementTagNameMap[K] => {
+            const element = document.createElement(tag);
+            element.className = className;
+            element.textContent = text;
+            return element;
+        };
+
+        const canvasPane = create('div', 'live-canvas');
         canvasPane.dataset.liveCanvas = '1';
-
-        const overlayPane = document.createElement('div');
-        overlayPane.style.position = 'absolute';
-        overlayPane.style.inset = '0';
-        overlayPane.style.pointerEvents = 'none';
-        overlayPane.style.zIndex = '2';
-
-        const minimapShell = document.createElement('div');
-        minimapShell.style.position = 'absolute';
-        minimapShell.style.left = `${MINIMAP_MARGIN}px`;
-        minimapShell.style.bottom = `${MINIMAP_MARGIN}px`;
-        minimapShell.style.width = `${MINIMAP_SIZE}px`;
-        minimapShell.style.height = `${MINIMAP_SIZE}px`;
-        minimapShell.style.boxSizing = 'border-box';
-        minimapShell.style.border = '2px solid rgba(255, 216, 74, 0.72)';
-        minimapShell.style.borderRadius = '6px';
-        minimapShell.style.boxShadow = '0 0 0 1px rgba(0, 0, 0, 0.45), 0 8px 20px rgba(0, 0, 0, 0.28)';
-        minimapShell.style.pointerEvents = 'none';
-        minimapShell.style.zIndex = '1';
+        const overlayPane = create('div', 'live-tags');
+        const minimapShell = create('div', 'live-minimap');
         minimapShell.dataset.liveMinimap = '1';
+        minimapShell.append(create('span', 'live-minimap-tag', '小地图'));
 
-        const minimapBadge = document.createElement('div');
-        minimapBadge.textContent = '正式小地图';
-        minimapBadge.style.position = 'absolute';
-        minimapBadge.style.left = `${MINIMAP_MARGIN}px`;
-        minimapBadge.style.bottom = `${MINIMAP_MARGIN + MINIMAP_SIZE + 8}px`;
-        minimapBadge.style.padding = '4px 8px';
-        minimapBadge.style.fontSize = '11px';
-        minimapBadge.style.fontWeight = '700';
-        minimapBadge.style.letterSpacing = '0.04em';
-        minimapBadge.style.pointerEvents = 'none';
-        minimapBadge.style.zIndex = '3';
-        TestToolSupport.applyPanelTheme(minimapBadge);
-
-        const panel = document.createElement('div');
-        panel.className = 'live-interaction-panel';
-        panel.style.position = 'absolute';
-        panel.style.top = `${PANEL_MARGIN}px`;
-        panel.style.right = `${PANEL_MARGIN}px`;
-        panel.style.boxSizing = 'border-box';
-        panel.style.height = `calc(100vh - ${PANEL_MARGIN * 2}px)`;
-        panel.style.overflow = 'hidden';
-        panel.style.zIndex = '3';
-        panel.style.transition = 'transform 180ms ease, width 180ms ease';
-        panel.style.willChange = 'transform, width';
-
-        const panelToggle = this.buildButton('▶', 'toggle-panel');
+        const panel = create('div', 'fc-plate live-interaction-panel');
+        const panelToggle = this.buildButton('', 'toggle-panel');
+        panelToggle.classList.add('live-panel-toggle');
         panelToggle.dataset.livePanelToggle = '1';
-        panelToggle.style.position = 'absolute';
-        panelToggle.style.left = '0';
-        panelToggle.style.top = '0';
-        panelToggle.style.bottom = '0';
-        panelToggle.style.width = `${PANEL_COLLAPSED_VISIBLE_WIDTH}px`;
-        panelToggle.style.padding = '10px 0';
-        panelToggle.style.display = 'flex';
-        panelToggle.style.alignItems = 'center';
-        panelToggle.style.justifyContent = 'center';
-        panelToggle.style.fontSize = '18px';
-        panelToggle.style.fontWeight = '700';
-        panelToggle.style.borderRadius = '0';
-        panelToggle.style.zIndex = '1';
+        const panelContent = create('div', 'live-panel-content');
 
-        const panelContent = document.createElement('div');
-        panelContent.style.height = '100%';
-        panelContent.style.padding = `14px 14px 14px ${PANEL_COLLAPSED_VISIBLE_WIDTH + 14}px`;
-        panelContent.style.boxSizing = 'border-box';
-        panelContent.style.display = 'flex';
-        panelContent.style.flexDirection = 'column';
-        panelContent.style.gap = '10px';
-        panelContent.style.overflow = 'auto';
-        panelContent.style.transition = 'opacity 120ms ease';
-
-        const title = document.createElement('div');
-        title.textContent = strings.get('GUI:MainMenu') ? '直播互动模式' : 'Live Interaction';
-        title.style.fontSize = '24px';
-        title.style.fontWeight = '700';
-
-        const subtitle = document.createElement('div');
-        subtitle.textContent = '当前直接复用了正式遭遇战的世界渲染、交互和小地图组件，只隐藏侧边栏和底栏。红方老家在上、蓝方老家在下，双方增援会默认朝敌方老家移动攻击，可用屏幕边缘滚动、右键拖拽、滚轮缩放和小地图跳转查看战场。';
-        subtitle.style.fontSize = '12px';
-        subtitle.style.opacity = '0.85';
-        subtitle.style.lineHeight = '1.5';
-
-        const statusBadge = document.createElement('div');
-        statusBadge.style.padding = '8px 10px';
-        statusBadge.style.fontSize = '12px';
-        statusBadge.style.border = '1px solid rgba(255, 200, 120, 0.4)';
-        statusBadge.style.background = 'rgba(0, 0, 0, 0.2)';
+        const title = create('div', 'fc-titlebar', strings.get('GUI:MainMenu') ? '直播互动模式' : 'Live Interaction');
+        const subtitle = create('p', 'live-intro', '红方老家在上，蓝方老家在下，双方增援会朝敌方老家移动攻击。移到屏幕边缘或按住右键拖动可以卷动地图，滚轮缩放，点小地图可以跳转。');
+        const statusBadge = create('div', 'live-status');
         statusBadge.dataset.liveStatus = '1';
 
-        const modeRow = document.createElement('div');
-        modeRow.style.display = 'grid';
-        modeRow.style.gridTemplateColumns = '72px 1fr';
-        modeRow.style.alignItems = 'center';
-        modeRow.style.gap = '8px';
-        const modeLabel = document.createElement('label');
-        modeLabel.textContent = '模式';
         const modeSelect = document.createElement('select');
         modeSelect.dataset.liveInput = 'mode';
         modeSelect.innerHTML = `
@@ -476,118 +387,63 @@ export class LiveInteractionTester {
             <option value="live">B站直播</option>
         `;
         modeSelect.value = 'mock';
-
-        const credentialsGrid = document.createElement('div');
-        credentialsGrid.style.display = 'none';
-        credentialsGrid.style.gridTemplateColumns = '72px 1fr';
-        credentialsGrid.style.gap = '8px';
-        credentialsGrid.style.alignItems = 'center';
-
+        const credentialsGrid = create('div', 'live-credentials');
+        credentialsGrid.hidden = true;
         const appIdInput = this.buildLabeledInput(credentialsGrid, 'App ID', 'appId');
         const accessKeyIdInput = this.buildLabeledInput(credentialsGrid, 'Access Key', 'accessKeyId');
         const accessSecretInput = this.buildLabeledInput(credentialsGrid, 'Access Secret', 'accessSecret', 'password');
         const codeInput = this.buildLabeledInput(credentialsGrid, '身份码', 'code');
-
-        const actionsRow = document.createElement('div');
-        actionsRow.style.display = 'grid';
-        actionsRow.style.gridTemplateColumns = '1fr 1fr';
-        actionsRow.style.gap = '8px';
+        const actionsRow = create('div', 'tool-keys');
         const connectButton = this.buildButton('连接', 'connect');
         const disconnectButton = this.buildButton('断开', 'disconnect');
         actionsRow.append(connectButton, disconnectButton);
 
-        const mockTitle = document.createElement('div');
-        mockTitle.textContent = '本地测试';
-        mockTitle.style.fontSize = '14px';
-        mockTitle.style.fontWeight = '700';
-
-        const mockButtons = document.createElement('div');
-        mockButtons.style.display = 'grid';
-        mockButtons.style.gridTemplateColumns = '1fr 1fr';
-        mockButtons.style.gap = '8px';
+        const mockButtons = create('div', 'tool-keys');
         mockButtons.append(
             this.buildButton('模拟进房', 'mock-room-enter'),
             this.buildButton('模拟点赞', 'mock-like'),
             this.buildButton('模拟礼物', 'mock-gift'),
             this.buildButton('模拟上舰', 'mock-guard'),
             this.buildButton('模拟醒目留言', 'mock-super-chat'),
-            this.buildButton('红方弹幕(上)', 'mock-danmaku-left'),
-            this.buildButton('蓝方弹幕(下)', 'mock-danmaku-right'),
             this.buildButton('战场全览', 'focus-center'),
+            this.buildButton('红方弹幕（上）', 'mock-danmaku-left', 'soviet'),
+            this.buildButton('蓝方弹幕（下）', 'mock-danmaku-right', 'allied'),
         );
-
-        const danmakuRow = document.createElement('div');
-        danmakuRow.style.display = 'grid';
-        danmakuRow.style.gridTemplateColumns = '1fr auto';
-        danmakuRow.style.gap = '8px';
+        const danmakuRow = create('div', 'live-send');
         const danmakuInput = document.createElement('input');
-        danmakuInput.placeholder = '自定义弹幕，例如：蓝军 下路冲 / 红军 上路守';
+        danmakuInput.type = 'text';
+        danmakuInput.placeholder = '自定义弹幕，例如：蓝军 下路冲';
         danmakuInput.dataset.liveInput = 'danmaku';
-        const danmakuSubmit = this.buildButton('发送', 'mock-danmaku-custom');
-        danmakuRow.append(danmakuInput, danmakuSubmit);
+        danmakuRow.append(danmakuInput, this.buildButton('发送', 'mock-danmaku-custom'));
 
-        const statusSummary = document.createElement('div');
-        const leftSummary = document.createElement('div');
-        const rightSummary = document.createElement('div');
-        const catalogSummary = document.createElement('div');
-        [statusSummary, leftSummary, rightSummary, catalogSummary].forEach((block) => {
-            block.style.fontSize = '12px';
-            block.style.lineHeight = '1.6';
-            block.style.whiteSpace = 'pre-wrap';
-            block.style.border = '1px solid rgba(255, 200, 120, 0.25)';
-            block.style.background = 'rgba(0, 0, 0, 0.2)';
-            block.style.padding = '8px';
-        });
+        const statusSummary = new ToolStats('运行时', ['模式', '连接', '场次', '房间', '主播', '累计事件']);
+        const leftSummary = this.buildBaseSummary('红方上方老家', 'soviet');
+        const rightSummary = this.buildBaseSummary('蓝方下方老家', 'allied');
+        const catalogSummary = new ToolStats('单位映射', ['红方老家', '蓝方老家', '基础步兵', '精英步兵', '轻装甲', '重装甲']);
+        const mapping = new ToolStats('事件映射', ['进房、点赞', '礼物、上舰、醒目留言', '弹幕含“红”“上”“top”', '弹幕含“蓝”“下”“bottom”', '重装与精英单位']);
+        mapping.show('红方增援', '蓝方增援', '红方上路', '蓝方下路', '显示观众昵称');
+        const log = create('div', 'fc-well live-log');
 
-        const mappingSummary = document.createElement('pre');
-        mappingSummary.style.margin = '0';
-        mappingSummary.style.fontSize = '11px';
-        mappingSummary.style.lineHeight = '1.5';
-        mappingSummary.style.whiteSpace = 'pre-wrap';
-        mappingSummary.textContent = [
-            '事件映射',
-            '进房 / 点赞 -> 红方上方增援',
-            '礼物 / 上舰 / 醒目留言 -> 蓝方下方增援',
-            '弹幕含“红/上/top” -> 红方上路',
-            '弹幕含“蓝/下/bottom” -> 蓝方下路',
-            '重装与精英单位会优先显示观众昵称',
-        ].join('\n');
-
-        const logTitle = document.createElement('div');
-        logTitle.textContent = '事件日志';
-        logTitle.style.fontSize = '14px';
-        logTitle.style.fontWeight = '700';
-
-        const log = document.createElement('div');
-        log.style.display = 'flex';
-        log.style.flexDirection = 'column';
-        log.style.gap = '6px';
-        log.style.fontSize = '12px';
-        log.style.lineHeight = '1.4';
-        log.style.minHeight = '120px';
-
-        modeRow.append(modeLabel, modeSelect);
         panelContent.append(
             title,
             subtitle,
             statusBadge,
-            modeRow,
+            this.buildField('模式', modeSelect),
             credentialsGrid,
             actionsRow,
-            mockTitle,
+            create('div', 'list-title', '本地测试'),
             mockButtons,
             danmakuRow,
-            statusSummary,
-            leftSummary,
-            rightSummary,
-            catalogSummary,
-            mappingSummary,
-            logTitle,
+            leftSummary.stats.element,
+            rightSummary.stats.element,
+            statusSummary.element,
+            catalogSummary.element,
+            mapping.element,
+            create('div', 'list-title', '事件日志'),
             log,
         );
         panel.append(panelToggle, panelContent);
-        root.append(canvasPane, overlayPane, minimapShell, minimapBadge, panel);
-        TestToolSupport.applyPanelTheme(panel);
+        root.append(canvasPane, overlayPane, minimapShell, panel);
         this.ui = {
             host: root as HTMLDivElement,
             canvasPane,
@@ -601,7 +457,6 @@ export class LiveInteractionTester {
             leftSummary,
             rightSummary,
             catalogSummary,
-            mappingSummary,
             statusBadge,
             modeSelect,
             appIdInput,
@@ -614,7 +469,7 @@ export class LiveInteractionTester {
         this.updatePanelLayout(this.measureViewport());
         modeSelect.addEventListener('change', () => {
             this.state.mode = modeSelect.value === 'live' ? 'live' : 'mock';
-            credentialsGrid.style.display = this.state.mode === 'live' ? 'grid' : 'none';
+            credentialsGrid.hidden = this.state.mode !== 'live';
             this.syncState();
         });
         connectButton.addEventListener('click', () => void this.handleConnect());
@@ -630,6 +485,24 @@ export class LiveInteractionTester {
             }
             void this.handleUiAction(action);
         });
+    }
+
+    /** The page fills the window. Windows that are too small for map and panel get a scaled page. */
+    private static fitWindow(root: HTMLElement): void {
+        const { width, height } = TestToolSupport.getWindowStage(MIN_VIEWPORT_WIDTH, MIN_VIEWPORT_HEIGHT);
+        TestToolSupport.fitStage(root, width, height, true);
+    }
+
+    private static buildBaseSummary(title: string, side: 'allied' | 'soviet'): BaseSummary {
+        const stats = new ToolStats(title, ['基地血量', '存活单位', '累计出兵', '累计阵亡', '最近增援']);
+        stats.element.dataset.uiSide = side;
+        const meter = document.createElement('meter');
+        meter.max = BASE_HP_DISPLAY_MAX;
+        meter.low = BASE_HP_DISPLAY_MAX / 3;
+        meter.high = (BASE_HP_DISPLAY_MAX * 2) / 3;
+        meter.optimum = BASE_HP_DISPLAY_MAX;
+        stats.element.insertBefore(meter, stats.element.children[1]);
+        return { stats, meter };
     }
 
     private static createLoadingScreen(root: HTMLElement, strings: StringsLike): LiveLoadingScreenSession {
@@ -713,40 +586,34 @@ export class LiveInteractionTester {
     }
 
     private static buildLabeledInput(parent: HTMLElement, label: string, key: string, type: string = 'text'): HTMLInputElement {
-        const labelEl = document.createElement('label');
-        labelEl.textContent = label;
         const input = document.createElement('input');
         input.type = type;
         input.dataset.liveInput = key;
         input.autocomplete = 'off';
-        parent.append(labelEl, input);
+        parent.append(this.buildField(label, input));
         return input;
     }
 
-    private static buildButton(label: string, action: string): HTMLButtonElement {
-        const button = document.createElement('button');
-        button.textContent = label;
-        button.dataset.liveAction = action;
-        return button;
+    private static buildField(label: string, control: HTMLElement): HTMLElement {
+        const field = document.createElement('label');
+        field.className = 'tool-row';
+        const caption = document.createElement('span');
+        caption.className = 'tool-label';
+        caption.textContent = label;
+        field.append(caption, control);
+        return field;
     }
 
-    private static buildHomeButton(): void {
+    private static buildButton(label: string, action: string, side?: 'allied' | 'soviet'): HTMLButtonElement {
         const button = document.createElement('button');
-        button.textContent = '点此返回主页';
-        button.style.cssText = `
-            position: fixed;
-            left: 50%;
-            top: 10px;
-            transform: translateX(-50%);
-            padding: 10px 20px;
-            z-index: 1000;
-        `;
-        TestToolSupport.applyHomeButtonTheme(button);
-        button.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(button);
-        this.disposables.add(() => button.remove());
+        button.type = 'button';
+        button.className = 'fc-key';
+        button.textContent = label;
+        button.dataset.liveAction = action;
+        if (side) {
+            button.dataset.uiSide = side;
+        }
+        return button;
     }
 
     private static async initializeBattle(gameMapFile: any, strings: StringsLike, context: TestToolRuntimeContext, deps: LiveInteractionRuntimeDeps): Promise<BattleContext> {
@@ -957,23 +824,11 @@ export class LiveInteractionTester {
         this.disposables.add(() => uiLoop.destroy());
 
         const localBounds = (gameMap as any).mapBounds.getLocalSize();
-        const originalUpdateCamera = worldScene.updateCamera.bind(worldScene);
-        worldScene.updateCamera = (pan: { x: number; y: number; }, zoom: number) => {
-            originalUpdateCamera({
-                x: pan.x * zoom,
-                y: pan.y * zoom,
-            }, zoom);
-        };
-        this.disposables.add(() => (worldScene.updateCamera = originalUpdateCamera));
-        const originalZoomApplyStep = worldScene.cameraZoom.applyStep.bind(worldScene.cameraZoom);
-        worldScene.cameraZoom.applyStep = (step: number) => {
-            const minBattleZoom = this.computeMinBattleZoom(worldScene.viewport, gameMap, localBounds);
-            const nextZoom = Math.max(minBattleZoom, Math.min(MAX_BATTLE_ZOOM, worldScene.cameraZoom.getZoom() + step));
-            (worldScene.cameraZoom as any).zoom = nextZoom;
-            this.updateBattlePanLimits(worldScene, gameMap, localBounds);
-        };
-        this.disposables.add(() => (worldScene.cameraZoom.applyStep = originalZoomApplyStep));
-        this.updateBattlePanLimits(worldScene, gameMap, localBounds);
+        worldScene.cameraZoom.setLimits(this.computeMinBattleZoom(worldScene.viewport, gameMap, localBounds), MAX_BATTLE_ZOOM);
+        const handleZoom = () => this.updateBattlePanLimits(worldScene, gameMap, localBounds);
+        worldScene.cameraZoom.onChange.subscribe(handleZoom);
+        this.disposables.add(() => worldScene.cameraZoom.onChange.unsubscribe(handleZoom));
+        handleZoom();
         const centerRx = localBounds.x + Math.floor(localBounds.width / 2);
         const centerRy = localBounds.y + Math.floor(localBounds.height / 2);
         const centerTile = gameMap.tiles.getByMapCoords(centerRx, centerRy) ?? gameMap.tiles.getByMapCoords(centerRx, centerRy - 1);
@@ -1027,15 +882,14 @@ export class LiveInteractionTester {
             throw new Error('Failed to establish top/bottom spawn lanes for live interaction battle');
         }
 
-        this.ui.catalogSummary!.textContent = [
-            '单位映射',
-            `红方上方老家: ${leftBaseName}`,
-            `蓝方下方老家: ${rightBaseName}`,
-            `红方基础步兵: ${unitCatalog.infantryBasic}`,
-            `红方精英步兵: ${unitCatalog.infantryElite}`,
-            `蓝方轻装甲: ${unitCatalog.vehicleLight}`,
-            `蓝方重装甲: ${unitCatalog.vehicleHeavy}`,
-        ].join('\n');
+        this.ui.catalogSummary?.show(
+            leftBaseName,
+            rightBaseName,
+            unitCatalog.infantryBasic,
+            unitCatalog.infantryElite,
+            unitCatalog.vehicleLight,
+            unitCatalog.vehicleHeavy,
+        );
 
         const debugRoot = ((window as any).__ra2debug ??= {});
         debugRoot.liveInteractionBattle = {
@@ -1245,13 +1099,13 @@ export class LiveInteractionTester {
 
     private static measureViewport(): { x: number; y: number; width: number; height: number; } {
         const host = this.ui.host;
-        const width = Math.max(960, Math.floor(host?.clientWidth || window.innerWidth || DEFAULT_VIEWPORT_WIDTH));
-        const height = Math.max(540, Math.floor(host?.clientHeight || window.innerHeight || DEFAULT_VIEWPORT_HEIGHT));
+        const width = Math.max(MIN_VIEWPORT_WIDTH, Math.floor(host?.clientWidth || window.innerWidth || DEFAULT_VIEWPORT_WIDTH));
+        const height = Math.max(MIN_VIEWPORT_HEIGHT, Math.floor(host?.clientHeight || window.innerHeight || DEFAULT_VIEWPORT_HEIGHT));
         return { x: 0, y: 0, width, height };
     }
 
     private static computePanelWidth(viewport: { width: number; height: number; }): number {
-        const preferredWidth = Math.min(PANEL_WIDTH, Math.max(PANEL_MIN_WIDTH, Math.floor(viewport.width * 0.3)));
+        const preferredWidth = Math.min(PANEL_WIDTH, Math.max(PANEL_MIN_WIDTH, 2 * Math.floor(viewport.width * 0.15)));
         const maxAllowedWidth = Math.max(PANEL_MIN_WIDTH, viewport.width - MIN_BATTLE_VIEWPORT_WIDTH);
         return Math.max(PANEL_MIN_WIDTH, Math.min(preferredWidth, maxAllowedWidth));
     }
@@ -1286,12 +1140,7 @@ export class LiveInteractionTester {
         panel.style.height = `${Math.max(220, viewport.height - PANEL_MARGIN * 2)}px`;
         panel.style.transform = this.panelCollapsed ? `translateX(${collapsedOffset}px)` : 'translateX(0)';
         panel.dataset.collapsed = String(this.panelCollapsed);
-        if (this.ui.panelContent) {
-            this.ui.panelContent.style.opacity = this.panelCollapsed ? '0' : '1';
-            this.ui.panelContent.style.pointerEvents = this.panelCollapsed ? 'none' : 'auto';
-        }
         if (this.ui.panelToggle) {
-            this.ui.panelToggle.textContent = this.panelCollapsed ? '◀' : '▶';
             this.ui.panelToggle.title = this.panelCollapsed ? '展开右侧工具栏' : '向右缩起工具栏';
         }
     }
@@ -1354,14 +1203,11 @@ export class LiveInteractionTester {
     }
 
     private static syncBattleViewport(forceFocus: boolean = false): void {
+        this.fitWindow(this.ui.host!);
         const viewport = this.measureViewport();
         const battleViewport = this.computeBattleViewport(viewport);
         this.updatePanelLayout(viewport);
         this.renderer?.setSize(viewport.width, viewport.height);
-        this.ui.host!.style.width = '100vw';
-        this.ui.host!.style.height = '100vh';
-        this.ui.canvasPane!.style.width = '100%';
-        this.ui.canvasPane!.style.height = '100%';
         if (!this.battle) {
             return;
         }
@@ -1408,7 +1254,7 @@ export class LiveInteractionTester {
         if (Math.abs(clamped - battle.worldScene.cameraZoom.getZoom()) < 0.001) {
             return;
         }
-        (battle.worldScene.cameraZoom as any).zoom = clamped;
+        battle.worldScene.cameraZoom.setZoom(clamped);
         this.updateBattlePanLimits(battle.worldScene, battle.gameMap, battle.localBounds);
         this.clampBattleCamera();
     }
@@ -1559,38 +1405,35 @@ export class LiveInteractionTester {
         if (!battle || !overlayPane) {
             return;
         }
-        overlayPane.replaceChildren();
-        const appendLabel = (text: string, worldPos: any, color: string, emphasized: boolean = false) => {
+        let count = 0;
+        const appendLabel = (text: string, worldPos: any, side: 'allied' | 'soviet', emphasized: boolean = false) => {
             const point = this.projectWorldToViewport(worldPos);
             if (!point) {
                 return;
             }
-            const label = document.createElement('div');
-            label.textContent = text;
-            label.style.position = 'absolute';
-            label.style.left = `${point.x}px`;
-            label.style.top = `${point.y}px`;
-            label.style.transform = 'translate(-50%, -100%)';
-            label.style.whiteSpace = 'pre';
-            label.style.padding = emphasized ? '6px 10px' : '4px 8px';
-            label.style.border = `2px solid ${color}`;
-            label.style.borderRadius = '6px';
-            label.style.background = emphasized ? 'rgba(20, 10, 10, 0.82)' : 'rgba(12, 12, 12, 0.72)';
-            label.style.color = '#fff7d1';
-            label.style.fontWeight = emphasized ? '700' : '600';
-            label.style.fontSize = emphasized ? '16px' : '14px';
-            label.style.textShadow = '0 1px 2px rgba(0, 0, 0, 0.9)';
-            label.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.35)';
-            overlayPane.appendChild(label);
+            const label = this.battleLabels[count] ??= document.createElement('div');
+            count++;
+            const className = emphasized ? 'live-tag live-tag-base' : 'live-tag';
+            if (label.className !== className) {
+                label.className = className;
+            }
+            if (label.dataset.uiSide !== side) {
+                label.dataset.uiSide = side;
+            }
+            setText(label, text);
+            label.style.transform = `translate(${Math.round(point.x)}px, ${Math.round(point.y)}px) translate(-50%, -100%)`;
+            if (label.parentElement !== overlayPane) {
+                overlayPane.appendChild(label);
+            }
         };
 
         const leftBaseStatus = this.getBaseStatus(battle.leftBase, '红方老家');
         const rightBaseStatus = this.getBaseStatus(battle.rightBase, '蓝方老家');
         if (battle.leftBase?.position?.worldPosition) {
-            appendLabel(`${leftBaseStatus.label}\n${leftBaseStatus.hpDisplay}`, battle.leftBase.position.worldPosition, '#ff6a6a', true);
+            appendLabel(`${leftBaseStatus.label}\n${leftBaseStatus.hpDisplay}`, battle.leftBase.position.worldPosition, 'soviet', true);
         }
         if (battle.rightBase?.position?.worldPosition) {
-            appendLabel(`${rightBaseStatus.label}\n${rightBaseStatus.hpDisplay}`, battle.rightBase.position.worldPosition, '#6ea8ff', true);
+            appendLabel(`${rightBaseStatus.label}\n${rightBaseStatus.hpDisplay}`, battle.rightBase.position.worldPosition, 'allied', true);
         }
 
         const namedUnits = [
@@ -1598,8 +1441,9 @@ export class LiveInteractionTester {
             ...battle.rightPlayer.getOwnedObjects(),
         ].filter((object: any) => object.isUnit?.() && object.isSpawned && !object.isDestroyed && object.debugLabel);
         namedUnits.forEach((unit: any) => {
-            appendLabel(unit.debugLabel, unit.position.worldPosition, unit.owner === battle.leftPlayer ? '#ff7f7f' : '#7fb0ff');
+            appendLabel(unit.debugLabel, unit.position.worldPosition, unit.owner === battle.leftPlayer ? 'soviet' : 'allied');
         });
+        this.battleLabels.splice(count).forEach((label) => label.remove());
     }
 
     private static projectWorldToViewport(worldPos: any): { x: number; y: number; } | undefined {
@@ -2041,12 +1885,22 @@ export class LiveInteractionTester {
         log.replaceChildren();
         this.state.recentEvents.forEach((entry) => {
             const row = document.createElement('div');
-            row.textContent = `${new Date(entry.at).toLocaleTimeString()} ${entry.text}`;
-            row.style.padding = '6px 8px';
-            row.style.border = '1px solid rgba(255, 184, 74, 0.2)';
-            row.style.background = 'rgba(0, 0, 0, 0.16)';
+            const time = document.createElement('time');
+            time.textContent = new Date(entry.at).toLocaleTimeString();
+            row.append(time, entry.text);
             log.appendChild(row);
         });
+    }
+
+    private static showBaseSummary(summary: BaseSummary | undefined, hp: string, alive: number, lost: number, side: { totalSpawned: number; lastReinforcementAt?: number; }): void {
+        if (!summary) {
+            return;
+        }
+        summary.stats.show(hp, alive, side.totalSpawned, lost, this.formatTime(side.lastReinforcementAt));
+        const value = parseInt(hp, 10);
+        if (summary.meter.value !== value) {
+            summary.meter.value = value;
+        }
     }
 
     private static syncState(): void {
@@ -2066,45 +1920,25 @@ export class LiveInteractionTester {
         this.renderBattleLabels();
 
         if (this.ui.statusBadge) {
-            this.ui.statusBadge.textContent = runtimeStatus.lastError
-                ? `状态: ${runtimeStatus.lastError}`
+            this.ui.statusBadge.dataset.state = runtimeStatus.lastError ? 'error' : runtimeStatus.sessionActive ? 'on' : 'off';
+            setText(this.ui.statusBadge, runtimeStatus.lastError
+                ? runtimeStatus.lastError
                 : runtimeStatus.sessionActive
-                    ? `状态: 已连接直播间 ${runtimeStatus.anchor?.roomId ?? '-'}`
+                    ? `已连接直播间 ${runtimeStatus.anchor?.roomId ?? '-'}`
                     : runtimeStatus.connected
-                        ? `状态: ${runtimeStatus.mode === 'mock' ? '本地模拟已就绪' : '直播连接中'}`
-                        : '状态: 未连接本地运行时';
+                        ? runtimeStatus.mode === 'mock' ? '本地模拟已就绪' : '直播连接中'
+                        : '未连接本地运行时');
         }
-        if (this.ui.statusSummary) {
-            this.ui.statusSummary.textContent = [
-                '运行时',
-                `模式: ${runtimeStatus.mode}`,
-                `连接: ${runtimeStatus.connected ? '已连接' : '未连接'}`,
-                `场次: ${runtimeStatus.sessionActive ? '进行中' : '未开始'}`,
-                `房间: ${runtimeStatus.anchor?.roomId ?? '-'}`,
-                `主播: ${runtimeStatus.anchor?.uname ?? '-'}`,
-                `累计事件: ${runtimeStatus.eventCount ?? 0}`,
-            ].join('\n');
-        }
-        if (this.ui.leftSummary) {
-            this.ui.leftSummary.textContent = [
-                '红方上方老家',
-                `基地血量: ${leftBaseStatus.hpDisplay}`,
-                `存活单位: ${leftAlive}`,
-                `累计出兵: ${this.state.left.totalSpawned}`,
-                `累计阵亡: ${leftLost}`,
-                `最近增援: ${this.formatTime(this.state.left.lastReinforcementAt)}`,
-            ].join('\n');
-        }
-        if (this.ui.rightSummary) {
-            this.ui.rightSummary.textContent = [
-                '蓝方下方老家',
-                `基地血量: ${rightBaseStatus.hpDisplay}`,
-                `存活单位: ${rightAlive}`,
-                `累计出兵: ${this.state.right.totalSpawned}`,
-                `累计阵亡: ${rightLost}`,
-                `最近增援: ${this.formatTime(this.state.right.lastReinforcementAt)}`,
-            ].join('\n');
-        }
+        this.ui.statusSummary?.show(
+            runtimeStatus.mode === 'mock' ? '本地模拟' : 'B站直播',
+            runtimeStatus.connected ? '已连接' : '未连接',
+            runtimeStatus.sessionActive ? '进行中' : '未开始',
+            runtimeStatus.anchor?.roomId ?? '-',
+            runtimeStatus.anchor?.uname ?? '-',
+            runtimeStatus.eventCount ?? 0,
+        );
+        this.showBaseSummary(this.ui.leftSummary, leftBaseStatus.hpDisplay, leftAlive, leftLost, this.state.left);
+        this.showBaseSummary(this.ui.rightSummary, rightBaseStatus.hpDisplay, rightAlive, rightLost, this.state.right);
 
         TestToolSupport.setState(TOOL_NAME, {
             ready: this.state.ready,

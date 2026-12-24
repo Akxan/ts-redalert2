@@ -1,5 +1,8 @@
+import { getGraphicsHealth } from "@/engine/gfx/recovery/GraphicsHealth";
 import { IrcConnection } from "@/network/IrcConnection";
-import { recordGamePerformanceFrame } from "@/performance/PerformanceRuntime";
+import { recordGameFrameCost, recordGamePerformanceFrame } from "@/performance/PerformanceRuntime";
+import { getVisualQuality } from "@/performance/quality/QualityManager";
+import type { IEvent } from "@/util/event";
 interface LocalPlayer {
     isObserver: boolean;
 }
@@ -11,21 +14,33 @@ interface Renderer {
     update(timestamp: number, interpolation: number): void;
     render(): void;
     flush(): void;
+    getGpuTime?(): number | undefined;
 }
 interface Sound {
     audioSystem: {
         setMuted(muted: boolean): void;
     };
 }
+/** Ticks that are due in this frame, and how long they may take. */
+export interface FrameSchedule {
+    ticks: number;
+    budgetMillis: number;
+}
 interface GameTurnManager {
     getTurnMillis(): number;
     doGameTurn(timestamp: number): boolean;
     setErrorState(): void;
     setPassiveMode?(passive: boolean): void;
+    /** The three below belong together: in a network match the arriving turns set the pace, not the clock here. */
+    scheduleFrame?(timestamp: number): FrameSchedule;
+    getTickFraction?(): number;
+    readonly onTurnsReady?: IEvent;
 }
 interface GameAnimationLoopOptions {
     skipFrames?: boolean;
     skipBudgetMillis?: number;
+    /** Nobody else takes part: the match stands still as long as the graphics card is gone and nothing can be seen. */
+    waitsForPicture?: boolean;
     onError?(error: Error, isRenderError?: boolean): void;
 }
 export class GameAnimationLoop {
@@ -39,10 +54,14 @@ export class GameAnimationLoop {
     private rendererErrorState: boolean = false;
     private turnMgrIsWaiting: boolean = false;
     private startTime: number | undefined;
+    /** The last frame was one in which the match stood still. */
+    private wasHeld: boolean = false;
     private lastGameFrame: number = 0;
     private lastGameTurnMillis: number | undefined;
+    private readonly graphics = getGraphicsHealth();
     private rafId: number | undefined;
     private backgroundIntervalId: number | undefined;
+    private readonly frameTiming: { timestamp: number; simulationMs: number; visualMs: number; gpuMs?: number } = { timestamp: 0, simulationMs: 0, visualMs: 0 };
     constructor(localPlayer: LocalPlayer, renderer: Renderer, sound: Sound, gameTurnMgr: GameTurnManager, options: GameAnimationLoopOptions = {}) {
         this.localPlayer = localPlayer;
         this.renderer = renderer;
@@ -52,6 +71,15 @@ export class GameAnimationLoop {
     }
     private doBackgroundFrame = (timestamp: number): void => {
         if (this.isStarted && this.paused) {
+            if (this.isHeld) {
+                this.holdClock(timestamp);
+                return;
+            }
+            const schedule = this.gameTurnMgr.scheduleFrame?.(timestamp);
+            if (schedule) {
+                this.runTicks(timestamp, schedule);
+                return;
+            }
             let deltaFrames = this.updateDeltaGameFrames(timestamp);
             if (this.turnMgrIsWaiting) {
                 deltaFrames = 1;
@@ -65,15 +93,23 @@ export class GameAnimationLoop {
     private doFrame = (timestamp: number): void => {
         if (this.isStarted && !this.paused) {
             recordGamePerformanceFrame(timestamp);
-            let deltaFrames = this.updateDeltaGameFrames(timestamp);
-            if (this.turnMgrIsWaiting || (!this.options.skipFrames && deltaFrames > 1)) {
+            const frameStart = performance.now(), { isHeld } = this;
+            // The first picture after the reset takes seconds, and nobody has played in that time either.
+            const isClockHeld = isHeld || this.wasHeld;
+            this.wasHeld = isHeld;
+            const schedule = isHeld ? undefined : this.gameTurnMgr.scheduleFrame?.(timestamp);
+            let deltaFrames = isClockHeld ? this.holdClock(timestamp) : schedule ? 0 : this.updateDeltaGameFrames(timestamp);
+            if (!schedule && !isClockHeld && (this.turnMgrIsWaiting || (!this.options.skipFrames && deltaFrames > 1))) {
                 deltaFrames = 1;
             }
             const stats = this.renderer.getStats();
             if (stats) {
                 stats.begin();
             }
-            if (this.options.skipBudgetMillis) {
+            if (schedule) {
+                this.runTicks(timestamp, schedule);
+            }
+            else if (this.options.skipBudgetMillis) {
                 let budget = this.options.skipBudgetMillis;
                 while (deltaFrames > 0) {
                     const startTime = performance.now();
@@ -92,17 +128,53 @@ export class GameAnimationLoop {
                     deltaFrames--;
                 }
             }
-            const turnMillis = this.gameTurnMgr.getTurnMillis();
-            const interpolation = Math.max(0, (timestamp - (this.startTime! + this.lastGameFrame * turnMillis)) / turnMillis);
-            this.updateRenderer(timestamp, interpolation);
+            const simulationEnd = performance.now();
+            this.updateRenderer(timestamp, this.gameTurnMgr.getTickFraction?.() ?? this.getTurnProgress(timestamp));
             if (this.render()) {
                 if (stats) {
                     stats.end();
                 }
+                this.reportFrame(timestamp, frameStart, simulationEnd);
                 this.rafId = requestAnimationFrame(this.doFrame);
             }
         }
     };
+    private get isHeld(): boolean {
+        return !!this.options.waitsForPicture && this.graphics.isBroken;
+    }
+    /**
+     * The turns that do not happen now are not made up for later.
+     * @returns The number of turns to play
+     */
+    private holdClock(timestamp: number): number {
+        this.startTime = timestamp;
+        this.lastGameFrame = 0;
+        return 0;
+    }
+    private runTicks(timestamp: number, schedule: FrameSchedule): void {
+        const end = performance.now() + schedule.budgetMillis;
+        for (let ticks = schedule.ticks; ticks > 0; ticks--) {
+            if (!this.tickGame(timestamp) || performance.now() >= end) {
+                return;
+            }
+        }
+    }
+    private readonly handleTurnsReady = (): void => {
+        this.doBackgroundFrame(performance.now());
+    };
+    private reportFrame(timestamp: number, frameStart: number, simulationEnd: number): void {
+        if (this.graphics.isBroken) {
+            // A frame in which nothing is drawn is no proof of a fast machine.
+            return;
+        }
+        const timing = this.frameTiming;
+        timing.timestamp = timestamp;
+        timing.simulationMs = simulationEnd - frameStart;
+        timing.visualMs = performance.now() - simulationEnd;
+        timing.gpuMs = this.renderer.getGpuTime?.();
+        recordGameFrameCost(timing.simulationMs, timing.visualMs);
+        getVisualQuality().recordFrame(timing, true);
+    }
     private handleVisibilityChange = (): void => {
         const isHidden = document.hidden;
         if (this.paused !== isHidden) {
@@ -116,7 +188,7 @@ export class GameAnimationLoop {
                 this.startTime = undefined;
                 this.lastGameFrame = 0;
             }
-            if (this.localPlayer && !this.localPlayer.isObserver) {
+            if (this.gameTurnMgr.scheduleFrame || (this.localPlayer && !this.localPlayer.isObserver)) {
                 try {
                     this.gameTurnMgr.setPassiveMode?.(this.paused);
                 }
@@ -152,6 +224,7 @@ export class GameAnimationLoop {
             this.paused = false;
             this.startTime = undefined;
             this.lastGameFrame = 0;
+            getVisualQuality().restart();
             if (document.hidden) {
                 this.handleVisibilityChange();
             }
@@ -159,6 +232,7 @@ export class GameAnimationLoop {
                 this.rafId = requestAnimationFrame(this.doFrame);
             }
             document.addEventListener("visibilitychange", this.handleVisibilityChange);
+            this.gameTurnMgr.onTurnsReady?.subscribe(this.handleTurnsReady);
         }
     }
     private updateDeltaGameFrames(timestamp: number): number {
@@ -180,6 +254,11 @@ export class GameAnimationLoop {
             this.startTime = timestamp;
         }
         return deltaFrames;
+    }
+    /** Share of the current turn that has passed. Turns begin half a turn before their number is reached. */
+    private getTurnProgress(timestamp: number): number {
+        const turns = (timestamp - this.startTime!) / this.gameTurnMgr.getTurnMillis();
+        return Math.min(1, Math.max(0, turns - this.lastGameFrame + 0.5));
     }
     private tickGame(timestamp: number): boolean {
         if (!this.options.onError) {
@@ -240,7 +319,12 @@ export class GameAnimationLoop {
                 clearInterval(this.backgroundIntervalId);
                 this.backgroundIntervalId = undefined;
             }
+            if (this.paused) {
+                this.paused = false;
+                this.sound.audioSystem.setMuted(false);
+            }
             document.removeEventListener("visibilitychange", this.handleVisibilityChange);
+            this.gameTurnMgr.onTurnsReady?.unsubscribe(this.handleTurnsReady);
         }
     }
     destroy(): void {

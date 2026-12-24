@@ -42,12 +42,11 @@ export const ReplayDetailsPane: React.FC<ReplayDetailsPaneProps> = ({ replayDeta
         {players && (<tr>
             <td>{strings.get("GUI:Players")}:</td>
             <td>
-              {players.map((player, index) => (<React.Fragment key={player.name}>
-                  {index ? ", " : ""}
-                  <span style={{ color: player.color }}>
-                    {player.name}
-                  </span>
-                </React.Fragment>))}
+              <div className="player-tags">
+                {players.map((player) => (<span className="player-tag" key={player.name} style={{ color: player.color }}>
+                    <span>{player.name}</span>
+                  </span>))}
+              </div>
             </td>
           </tr>)}
         {durationSeconds !== undefined && (<tr>

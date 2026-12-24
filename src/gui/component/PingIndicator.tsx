@@ -1,23 +1,12 @@
 import React from 'react';
 import { Image } from './Image';
-enum PingQuality {
-    Good = 1,
-    Average = 2,
-    Bad = 3
-}
+import { getPingQuality, PingQuality } from './pingQuality';
 interface PingIndicatorProps {
     ping?: number;
     strings: {
         get: (key: string, ...args: any[]) => string;
     };
 }
-const getPingQuality = (ping: number): PingQuality => {
-    if (ping <= 100)
-        return PingQuality.Good;
-    if (ping <= 250)
-        return PingQuality.Average;
-    return PingQuality.Bad;
-};
 const pingImageMap = new Map<PingQuality, string>()
     .set(PingQuality.Bad, "pingr")
     .set(PingQuality.Average, "pingy")

@@ -3,12 +3,15 @@ import { MainMenuScreenType } from '../ScreenType';
 import { EventDispatcher } from '../../../util/event';
 import { SoundKey } from '../../../engine/sound/SoundKey';
 import { ChannelType } from '../../../engine/sound/ChannelType';
+import { MusicType } from '../../../engine/sound/Music';
 export class MainMenuController extends Controller {
     private mainMenu: any;
     private sound?: any;
     private music?: any;
     private uiSoundSuppressionDepth: number = 0;
     private rerenderQueue: Promise<void> = Promise.resolve();
+    /** What each screen was opened with. Map selection and score cannot be drawn again without it. */
+    private enterParams = new Map<number, any>();
     constructor(mainMenu: any, sound?: any, music?: any) {
         super();
         this.mainMenu = mainMenu;
@@ -37,25 +40,32 @@ export class MainMenuController extends Controller {
     async pushScreen(screenType: MainMenuScreenType, params?: any): Promise<void> {
         this.setMainComponent();
         this.setSidebarTitle("");
+        this.enterParams.set(screenType, params);
         await super.pushScreen(screenType, params);
         const screen = this.screens.get(screenType);
         if (screen?.title) {
             this.setSidebarTitle(screen.title);
         }
-        if (screen && 'musicType' in screen && screen.musicType !== undefined && this.music) {
-            console.log(`[MainMenuController] Playing music for screen ${screenType}: ${screen.musicType}`);
+        await this.playMusic((screen as { musicType?: MusicType } | undefined)?.musicType);
+    }
+    private async playMusic(type: MusicType | undefined): Promise<void> {
+        if (type !== undefined && this.music) {
             try {
-                await this.music.play(screen.musicType);
+                await this.music.play(type);
             }
             catch (error) {
-                console.error(`[MainMenuController] Failed to play music for screen ${screenType}:`, error);
+                console.error(`[MainMenuController] Failed to play music "${type}":`, error);
             }
         }
     }
     async popScreen(params?: any): Promise<void> {
         this.setMainComponent();
         this.setSidebarTitle("");
+        const left = this.getCurrentScreenType();
         await super.popScreen(params);
+        if (left !== undefined) {
+            this.enterParams.delete(left);
+        }
         const currentScreen = this.getCurrentScreen();
         if (currentScreen?.title) {
             this.setSidebarTitle(currentScreen.title);
@@ -163,7 +173,7 @@ export class MainMenuController extends Controller {
                 }
                 const rerender = async () => {
                     await currentScreen.onLeave();
-                    await currentScreen.onEnter();
+                    await currentScreen.onEnter(this.enterParams.get(currentScreenType));
                 };
                 if (silent) {
                     await this.withUiSoundSuppressed(rerender);

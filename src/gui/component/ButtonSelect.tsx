@@ -31,6 +31,7 @@ const ButtonSelect: React.FC<ButtonSelectProps> = ({ initialValue, disabled, too
             const childDisabled = element.props.disabled;
             return (<div onMouseEnter={() => !childDisabled && setHovered(value)} onMouseLeave={() => hovered === value && setHovered(undefined)}>
             {React.cloneElement(element, {
+                    className: classNames("fc-key", element.props.className),
                     selected: value === selected || value === hovered,
                     disabled: childDisabled || disabled,
                     labelStyle: labelStyle?.(value),

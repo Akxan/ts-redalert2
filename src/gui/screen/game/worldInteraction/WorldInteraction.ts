@@ -2,6 +2,14 @@ import { rectContainsPoint } from '@/util/geometry';
 import { PointerType } from '@/engine/type/PointerType';
 import { ActionFilter } from './DefaultActionHandler';
 import { isMacFirefox } from '@/util/userAgent';
+import { WheelSteps } from './WheelSteps';
+import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
+import { getGraphicsHealth } from '@/engine/gfx/recovery/GraphicsHealth';
+import type { ViewTurnHandler } from './ViewTurnHandler';
+/** Held while the wheel turns, so that a wheel moved by accident does not change the view. */
+const ZOOM_KEY = 'Tab';
+/** Milliseconds. A shorter press without the wheel does what the key is bound to. */
+const LONGEST_TAP = 400;
 export class WorldInteraction {
     private initialized = false;
     private enabled = true;
@@ -24,8 +32,12 @@ export class WorldInteraction {
     private lastKeyboardEvent?: KeyboardEvent;
     private lastKeyMods?: KeyboardEvent;
     private hasFaultyCtrlLeftClick = false;
+    private readonly wheelSteps = new WheelSteps();
+    private zoomKeyPress?: { time: number; isUsed: boolean };
     public chatTypingHandler?: any;
-    constructor(private readonly worldScene: any, private readonly pointer: any, private readonly pointerEvents: any, private readonly cameraPanHandler: any, private readonly mapScrollHandler: any, private readonly mapHoverHandler: any, private readonly tooltipHandler: any, public readonly entityIntersectHelper: any, public readonly unitSelectionHandler: any, public readonly defaultActionHandler: any, public readonly keyboardHandler: any, public readonly arrowScrollHandler: any, public readonly customScrollHandler: any, public readonly minimapHandler: any, private readonly cameraZoom: any, private readonly document: Document, private readonly renderer: any, public readonly targetLines: any, private readonly rightClickMove: any, private readonly rightClickScroll: any, private readonly battleControlApi: any) { }
+    /** Tells for a point of the screen whether something of the interface keeps the pointer away from the battlefield. */
+    public isCovered: (point: { x: number; y: number }) => boolean = () => false;
+    constructor(private readonly worldScene: any, private readonly pointer: any, private readonly pointerEvents: any, private readonly cameraPanHandler: any, private readonly mapScrollHandler: any, private readonly mapHoverHandler: any, private readonly tooltipHandler: any, public readonly entityIntersectHelper: any, public readonly unitSelectionHandler: any, public readonly defaultActionHandler: any, public readonly keyboardHandler: any, public readonly arrowScrollHandler: any, public readonly customScrollHandler: any, public readonly minimapHandler: any, private readonly cameraZoom: any, private readonly document: Document, private readonly renderer: any, public readonly targetLines: any, private readonly rightClickMove: any, private readonly rightClickScroll: any, private readonly battleControlApi: any, private readonly viewTurnHandler: ViewTurnHandler) { }
     init(): void {
         if (this.initialized) {
             return;
@@ -48,6 +60,10 @@ export class WorldInteraction {
         this.pointerEvents.addEventListener('canvas', 'wheel', this.handleWheel);
         this.document.addEventListener('keydown', this.handleKeyDown);
         this.document.addEventListener('keyup', this.handleKeyUp);
+        this.document.defaultView?.addEventListener('blur', this.releaseZoomKey);
+        if (this.document.defaultView) {
+            this.viewTurnHandler.init(this.document.defaultView);
+        }
         this.mapHoverHandler.onHoverChange.subscribe(this.handleMapHoverChange);
         this.renderer.onFrame.subscribe(this.handleFrame);
         this.unitSelectionHandler.onUserSelectionChange.subscribe(this.handleSelectionChange);
@@ -65,6 +81,9 @@ export class WorldInteraction {
         this.pointerEvents.removeEventListener('canvas', 'wheel', this.handleWheel);
         this.document.removeEventListener('keydown', this.handleKeyDown);
         this.document.removeEventListener('keyup', this.handleKeyUp);
+        this.document.defaultView?.removeEventListener('blur', this.releaseZoomKey);
+        this.viewTurnHandler.dispose();
+        this.releaseZoomKey();
         this.mapHoverHandler.onHoverChange.unsubscribe(this.handleMapHoverChange);
         this.renderer.onFrame.unsubscribe(this.handleFrame);
         this.unitSelectionHandler.onUserSelectionChange.unsubscribe(this.handleSelectionChange);
@@ -138,7 +157,7 @@ export class WorldInteraction {
             this.unitSelectionHandler.deselectAll();
             this.clearModeOnSelectionChange = true;
             mode.enter();
-            this.mapHoverHandler.update(this.pointer.getPosition(), true);
+            this.hoverMap(this.pointer.getPosition(), true);
             const hover = this.getCurrentHover();
             if (hover) {
                 mode.hover(hover, this.isMinimapHover);
@@ -184,17 +203,40 @@ export class WorldInteraction {
         }
     };
     private readonly handleKeyDown = (event: KeyboardEvent): void => {
+        if (getGraphicsHealth().isBroken) {
+            // Nobody can see what a command does now, and the browser needs its own keys, like F5.
+            return;
+        }
         this.handleKeyModifierChange(event);
-        this.keyboardHandler.handleKeyDown(event);
+        if (event.key === ZOOM_KEY && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+            // The browser would move the focus away from the battlefield.
+            event.preventDefault();
+            this.zoomKeyPress ??= { time: event.timeStamp, isUsed: false };
+        }
+        else if (this.keyboardHandler.isPaused || !this.viewTurnHandler.resetWith(event)) {
+            this.keyboardHandler.handleKeyDown(event);
+        }
         this.arrowScrollHandler.handleKeyDown(event);
         this.chatTypingHandler?.handleKeyDown?.(event);
     };
     private readonly handleKeyUp = (event: KeyboardEvent): void => {
         this.handleKeyModifierChange(event);
+        const press = event.key === ZOOM_KEY ? this.zoomKeyPress : undefined;
+        if (press) {
+            this.releaseZoomKey();
+            if (!press.isUsed && event.timeStamp - press.time < LONGEST_TAP) {
+                // Its command had to wait until it was clear that the wheel stays still.
+                this.keyboardHandler.handleKeyDown(event);
+            }
+        }
         this.keyboardHandler.handleKeyUp(event);
         this.arrowScrollHandler.handleKeyUp(event);
         this.chatTypingHandler?.handleKeyUp?.(event);
         this.tooltipHandler.reset();
+    };
+    /** Also when the window loses the focus: the browser does not tell that the key was released meanwhile. */
+    private readonly releaseZoomKey = (): void => {
+        this.zoomKeyPress = undefined;
     };
     private handleKeyModifierChange(event: KeyboardEvent): void {
         const previous = this.lastKeyMods;
@@ -242,7 +284,7 @@ export class WorldInteraction {
         }
     };
     private readonly handleMouseDown = (event: any): void => {
-        if (!rectContainsPoint(this.worldScene.viewport, event.pointer) || this.mousePressed !== undefined) {
+        if (!rectContainsPoint(this.worldScene.viewport, event.pointer) || this.mousePressed !== undefined || this.isCovered(event.pointer)) {
             return;
         }
         if (this.hasFaultyCtrlLeftClick && event.ctrlKey && event.button === 2) {
@@ -365,7 +407,7 @@ export class WorldInteraction {
             }
             this.unitSelectionHandler.deselectAll();
         }
-        if (!boxSelectionHandled && (rightClickMove ? executeDefaultClick : executeDefaultClick || event.button === 0)) {
+        if (!boxSelectionHandled && (executeDefaultClick || event.button === 0)) {
             this.handleDefaultClickAction(rightClickMove, executeDefaultClick, isDoubleSameClick, isTouchLongPress, event, hover);
             if (this.lastDefaultModeClickDetails) {
                 this.lastDefaultModeClickDetails.selectionHash = this.unitSelectionHandler.getHash();
@@ -373,7 +415,15 @@ export class WorldInteraction {
         }
     };
     private readonly handleWheel = (event: any): void => {
-        this.cameraZoom.applyStep(event.wheelDeltaY > 0 ? -0.1 : 0.1);
+        const { viewport } = this.worldScene;
+        if (this.zoomKeyPress && rectContainsPoint(viewport, event.pointer)) {
+            this.zoomKeyPress.isUsed = true;
+            controlLessons.learn(Lesson.Zoom);
+            this.wheelSteps.turn(this.cameraZoom, event, {
+                x: event.pointer.x - viewport.x - viewport.width / 2,
+                y: event.pointer.y - viewport.y - viewport.height / 2,
+            });
+        }
     };
     private readonly handleMinimapClick = (tile: any): void => {
         if (this.suppressNextMinimapClick) {
@@ -439,12 +489,12 @@ export class WorldInteraction {
             if (!this.isMinimapHover && scrolling) {
                 this.pointer.setPointerType(PointerType.Default);
             }
-            this.mapHoverHandler.update(event.pointer);
+            this.hoverMap(event.pointer);
             this.currentMode.hover(this.getCurrentHover(), this.isMinimapHover);
         }
         if (this.mousePressed === undefined) {
             if (!this.mapScrollHandler.isScrolling()) {
-                this.mapHoverHandler.update(event.pointer);
+                this.hoverMap(event.pointer);
                 if (!this.currentMode) {
                     this.updateDefaultAction(this.getCurrentHover(), this.unitSelectionHandler.getSelectedUnits(), event);
                 }
@@ -468,6 +518,15 @@ export class WorldInteraction {
         if (!this.currentMode && !(this.isRightClickMove() && this.mousePressed === 2)) {
             this.pointer.setPointerType(PointerType.Default);
             this.unitSelectionHandler.updateBoxSelect(event.pointer);
+        }
+    }
+    /** A press that began on the battlefield goes on below the interface, everything else ends there. */
+    private hoverMap(point: { x: number; y: number }, immediate = false): void {
+        if (this.mousePressed === undefined && this.isCovered(point)) {
+            this.mapHoverHandler.finish();
+        }
+        else {
+            this.mapHoverHandler.update(point, immediate);
         }
     }
     private handleDefaultClickAction(rightClickMove: boolean, executeDefaultClick: boolean, allowTypeSelect: boolean, touchForceAttack: boolean, event: any, hover: any): void {

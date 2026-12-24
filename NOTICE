@@ -1,0 +1,23 @@
+ts-redalert2
+Copyright (C) 2025-2026 the ts-redalert2 contributors
+
+This program is free software under the GNU General Public License, version 3.
+It comes without any warranty. The full text of the licence is in the file LICENSE.
+This is a modified version. Graphics, effects, sound, interface and network play
+have been changed since December 2026.
+
+Work from other projects
+- src/data, keys and decryption of MIX archives: after mix_decode.cpp of XCC,
+  Olaf van der Spek, GPL-3.0 or later, https://github.com/OlafvdSpek/xcc
+- Drawing of VXL models: after OpenRA, GPL-3.0, https://github.com/OpenRA/OpenRA
+- src/game/ai/thirdpartbot/builtIn and public/res/spbots-v0.85.0.min.js:
+  https://github.com/Supalosa/supalosa-chronodivide-bot
+- src/game/ai/thirdpartbot/builtIn/bot/logic/map/buildSpaceCache.ts:
+  after https://github.com/Supalosa/supabot
+- public/res/ra2cd.mix: from Chrono Divide; crate pictures by CnCNet, one infantry
+  picture by Volkov T-666
+- public/7zz.wasm: 7-Zip, GNU LGPL with the unRAR restriction, https://www.7-zip.org
+- public/res/fonts: Fira Sans Condensed, SIL Open Font License 1.1
+
+Command & Conquer: Red Alert 2 belongs to Electronic Arts. No files of the game are
+included, every player imports the files of an own copy.

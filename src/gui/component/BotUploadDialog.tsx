@@ -1,172 +1,107 @@
-import React from 'react';
-import { BotUploader } from '@/game/ai/thirdpartbot/BotUploader';
+import React, { useEffect, useRef, useState } from 'react';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
-import { ThirdPartyBotMeta } from '@/game/ai/thirdpartbot/ThirdPartyBotInterface';
 
 interface BotUploadDialogProps {
-    strings: any;
+    strings: {
+        get(key: string, ...args: any[]): string;
+    };
     onClose: () => void;
-    onBotRegistered?: (meta: ThirdPartyBotMeta) => void;
+    onBotsChange: () => void;
 }
 
-interface BotUploadDialogState {
-    uploading: boolean;
-    message: string;
-    messageType: 'info' | 'success' | 'error';
-    registeredBots: ThirdPartyBotMeta[];
+interface UploadMessage {
+    text: string;
+    type: 'success' | 'error';
 }
 
-export class BotUploadDialog extends React.Component<BotUploadDialogProps, BotUploadDialogState> {
-    private fileInputRef: React.RefObject<HTMLInputElement>;
+export const BotUploadDialog: React.FC<BotUploadDialogProps> = ({ strings, onClose, onBotsChange }) => {
+    const [uploading, setUploading] = useState(false);
+    const [message, setMessage] = useState<UploadMessage | undefined>();
+    const [bots, setBots] = useState(() => BotRegistry.getInstance().getUploadedBots());
+    const fileInput = useRef<HTMLInputElement>(null);
 
-    constructor(props: BotUploadDialogProps) {
-        super(props);
-        this.fileInputRef = React.createRef();
-        this.state = {
-            uploading: false,
-            message: '',
-            messageType: 'info',
-            registeredBots: BotRegistry.getInstance().getUploadedBots(),
-        };
-    }
+    useEffect(() => fileInput.current?.focus(), []);
 
-    private handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const handleBotsChange = () => {
+        setBots([...BotRegistry.getInstance().getUploadedBots()]);
+        onBotsChange();
+    };
+
+    const handleFileSelect = async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
-        if (!file) return;
-
-        this.setState({ uploading: true, message: '', messageType: 'info' });
-
+        if (!file) {
+            return;
+        }
+        setUploading(true);
+        setMessage(undefined);
         try {
+            const { BotUploader } = await import('@/game/ai/thirdpartbot/BotUploader');
             const result = await BotUploader.processUpload(file);
-
             if (result.success && result.meta) {
-                this.setState({
-                    uploading: false,
-                    message: this.props.strings.get('GUI:BotUpload:Success') || 'Bot uploaded successfully!',
-                    messageType: 'success',
-                    registeredBots: BotRegistry.getInstance().getUploadedBots(),
-                });
-                this.props.onBotRegistered?.(result.meta);
-            } else {
-                this.setState({
-                    uploading: false,
-                    message: (result.errors || ['Upload failed']).join('\n'),
-                    messageType: 'error',
-                });
+                setMessage({ text: strings.get('GUI:BotUpload:Success'), type: 'success' });
+                handleBotsChange();
             }
-        } catch (e) {
-            this.setState({
-                uploading: false,
-                message: `Error: ${(e as Error).message}`,
-                messageType: 'error',
-            });
+            else {
+                setMessage({ text: [strings.get('GUI:BotUpload:Fail'), ...(result.errors ?? [])].join('\n'), type: 'error' });
+            }
         }
-
-        // Reset file input
-        if (this.fileInputRef.current) {
-            this.fileInputRef.current.value = '';
+        catch (error) {
+            setMessage({ text: `${strings.get('GUI:BotUpload:Fail')}\n${(error as Error).message}`, type: 'error' });
+        }
+        setUploading(false);
+        if (fileInput.current) {
+            fileInput.current.value = '';
         }
     };
 
-    private handleRemoveBot = (botId: string) => {
+    const handleRemove = (botId: string) => {
         BotRegistry.getInstance().unregister(botId);
-        this.setState({
-            registeredBots: BotRegistry.getInstance().getUploadedBots(),
-        });
+        handleBotsChange();
     };
 
-    render() {
-        const { strings, onClose } = this.props;
-        const { uploading, message, messageType, registeredBots } = this.state;
-
-        return (
-            <div className="bot-upload-dialog-overlay" onClick={onClose}>
-                <div
-                    className="bot-upload-dialog"
-                    onClick={(e) => e.stopPropagation()}
-                >
-                    <div className="bot-upload-header">
-                        <h3>{strings.get('GUI:BotUpload:Title') || 'Upload AI Bot Script'}</h3>
-                        <button
-                            className="bot-upload-close"
-                            onClick={onClose}
-                        >
-                            ×
-                        </button>
+    return (
+        <div
+            className="bot-upload-dialog-overlay"
+            onClick={(event) => event.target === event.currentTarget && onClose()}
+            onKeyDown={(event) => event.key === 'Escape' && onClose()}
+        >
+            <div className="bot-upload-dialog" role="dialog" aria-modal="true" aria-labelledby="bot-upload-title">
+                <div className="bot-upload-header">
+                    <h3 id="bot-upload-title">{strings.get('GUI:BotUpload:Title')}</h3>
+                    <button type="button" className="bot-upload-close" aria-label={strings.get('TS:Close')} onClick={onClose}/>
+                </div>
+                <div className="bot-upload-body">
+                    <div className="bot-upload-section fc-card">
+                        <div className="fc-heading">{strings.get('GUI:BotUpload:Select')}</div>
+                        <input ref={fileInput} type="file" accept=".zip" className="bot-upload-input" aria-label={strings.get('GUI:BotUpload:Select')} disabled={uploading} onChange={handleFileSelect}/>
+                        <div className="bot-upload-hint">{strings.get('GUI:BotUpload:Hint')}</div>
                     </div>
-
-                    <div className="bot-upload-body">
-                        <div className="bot-upload-section">
-                            <label className="bot-upload-label">
-                                {strings.get('GUI:BotUpload:Select') || 'Select Bot Zip File'}
-                            </label>
-                            <input
-                                ref={this.fileInputRef as any}
-                                type="file"
-                                accept=".zip"
-                                onChange={this.handleFileSelect}
-                                disabled={uploading}
-                                className="bot-upload-input"
-                            />
-                            <div className="bot-upload-hint">
-                                {strings.get('GUI:BotUpload:Hint') || 'Upload a .zip file containing bot.ts or index.ts'}
-                            </div>
-                        </div>
-
-                        {uploading && (
-                            <div className="bot-upload-status">Loading...</div>
+                    {uploading && <div className="bot-upload-status">{strings.get('TS:BotReading')}</div>}
+                    {message && <div className={`bot-upload-message bot-upload-message-${message.type}`}>{message.text}</div>}
+                    <div className="bot-upload-section fc-card">
+                        <div className="fc-heading">{strings.get('GUI:BotUpload:Manage')}</div>
+                        {bots.length === 0 ? <div className="bot-upload-empty">{strings.get('GUI:BotUpload:NoBot')}</div> : (
+                            <ul className="bot-upload-list">
+                                {bots.map((bot) => (
+                                    <li key={bot.id} className="bot-upload-item">
+                                        <div className="bot-upload-item-info">
+                                            <span className="bot-upload-item-name">{bot.displayName}</span>
+                                            <span className="bot-upload-item-version">v{bot.version}</span>
+                                            <span className="bot-upload-item-author">{strings.get('TS:BotAuthor', bot.author)}</span>
+                                        </div>
+                                        <button type="button" className="bot-upload-item-remove" onClick={() => handleRemove(bot.id)}>
+                                            {strings.get('GUI:BotUpload:Remove')}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
                         )}
-
-                        {message && (
-                            <div className={`bot-upload-message bot-upload-message-${messageType}`}>
-                                {message}
-                            </div>
-                        )}
-
-                        <div className="bot-upload-section">
-                            <h4>{strings.get('GUI:BotUpload:Manage') || 'Manage Bots'}</h4>
-                            {registeredBots.length === 0 ? (
-                                <div className="bot-upload-empty">
-                                    {strings.get('GUI:BotUpload:NoBot') || 'No custom bots uploaded'}
-                                </div>
-                            ) : (
-                                <ul className="bot-upload-list">
-                                    {registeredBots.map((bot) => (
-                                        <li key={bot.id} className="bot-upload-item">
-                                            <div className="bot-upload-item-info">
-                                                <span className="bot-upload-item-name">
-                                                    {bot.displayName}
-                                                </span>
-                                                <span className="bot-upload-item-version">
-                                                    v{bot.version}
-                                                </span>
-                                                <span className="bot-upload-item-author">
-                                                    by {bot.author}
-                                                </span>
-                                            </div>
-                                            <button
-                                                className="bot-upload-item-remove"
-                                                onClick={() => this.handleRemoveBot(bot.id)}
-                                            >
-                                                {strings.get('GUI:BotUpload:Remove') || 'Remove'}
-                                            </button>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="bot-upload-footer">
-                        <button
-                            className="dialog-button"
-                            onClick={onClose}
-                        >
-                            {strings.get('GUI:Ok') || 'OK'}
-                        </button>
                     </div>
                 </div>
+                <div className="bot-upload-footer">
+                    <button type="button" className="dialog-button" onClick={onClose}>{strings.get('GUI:Ok')}</button>
+                </div>
             </div>
-        );
-    }
-}
+        </div>
+    );
+};

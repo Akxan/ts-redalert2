@@ -2,10 +2,14 @@ import { TextureUtils } from "@/engine/gfx/TextureUtils";
 import { BatchedMesh } from "@/engine/gfx/batch/BatchedMesh";
 import { VxlBuilder } from "@/engine/renderable/builder/VxlBuilder";
 import { PalettePhongMaterial } from "@/engine/gfx/material/PalettePhongMaterial";
+import { placeModel } from "@/engine/gfx/weathering/modelPlace";
+import type { Wear } from "@/engine/gfx/weathering/weathering";
 import { VxlFile } from "@/data/VxlFile";
 import { HvaFile } from "@/data/HvaFile";
 import { Palette } from "@/data/Palette";
 import * as THREE from "three";
+/** Share of the height of a model that splashes of mud reach at most. The top stays clean. */
+const DIRT_REACH = 0.8;
 export class VxlBatchedBuilder extends VxlBuilder {
     private static materialCache = new Map<THREE.Texture, {
         material: PalettePhongMaterial;
@@ -21,6 +25,7 @@ export class VxlBatchedBuilder extends VxlBuilder {
     private castShadow: boolean = true;
     private materialCacheKey?: THREE.Texture;
     private extraLight: any;
+    private extent?: { bottom: number; top: number };
     constructor(vxlFile: VxlFile, hvaFile: HvaFile | undefined, palettes: Palette[], palette: Palette, vxlGeometryPool: any, camera: any) {
         super(camera);
         this.vxlFile = vxlFile;
@@ -106,6 +111,44 @@ export class VxlBatchedBuilder extends VxlBuilder {
         if (this.object && this.sections) {
             this.sections.forEach((section: any) => section.setExtraLight(light));
         }
+    }
+    /**
+     * Mud on the lower part of the model.
+     * @param amount 0 = clean, 1 = as high as it gets
+     * @param dampness 1 = fresh and dark, 0 = dried to light dust
+     */
+    setDirt(amount: number, dampness: number): void {
+        if (!this.sections) {
+            return;
+        }
+        const { bottom, top } = this.extent ??= this.measure();
+        const edge = bottom + (top - bottom) * DIRT_REACH * amount;
+        this.sections.forEach((section: any) => {
+            // From the space of the model into that of the section, both have their z axis up.
+            const { 10: scale, 14: height } = section.matrix.elements;
+            section.dirt.set(amount > 0 && scale > 0.1 ? (edge - height) / scale : -Infinity, dampness);
+        });
+    }
+    override setWear(wear: Wear, hasEngine: boolean = false): void {
+        for (const section of this.vxlFile.sections) {
+            const mesh = this.sections?.get(section.name) as BatchedMesh | undefined;
+            if (mesh) {
+                mesh.wear = wear;
+                placeModel(mesh.geometry, section, this.palette, hasEngine);
+            }
+        }
+    }
+    /** Lowest and highest point of all sections together. */
+    private measure(): { bottom: number; top: number } {
+        const all = new THREE.Box3();
+        const box = new THREE.Box3();
+        this.sections!.forEach(({ geometry, matrix }) => {
+            if (!geometry.boundingBox) {
+                geometry.computeBoundingBox();
+            }
+            all.union(box.copy(geometry.boundingBox!).applyMatrix4(matrix));
+        });
+        return { bottom: all.min.z, top: all.max.z };
     }
     setShadow(castShadow: boolean): void {
         this.castShadow = castShadow;

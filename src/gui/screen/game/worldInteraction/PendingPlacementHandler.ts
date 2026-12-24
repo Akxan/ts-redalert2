@@ -52,7 +52,7 @@ export class PendingPlacementHandler {
             rangeIndicatorColor: undefined,
             showBusy: true,
         };
-        const grid = new PlacementGrid(gridModel, this.worldScene.camera, this.game.map.tiles);
+        const grid = new PlacementGrid(gridModel, this.game.map.tiles);
         this.worldScene.add(grid);
         this.gridModels.set(placement, gridModel);
         this.grids.set(placement, grid);

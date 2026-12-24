@@ -1,10 +1,15 @@
 import { UiObject } from "./UiObject";
 import { ImageUtils } from "../engine/gfx/ImageUtils";
+import { onCanvasEmptied } from "../engine/gfx/recovery/onCanvasEmptied";
+import { reportFailure } from "../engine/gfx/pixel/reportFailure";
 import { HtmlContainer } from "./HtmlContainer";
 import * as THREE from "three";
 interface Size {
     width: number;
     height: number;
+}
+interface FrameListener {
+    update(now: number): void;
 }
 export class PointerSprite extends UiObject {
     private images: HTMLCanvasElement;
@@ -13,9 +18,13 @@ export class PointerSprite extends UiObject {
     private currentFrame: number = 0;
     private animationRunner?: any;
     private targetContext?: CanvasRenderingContext2D;
+    private frameListener?: FrameListener;
     static readonly HTML_ZINDEX = 100;
     static fromShpFile(shpFile: any, palette: any): PointerSprite {
-        return new PointerSprite(ImageUtils.convertShpToCanvas(shpFile, palette), { width: shpFile.width, height: shpFile.height }, shpFile.numImages);
+        const createImages = (): HTMLCanvasElement => ImageUtils.convertShpToCanvas(shpFile, palette);
+        const images = createImages();
+        onCanvasEmptied(images, () => images.getContext("2d")!.drawImage(createImages(), 0, 0));
+        return new PointerSprite(images, { width: shpFile.width, height: shpFile.height }, shpFile.numImages);
     }
     constructor(images: HTMLCanvasElement, size: Size, frameCount: number) {
         super(new THREE.Object3D(), new HtmlContainer());
@@ -37,6 +46,17 @@ export class PointerSprite extends UiObject {
                 this.setFrame(this.animationRunner.getCurrentFrame());
             }
         }
+        try {
+            this.frameListener?.update(deltaTime);
+        }
+        catch (error) {
+            this.frameListener = undefined;
+            reportFailure("Click marks", error);
+        }
+    }
+    /** Runs with every frame, even while the sprite is hidden as on touch screens. */
+    setFrameListener(listener?: FrameListener): void {
+        this.frameListener = listener;
     }
     getSize(): Size {
         return this.size;
@@ -76,7 +96,11 @@ export class PointerSprite extends UiObject {
                 throw new Error("Couldn't create pointer canvas context");
             }
             this.targetContext = context;
-            this.drawFrame(this.currentFrame);
+            const draw = (): void => this.drawFrame(this.currentFrame);
+            draw();
+            // Nobody knows which of the two comes back first.
+            onCanvasEmptied(this.images, draw);
+            onCanvasEmptied(canvas, draw);
         }
     }
     destroy(): void {

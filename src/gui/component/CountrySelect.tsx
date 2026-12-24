@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useContext, useState, useEffect } from 'react';
 import { CountryIcon } from './CountryIcon';
 import { Select } from './Select';
 import { Option } from './Option';
+import { SelectRevision } from './SelectRevision';
 interface CountrySelectProps {
     country: string;
     availableCountries: string[];
@@ -16,11 +17,12 @@ interface CountrySelectProps {
 }
 export const CountrySelect: React.FC<CountrySelectProps> = ({ country, availableCountries, onlyIcon, disabled, strings, countryUiNames, countryUiTooltips, onSelect, }) => {
     const [selectedCountry, setSelectedCountry] = useState(() => country);
+    const revision = useContext(SelectRevision);
     useEffect(() => {
         if (selectedCountry !== country) {
             setSelectedCountry(country);
         }
-    }, [country]);
+    }, [country, revision]);
     return (<div className="country-select">
       <div className="player-country-icon" data-r-tooltip={strings.get("STT:HostPictureFlag")}>
         <CountryIcon country={selectedCountry}/>

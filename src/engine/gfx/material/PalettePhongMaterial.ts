@@ -1,5 +1,10 @@
 import * as THREE from 'three';
+import { dirtShader } from '@/engine/gfx/material/dirtShader';
+import { disposeWithShader } from '@/engine/gfx/material/disposeWithShader';
 import { paletteShaderLib } from '@/engine/gfx/material/paletteShaderLib';
+import { shareWeathering } from '@/engine/gfx/weathering/weathering';
+import { weatheringShader } from '@/engine/gfx/weathering/weatheringShader';
+import { modelWearShader } from '@/engine/gfx/weathering/wearPlaceShader';
 interface PalettePhongMaterialParameters extends THREE.MeshPhongMaterialParameters {
     palette?: THREE.Texture;
     paletteCount?: number;
@@ -19,11 +24,12 @@ const shaderMaterial: ShaderMaterial = {
         paletteShaderLib.uniforms,
     ]),
     vertexShader: THREE.ShaderChunk.meshphong_vert
-        .replace("#include <common>", "#include <common>\n" + paletteShaderLib.instanceParsVertex)
-        .replace("void main() {", "void main() {\n" + paletteShaderLib.instanceVertex),
+        .replace("#include <common>", "#include <common>\n" + paletteShaderLib.instanceParsVertex + dirtShader.parsVertex + modelWearShader.parsVertex)
+        .replace("void main() {", "void main() {\n" + paletteShaderLib.instanceVertex + dirtShader.vertex + modelWearShader.vertex),
     fragmentShader: THREE.ShaderChunk.meshphong_frag
-        .replace("#include <common>", "#include <common>\n" + paletteShaderLib.paletteColorParsFrag)
-        .replace("#include <color_fragment>", "#include <color_fragment>\n" + paletteShaderLib.paletteColorFrag)
+        .replace("#include <common>", "#include <common>\n" + paletteShaderLib.paletteColorParsFrag + dirtShader.parsFrag + modelWearShader.parsFrag + weatheringShader.parsFrag)
+        .replace("#include <color_fragment>", "#include <color_fragment>\n" + paletteShaderLib.paletteColorFrag +
+            modelWearShader.place + weatheringShader.aged + dirtShader.frag + weatheringShader.cover)
         .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n" + paletteShaderLib.paletteFullLightFragment),
 };
 export class PalettePhongMaterial extends THREE.MeshPhongMaterial {
@@ -36,6 +42,7 @@ export class PalettePhongMaterial extends THREE.MeshPhongMaterial {
         const { palette, paletteCount, paletteOffset, extraLight, ...materialParams } = parameters;
         super(materialParams);
         this.uniforms = THREE.UniformsUtils.clone(shaderMaterial.uniforms);
+        shareWeathering(this.uniforms);
         if (palette) {
             this.palette = palette;
         }
@@ -81,7 +88,11 @@ export class PalettePhongMaterial extends THREE.MeshPhongMaterial {
         this.fragmentShader = source.fragmentShader;
         this.vertexShader = source.vertexShader;
         this.uniforms = THREE.UniformsUtils.clone(source.uniforms);
+        shareWeathering(this.uniforms);
         this.palette = source.palette;
         return this;
+    }
+    dispose(): void {
+        disposeWithShader(this, super.dispose);
     }
 }

@@ -1,23 +1,39 @@
-import { OctreeContainer } from '@/engine/gfx/OctreeContainer';
+import type { Vector3Like } from 'three';
+import { EntityContainer } from '@/engine/gfx/EntityContainer';
 import { World } from '@/game/World';
 import { WorldScene } from '@/engine/renderable/WorldScene';
 import { Camera } from '@/engine/gfx/Camera';
 import { RenderableFactory } from '@/engine/renderable/entity/RenderableFactory';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { Renderable } from '@/engine/renderable/Renderable';
+import { UnitGlide } from '@/engine/renderable/UnitGlide';
+/** Is told about everything that is drawn for the match. */
+export interface RenderableObserver {
+    created(gameObject: GameObject, renderable: Renderable): void;
+    /** It is no longer drawn. Somebody who dies is drawn until the body lies there. */
+    removed(gameObject: GameObject, renderable: Renderable): void;
+}
 export class RenderableManager {
+    /** Finds where a place on the ground is seen. The effects set it: they know the craters, the match does not. */
+    locateGround?: (place: Readonly<Vector3Like>) => Readonly<Vector3Like> | undefined;
+    /** Moves a muzzle from where the match has it to where the model of the shooter has it. The 3D view sets it. Returns whether there is one. */
+    locateMuzzle?: (shooter: object, muzzle: { x: number; y: number; z: number }, isMissile: boolean) => boolean;
+    /** True for animations that are only heard, because the effects show the same in a better way. */
+    isPainted?: (name: string) => boolean;
     private world: World;
     private worldScene: WorldScene;
     private camera: Camera;
     private renderableFactory: RenderableFactory;
-    private container: OctreeContainer;
+    private container: EntityContainer;
     private renderablesByGameObject: Map<GameObject, Renderable>;
     private renderablesById: Map<string, Renderable>;
     private positionListeners: Map<GameObject, Function>;
-    private onCameraUpdate: () => void;
+    private glide?: UnitGlide;
+    private readonly observers = new Set<RenderableObserver>();
     private onWorldObjectSpawned: (gameObject: GameObject) => void;
     private onWorldObjectRemoved: (gameObject: GameObject) => void;
-    constructor(world: World, worldScene: WorldScene, camera: Camera, renderableFactory: RenderableFactory) {
+    /** @param match Lets units glide from tick to tick. Without it they are drawn where they are set. */
+    constructor(world: World, worldScene: WorldScene, camera: Camera, renderableFactory: RenderableFactory, match?: { readonly currentTick: number }) {
         this.world = world;
         this.worldScene = worldScene;
         this.camera = camera;
@@ -25,16 +41,15 @@ export class RenderableManager {
         this.renderablesByGameObject = new Map();
         this.renderablesById = new Map();
         this.positionListeners = new Map();
-        this.onCameraUpdate = () => {
-            this.container.cullChildren();
-        };
+        this.glide = match && new UnitGlide(match);
         this.onWorldObjectSpawned = (gameObject: GameObject) => {
             const isLightpost = gameObject.isTechno() && gameObject.rules.isLightpost;
             const renderable = this.createRenderable(gameObject, isLightpost ? this.worldScene : this.container);
             if (renderable.onCreate) {
                 renderable.onCreate(this);
             }
-            const positionListener = ({ tileChanged }) => this.onObjectPositionChanged(gameObject, tileChanged);
+            this.observers.forEach((observer) => observer.created(gameObject, renderable));
+            const positionListener = () => this.onObjectPositionChanged(gameObject);
             this.positionListeners.set(gameObject, positionListener);
             gameObject.position.onPositionChange.subscribe(positionListener);
         };
@@ -62,13 +77,27 @@ export class RenderableManager {
         };
     }
     init(): void {
-        this.container = OctreeContainer.factory(this.camera as any);
-        this.container.autoCull = false;
+        this.container = new EntityContainer(this.camera as any);
         this.worldScene.add(this.container);
-        this.worldScene.onCameraUpdate.subscribe(this.onCameraUpdate);
+        if (this.glide) {
+            this.container.add(this.glide);
+        }
         this.world.getAllObjects().forEach(gameObject => this.onWorldObjectSpawned(gameObject));
         this.world.onObjectSpawned.subscribe(this.onWorldObjectSpawned);
         this.world.onObjectRemoved.subscribe(this.onWorldObjectRemoved);
+    }
+    /**
+     * Hears about what is there already as well.
+     * @returns Call it to hear nothing more
+     */
+    observe(observer: RenderableObserver): () => void {
+        this.observers.add(observer);
+        this.renderablesByGameObject.forEach((renderable, gameObject) => observer.created(gameObject, renderable));
+        return () => this.observers.delete(observer);
+    }
+    /** Share of the current tick that has passed on the screen. */
+    get tickProgress(): number {
+        return this.glide?.progress ?? 1;
     }
     getRenderableById(id: string): Renderable {
         return this.renderablesById.get(id);
@@ -76,27 +105,34 @@ export class RenderableManager {
     getRenderableByGameObject(gameObject: GameObject): Renderable {
         return this.renderablesByGameObject.get(gameObject);
     }
-    getRenderableContainer(): OctreeContainer {
+    getRenderableContainer(): EntityContainer {
         return this.container;
     }
-    onObjectPositionChanged(gameObject: GameObject, tileChanged: boolean): void {
+    onObjectPositionChanged(gameObject: GameObject): void {
         const renderable = this.renderablesByGameObject.get(gameObject);
-        renderable.setPosition(gameObject.position.worldPosition);
-        if (!(gameObject.isTechno() && gameObject.rules.isLightpost)) {
-            this.container.updateChild(renderable as any as import('./gfx/RenderableContainer').Renderable);
+        const { worldPosition } = gameObject.position;
+        if (this.glide && gameObject.isUnit()) {
+            this.glide.follow(renderable as any, worldPosition);
+        }
+        else {
+            renderable.setPosition(worldPosition);
         }
     }
     removeAndDisposeRenderable(renderable: Renderable, gameObject: GameObject): void {
         const container = gameObject.isTechno() && gameObject.rules.isLightpost
             ? this.worldScene
             : this.container;
+        this.observers.forEach((observer) => observer.removed(gameObject, renderable));
         container.remove(renderable as any);
+        this.glide?.forget(renderable as any);
         renderable.dispose?.();
         this.renderablesByGameObject.delete(gameObject);
         this.renderablesById.delete(gameObject.id as any);
     }
     createTransientAnim(anim: any, callback?: (renderable: Renderable) => void): Renderable {
         const renderable = this.renderableFactory.createTransientAnim(anim, this.container);
+        renderable.facesViewer = true;
+        renderable.isOnlyHeard = this.isPainted?.(anim) ?? false;
         if (callback) {
             callback(renderable);
         }
@@ -105,6 +141,7 @@ export class RenderableManager {
     }
     createAnim(anim: any, callback?: (renderable: Renderable) => void, skipAdd: boolean = false): Renderable {
         const renderable = this.renderableFactory.createAnim(anim);
+        renderable.facesViewer = !skipAdd;
         if (callback) {
             callback(renderable);
         }
@@ -120,7 +157,6 @@ export class RenderableManager {
     dispose(): void {
         this.worldScene.remove(this.container);
         this.container = undefined;
-        this.worldScene.onCameraUpdate.unsubscribe(this.onCameraUpdate);
         this.world.onObjectSpawned.unsubscribe(this.onWorldObjectSpawned);
         this.world.onObjectRemoved.unsubscribe(this.onWorldObjectRemoved);
         this.onWorldObjectRemoved = undefined;

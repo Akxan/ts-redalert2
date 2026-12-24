@@ -3,13 +3,18 @@ import { SoundKey } from "./SoundKey";
 import { SoundSpecs, SoundControl } from "./SoundSpecs";
 import { getRandomInt } from "../../util/math";
 import { isNotNullOrUndefined } from "../../util/typeGuard";
+import { getVolumeShift } from "./volumeShift";
+import type { UiSounds } from "./UiSounds";
+import type { OriginalSounds } from "./OriginalSounds";
 interface AudioVisualRules {
     ini: {
         getString(key: string): string | undefined;
     };
 }
 interface AudioFiles {
+    has(filename: string): boolean;
     get(filename: string): any;
+    has(filename: string): boolean;
 }
 interface SoundSpec {
     name: string;
@@ -23,6 +28,10 @@ interface SoundSpec {
     limit: number;
     loop?: number;
     fShift?: {
+        min: number;
+        max: number;
+    };
+    vShift?: {
         min: number;
         max: number;
     };
@@ -43,13 +52,21 @@ interface PlaybackHandle {
     isPlaying(): boolean;
     stop(): void;
 }
+const BUTTONS = "button:not(:disabled), .menu-button:not(.disabled)";
 export class Sound {
+    /** The player's own recordings. Undefined if all files came with the site, those only stand in for them. */
+    originals?: OriginalSounds;
+    /** For what the player has no original recordings of. */
+    uiSounds?: UiSounds;
     private audioSystem: AudioSystem;
     private audioFiles: AudioFiles;
     private soundSpecs: SoundSpecs;
     private audioVisualRules: AudioVisualRules;
     private document: Document;
     private playbackHandles = new Map<string, PlaybackHandle[]>();
+    private lastSounds = new Map<string, string>();
+    private warnings = new Set<string>();
+    private hovered?: Element | null;
     constructor(audioSystem: AudioSystem, audioFiles: AudioFiles, soundSpecs: SoundSpecs, audioVisualRules: AudioVisualRules, document: Document) {
         this.audioSystem = audioSystem;
         this.audioFiles = audioFiles;
@@ -59,7 +76,7 @@ export class Sound {
     }
     private handleClick = (event: Event): void => {
         const target = event.target as Element;
-        if (target.matches("button, .menu-button:not(.disabled)")) {
+        if (target.closest(BUTTONS)) {
             this.play(SoundKey.GUIMainButtonSound, ChannelType.Ui);
         }
         else if (target.matches(".list-item")) {
@@ -75,13 +92,22 @@ export class Sound {
             this.play(SoundKey.GUIComboOpenSound, ChannelType.Ui);
         }
     };
+    private handlePointerOver = (event: PointerEvent): void => {
+        const button = event.pointerType === "mouse" && event.target instanceof Element ? event.target.closest(BUTTONS) : null;
+        if (button && button !== this.hovered) {
+            this.uiSounds?.play("hover");
+        }
+        this.hovered = button;
+    };
     initialize(): void {
         this.audioSystem.initialize();
         this.document.addEventListener("click", this.handleClick);
+        this.document.addEventListener("pointerover", this.handlePointerOver);
     }
     dispose(): void {
         this.audioSystem.dispose();
         this.document.removeEventListener("click", this.handleClick);
+        this.document.removeEventListener("pointerover", this.handlePointerOver);
     }
     private getSoundKey(key: SoundKey | string): string | undefined {
         let soundKey: string | undefined;
@@ -101,19 +127,28 @@ export class Sound {
             const spec = this.soundSpecs.getSpec(soundKey);
             if (spec)
                 return spec;
-            console.warn(`Sound "${soundKey}" is not defined`);
+            this.warnOnce(`Sound "${soundKey}" is not defined`);
         }
         else {
-            console.warn(`No sound is defined for key "${SoundKey[key as keyof typeof SoundKey]}"`);
+            this.warnOnce(`No sound is defined for key "${SoundKey[key as keyof typeof SoundKey]}"`);
+        }
+    }
+    private warnOnce(warning: string): void {
+        if (!this.warnings.has(warning)) {
+            this.warnings.add(warning);
+            console.warn(warning);
         }
     }
     play(key: SoundKey | string, channel: ChannelType): PlaybackHandle | undefined {
         const spec = this.getSoundSpec(key);
+        if (!(spec && this.originals?.has(spec.name)) && this.uiSounds?.playFor(key)) {
+            return;
+        }
         if (spec) {
             const loops = spec.control.has(SoundControl.Loop)
                 ? spec.loop || Number.POSITIVE_INFINITY
                 : 0;
-            return this.playWithOptions(spec, channel, spec.volume / 100, 0, spec.limit, loops);
+            return this.playWithOptions(spec, channel, (spec.volume / 100) * getVolumeShift(spec), 0, spec.limit, loops);
         }
     }
     private playWithOptions(spec: SoundSpec, channel: ChannelType, volume: number, pan: number, limit: number, loops: number): PlaybackHandle | undefined {
@@ -141,6 +176,8 @@ export class Sound {
             const wavFiles = sequence
                 .map((sound) => this.getWavFile(sound))
                 .filter(isNotNullOrUndefined);
+            if (!wavFiles.length)
+                return;
             handle = this.audioSystem.playWavLoop(wavFiles, channel, volume, pan, spec.delay, rate, hasAttack, hasDecay, loops);
         }
         else {
@@ -156,14 +193,7 @@ export class Sound {
                 handle = this.audioSystem.playWavSequence(wavFiles, channel, volume, pan, delay, rate);
             }
             else {
-                let soundName: string;
-                if (spec.control.has(SoundControl.Random)) {
-                    soundName = spec.sounds[getRandomInt(0, spec.sounds.length - 1)];
-                }
-                else {
-                    soundName = spec.sounds[0];
-                }
-                const wavFile = this.getWavFile(soundName);
+                const wavFile = this.getWavFile(this.pickSound(spec));
                 if (!wavFile)
                     return;
                 handle = this.audioSystem.playWavFile(wavFile, channel, volume, pan, delay, rate, loops !== 0);
@@ -173,6 +203,14 @@ export class Sound {
             handles.push(handle);
         }
         return handle;
+    }
+    /** Any of the sounds, but never the one that came last. */
+    private pickSound({ name, sounds }: SoundSpec): string {
+        const others = sounds.filter((sound) => sound !== this.lastSounds.get(name));
+        const choice = others.length ? others : sounds;
+        const sound = choice[getRandomInt(0, choice.length - 1)];
+        this.lastSounds.set(name, sound);
+        return sound;
     }
     private buildAttackDecaySequence(spec: SoundSpec, hasAttack: boolean, hasDecay: boolean, isLoop: boolean): string[] {
         const attackCount = hasAttack ? spec.attack || 1 : 0;
@@ -197,10 +235,9 @@ export class Sound {
     }
     private getWavFile(soundName: string): any {
         const filename = soundName + ".wav";
-        const file = this.audioFiles.get(filename);
-        if (file)
-            return file;
-        console.error(`Audio file "${filename}" not found.`);
+        if (this.audioFiles.has(filename))
+            return this.audioFiles.get(filename);
+        this.warnOnce(`Audio file "${filename}" not found.`);
     }
     private cleanOldHandles(): void {
         for (const [name, handles] of this.playbackHandles) {

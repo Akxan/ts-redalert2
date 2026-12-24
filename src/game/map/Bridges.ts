@@ -468,13 +468,9 @@ export class Bridges {
         }
     }
     canBeRepaired(spec: BridgeSpec): boolean {
-        const finder = this.createBridgePieceTileFinder(spec, (tile: Tile) => !(this.getPieceAtTile(tile) ||
-            (this.tileSets.isHighBridgeMiddleTile(tile.tileNum) && tile.z === spec.start.z)));
-        let hasDestroyedPieces = false;
+        const destroyedTiles = this.findDestroyedPieceTiles(spec);
         const direction = spec.start.rx !== spec.end.rx ? TileDirection.BottomLeft : TileDirection.BottomRight;
-        let tile: Tile | null;
-        while (tile = finder.getNextTile()) {
-            hasDestroyedPieces = true;
+        for (const tile of destroyedTiles) {
             const secondTile = this.tiles.getNeighbourTile(tile, direction);
             const thirdTile = this.tiles.getNeighbourTile(secondTile, direction);
             if (spec.isHigh) {
@@ -488,7 +484,7 @@ export class Bridges {
                 }
             }
         }
-        return hasDestroyedPieces;
+        return destroyedTiles.length > 0;
     }
     getPieceTiles(piece: BridgePiece): Tile[] {
         const tile = piece.obj.tile;
@@ -535,36 +531,27 @@ export class Bridges {
         };
     }
     findBridgePieces(spec: BridgeSpec): BridgePiece[] {
-        const finder = this.createBridgePieceTileFinder(spec, (tile: Tile) => !!this.getPieceAtTile(tile));
-        const pieces: BridgePiece[] = [];
-        let tile: Tile | null;
-        while (tile = finder.getNextTile()) {
-            pieces.push(this.getPieceAtTile(tile)!);
-        }
-        return pieces;
+        return this.findTilesBetweenHeads(spec, (tile) => !!this.getPieceAtTile(tile)).map((tile) => this.getPieceAtTile(tile)!);
     }
     findDestroyedPieceTiles(spec: BridgeSpec): Tile[] {
-        const finder = this.createBridgePieceTileFinder(spec, (tile: Tile) => !(this.getPieceAtTile(tile) ||
+        return this.findTilesBetweenHeads(spec, (tile) => !(this.getPieceAtTile(tile) ||
             (this.tileSets.isHighBridgeMiddleTile(tile.tileNum) && tile.z === spec.start.z)));
-        const tiles: Tile[] = [];
-        let tile: Tile | null;
-        while (tile = finder.getNextTile()) {
-            tiles.push(tile);
-        }
-        return tiles;
     }
     findNonBuildablePieceTiles(spec: BridgeSpec): Tile[] {
-        const finder = this.createBridgePieceTileFinder(spec, (tile: Tile) => !(this.tileSets.isHighBridgeMiddleTile(tile.tileNum) && tile.z === spec.start.z));
+        return this.findTilesBetweenHeads(spec, (tile) => !(this.tileSets.isHighBridgeMiddleTile(tile.tileNum) && tile.z === spec.start.z));
+    }
+    private findTilesBetweenHeads(spec: BridgeSpec, predicate: (tile: Tile) => boolean): Tile[] {
+        const isXDirection = spec.start.rx !== spec.end.rx;
+        const length = (isXDirection ? spec.end.rx - spec.start.rx : spec.end.ry - spec.start.ry) - 1;
         const tiles: Tile[] = [];
-        let tile: Tile | null;
-        while (tile = finder.getNextTile()) {
-            tiles.push(tile);
+        // A finder without a distance never stops, and some bridges consist of their heads only.
+        if (length > 0) {
+            const finder = new DirectionalTileFinder(this.tiles, this.mapBounds, spec.start, 1, length, Number(isXDirection), Number(!isXDirection), predicate, false);
+            for (let tile = finder.getNextTile(); tile; tile = finder.getNextTile()) {
+                tiles.push(tile);
+            }
         }
         return tiles;
-    }
-    private createBridgePieceTileFinder(spec: BridgeSpec, predicate: (tile: Tile) => boolean): DirectionalTileFinder {
-        const isXDirection = spec.start.rx !== spec.end.rx;
-        return new DirectionalTileFinder(this.tiles, this.mapBounds, spec.start, 1, (isXDirection ? spec.end.rx - spec.start.rx : spec.end.ry - spec.start.ry) - 1, Number(isXDirection), Number(!isXDirection), predicate, false);
     }
     dispose(): void {
         this.pieces.forEach(piece => {

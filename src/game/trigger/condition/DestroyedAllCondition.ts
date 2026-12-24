@@ -17,10 +17,7 @@ export class DestroyedAllCondition extends TriggerCondition {
                 return false;
             }
             const target = event.target;
-            const isTargetTechno = target.isTechno();
-            const isTargetOwner = target.owner.country?.id === this.houseId;
-            const hasNoRemainingObjects = !target.owner.getOwnedObjects(true).length;
-            return isTargetTechno && isTargetOwner && hasNoRemainingObjects;
+            return target.isTechno() && target.owner.country?.id === this.houseId && !target.owner.getOwnedObjects(true).length;
         });
         if (hasDestroyedAll) {
             this.allDestroyed = true;

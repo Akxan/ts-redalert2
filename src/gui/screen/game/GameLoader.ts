@@ -3,7 +3,9 @@ import { OperationCanceledError } from '@puzzl/core/lib/async/cancellation';
 import { ResourceType, theaterSpecificResources } from '@/engine/resourceConfigs';
 import { Engine } from '@/engine/Engine';
 import { TheaterType } from '@/engine/TheaterType';
-import { sleep } from '@/util/time';
+import { ChannelType } from '@/engine/sound/ChannelType';
+import { EvaSpecs } from '@/engine/sound/EvaSpecs';
+import { letPageDraw, sleep } from '@/util/time';
 import { SideType } from '@/game/SideType';
 import { Coords } from '@/game/Coords';
 import { IsoCoords } from '@/engine/IsoCoords';
@@ -26,17 +28,29 @@ import { DebugRenderable } from '@/engine/renderable/DebugRenderable';
 import { MixinRules } from '@/game/ini/MixinRules';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
 import * as GameApi from '@/game/api';
+/** Milliseconds for which the match waits for the models of the 3D view. */
+const MOST_WAITING = 45000, WAITING_STEP = 50;
 export class GameLoader {
-    constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean) { }
+    constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean, private prepareModels?: (game: any, onProgress: (share: number) => void) => Promise<void>) { }
     async load(gameId: string, timestamp: number, gameOptions: any, mapFile: any, playerName: string, isSinglePlayer: boolean, loadingScreenApi: any, cancellationToken?: any): Promise<any> {
         const loadingPlayerInfos = this.resolveLoadingPlayerInfos(gameId, timestamp, gameOptions);
-        loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
+        const started = loadingScreenApi.start(loadingPlayerInfos, gameOptions.mapTitle, playerName);
+        this.announceLoading(loadingPlayerInfos.find((player) => player.name === playerName)?.countryId);
         try {
             this.workerHostApi?.warmUpPool?.();
+            await started;
             return await this.doLoad(gameId, timestamp, gameOptions, mapFile, playerName, isSinglePlayer, loadingScreenApi, cancellationToken);
         }
         finally {
             this.workerHostApi?.dispose?.();
+        }
+    }
+    private announceLoading(countryId: number | undefined): void {
+        const side = this.rules.getMultiplayerCountries()[countryId!]?.side ?? SideType.GDI;
+        const spec = new EvaSpecs(side).readIni(Engine.getIni('eva.ini')).getSpec('EVA_EstablishBattlefieldControl');
+        const file = spec && this.sound.getWavFile(spec.sound);
+        if (file) {
+            this.sound.audioSystem.playWavFile(file, ChannelType.Voice);
         }
     }
     private resolveLoadingPlayerInfos(gameId: string, timestamp: number, gameOptions: any): any[] {
@@ -66,12 +80,15 @@ export class GameLoader {
             console.error("Couldn't load festive assets", error);
         }
         await this.loadTheater(mapFile.theaterType, cancellationToken, (percent) => loadingScreenApi.onLoadProgress((percent / 100) * 30));
-        await sleep(1);
+        await letPageDraw();
         const botsLib = await this.loadBotsLib();
         if (!this.devMode && botsLib.version !== this.appVersion) {
             throw new Error(`Bot library version mismatch. Expected ${this.appVersion}, but got ${botsLib.version}`);
         }
         const { game, theater } = await this.createGame(gameId, timestamp, gameOptions, mapFile, isSinglePlayer, botsLib);
+        // The models of the 3D view arrive while the rest is loaded.
+        let modelShare = 0;
+        const models = this.prepareModels?.(game, (share) => (modelShare = share)).catch((error) => console.error('The match begins without models', error));
         let hudSide = SideType.GDI;
         let localPlayer: any;
         if (playerName) {
@@ -97,7 +114,7 @@ export class GameLoader {
         const cameoFilenames = this.collectCameoFileNames(game);
         await this.loadHudSideImages(cdnResources, hudSide);
         loadingScreenApi.onLoadProgress(40);
-        await sleep(1);
+        await letPageDraw();
         if (cdnResources) {
             const soundResources = [
                 ResourceType.Sounds,
@@ -109,7 +126,7 @@ export class GameLoader {
             await Engine.vfs.addBagFile('audio.bag');
         }
         loadingScreenApi.onLoadProgress(45);
-        await sleep(1);
+        await letPageDraw();
         const isMobile = /iPhone|Android|CrOS|Windows Phone|webOS/i.test(navigator.userAgent) || isIpad();
         if (!isMobile) {
             console.time('Load sounds');
@@ -117,7 +134,7 @@ export class GameLoader {
             console.timeEnd('Load sounds');
         }
         loadingScreenApi.onLoadProgress(60);
-        await sleep(1);
+        await letPageDraw();
         if (!isMobile) {
             const images = Engine.getImages();
             const imageFinder = new ImageFinder(images as any, theater);
@@ -126,11 +143,12 @@ export class GameLoader {
             console.timeEnd('Load textures');
         }
         loadingScreenApi.onLoadProgress(70);
-        await sleep(1);
+        await letPageDraw();
         console.time('Load voxels');
         await this.prepareVxlGeometries(game.rules, game.art, game.map, Engine.getVoxels(), cancellationToken, (percent) => loadingScreenApi.onLoadProgress(70 + (percent / 100) * 20));
         console.timeEnd('Load voxels');
-        await sleep(1);
+        await letPageDraw();
+        await this.waitForModels(models, () => loadingScreenApi.onLoadProgress(90 + modelShare * 4), cancellationToken);
         cancellationToken?.throwIfCancelled();
         IsoCoords.init({
             x: 0,
@@ -139,8 +157,17 @@ export class GameLoader {
         game.init(localPlayer);
         cancellationToken?.throwIfCancelled();
         loadingScreenApi.onLoadProgress(95);
-        await sleep(1);
+        await letPageDraw();
         return { game, theater, hudSide, cameoFilenames };
+    }
+    /** A slow line must not keep the player out of the match: the rest comes in later. */
+    private async waitForModels(models: Promise<void> | undefined, onProgress: () => void, cancellationToken?: any): Promise<void> {
+        let isDone = !models;
+        models?.then(() => (isDone = true));
+        for (let waited = 0; !isDone && waited < MOST_WAITING && !cancellationToken?.isCancelled(); waited += WAITING_STEP) {
+            onProgress();
+            await sleep(WAITING_STEP);
+        }
     }
     private collectCameoFileNames(game: any): string[] {
         const filenames: string[] = [];
@@ -254,9 +281,9 @@ export class GameLoader {
         // v0.85 bundle so a newer SystemJS/CDN package cannot change AI behavior.
         const botsLib = await this.loadAmdBotsLib();
         if (!botsLib?.SupalosaBot) {
-            throw new Error('The official v0.85 bot bundle did not export SupalosaBot');
+            throw new Error('The bot bundle did not export SupalosaBot');
         }
-        console.info('[GameLoader] Loaded the pinned Chrono Divide v0.85 SupalosaBot bundle.');
+        console.info('[GameLoader] Loaded the computer opponent.');
         return botsLib;
     }
     private loadAmdBotsLib(): Promise<any> {
@@ -366,7 +393,7 @@ export class GameLoader {
             if (now - lastProgressTime > 1000) {
                 lastProgressTime = now;
                 onProgress?.((processed / total) * 100);
-                await sleep(0);
+                await letPageDraw();
             }
             processed++;
             if (!this.buildingImageDataCache.has(buildingName) && art.hasObject(buildingName, ObjectType.Building)) {
@@ -405,7 +432,7 @@ export class GameLoader {
             if (now - lastProgressTime > 1000) {
                 lastProgressTime = now;
                 onProgress?.((processed / total) * 100);
-                await sleep(0);
+                await letPageDraw();
             }
             processed++;
             if (!animationShpFiles.has(animName) && art.hasObject(animName, ObjectType.Animation)) {

@@ -1,6 +1,7 @@
 import { isBetween } from "../../util/math";
 import { BufferGeometryUtils } from "./BufferGeometryUtils";
 import * as THREE from 'three';
+import { getPictureRotation } from "./facing";
 interface TextureArea {
     x: number;
     y: number;
@@ -44,7 +45,7 @@ class SpriteUtilsClass {
         if (typeof options !== "object") {
             throw new Error("Invalid argument");
         }
-        const camera = options.camera;
+        const rotation = getPictureRotation(options.camera);
         const texture = options.texture;
         if (!options.textureArea) {
             options.textureArea = {
@@ -63,8 +64,8 @@ class SpriteUtilsClass {
             width: (options.texture.image as any).width,
             height: (options.texture.image as any).height,
         };
-        const cosY = Math.cos(camera.rotation.y) * (options.scale ?? 1);
-        const flatScale = cosY / Math.sin(-camera.rotation.x);
+        const cosY = Math.cos(rotation.y) * (options.scale ?? 1);
+        const flatScale = cosY / Math.sin(-rotation.x);
         const spriteWidth = textureWidth * cosY;
         const spriteHeight = textureHeight * (options.flat ? flatScale : cosY);
         const useDepth = options.depth && !options.flat;
@@ -86,16 +87,15 @@ class SpriteUtilsClass {
         const offset = options.offset;
         geometry.applyMatrix4(new THREE.Matrix4().makeTranslation((align.x * spriteWidth) / 2 + offset.x * cosY, (align.y * spriteHeight) / 2 - offset.y * (options.flat ? flatScale : cosY), 0));
         if (useDepth) {
-            this.applyDepth(geometry, camera, options.depthOffset ?? 0);
+            this.applyDepth(geometry, rotation, options.depthOffset ?? 0);
         }
         else if (options.depth && options.flat && options.depthOffset) {
             this.applyFlatDepth(geometry, options.depthOffset);
         }
-        const rotation = new THREE.Euler(camera.rotation.x, camera.rotation.y, 0, "YXZ");
         geometry.applyMatrix4(new THREE.Matrix4()
-            .makeRotationFromEuler(rotation)
+            .makeRotationFromEuler(new THREE.Euler(rotation.x, rotation.y, 0, "YXZ"))
             .multiply(options.flat
-            ? new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-camera.rotation.x - Math.PI / 2, 0, 0))
+            ? new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-rotation.x - Math.PI / 2, 0, 0))
             : new THREE.Matrix4().identity()));
         return geometry;
     }
@@ -154,16 +154,16 @@ class SpriteUtilsClass {
         const vHeight = textureArea.height / imageSize.height;
         buffer.set([u, v + vHeight, u + uWidth, v + vHeight, u, v, u + uWidth, v], 8 * offset);
     }
-    applyDepth(geometry: THREE.BufferGeometry, camera: THREE.Camera, depthOffset: number): void {
+    applyDepth(geometry: THREE.BufferGeometry, rotation: THREE.Euler, depthOffset: number): void {
         let positions = geometry.getAttribute("position") as THREE.BufferAttribute;
         for (let i = 0, count = positions.count; i < count; i++) {
             const x = positions.getX(i) * SpriteUtilsClass.MAGIC_DEPTH_SCALE;
             let z: number;
             if (x < 0) {
-                z = depthOffset - (Math.abs(x) / Math.cos(camera.rotation.x)) * Math.tan(camera.rotation.y);
+                z = depthOffset - (Math.abs(x) / Math.cos(rotation.x)) * Math.tan(rotation.y);
             }
             else {
-                z = depthOffset - x / Math.cos(camera.rotation.x) / Math.tan(camera.rotation.y);
+                z = depthOffset - x / Math.cos(rotation.x) / Math.tan(rotation.y);
             }
             positions.setZ(i, z);
         }

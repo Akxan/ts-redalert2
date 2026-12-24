@@ -1,0 +1,123 @@
+import type * as THREE from "three";
+import type { Figure } from "@/engine/view3d/model/Figure";
+import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
+import type { BladesDef } from "@/engine/view3d/model/ModelPack";
+import type { Body } from "@/engine/view3d/things/Body";
+import type { Cover } from "@/engine/view3d/things/Cover";
+/** The model that stands for a thing of the match in the 3D view. */
+export interface PlacedModel {
+    /** Its origin in the world, and how much larger it is shown than the match counts it. */
+    readonly place: Readonly<{ x: number; y: number; z: number }>;
+    readonly scale: number;
+    /** How many places of this name it has: "chimney", "lamp", "muzzle", "window", "hatch", ... */
+    count(name: string): number;
+    /** Where one of them is in the world right now, with everything that moves. Undefined if there is none. */
+    locate(name: string, target: THREE.Vector3, number?: number): THREE.Vector3 | undefined;
+}
+/** Blades that turn too fast for a model. */
+export interface Whirl {
+    /** Middle of the hub in the world. */
+    place: Readonly<THREE.Vector3>;
+    /** Around which they turn, and where the first one points. */
+    axis: Readonly<THREE.Vector3>;
+    along: Readonly<THREE.Vector3>;
+    blades: BladesDef;
+    /** How much larger than their model they are. */
+    scale: number;
+    /** Per second, and as a share of the full speed. */
+    turns: number;
+    speed: number;
+}
+export interface ModelSource {
+    /** Only the big shapes of the models are drawn. */
+    readonly isSimple: boolean;
+    find(thing: object): Figure | undefined;
+    make(name: string, color?: number): Figure | undefined;
+    takeBody(thing: object): Body | undefined;
+    makeBody(name: string, color: number | undefined, angle: number): Body | undefined;
+    remove(figure: Figure): void;
+    /** The model itself, undefined as long as its pack is on its way. */
+    get(name: string): LoadedModel | undefined;
+    /** A figure of a model that need not be in any pack. */
+    show(model: LoadedModel, color?: number): Figure;
+    /** Such a model is not needed any more. */
+    forget(model: LoadedModel): void;
+    /** Grass bends down below something that lies there. It rises again if that is not repeated. @param angle Direction of the length, see `Figure.face` */
+    flatten(x: number, z: number, angle: number, halfLength: number, halfWidth: number): void;
+    /** What the weather leaves on something new. @param most Snow that it can carry, 1 = all white, more hides it */
+    expose(most?: number): Cover;
+    /** For the next picture only. */
+    whirl(whirl: Whirl): void;
+}
+/** Tells the effects where smoke, light and shots belong on the models, and gives them models of their own. */
+export class ModelPlaces {
+    private current?: ModelSource;
+    /** Counts how often the view has changed. Models that were made before are gone. */
+    version = 0;
+    get source(): ModelSource | undefined {
+        return this.current;
+    }
+    /** The 3D view puts itself here. */
+    set source(source: ModelSource | undefined) {
+        this.current = source;
+        this.version++;
+    }
+    /** Is the battlefield shown with models? */
+    get isShown(): boolean {
+        return !!this.current;
+    }
+    /** Whether only the big shapes of the models are drawn, as on weak devices. */
+    get isSimple(): boolean {
+        return !!this.current?.isSimple;
+    }
+    /** Undefined for everything that is shown as a picture, and that is all in the classic view. */
+    find(thing: object): Figure | undefined {
+        return this.current?.find(thing);
+    }
+    /**
+     * A model that belongs to an effect alone, such as a bird. Whoever makes it has to remove it.
+     * @param name Image name of the game in upper case
+     * @returns Undefined in the classic view, if there is no such model, or as long as it is on its way
+     */
+    make(name: string, color?: number): Figure | undefined {
+        return this.current?.make(name, color);
+    }
+    /** The view lets go of somebody who dies, for good. Whoever takes the body moves it and has to remove its figure. */
+    takeBody(thing: object): Body | undefined {
+        return this.current?.takeBody(thing);
+    }
+    /** The same for somebody who was not on the map. @param angle Direction he looks to, see `Figure.face()` */
+    makeBody(name: string, color: number | undefined, angle: number): Body | undefined {
+        return this.current?.makeBody(name, color, angle);
+    }
+    /** @param version Of the time when it was made */
+    remove(figure: Figure, version = this.version): void {
+        if (version === this.version) {
+            this.current?.remove(figure);
+        }
+    }
+    /** What a model looks like, for whoever wants to measure it or to cut it into pieces. Undefined like `make`. */
+    get(name: string): LoadedModel | undefined {
+        return this.current?.get(name);
+    }
+    /** @param model May be a piece that an effect cut out of another one. Undefined in the classic view. */
+    show(model: LoadedModel, color?: number): Figure | undefined {
+        return this.current?.show(model, color);
+    }
+    /** Takes such a model off the graphics card. All its figures have to be gone. */
+    forget(model: LoadedModel): void {
+        this.current?.forget(model);
+    }
+    /** Bends down the grass below something that lies there, for some seconds. */
+    flatten(x: number, z: number, angle: number, halfLength: number, halfWidth: number): void {
+        this.current?.flatten(x, z, angle, halfLength, halfWidth);
+    }
+    /** Snow, ice, water and dust for something new. It begins clean, and whoever has it keeps it up to date. */
+    expose(most?: number): Cover | undefined {
+        return this.current?.expose(most);
+    }
+    /** Shows the blades of a rotor as the eye sees them, for the next picture only. */
+    whirl(whirl: Whirl): void {
+        this.current?.whirl(whirl);
+    }
+}

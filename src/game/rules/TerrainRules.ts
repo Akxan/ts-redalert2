@@ -28,6 +28,7 @@ export class TerrainRules extends ObjectRules {
     public gate!: boolean;
     public immune!: boolean;
     public isAnimated!: boolean;
+    public isFlammable!: boolean;
     public snowOccupationBits!: number;
     public spawnsTiberium!: boolean;
     public strength!: number;
@@ -44,6 +45,7 @@ export class TerrainRules extends ObjectRules {
         this.gate = this.ini.getBool("Gate");
         this.immune = this.ini.getBool("Immune");
         this.isAnimated = this.ini.getBool("IsAnimated");
+        this.isFlammable = this.ini.getBool("IsFlammable");
         this.snowOccupationBits = this.normalizeOccupationBits(this.ini.getNumber("SnowOccupationBits", OccupationBits.All));
         this.spawnsTiberium = this.ini.getBool("SpawnsTiberium");
         this.strength = this.ini.getNumber("Strength");

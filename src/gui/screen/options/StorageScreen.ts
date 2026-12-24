@@ -1,6 +1,7 @@
 import { jsx } from '../../jsx/jsx';
 import { HtmlView } from '../../jsx/HtmlView';
 import StorageExplorer from './component/StorageExplorer';
+import { NoticePanel } from '../../component/NoticePanel';
 import { MainMenuScreen } from '../mainMenu/MainMenuScreen';
 import { Strings } from '../../../data/Strings';
 import { JsxRenderer } from '../../jsx/JsxRenderer';
@@ -46,14 +47,14 @@ export class StorageScreen extends MainMenuScreen {
             const storageDirHandle = rfs?.getRootDirectoryHandle();
             if (!storageDirHandle) {
                 console.error('[StorageScreen] No storage directory handle available');
-                const ErrorComponent = () => {
-                    return jsx('div', { style: { padding: '20px', textAlign: 'center' } }, jsx('h3', null, 'Storage Error'), jsx('p', null, 'No storage directory handle available. Please ensure the game resources are properly imported.'));
-                };
                 const [errorElement] = jsxRenderer.render(jsx(HtmlView, {
                     width: "100%",
                     height: "100%",
-                    component: ErrorComponent,
-                    props: {}
+                    component: NoticePanel,
+                    props: {
+                        title: this.strings.get('TS:FileNoStorage'),
+                        text: this.strings.get('TS:FileNoStorageDesc')
+                    }
                 }));
                 this.controller.setMainComponent(errorElement);
                 return;

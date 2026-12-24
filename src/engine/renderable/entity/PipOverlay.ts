@@ -1,64 +1,68 @@
-import { TextureAtlas } from '../../gfx/TextureAtlas';
-import { IndexedBitmap } from '../../../data/Bitmap';
-import { SpriteUtils } from '../../gfx/SpriteUtils';
+import * as THREE from 'three';
+import { faceViewer, isTurned, placeUpright } from '../../gfx/facing';
 import { Coords } from '../../../game/Coords';
-import { TextureUtils } from '../../gfx/TextureUtils';
 import { SelectionLevel } from '../../../game/gameobject/selection/SelectionLevel';
 import { PipColor } from '../../../game/type/PipColor';
+import { ZoneType } from '../../../game/gameobject/unit/ZoneType';
+import { HealthLevel } from '../../../game/gameobject/unit/HealthLevel';
+import type { Palette } from '../../../data/Palette';
 import { CompositeDisposable } from '../../../util/disposable/CompositeDisposable';
-import { OverlayUtils } from '../../gfx/OverlayUtils';
+import { BufferGeometryUtils } from '../../gfx/BufferGeometryUtils';
+import { BatchedMesh, BatchMode } from '../../gfx/batch/BatchedMesh';
+import { LineStyle } from '../../gfx/pixel/PixelLines';
+import { PixelRamps } from '../../gfx/pixel/PixelRamps';
+import { reportFailure } from '../../gfx/pixel/reportFailure';
+import { isUiMotionOn } from '../../gfx/pixel/UiMotion';
 import { RallyPointFx } from '../fx/RallyPointFx';
 import { FlyerHelperMode } from './unit/FlyerHelperMode';
-import { ZoneType } from '../../../game/gameobject/unit/ZoneType';
-import { BufferGeometryUtils } from '../../gfx/BufferGeometryUtils';
-import { PaletteBasicMaterial } from '../../gfx/material/PaletteBasicMaterial';
-import { BatchedMesh, BatchMode } from '../../gfx/batch/BatchedMesh';
-import { HealthLevel } from '../../../game/gameobject/unit/HealthLevel';
 import { DebugLabel } from './unit/DebugLabel';
-import * as THREE from 'three';
-const HEALTH_BAR_OFFSET = -1;
-const CONTROL_GROUP_SIZE = { width: 8, height: 11 };
-const BORDER_WIDTH = 1;
-const SELECTION_LEVEL_MAP: Record<number, SelectionLevel> = {
-    [0]: SelectionLevel.Hover,
-    2: SelectionLevel.Selected,
-    1: SelectionLevel.Hover,
-    3: SelectionLevel.Hover,
-    4: SelectionLevel.Selected,
-    5: SelectionLevel.Selected,
+import { HealthChip } from './pip/HealthChip';
+import { PipMarks, type PipMarkSource } from './pip/PipMarks';
+import { BUILDING_PIP_SPACING, CargoFrame, PipFrame, PipSprites } from './pip/PipSprites';
+import { GROUP_BOX } from './pip/pipTextures';
+import { ReloadMeter, type ReloadingObject } from './pip/ReloadMeter';
+import { noteSelection } from './pip/selectionClock';
+import { getStep } from './pip/stepped';
+/** Height of the health bar above a unit in tile heights, and the same distance in screen pixels. */
+const UNIT_BAR_ELEVATION = 2;
+const UNIT_BAR_RISE = 30;
+const UNIT_BAR_SHIFT = -1;
+const HARVESTER_PIPS = 5;
+const RELOAD_HEIGHT = 4;
+const RELOAD_SEGMENT = 5;
+/** A new selection frame closes in on its object: distance in pixels per step. */
+const SNAP_OFFSETS = [7, 4, 2, 0];
+const SNAP_TIME = 40;
+const WARNING_INTERVAL = 320;
+/** Height of the chevron that rises when a unit is promoted. */
+const PROMOTION_RISE = [0, 4, 7, 9, 10, 10, 10, 10];
+const PROMOTION_STEP = 90;
+const PROMOTION_TIME = PROMOTION_RISE.length * PROMOTION_STEP;
+const ROOF_CORNERS = [[0, 0], [0, 1], [1, 1], [1, 0]];
+const { amber, blue, ink, red, steel } = PixelRamps;
+const colors = {
+    own: new THREE.Color(steel[4]),
+    ally: new THREE.Color(blue[5]),
+    foe: new THREE.Color(red[5]),
+    flash: new THREE.Color('#ffffff'),
+    loss: new THREE.Color(red[4]),
+    /** Next to red pips. */
+    lateLoss: new THREE.Color(amber[3]),
+    warning: new THREE.Color(red[2]),
+    empty: new THREE.Color(ink[0]),
+    reload: new THREE.Color(blue[4]),
+    ready: new THREE.Color(blue[5]),
+    promotion: new THREE.Color(amber[4]),
 };
-const HEALTH_LEVEL_TO_IMAGE = new Map<HealthLevel, number>()
-    .set(HealthLevel.Green, 15)
-    .set(HealthLevel.Yellow, 16)
-    .set(HealthLevel.Red, 17);
-interface SpriteGeometryConfig {
-    texture: THREE.Texture;
-    textureArea: {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-    };
-    align: {
-        x: number;
-        y: number;
-    };
-    offset?: {
-        x: number;
-        y: number;
-    };
-    camera: THREE.Camera;
-    scale: number;
-}
-interface ImageHandle {
-    bitmap: IndexedBitmap;
-    shpFile: any;
-}
-interface UnitHealthBarResult {
-    healthBarWrapper: THREE.Object3D;
-    selectionBox: THREE.Mesh;
-}
-interface GameObject {
+const cargoFrames: Partial<Record<PipColor, CargoFrame>> = {
+    [PipColor.Blue]: CargoFrame.Blue,
+    [PipColor.Red]: CargoFrame.Red,
+    [PipColor.Yellow]: CargoFrame.Yellow,
+};
+const anchor = new THREE.Vector3();
+const corner = new THREE.Vector3();
+const lineEnd = new THREE.Vector3();
+interface GameObject extends ReloadingObject {
     isBuilding(): boolean;
     isUnit(): boolean;
     isVehicle(): boolean;
@@ -68,7 +72,6 @@ interface GameObject {
     isCrashing: boolean;
     isSpawned: boolean;
     name: string;
-    ammo?: number;
     veteranLevel?: number;
     debugLabel?: string;
     tileElevation: number;
@@ -92,6 +95,7 @@ interface GameObject {
     rules: {
         consideredAircraft: boolean;
         missileSpawn: boolean;
+        ammo?: number;
         factory?: string;
         storage?: number;
         passengers?: number;
@@ -110,11 +114,7 @@ interface GameObject {
         };
     };
     rallyTrait?: {
-        getRallyPoint(): {
-            rx: number;
-            ry: number;
-            z: number;
-        } | null;
+        getRallyPoint(): RallyPoint | null | undefined;
     };
     autoRepairTrait?: {
         isDisabled(): boolean;
@@ -130,6 +130,11 @@ interface GameObject {
         availableSpawns: number;
     };
 }
+interface RallyPoint {
+    rx: number;
+    ry: number;
+    z: number;
+}
 interface SelectionModel {
     getSelectionLevel(): SelectionLevel;
     getControlGroupNumber(): number | undefined;
@@ -137,61 +142,17 @@ interface SelectionModel {
 interface AnimFactory {
     (name: string): any;
 }
-export class PipOverlay {
-    private static atlasCache?: TextureAtlas;
-    private static atlasImageHandles = new Map<any, ImageHandle>();
-    private static geometries = new Map<any, THREE.BufferGeometry>();
-    private static buildingHealthGeoCache = new Map<string, THREE.BufferGeometry>();
-    private static unitHealthGeoCache = new Map<string, THREE.BufferGeometry>();
-    private static unitHealthTextures = new Map<boolean, THREE.Texture>();
-    private static unitHealthMaterials = new Map<boolean, THREE.Material>();
-    private static controlGroupTextures = new Map<number, THREE.Texture>();
-    private static controlGroupMaterials = new Map<THREE.Texture, THREE.Material>();
-    private static primaryFactoryTextures = new Map<number, THREE.Texture>();
-    private static primaryFactoryMaterials = new Map<THREE.Texture, THREE.Material>();
-    private static material?: THREE.Material;
-    private static pipBrdFile: any;
-    private static pipsFile: any;
-    private static pips2File: any;
-    private paradropRules: any;
-    private audioVisualRules: any;
-    private gameObject: GameObject;
-    private viewer: {
-        value?: any;
-    };
-    private alliances: any;
-    private selectionModel: SelectionModel;
-    private imageFinder: any;
-    private palette: any;
-    private camera: THREE.Camera;
-    private strings: Map<string, string>;
-    private flyerHelperOpt: {
-        value: FlyerHelperMode;
-    };
-    private hiddenObjectsOpt: {
-        value: boolean;
-    };
-    private debugTextEnabled: {
-        value: boolean;
-    };
-    private animFactory: AnimFactory;
-    private useSpriteBatching: boolean;
-    private useMeshInstancing: boolean;
-    private lastPrimaryFactory = false;
-    private lastHealth?: number;
-    private lastOwner?: any;
-    private lastOwnerColorHex?: number;
-    private lastPipsDataKey?: any;
-    private lastControlGroup?: number;
-    private lastRallyPoint?: any;
-    private lastRepairState?: boolean;
-    private lastVeteranLevel?: number;
-    private lastSelectionLevel?: SelectionLevel;
-    private lastDebugLabel?: string;
-    private lastDebugTextEnabled?: boolean;
-    private invalidatedElements: (boolean | undefined)[] = [];
+interface Viewer {
+    isObserver?: boolean;
+}
+/** Health bar, cargo, group number, selection frame and the other signs that belong to one object. */
+export class PipOverlay implements PipMarkSource {
+    private sprites!: PipSprites;
     private rootObj?: THREE.Object3D;
+    /** The middle of a building, around which its bar and signs turn with the view. */
+    private pivot?: THREE.Vector3;
     private healthBar?: THREE.Object3D;
+    private healthMesh!: THREE.Mesh;
     private selectionBox?: THREE.Mesh;
     private pipsSprite?: THREE.Mesh;
     private controlGroupSprite?: THREE.Mesh;
@@ -202,898 +163,670 @@ export class PipOverlay {
     private flyHelper?: any;
     private behindAnim?: any;
     private debugLabel?: DebugLabel;
-    private lastDebugLabelOwnerColorHex?: number;
-    private disposables = new CompositeDisposable();
+    private marks?: PipMarks;
+    private hasMarks = false;
+    private hasFailed = false;
+    private readonly chip = new HealthChip();
+    private readonly reloadMeter = new ReloadMeter();
+    private maxHealthPips = 0;
+    private healthPips = 0;
+    private lastHealth?: number;
+    private lastSelectionLevel?: SelectionLevel;
+    private lastOwner?: any;
+    private lastOwnerColorHex?: number;
+    private lastPipsKey = 0;
+    private lastControlGroupKey = -1;
+    private lastPrimaryFactoryKey = -1;
+    private lastRallyPoint?: RallyPoint;
+    private lastRallyKey = -1;
+    private lastRepairState = false;
+    private lastVeteranLevel?: number;
+    private lastDebugLabel?: string;
+    private lastDebugLabelColorHex?: number;
+    private selectionTime = 0;
+    private promotionTime?: number;
+    private markColor = colors.own;
+    private isOwn = false;
+    private readonly disposables = new CompositeDisposable();
     static clearCaches(): void {
-        PipOverlay.atlasCache?.dispose();
-        PipOverlay.atlasCache = undefined;
-        PipOverlay.atlasImageHandles.clear();
-        [...PipOverlay.unitHealthTextures.values()].forEach(texture => texture.dispose());
-        PipOverlay.unitHealthTextures.clear();
-        PipOverlay.unitHealthMaterials.forEach(material => material.dispose());
-        PipOverlay.unitHealthMaterials.clear();
-        [...PipOverlay.controlGroupTextures.values()].forEach(texture => texture.dispose());
-        PipOverlay.controlGroupTextures.clear();
-        PipOverlay.controlGroupMaterials.forEach(material => material.dispose());
-        PipOverlay.controlGroupMaterials.clear();
-        [...PipOverlay.primaryFactoryTextures.values()].forEach(texture => texture.dispose());
-        PipOverlay.primaryFactoryTextures.clear();
-        PipOverlay.primaryFactoryMaterials.forEach(material => material.dispose());
-        PipOverlay.primaryFactoryMaterials.clear();
+        PipSprites.clear();
     }
-    constructor(paradropRules: any, audioVisualRules: any, gameObject: GameObject, viewer: {
-        value?: any;
-    }, alliances: any, selectionModel: SelectionModel, imageFinder: any, palette: any, camera: THREE.Camera, strings: Map<string, string>, flyerHelperOpt: {
+    constructor(private readonly paradropRules: any, private readonly audioVisualRules: any, private readonly gameObject: GameObject, private readonly viewer: Viewer | {
+        value?: Viewer;
+    } | undefined, private readonly alliances: any, private readonly selectionModel: SelectionModel, private readonly imageFinder: any, private readonly palette: Palette, private readonly camera: THREE.Camera, private readonly strings: Map<string, string>, private readonly flyerHelperOpt: {
         value: FlyerHelperMode;
-    }, hiddenObjectsOpt: {
+    }, private readonly hiddenObjectsOpt: {
         value: boolean;
-    }, debugTextEnabled: {
+    }, private readonly debugTextEnabled: {
         value: boolean;
-    }, animFactory: AnimFactory, useSpriteBatching: boolean, useMeshInstancing: boolean) {
-        this.paradropRules = paradropRules;
-        this.audioVisualRules = audioVisualRules;
-        this.gameObject = gameObject;
-        this.viewer = viewer;
-        this.alliances = alliances;
-        this.selectionModel = selectionModel;
-        this.imageFinder = imageFinder;
-        this.palette = palette;
-        this.camera = camera;
-        this.strings = strings;
-        this.flyerHelperOpt = flyerHelperOpt;
-        this.hiddenObjectsOpt = hiddenObjectsOpt;
-        this.debugTextEnabled = debugTextEnabled;
-        this.animFactory = animFactory;
-        this.useSpriteBatching = useSpriteBatching;
-        this.useMeshInstancing = useMeshInstancing;
+    }, private readonly animFactory: AnimFactory, private readonly useSpriteBatching: boolean, private readonly useMeshInstancing: boolean) { }
+    get3DObject(): THREE.Object3D | undefined {
+        return this.rootObj;
     }
     create3DObject(): void {
-        let rootObj = this.rootObj;
-        if (!rootObj) {
-            rootObj = new THREE.Object3D();
-            rootObj.name = "pip_overlay";
-            rootObj.matrixAutoUpdate = false;
-            if (!PipOverlay.atlasCache) {
-                const atlas = this.initTexture();
-                PipOverlay.atlasCache = atlas;
-                [...PipOverlay.atlasImageHandles.keys()].forEach(imageHandle => {
-                    const geometry = SpriteUtils.createSpriteGeometry(this.buildSpriteGeometry(imageHandle));
-                    PipOverlay.geometries.set(imageHandle, geometry);
-                });
-                PipOverlay.material = new PaletteBasicMaterial({
-                    map: PipOverlay.atlasCache.getTexture(),
-                    palette: TextureUtils.textureFromPalette(this.palette),
-                    alphaTest: 0.5,
-                    transparent: true,
-                    depthTest: false,
-                });
-            }
-            if (this.gameObject.isBuilding()) {
-                this.healthBar = this.createBuildingHealthBar(this.gameObject);
-                rootObj.add(this.healthBar);
-                if (this.gameObject.art.height >= 1) {
-                    this.selectionBox = this.createBuildingSelectionBox(this.gameObject) as any;
-                    rootObj.add(this.selectionBox);
-                }
-                const occupationInfo = this.createBuildingOccupationInfo(this.gameObject);
-                if (occupationInfo) {
-                    rootObj.add(occupationInfo);
-                    this.pipsSprite = occupationInfo;
-                }
-                this.lastPipsDataKey = this.gameObject.garrisonTrait?.units.length;
-            }
-            else {
-                const { healthBarWrapper, selectionBox } = this.createUnitHealthBar(this.gameObject);
-                this.healthBar = healthBarWrapper;
-                this.selectionBox = selectionBox;
-                rootObj.add(this.healthBar);
-                if (this.gameObject.art.isVoxel &&
-                    (this.gameObject.rules.consideredAircraft || this.gameObject.isAircraft()) &&
-                    !this.gameObject.rules.missileSpawn) {
-                    const flyHelper = this.animFactory(this.audioVisualRules.flyerHelper);
-                    this.flyHelper = flyHelper;
-                    flyHelper.create3DObject();
-                    rootObj.add(flyHelper.get3DObject());
-                }
-                if (this.gameObject.isUnit()) {
-                    const behindAnim = this.animFactory(this.audioVisualRules.behind);
-                    behindAnim.setRenderOrder(999995);
-                    this.behindAnim = behindAnim;
-                }
-            }
-            if (this.gameObject.debugLabel && this.debugTextEnabled.value) {
-                const debugLabel = new DebugLabel(this.gameObject.debugLabel, this.gameObject.owner.color.asHex(), this.camera);
-                this.debugLabel = debugLabel;
-                debugLabel.create3DObject();
-                debugLabel.get3DObject().renderOrder = 999999;
-                rootObj.add(debugLabel.get3DObject());
-            }
-            this.lastHealth = this.gameObject.healthTrait.health;
-            this.lastOwner = this.gameObject.owner;
-            this.lastOwnerColorHex = this.gameObject.owner.color.asHex();
-            this.rootObj = rootObj;
+        if (this.rootObj) {
+            return;
+        }
+        const { gameObject } = this;
+        const rootObj = new THREE.Object3D();
+        rootObj.name = 'pip_overlay';
+        rootObj.matrixAutoUpdate = false;
+        this.rootObj = rootObj;
+        this.sprites = PipSprites.acquire(this.imageFinder, this.palette, this.camera, this.audioVisualRules);
+        this.maxHealthPips = gameObject.isBuilding()
+            ? this.sprites.getMaxBuildingPips(gameObject.art.foundation.height)
+            : this.sprites.getMaxUnitPips(gameObject.isInfantry());
+        this.healthPips = this.countHealthPips();
+        this.lastHealth = gameObject.healthTrait.health;
+        this.healthBar = gameObject.isBuilding() ? this.createBuildingHealthBar() : this.createUnitHealthBar();
+        rootObj.add(this.healthBar);
+        if (gameObject.isBuilding()) {
+            const { width, height } = gameObject.art.foundation;
+            this.pivot = new THREE.Vector3(width / 2, 0, height / 2).multiplyScalar(Coords.getWorldTileSize());
+            return;
+        }
+        if (gameObject.art.isVoxel &&
+            (gameObject.rules.consideredAircraft || gameObject.isAircraft()) &&
+            !gameObject.rules.missileSpawn) {
+            this.flyHelper = this.animFactory(this.audioVisualRules.flyerHelper);
+            this.flyHelper.create3DObject();
+            rootObj.add(this.flyHelper.get3DObject());
+        }
+        if (gameObject.isUnit()) {
+            this.behindAnim = this.animFactory(this.audioVisualRules.behind);
+            this.behindAnim.setRenderOrder(999995);
         }
     }
     onCreate(effectManager: any): void {
         if (this.gameObject.isBuilding() && this.gameObject.rallyTrait) {
-            this.rallyLine = new RallyPointFx(this.camera as any, new THREE.Vector3(), new THREE.Vector3(), new THREE.Color(), 999999);
-            this.rallyLine.visible = false;
-            effectManager.addEffect(this.rallyLine);
-            this.disposables.add(() => this.rallyLine!.remove(), this.rallyLine);
+            const rallyLine = new RallyPointFx(new THREE.Vector3(), new THREE.Vector3(), new THREE.Color(), 999999);
+            rallyLine.visible = false;
+            effectManager.addEffect(rallyLine);
+            this.rallyLine = rallyLine;
+            this.disposables.add(() => rallyLine.remove(), rallyLine);
         }
     }
-    private initTexture(): TextureAtlas {
-        PipOverlay.pipBrdFile = this.imageFinder.find("pipbrd", false);
-        PipOverlay.pipsFile = this.imageFinder.find("pips", false);
-        PipOverlay.pips2File = this.imageFinder.find("pips2", false);
-        const files = [PipOverlay.pipBrdFile, PipOverlay.pipsFile, PipOverlay.pips2File];
-        const bitmaps: IndexedBitmap[] = [];
-        files.forEach(file => {
-            for (let i = 0; i < file.numImages; i++) {
-                const image = file.getImage(i);
-                const bitmap = new IndexedBitmap(image.width, image.height, image.imageData);
-                bitmaps.push(bitmap);
-                PipOverlay.atlasImageHandles.set(image, { bitmap, shpFile: file });
-            }
-        });
-        const atlas = new TextureAtlas();
-        atlas.pack(bitmaps);
-        return atlas;
+    private countHealthPips(): number {
+        return Math.max(1, Math.floor((this.gameObject.healthTrait.health / 100) * this.maxHealthPips));
     }
-    private buildSpriteGeometry(imageHandle: any): SpriteGeometryConfig {
-        if (!PipOverlay.atlasCache) {
-            throw new Error("Must build texture atlas before geometry");
-        }
-        const atlas = PipOverlay.atlasCache;
-        const { bitmap, shpFile } = PipOverlay.atlasImageHandles.get(imageHandle)!;
-        return {
-            texture: atlas.getTexture(),
-            textureArea: atlas.getImageRect(bitmap),
-            align: { x: 1, y: -1 },
-            offset: {
-                x: imageHandle.x - Math.floor(shpFile.width / 2),
-                y: imageHandle.y - Math.floor(shpFile.height / 2),
-            },
-            camera: this.camera,
-            scale: Coords.ISO_WORLD_SCALE,
-        };
+    private getHealthGeometry(): THREE.BufferGeometry {
+        const { art, healthTrait } = this.gameObject;
+        return this.gameObject.isBuilding()
+            ? this.sprites.getBuildingHealth(art.foundation.height, this.healthPips, healthTrait.health)
+            : this.sprites.getUnitHealth(this.gameObject.isInfantry(), this.healthPips);
     }
-    private createBuildingHealthBar(gameObject: GameObject): THREE.Mesh {
-        const foundationHeight = gameObject.art.foundation.height;
-        const health = gameObject.healthTrait.health;
-        const spacing = 4 * Coords.ISO_WORLD_SCALE;
-        const maxPips = Math.floor((foundationHeight * Coords.getWorldTileSize()) / spacing);
-        const healthPips = Math.max(1, Math.floor((health / 100) * maxPips));
-        let pipImageIndex: number;
-        if (health > 100 * this.audioVisualRules.conditionYellow) {
-            pipImageIndex = 1;
-        }
-        else if (health > 100 * this.audioVisualRules.conditionRed) {
-            pipImageIndex = 2;
-        }
-        else {
-            pipImageIndex = 4;
-        }
-        const cacheKey = `${pipImageIndex}_${foundationHeight}_${healthPips}`;
-        let geometry = PipOverlay.buildingHealthGeoCache.get(cacheKey);
-        if (!geometry) {
-            const geometries: THREE.BufferGeometry[] = [];
-            const emptyPipImage = PipOverlay.pipsFile.getImage(0);
-            const healthPipImage = PipOverlay.pipsFile.getImage(pipImageIndex);
-            for (let i = 0; i < maxPips; i++) {
-                const image = i < healthPips ? healthPipImage : emptyPipImage;
-                const pipGeometry = PipOverlay.geometries.get(image)!.clone();
-                const yOffset = spacing * i + spacing / 2;
-                pipGeometry.applyMatrix4(new THREE.Matrix4().makeTranslation(spacing, 0, yOffset));
-                geometries.push(pipGeometry);
-            }
-            geometry = BufferGeometryUtils.mergeBufferGeometries(geometries);
-            PipOverlay.buildingHealthGeoCache.set(cacheKey, geometry);
-        }
-        const mesh = this.useMeshInstancing
-            ? new BatchedMesh(geometry, PipOverlay.material!, BatchMode.Instancing)
-            : new THREE.Mesh(geometry, PipOverlay.material!);
-        mesh.matrixAutoUpdate = false;
-        mesh.renderOrder = 999999;
-        const height = gameObject.art.height || 0.5;
-        mesh.position.y = Coords.tileHeightToWorld(height);
-        mesh.updateMatrix();
-        return mesh;
-    }
-    private createUnitHealthBar(gameObject: GameObject): UnitHealthBarResult {
-        const isVehicle = !gameObject.isInfantry();
-        const health = gameObject.healthTrait.health;
-        const healthLevel = gameObject.healthTrait.level;
-        let healthTexture = PipOverlay.unitHealthTextures.get(isVehicle);
-        if (!healthTexture) {
-            healthTexture = this.createUnitHealthTexture(isVehicle);
-            PipOverlay.unitHealthTextures.set(isVehicle, healthTexture);
-        }
-        const borderImage = PipOverlay.pipBrdFile.getImage(isVehicle ? 0 : 1);
-        const healthImageIndex = HEALTH_LEVEL_TO_IMAGE.get(healthLevel);
-        if (healthImageIndex === undefined) {
-            throw new Error(`Unhandled health level "${healthLevel}"`);
-        }
-        const healthPipImage = PipOverlay.pipsFile.getImage(healthImageIndex);
-        const maxPips = Math.floor((borderImage.width - 2 * BORDER_WIDTH) / healthPipImage.width);
-        const currentPips = Math.max(1, Math.floor((health / 100) * maxPips));
-        const healthGeoCacheKey = `${isVehicle ? 1 : 0}_${currentPips}`;
-        let healthGeometry = PipOverlay.unitHealthGeoCache.get(healthGeoCacheKey);
-        if (!healthGeometry) {
-            healthGeometry = SpriteUtils.createSpriteGeometry({
-                texture: healthTexture,
-                textureArea: {
-                    x: 0,
-                    y: (currentPips - 1) * borderImage.height,
-                    width: borderImage.width,
-                    height: borderImage.height,
-                },
-                camera: this.camera,
-                align: { x: 0, y: 0 },
-                scale: Coords.ISO_WORLD_SCALE,
-            });
-            PipOverlay.unitHealthGeoCache.set(healthGeoCacheKey, healthGeometry);
-        }
-        let healthMaterial = PipOverlay.unitHealthMaterials.get(isVehicle);
-        if (!healthMaterial) {
-            healthMaterial = new PaletteBasicMaterial({
-                map: healthTexture,
-                palette: TextureUtils.textureFromPalette(this.palette),
-                alphaTest: 0.5,
-                transparent: true,
-                depthTest: false,
-            });
-            PipOverlay.unitHealthMaterials.set(isVehicle, healthMaterial);
-        }
-        const healthMesh = this.useSpriteBatching
-            ? new BatchedMesh(healthGeometry, healthMaterial, BatchMode.Merging)
-            : new THREE.Mesh(healthGeometry, healthMaterial);
-        healthMesh.matrixAutoUpdate = false;
-        healthMesh.renderOrder = 999998;
-        const healthOffset = Coords.screenDistanceToWorld(Math.floor(borderImage.width / 2) + HEALTH_BAR_OFFSET, 0);
-        healthMesh.applyMatrix4(new THREE.Matrix4().makeTranslation(healthOffset.x, 0, healthOffset.y));
-        healthMesh.updateMatrix();
-        const borderGeometry = PipOverlay.geometries.get(borderImage)!;
-        const borderMesh = this.useSpriteBatching
-            ? new BatchedMesh(borderGeometry, PipOverlay.material!, BatchMode.Merging)
-            : new THREE.Mesh(borderGeometry, PipOverlay.material!);
-        borderMesh.matrixAutoUpdate = false;
-        const borderOffset = Coords.screenDistanceToWorld(Math.floor(PipOverlay.pipBrdFile.getImage(0).width / 2) + HEALTH_BAR_OFFSET, 0);
-        borderMesh.applyMatrix4(new THREE.Matrix4().makeTranslation(borderOffset.x, 0, borderOffset.y));
-        borderMesh.updateMatrix();
-        borderMesh.renderOrder = 999997;
-        const wrapper = new THREE.Object3D();
-        wrapper.matrixAutoUpdate = false;
-        wrapper.add(borderMesh);
-        wrapper.add(healthMesh);
-        const wrapperOffset = Coords.screenDistanceToWorld(-Math.floor(borderImage.width / 2), 0);
-        wrapper.applyMatrix4(new THREE.Matrix4().makeTranslation(wrapperOffset.x, Coords.tileHeightToWorld(2), wrapperOffset.y));
-        wrapper.updateMatrix();
-        return { healthBarWrapper: wrapper, selectionBox: borderMesh };
-    }
-    private createUnitHealthTexture(isVehicle: boolean): THREE.Texture {
-        const borderImage = PipOverlay.pipBrdFile.getImage(isVehicle ? 0 : 1);
-        const pipWidth = PipOverlay.pipsFile.getImage(HEALTH_LEVEL_TO_IMAGE.values().next().value).width;
-        const maxPips = Math.floor((borderImage.width - 2 * BORDER_WIDTH) / pipWidth);
-        const bitmap = new IndexedBitmap(borderImage.width, borderImage.height * maxPips);
-        for (let pips = 1; pips <= maxPips; ++pips) {
-            const healthPercent = (pips / maxPips) * 100;
-            let healthLevel: HealthLevel;
-            if (healthPercent > 100 * this.audioVisualRules.conditionYellow) {
-                healthLevel = HealthLevel.Green;
-            }
-            else if (healthPercent > 100 * this.audioVisualRules.conditionRed) {
-                healthLevel = HealthLevel.Yellow;
-            }
-            else {
-                healthLevel = HealthLevel.Red;
-            }
-            const imageIndex = HEALTH_LEVEL_TO_IMAGE.get(healthLevel);
-            if (imageIndex === undefined) {
-                throw new Error(`Unhandled health level "${healthLevel}"`);
-            }
-            const pipImage = PipOverlay.pipsFile.getImage(imageIndex);
-            const pipBitmap = new IndexedBitmap(pipImage.width, pipImage.height, pipImage.imageData);
-            const yOffset = (pips - 1) * borderImage.height;
-            for (let i = 0; i < pips; i++) {
-                const xOffset = pipImage.width * i;
-                bitmap.drawIndexedImage(pipBitmap, xOffset + BORDER_WIDTH, yOffset + BORDER_WIDTH);
-            }
-        }
-        const rgbaData = new Uint8Array(bitmap.width * bitmap.height * 4);
-        for (let i = 0; i < bitmap.data.length; i++) {
-            const base = i * 4;
-            rgbaData[base] = 0;
-            rgbaData[base + 1] = 0;
-            rgbaData[base + 2] = 0;
-            rgbaData[base + 3] = bitmap.data[i];
-        }
-        const texture = new THREE.DataTexture(rgbaData, bitmap.width, bitmap.height, THREE.RGBAFormat);
-        texture.minFilter = THREE.NearestFilter;
-        texture.magFilter = THREE.NearestFilter;
-        texture.flipY = true;
-        texture.needsUpdate = true;
-        (texture as any).colorSpace = (THREE as any).LinearSRGBColorSpace ?? (texture as any).colorSpace;
-        return texture;
-    }
-    private createBuildingSelectionBox(gameObject: GameObject): THREE.Object3D {
-        const container = new THREE.Object3D();
-        container.matrixAutoUpdate = false;
-        const foundation = gameObject.art.foundation;
-        const tileSize = Coords.getWorldTileSize();
-        const corners: [
-            number,
-            number
-        ][] = [
-            [0, 0], [0, 1], [1, 1], [1, 0]
-        ];
-        corners.forEach(([x, z], index) => {
-            const cornerMesh = this.createBuildingSelectionCornerMesh();
-            cornerMesh.matrixAutoUpdate = false;
-            cornerMesh.position.set(x * tileSize * foundation.width, Coords.tileHeightToWorld(gameObject.art.height), z * tileSize * foundation.height);
-            cornerMesh.rotation.y = (index * Math.PI) / 2;
-            cornerMesh.scale.set(((index % 2 === 0 ? foundation.width : foundation.height) / 4) * Coords.getWorldTileSize(), Coords.tileHeightToWorld(gameObject.art.height / 4), ((index % 2 === 0 ? foundation.height : foundation.width) / 4) * Coords.getWorldTileSize());
-            cornerMesh.updateMatrix();
-            container.add(cornerMesh);
-        });
-        return container;
-    }
-    private createBuildingSelectionCornerMesh(): THREE.LineSegments {
-        const positions = [
-            0, 0, 0, 1, 0, 0, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1,
-        ];
-        const colors = new Array(positions.length).fill(1);
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
-        geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(colors), 3));
-        const material = new THREE.LineBasicMaterial({
-            vertexColors: true,
-        });
-        this.disposables.add(geometry, material);
-        return new THREE.LineSegments(geometry, material);
-    }
-    private createBuildingOccupationInfo(gameObject: GameObject): THREE.Mesh | undefined {
-        if (gameObject.garrisonTrait?.units.length &&
-            !this.objectIsOpaqueToViewer()) {
-            const occupiedSlots = gameObject.garrisonTrait.units.length;
-            const maxSlots = gameObject.rules.maxNumberOccupants!;
-            const geometries: THREE.BufferGeometry[] = [];
-            const spacing = 4 * Coords.ISO_WORLD_SCALE;
-            const emptySlotImage = PipOverlay.pipsFile.getImage(6);
-            const occupiedSlotImage = PipOverlay.pipsFile.getImage(7);
-            for (let i = 1; i <= maxSlots; i++) {
-                const image = i <= occupiedSlots ? occupiedSlotImage : emptySlotImage;
-                const geometry = PipOverlay.geometries.get(image)!.clone();
-                const xOffset = spacing * i + spacing / 2;
-                geometry.applyMatrix4(new THREE.Matrix4().makeTranslation(xOffset, 0, gameObject.art.foundation.height * Coords.getWorldTileSize()));
-                geometries.push(geometry);
-            }
-            const mergedGeometry = BufferGeometryUtils.mergeBufferGeometries(geometries);
-            const mesh = this.useSpriteBatching
-                ? new BatchedMesh(mergedGeometry, PipOverlay.material!, BatchMode.Merging)
-                : new THREE.Mesh(mergedGeometry, PipOverlay.material!);
-            mesh.matrixAutoUpdate = false;
-            mesh.renderOrder = 999999;
-            return mesh;
-        }
-    }
-    private createPipsSprite(pipColors: PipColor[], totalSlots: number, isAircraft = false): THREE.Mesh | undefined {
-        if (!this.objectIsOpaqueToViewer()) {
-            const geometries: THREE.BufferGeometry[] = [];
-            const pipWidth = PipOverlay.pips2File.getImage(isAircraft ? 12 : 0).width;
-            const emptyPipImage = PipOverlay.pips2File.getImage(isAircraft ? 13 : 0);
-            for (let i = 0; i < totalSlots; i++) {
-                let pipImage: any;
-                if (i < pipColors.length) {
-                    const color = pipColors[i];
-                    let imageIndex = isAircraft ? 12 : 3;
-                    if (color === PipColor.Blue) {
-                        imageIndex = 5;
-                    }
-                    else if (color === PipColor.Red) {
-                        imageIndex = 4;
-                    }
-                    else if (color === PipColor.Yellow) {
-                        imageIndex = 2;
-                    }
-                    pipImage = PipOverlay.pips2File.getImage(imageIndex);
-                }
-                else {
-                    pipImage = emptyPipImage;
-                }
-                const geometry = PipOverlay.geometries.get(pipImage)!.clone();
-                const xOffset = pipWidth * i + pipWidth / 2;
-                const screenOffset = Coords.screenDistanceToWorld(-Math.floor(PipOverlay.pipBrdFile.getImage(this.gameObject.isInfantry() ? 1 : 0).width / 2) + xOffset, Math.floor(emptyPipImage.height / 2) + 3);
-                geometry.applyMatrix4(new THREE.Matrix4().makeTranslation(screenOffset.x, 0, screenOffset.y));
-                geometries.push(geometry);
-            }
-            const mergedGeometry = BufferGeometryUtils.mergeBufferGeometries(geometries);
-            const mesh = this.useSpriteBatching
-                ? new BatchedMesh(mergedGeometry, PipOverlay.material!, BatchMode.Merging)
-                : new THREE.Mesh(mergedGeometry, PipOverlay.material!);
-            mesh.renderOrder = 999996;
-            return mesh;
-        }
-    }
-    private createControlGroupTexture(color: any): THREE.Texture {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d', { alpha: false })!;
-        const borderWidth = BORDER_WIDTH;
-        const size = CONTROL_GROUP_SIZE;
-        canvas.width = 10 * (size.width + 2 * borderWidth);
-        canvas.height = size.height + 2 * borderWidth;
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.strokeStyle = color.asHexString();
-        ctx.fillStyle = color.asHexString();
-        ctx.font = 'bold 12px Arial, sans-serif';
-        for (let i = 0; i < 10; i++) {
-            const x = (size.width + 2 * borderWidth) * i;
-            ctx.strokeRect(0.5 + x, 0.5, size.width + 2 * borderWidth - 1, canvas.height - 1);
-            ctx.fillText(String(i), x + borderWidth + 0.5, size.height);
-        }
-        const texture = new THREE.Texture(canvas);
-        texture.minFilter = THREE.NearestFilter;
-        texture.magFilter = THREE.NearestFilter;
-        texture.needsUpdate = true;
-        return texture;
-    }
-    private createControlGroupSprite(groupNumber: number): THREE.Mesh {
-        const color = this.gameObject.owner.color;
-        if (!PipOverlay.controlGroupTextures.has(color.asHex())) {
-            const texture = this.createControlGroupTexture(color);
-            PipOverlay.controlGroupTextures.set(color.asHex(), texture);
-        }
-        const texture = PipOverlay.controlGroupTextures.get(color.asHex())!;
-        const geometry = SpriteUtils.createSpriteGeometry({
-            texture,
-            textureArea: {
-                x: groupNumber * (CONTROL_GROUP_SIZE.width + 2 * BORDER_WIDTH),
-                y: 0,
-                width: CONTROL_GROUP_SIZE.width + 2 * BORDER_WIDTH,
-                height: CONTROL_GROUP_SIZE.height + 2 * BORDER_WIDTH,
-            },
-            camera: this.camera,
-            align: { x: 1, y: -1 },
-            scale: Coords.ISO_WORLD_SCALE,
-        });
-        let material = PipOverlay.controlGroupMaterials.get(texture);
-        if (!material) {
-            material = new THREE.MeshBasicMaterial({
-                map: texture,
-                alphaTest: 0.5,
-                transparent: true,
-                depthTest: false,
-            });
-            PipOverlay.controlGroupMaterials.set(texture, material);
-        }
+    private createSprite(geometry: THREE.BufferGeometry, material: THREE.Material, renderOrder: number): THREE.Mesh {
         const mesh = this.useSpriteBatching
             ? new BatchedMesh(geometry, material, BatchMode.Merging)
             : new THREE.Mesh(geometry, material);
         mesh.matrixAutoUpdate = false;
-        mesh.renderOrder = 999996;
+        mesh.renderOrder = renderOrder;
         return mesh;
     }
-    private createPrimaryFactoryTexture(color: any): THREE.Texture {
-        const canvas = OverlayUtils.createTextBox(this.strings.get('TXT_PRIMARY')!, {
-            color: color.asHexString(),
-            borderColor: color.asHexString(),
-            backgroundColor: '#000',
-            fontFamily: "'Fira Sans Condensed', Arial, sans-serif",
-            fontSize: 12,
-            fontWeight: '500',
-            paddingTop: 5,
-            paddingBottom: 5,
-            paddingLeft: 2,
-            paddingRight: 4,
-        });
-        const texture = new THREE.Texture(canvas);
-        texture.minFilter = THREE.NearestFilter;
-        texture.magFilter = THREE.NearestFilter;
-        texture.needsUpdate = true;
-        return texture;
+    private createBuildingHealthBar(): THREE.Object3D {
+        const geometry = this.getHealthGeometry();
+        const { material } = this.sprites;
+        const mesh = this.useMeshInstancing ? new BatchedMesh(geometry, material, BatchMode.Instancing) : new THREE.Mesh(geometry, material);
+        mesh.matrixAutoUpdate = false;
+        mesh.renderOrder = 999999;
+        mesh.position.y = Coords.tileHeightToWorld(this.gameObject.art.height || 0.5);
+        mesh.updateMatrix();
+        this.healthMesh = mesh;
+        return mesh;
     }
-    private createPrimaryFactorySprite(): THREE.Mesh | undefined {
-        if (!this.objectIsOpaqueToViewer()) {
-            const color = this.gameObject.owner.color;
-            if (!PipOverlay.primaryFactoryTextures.has(color.asHex())) {
-                const texture = this.createPrimaryFactoryTexture(color);
-                PipOverlay.primaryFactoryTextures.set(color.asHex(), texture);
-            }
-            const texture = PipOverlay.primaryFactoryTextures.get(color.asHex())!;
-            const geometry = SpriteUtils.createSpriteGeometry({
-                texture,
-                camera: this.camera,
-                align: { x: 1, y: -1 },
-                offset: {
-                    x: -Math.floor((texture.image as any).width / 2),
-                    y: -Math.floor((texture.image as any).height / 2),
-                },
-                scale: Coords.ISO_WORLD_SCALE,
-            });
-            let material = PipOverlay.primaryFactoryMaterials.get(texture);
-            if (!material) {
-                material = new THREE.MeshBasicMaterial({
-                    map: texture,
-                    alphaTest: 0.5,
-                    transparent: true,
-                    depthTest: false,
-                });
-                PipOverlay.primaryFactoryMaterials.set(texture, material);
-            }
-            const mesh = this.useSpriteBatching
-                ? new BatchedMesh(geometry, material, BatchMode.Merging)
-                : new THREE.Mesh(geometry, material);
-            mesh.renderOrder = 999999;
-            return mesh;
-        }
+    private createUnitHealthBar(): THREE.Object3D {
+        const { sprites } = this;
+        const isInfantry = this.gameObject.isInfantry();
+        const wrapper = new THREE.Object3D();
+        wrapper.matrixAutoUpdate = false;
+        const shift = Coords.screenDistanceToWorld(UNIT_BAR_SHIFT, 0);
+        wrapper.position.set(shift.x, Coords.tileHeightToWorld(UNIT_BAR_ELEVATION), shift.y);
+        wrapper.updateMatrix();
+        this.selectionBox = this.createSprite(sprites.getUnitBorder(isInfantry), sprites.material, 999997);
+        this.healthMesh = this.createSprite(this.getHealthGeometry(), sprites.getUnitHealthMaterial(isInfantry), 999998);
+        wrapper.add(this.selectionBox, this.healthMesh);
+        return wrapper;
     }
-    private createVeteranIndicator(gameObject: GameObject): THREE.Mesh | undefined {
-        if (gameObject.veteranLevel) {
-            const image = PipOverlay.pipsFile.getImage(13 + gameObject.veteranLevel - 1);
-            const geometry = PipOverlay.geometries.get(image)!;
-            const mesh = this.useSpriteBatching
-                ? new BatchedMesh(geometry, PipOverlay.material!, BatchMode.Merging)
-                : new THREE.Mesh(geometry, PipOverlay.material!);
-            mesh.matrixAutoUpdate = false;
-            mesh.renderOrder = 999996;
-            mesh.receiveShadow = false;
-            return mesh;
-        }
+    private getViewer(): Viewer | undefined {
+        const { viewer } = this;
+        return viewer && 'value' in viewer ? viewer.value : viewer as Viewer | undefined;
     }
-    private createRepairWrench(): any {
-        const wrench = this.animFactory('WRENCH');
-        wrench.setRenderOrder(999998);
-        return wrench;
+    private isHiddenFromViewer(): boolean {
+        const viewer = this.getViewer();
+        return !!viewer && !viewer.isObserver && this.gameObject.owner !== viewer && !this.alliances.areAllied(this.gameObject.owner, viewer);
     }
-    private objectIsOpaqueToViewer(): boolean {
-        const viewer = this.viewer?.value;
-        return !(!viewer || viewer.isObserver) &&
-            !(this.gameObject.owner === viewer ||
-                this.alliances.areAllied(this.gameObject.owner, viewer));
-    }
-    update(deltaTime: number): void {
-        const gameObject = this.gameObject;
-        if (gameObject.isDestroyed || gameObject.isCrashing) {
-            this.rootObj!.visible = false;
+    update(now: number): void {
+        if (this.hasFailed) {
             return;
         }
-        const ownerColorHex = gameObject.owner.color.asHex();
-        const ownerColorChanged = this.lastOwnerColorHex !== ownerColorHex;
-        if (ownerColorChanged) {
-            this.lastOwnerColorHex = ownerColorHex;
-            this.invalidatedElements[3] = true;
-            this.invalidatedElements[4] = true;
-            this.invalidatedElements[5] = true;
+        try {
+            this.updateParts(now);
         }
-        if (gameObject.healthTrait.health !== this.lastHealth) {
-            this.lastHealth = gameObject.healthTrait.health;
-            this.invalidatedElements[0] = true;
+        catch (error) {
+            this.hasFailed = true;
+            this.rootObj!.visible = false;
+            // Clears the marks away as well.
+            this.marks?.request(this, now);
+            reportFailure('Unit overlay', error);
+        }
+    }
+    private updateParts(now: number): void {
+        const { gameObject } = this;
+        faceViewer(this.rootObj!, this.pivot);
+        if (gameObject.isDestroyed || gameObject.isCrashing) {
+            this.rootObj!.visible = false;
+            this.requestMarks(now, false);
+            return;
         }
         const selectionLevel = this.selectionModel.getSelectionLevel();
-        if (this.invalidatedElements[0] &&
-            (selectionLevel >= SELECTION_LEVEL_MAP[0] || selectionLevel >= SELECTION_LEVEL_MAP[3])) {
-            this.invalidatedElements[0] = undefined;
-            this.updateHealthBarSprite(selectionLevel);
+        const isShown = selectionLevel >= SelectionLevel.Hover;
+        if (selectionLevel !== this.lastSelectionLevel) {
+            this.applySelectionLevel(selectionLevel, now);
         }
-        const pipsDataKey = this.computePipsDataKey(gameObject);
-        if (this.lastPipsDataKey !== pipsDataKey || this.lastOwner !== gameObject.owner) {
-            this.lastPipsDataKey = pipsDataKey;
-            this.invalidatedElements[1] = true;
-        }
-        if (this.invalidatedElements[1] && selectionLevel >= SELECTION_LEVEL_MAP[1]) {
-            this.invalidatedElements[1] = undefined;
-            this.updatePipsSprite();
-        }
-        const controlGroup = this.selectionModel.getControlGroupNumber();
-        if (this.lastControlGroup !== controlGroup) {
-            this.lastControlGroup = controlGroup;
-            this.invalidatedElements[3] = true;
-        }
-        if (this.invalidatedElements[3] && selectionLevel >= SELECTION_LEVEL_MAP[3]) {
-            this.invalidatedElements[3] = undefined;
-            this.updateControlGroupSprite(controlGroup);
-        }
-        const isPrimaryFactory = gameObject.isBuilding() &&
-            !!gameObject.rules.factory &&
-            gameObject.owner.production?.getPrimaryFactory(gameObject.rules.factory) === gameObject;
-        if (this.lastPrimaryFactory !== isPrimaryFactory || this.lastOwner !== gameObject.owner) {
-            this.lastPrimaryFactory = isPrimaryFactory;
-            this.invalidatedElements[4] = true;
-        }
-        if (this.invalidatedElements[4] && selectionLevel >= SELECTION_LEVEL_MAP[4]) {
-            this.invalidatedElements[4] = undefined;
-            this.updatePrimaryFactorySprite(isPrimaryFactory);
-        }
-        const rallyPoint = (gameObject.isBuilding() && gameObject.rallyTrait?.getRallyPoint()) || undefined;
-        if (this.lastRallyPoint !== rallyPoint || this.lastOwner !== gameObject.owner) {
-            this.lastRallyPoint = rallyPoint;
-            this.invalidatedElements[5] = true;
-        }
-        if (this.invalidatedElements[5] && selectionLevel >= SELECTION_LEVEL_MAP[5] && this.rallyLine) {
-            this.invalidatedElements[5] = undefined;
-            this.updateRallyPointLine(rallyPoint, this.rallyLine);
+        if (isShown) {
+            this.updateShownParts(selectionLevel, now);
         }
         if (gameObject.isBuilding()) {
-            const repairState = !gameObject.autoRepairTrait?.isDisabled();
-            if (this.lastRepairState !== repairState) {
-                this.lastRepairState = repairState;
-                this.updateRepairWrenchSprite(repairState);
-            }
+            this.updateRepairWrench(now);
         }
         else {
-            if (this.lastVeteranLevel !== gameObject.veteranLevel) {
-                this.lastVeteranLevel = gameObject.veteranLevel;
-                this.updateVeteranIndicatorSprite(gameObject);
-            }
+            this.updateVeteranIndicator(now);
         }
-        this.updateFlyerHelper(selectionLevel, deltaTime);
-        this.updateBehindAnim(deltaTime);
+        this.updateFlyerHelper(selectionLevel, now);
+        this.updateBehindAnim(now);
         this.updateDebugLabel();
-        if (this.lastSelectionLevel === undefined || this.lastSelectionLevel !== selectionLevel) {
-            this.lastSelectionLevel = selectionLevel;
-            const elementMap = new Map<number, any>([
-                [0, this.healthBar],
-                [2, this.selectionBox],
-                [1, this.pipsSprite],
-                [3, this.controlGroupSprite],
-                [4, this.primaryFactorySprite],
-                [5, this.rallyLine],
-            ]);
-            elementMap.forEach((element, index) => {
-                if (element) {
-                    element.visible = selectionLevel >= SELECTION_LEVEL_MAP[index];
+        this.requestMarks(now, isShown || this.promotionTime !== undefined);
+    }
+    private applySelectionLevel(selectionLevel: SelectionLevel, now: number): void {
+        const previous = this.lastSelectionLevel ?? SelectionLevel.None;
+        const isShown = selectionLevel >= SelectionLevel.Hover;
+        const isSelected = selectionLevel >= SelectionLevel.Selected;
+        this.lastSelectionLevel = selectionLevel;
+        if (previous < SelectionLevel.Hover) {
+            // What happened while the bar was hidden is no news any more.
+            this.chip.stop();
+            this.reloadMeter.reset();
+            this.lastHealth = undefined;
+        }
+        if (isSelected && previous < SelectionLevel.Selected) {
+            this.selectionTime = now;
+            noteSelection(now);
+        }
+        for (const part of [this.healthBar, this.pipsSprite, this.controlGroupSprite]) {
+            if (part) {
+                part.visible = isShown;
+            }
+        }
+        for (const part of [this.selectionBox, this.primaryFactorySprite]) {
+            if (part) {
+                part.visible = isSelected;
+            }
+        }
+        if (this.rallyLine && !isSelected) {
+            this.rallyLine.visible = false;
+        }
+    }
+    private updateShownParts(selectionLevel: SelectionLevel, now: number): void {
+        const { gameObject } = this;
+        const colorHex: number = gameObject.owner.color.asHex();
+        if (this.lastOwner !== gameObject.owner || this.lastOwnerColorHex !== colorHex) {
+            this.lastOwner = gameObject.owner;
+            this.lastOwnerColorHex = colorHex;
+        }
+        this.updateRelation();
+        this.updateHealth(now);
+        this.updatePips();
+        this.updateControlGroup(colorHex);
+        if (selectionLevel >= SelectionLevel.Selected) {
+            this.updatePrimaryFactory(colorHex);
+            this.updateRallyLine(colorHex);
+        }
+    }
+    private updateRelation(): void {
+        const viewer = this.getViewer();
+        this.isOwn = !!viewer && !viewer.isObserver && this.gameObject.owner === viewer;
+        if (this.isOwn || !viewer || viewer.isObserver) {
+            this.markColor = colors.own;
+        }
+        else {
+            this.markColor = this.isHiddenFromViewer() ? colors.foe : colors.ally;
+        }
+    }
+    private updateHealth(now: number): void {
+        const { health } = this.gameObject.healthTrait;
+        if (health === this.lastHealth) {
+            return;
+        }
+        const previousPips = this.healthPips;
+        this.healthPips = this.countHealthPips();
+        if (this.lastHealth !== undefined && this.healthPips < previousPips) {
+            this.chip.hit(previousPips, now);
+        }
+        this.lastHealth = health;
+        this.healthMesh.geometry = this.getHealthGeometry();
+    }
+    /** Swaps a sprite with a geometry of its own. */
+    private replaceSprite(previous: THREE.Mesh | undefined, next: THREE.Mesh | undefined): THREE.Mesh | undefined {
+        if (previous) {
+            this.rootObj!.remove(previous);
+            previous.geometry.dispose();
+        }
+        if (next) {
+            this.rootObj!.add(next);
+        }
+        return next;
+    }
+    private updatePips(): void {
+        const key = this.isHiddenFromViewer() ? 0 : this.computePipsKey();
+        if (key !== this.lastPipsKey) {
+            this.lastPipsKey = key;
+            this.pipsSprite = this.replaceSprite(this.pipsSprite, key ? this.createPipsSprite() : undefined);
+        }
+    }
+    /** Changes whenever the pips look different, 0 without pips. */
+    private computePipsKey(): number {
+        const { gameObject } = this;
+        const { rules } = gameObject;
+        if (gameObject.isBuilding()) {
+            return gameObject.garrisonTrait?.units.length ?? 0;
+        }
+        if (gameObject.isVehicle()) {
+            if (gameObject.harvesterTrait && rules.storage! > 0) {
+                const { gems, ore } = gameObject.harvesterTrait;
+                return 1 + this.countCargoPips(gems) * (HARVESTER_PIPS + 1) + this.countCargoPips(ore);
+            }
+            if (gameObject.transportTrait && rules.passengers! > 0) {
+                let key = 1;
+                for (const unit of gameObject.transportTrait.units) {
+                    key = (key * 31 + unit.rules.size * 16 + unit.rules.pip * 2 + Number(unit.isVehicle())) % 0xffffff + 1;
                 }
-            });
-        }
-        this.lastOwner = gameObject.owner;
-        this.lastDebugTextEnabled = this.debugTextEnabled.value;
-        this.repairWrench?.update(deltaTime);
-    }
-    private updateFlyerHelper(selectionLevel: SelectionLevel, deltaTime: number): void {
-        if (this.flyHelper && this.gameObject.isUnit()) {
-            let shouldShow: boolean;
-            switch (this.flyerHelperOpt.value) {
-                case FlyerHelperMode.Never:
-                    shouldShow = false;
-                    break;
-                case FlyerHelperMode.Always:
-                    shouldShow = true;
-                    break;
-                case FlyerHelperMode.Selected:
-                    shouldShow = selectionLevel >= SelectionLevel.Selected;
-                    break;
-                default:
-                    shouldShow = false;
+                return key;
             }
-            shouldShow = shouldShow && this.gameObject.zone === ZoneType.Air;
-            const flyHelperObj = this.flyHelper.get3DObject();
-            flyHelperObj.visible = shouldShow;
-            if (shouldShow) {
-                this.flyHelper.update(deltaTime);
-                const newY = -Coords.tileHeightToWorld(this.gameObject.tileElevation);
-                if (newY !== flyHelperObj.position.y) {
-                    flyHelperObj.position.y = newY;
-                    flyHelperObj.updateMatrix();
+            return gameObject.airSpawnTrait && rules.spawnsNumber ? 1 + gameObject.airSpawnTrait.availableSpawns : 0;
+        }
+        return gameObject.isAircraft() && gameObject.ammo !== undefined && gameObject.name !== this.paradropRules.paradropPlane && !rules.missileSpawn
+            ? 1 + gameObject.ammo
+            : 0;
+    }
+    private countCargoPips(amount: number): number {
+        return Math.floor((amount / this.gameObject.rules.storage!) * HARVESTER_PIPS);
+    }
+    private createPipsSprite(): THREE.Mesh | undefined {
+        const { gameObject } = this;
+        const { rules } = gameObject;
+        if (gameObject.isBuilding()) {
+            return this.createOccupationSprite(gameObject.garrisonTrait!.units.length);
+        }
+        if (gameObject.isAircraft()) {
+            const ammo = gameObject.ammo!;
+            const frames = new Array<CargoFrame>(Math.max(ammo, rules.ammo ?? 0)).fill(CargoFrame.NoAmmo).fill(CargoFrame.Ammo, 0, ammo);
+            return this.createCargoSprite(frames, CargoFrame.NoAmmo);
+        }
+        const frames: CargoFrame[] = [];
+        let slots = 0;
+        if (gameObject.harvesterTrait) {
+            slots = HARVESTER_PIPS;
+            frames.push(...new Array(this.countCargoPips(gameObject.harvesterTrait.gems)).fill(CargoFrame.Blue));
+            frames.push(...new Array(this.countCargoPips(gameObject.harvesterTrait.ore)).fill(CargoFrame.Yellow));
+        }
+        else if (gameObject.transportTrait) {
+            slots = rules.passengers!;
+            for (const unit of gameObject.transportTrait.units) {
+                const isVehicle = unit.isVehicle();
+                for (let i = 0; i < unit.rules.size; i++) {
+                    const color = isVehicle ? (i ? PipColor.Red : PipColor.Blue) : unit.rules.pip;
+                    frames.push(cargoFrames[color] ?? CargoFrame.Green);
                 }
             }
         }
-    }
-    private updateBehindAnim(deltaTime: number): void {
-        if (this.behindAnim) {
-            const shouldShow = this.hiddenObjectsOpt.value &&
-                this.gameObject.isSpawned &&
-                this.gameObject.tile.occluded &&
-                this.gameObject.art.canBeHidden &&
-                this.gameObject.zone !== ZoneType.Air;
-            if (shouldShow) {
-                this.behindAnim.update(deltaTime);
-                if (!this.behindAnim.get3DObject()?.parent) {
-                    this.behindAnim.create3DObject();
-                    this.rootObj!.add(this.behindAnim.get3DObject());
-                    this.behindAnim.get3DObject().updateMatrix();
-                }
-            }
-            else if (this.behindAnim.get3DObject()?.parent) {
-                this.rootObj!.remove(this.behindAnim.get3DObject());
-            }
+        else if (gameObject.airSpawnTrait) {
+            slots = rules.spawnsNumber!;
+            frames.push(...new Array(gameObject.airSpawnTrait.availableSpawns).fill(CargoFrame.Yellow));
         }
-    }
-    private updateDebugLabel(): void {
-        const ownerColorHex = this.gameObject.owner.color.asHex();
-        if (this.gameObject.debugLabel !== this.lastDebugLabel ||
-            this.gameObject.owner !== this.lastOwner ||
-            ownerColorHex !== this.lastDebugLabelOwnerColorHex ||
-            this.debugTextEnabled.value !== this.lastDebugTextEnabled) {
-            this.lastDebugLabel = this.gameObject.debugLabel;
-            this.lastDebugLabelOwnerColorHex = ownerColorHex;
-            if (this.debugLabel) {
-                this.rootObj!.remove(this.debugLabel.get3DObject());
-                this.debugLabel.dispose();
-                this.debugLabel = undefined;
-            }
-            if (this.gameObject.debugLabel && this.debugTextEnabled.value) {
-                const debugLabel = new DebugLabel(this.gameObject.debugLabel, this.gameObject.owner.color.asHex(), this.camera);
-                this.debugLabel = debugLabel;
-                debugLabel.create3DObject();
-                debugLabel.get3DObject().renderOrder = 999999;
-                this.rootObj!.add(debugLabel.get3DObject());
-            }
+        for (let i = 0; i < slots; i++) {
+            frames[i] ??= CargoFrame.Empty;
         }
+        return this.createCargoSprite(frames.slice(0, slots), CargoFrame.Empty);
     }
-    private updateRepairWrenchSprite(enabled: boolean): void {
-        if (this.repairWrench) {
-            this.rootObj!.remove(this.repairWrench.get3DObject());
+    private createCargoSprite(frames: CargoFrame[], sizeFrame: CargoFrame): THREE.Mesh | undefined {
+        if (!frames.length) {
+            return undefined;
         }
-        if (enabled) {
-            this.repairWrench = this.createRepairWrench();
-            if (this.repairWrench) {
+        const { sprites } = this;
+        const { width, height } = sprites.cargo.getImage(sizeFrame);
+        const left = -Math.floor(sprites.getUnitBarImage(this.gameObject.isInfantry()).width / 2);
+        const parts = frames.map((frame, i) => {
+            const offset = Coords.screenDistanceToWorld(left + width * (i + 0.5), Math.floor(height / 2) + 3);
+            return sprites.getCargoPip(frame).clone().translate(offset.x, 0, offset.y);
+        });
+        return this.createSprite(BufferGeometryUtils.mergeBufferGeometries(parts), sprites.material, 999996);
+    }
+    private createOccupationSprite(occupants: number): THREE.Mesh {
+        const { sprites } = this;
+        const { art, rules } = this.gameObject;
+        const parts: THREE.BufferGeometry[] = [];
+        for (let i = 1; i <= Math.max(occupants, rules.maxNumberOccupants!); i++) {
+            parts.push(sprites.getPip(i <= occupants ? PipFrame.TakenSlot : PipFrame.FreeSlot).clone().translate(BUILDING_PIP_SPACING * (i + 0.5), 0, art.foundation.height * Coords.getWorldTileSize()));
+        }
+        return this.createSprite(BufferGeometryUtils.mergeBufferGeometries(parts), sprites.material, 999999);
+    }
+    private updateControlGroup(colorHex: number): void {
+        const group = this.selectionModel.getControlGroupNumber();
+        const key = group === undefined ? -1 : group * 0x1000000 + colorHex;
+        if (key === this.lastControlGroupKey) {
+            return;
+        }
+        this.lastControlGroupKey = key;
+        this.controlGroupSprite = this.replaceSprite(this.controlGroupSprite, group === undefined ? undefined : this.createControlGroupSprite(group));
+    }
+    private createControlGroupSprite(group: number): THREE.Mesh {
+        const { gameObject, sprites } = this;
+        const material = sprites.getGroupMaterial(gameObject.owner.color.asHexString());
+        const sprite = this.createSprite(sprites.createGroupGeometry(group, material.map!), material, 999996);
+        if (gameObject.isBuilding()) {
+            sprite.position.set(1, Coords.tileHeightToWorld(gameObject.art.height - 0.5), Coords.getWorldTileSize() * gameObject.art.foundation.height);
+        }
+        else {
+            const isInfantry = gameObject.isInfantry();
+            const barWidth = sprites.getUnitBarImage(isInfantry).width;
+            const barHeight = sprites.borders.height;
+            const offset = isInfantry
+                ? Coords.screenDistanceToWorld(-(GROUP_BOX.width + barWidth / 2 + 1), -barHeight / 2)
+                : Coords.screenDistanceToWorld(-barWidth / 2 + UNIT_BAR_SHIFT, barHeight / 2 + RELOAD_HEIGHT);
+            sprite.position.set(offset.x, this.healthBar!.position.y, offset.y);
+        }
+        sprite.updateMatrix();
+        return sprite;
+    }
+    private updatePrimaryFactory(colorHex: number): void {
+        const { gameObject } = this;
+        const isPrimary = gameObject.isBuilding() &&
+            !!gameObject.rules.factory &&
+            gameObject.owner.production?.getPrimaryFactory(gameObject.rules.factory) === gameObject &&
+            !this.isHiddenFromViewer();
+        const key = isPrimary ? colorHex : -1;
+        if (key === this.lastPrimaryFactoryKey) {
+            return;
+        }
+        this.lastPrimaryFactoryKey = key;
+        this.primaryFactorySprite = this.replaceSprite(this.primaryFactorySprite, isPrimary ? this.createPrimaryFactorySprite() : undefined);
+    }
+    private createPrimaryFactorySprite(): THREE.Mesh {
+        const material = this.sprites.getTextMaterial(this.strings.get('TXT_PRIMARY') ?? '', this.gameObject.owner.color.asHexString());
+        return this.createSprite(this.sprites.createLabelGeometry(material.map!), material, 999999);
+    }
+    private updateRallyLine(colorHex: number): void {
+        const { gameObject, rallyLine } = this;
+        if (!rallyLine) {
+            return;
+        }
+        const rallyPoint = this.isHiddenFromViewer() ? undefined : gameObject.rallyTrait?.getRallyPoint() ?? undefined;
+        rallyLine.visible = !!rallyPoint;
+        if (rallyPoint && (rallyPoint !== this.lastRallyPoint || colorHex !== this.lastRallyKey)) {
+            rallyLine.sourcePos = gameObject.position.worldPosition;
+            rallyLine.targetPos = Coords.tile3dToWorld(rallyPoint.rx + 0.5, rallyPoint.ry + 0.5, rallyPoint.z);
+            rallyLine.color = new THREE.Color(colorHex);
+            rallyLine.needsUpdate = true;
+        }
+        this.lastRallyPoint = rallyPoint;
+        this.lastRallyKey = colorHex;
+    }
+    private updateRepairWrench(now: number): void {
+        const isRepairing = !this.gameObject.autoRepairTrait?.isDisabled();
+        if (isRepairing !== this.lastRepairState) {
+            this.lastRepairState = isRepairing;
+            if (isRepairing) {
+                this.repairWrench = this.animFactory('WRENCH');
+                this.repairWrench.setRenderOrder(999998);
                 this.repairWrench.create3DObject();
                 this.rootObj!.add(this.repairWrench.get3DObject());
             }
+            else {
+                this.rootObj!.remove(this.repairWrench.get3DObject());
+                this.repairWrench.dispose();
+                this.repairWrench = undefined;
+            }
         }
+        this.repairWrench?.update(now);
     }
-    private updateVeteranIndicatorSprite(gameObject: GameObject): void {
+    private updateVeteranIndicator(now: number): void {
+        const level = this.gameObject.veteranLevel ?? 0;
+        if (level === this.lastVeteranLevel) {
+            return;
+        }
+        if (this.lastVeteranLevel !== undefined && level > this.lastVeteranLevel && isUiMotionOn()) {
+            this.promotionTime = now;
+        }
+        this.lastVeteranLevel = level;
         if (this.veteranIndicator) {
             this.rootObj!.remove(this.veteranIndicator);
+            this.veteranIndicator = undefined;
         }
-        this.veteranIndicator = this.createVeteranIndicator(gameObject);
-        if (this.veteranIndicator) {
-            this.rootObj!.add(this.veteranIndicator);
-            const offset = Coords.screenDistanceToWorld(Math.floor(PipOverlay.pipBrdFile.getImage(gameObject.isInfantry() ? 1 : 0).width / 2) - Math.floor(PipOverlay.pipsFile.getImage(13).width / 2), 0);
-            this.veteranIndicator.position.x = offset.x;
-            this.veteranIndicator.position.y = 0;
-            this.veteranIndicator.position.z = offset.y;
+        if (level) {
+            const { sprites } = this;
+            const barWidth = sprites.getUnitBarImage(this.gameObject.isInfantry()).width;
+            const offset = Coords.screenDistanceToWorld(Math.floor(barWidth / 2) - Math.floor(sprites.pips.getImage(PipFrame.Veteran).width / 2), 0);
+            this.veteranIndicator = this.createSprite(sprites.getPip(PipFrame.Veteran + level - 1), sprites.material, 999996);
+            this.veteranIndicator.position.set(offset.x, 0, offset.y);
             this.veteranIndicator.updateMatrix();
+            this.rootObj!.add(this.veteranIndicator);
         }
     }
-    private updateRallyPointLine(rallyPoint: any, rallyLine: RallyPointFx): void {
-        rallyLine.visible = false;
-        if (rallyPoint && !this.objectIsOpaqueToViewer()) {
-            rallyLine.sourcePos = this.gameObject.position.worldPosition;
-            rallyLine.targetPos = Coords.tile3dToWorld(rallyPoint.rx + 0.5, rallyPoint.ry + 0.5, rallyPoint.z);
-            rallyLine.color = new THREE.Color(this.gameObject.owner.color.asHex());
-            rallyLine.needsUpdate = true;
-            rallyLine.visible = true;
+    private updateFlyerHelper(selectionLevel: SelectionLevel, now: number): void {
+        if (!this.flyHelper) {
+            return;
+        }
+        const mode = this.flyerHelperOpt.value;
+        const isShown = this.gameObject.zone === ZoneType.Air &&
+            (mode === FlyerHelperMode.Always || (mode === FlyerHelperMode.Selected && selectionLevel >= SelectionLevel.Selected));
+        const obj = this.flyHelper.get3DObject();
+        obj.visible = isShown;
+        if (isShown) {
+            this.flyHelper.update(now);
+            placeUpright(obj, 0, -Coords.tileHeightToWorld(this.gameObject.tileElevation), 0);
+            obj.updateMatrix();
         }
     }
-    private updatePrimaryFactorySprite(enabled: boolean): void {
-        if (this.primaryFactorySprite) {
-            this.rootObj!.remove(this.primaryFactorySprite);
+    private updateBehindAnim(now: number): void {
+        const { behindAnim, gameObject } = this;
+        if (!behindAnim) {
+            return;
         }
-        if (enabled) {
-            const sprite = this.createPrimaryFactorySprite();
-            if (sprite) {
-                this.primaryFactorySprite = sprite;
-                this.rootObj!.add(sprite);
+        // The map only knows what is hidden from the usual side.
+        const isShown = this.hiddenObjectsOpt.value && !isTurned() &&
+            gameObject.isSpawned &&
+            gameObject.tile.occluded &&
+            gameObject.art.canBeHidden &&
+            gameObject.zone !== ZoneType.Air;
+        if (isShown) {
+            behindAnim.update(now);
+            if (!behindAnim.get3DObject()?.parent) {
+                behindAnim.create3DObject();
+                this.rootObj!.add(behindAnim.get3DObject());
+                behindAnim.get3DObject().updateMatrix();
             }
         }
-    }
-    private updateControlGroupSprite(groupNumber: number | undefined): void {
-        if (this.controlGroupSprite) {
-            this.rootObj!.remove(this.controlGroupSprite);
-        }
-        if (groupNumber !== undefined) {
-            const sprite = this.createControlGroupSprite(groupNumber);
-            this.controlGroupSprite = sprite;
-            const gameObject = this.gameObject;
-            if (gameObject.isBuilding()) {
-                sprite.position.x = 1;
-                sprite.position.y = Coords.tileHeightToWorld(gameObject.art.height - 0.5);
-                sprite.position.z = Coords.getWorldTileSize() * gameObject.art.foundation.height;
-            }
-            else if (gameObject.isInfantry()) {
-                const offset = Coords.screenDistanceToWorld(-(CONTROL_GROUP_SIZE.width + 2 * BORDER_WIDTH +
-                    PipOverlay.pipBrdFile.getImage(1).width / 2 + 1), -PipOverlay.pipBrdFile.height / 2);
-                sprite.position.x = offset.x;
-                sprite.position.y = this.healthBar!.position.y;
-                sprite.position.z = offset.y;
-            }
-            else {
-                const offset = Coords.screenDistanceToWorld(-PipOverlay.pipBrdFile.getImage(0).width / 2, PipOverlay.pipBrdFile.height / 2);
-                sprite.position.x = offset.x;
-                sprite.position.y = this.healthBar!.position.y;
-                sprite.position.z = offset.y;
-            }
-            sprite.updateMatrix();
-            this.rootObj!.add(sprite);
+        else if (behindAnim.get3DObject()?.parent) {
+            this.rootObj!.remove(behindAnim.get3DObject());
         }
     }
-    private updatePipsSprite(): void {
-        if (this.pipsSprite) {
-            this.rootObj!.remove(this.pipsSprite);
-            this.pipsSprite = undefined;
+    private updateDebugLabel(): void {
+        const text = this.debugTextEnabled.value ? this.gameObject.debugLabel : undefined;
+        if (!text && !this.debugLabel) {
+            return;
         }
-        const gameObject = this.gameObject;
-        let sprite: THREE.Mesh | undefined;
-        if (gameObject.isBuilding()) {
-            sprite = this.createBuildingOccupationInfo(gameObject);
+        const colorHex = this.gameObject.owner.color.asHex();
+        if (text === this.lastDebugLabel && colorHex === this.lastDebugLabelColorHex) {
+            return;
         }
-        else if (gameObject.isVehicle()) {
-            const pipColors: PipColor[] = [];
-            let totalSlots: number | undefined;
-            if (gameObject.harvesterTrait && gameObject.rules.storage! > 0) {
-                totalSlots = 5;
-                const storage = gameObject.rules.storage!;
-                const gemPips = Math.floor((gameObject.harvesterTrait.gems / storage) * totalSlots);
-                const orePips = Math.floor((gameObject.harvesterTrait.ore / storage) * totalSlots);
-                pipColors.push(...new Array(gemPips).fill(PipColor.Blue), ...new Array(orePips).fill(PipColor.Yellow));
-            }
-            else if (gameObject.transportTrait && gameObject.rules.passengers! > 0) {
-                totalSlots = gameObject.rules.passengers;
-                gameObject.transportTrait.units.forEach(unit => {
-                    let vehiclePips = 0;
-                    if (unit.isVehicle()) {
-                        pipColors.push(PipColor.Blue);
-                        vehiclePips++;
-                    }
-                    pipColors.push(...new Array(unit.rules.size - vehiclePips).fill(unit.isVehicle() ? PipColor.Red : unit.rules.pip));
-                });
-            }
-            else if (gameObject.airSpawnTrait) {
-                pipColors.push(...new Array(gameObject.airSpawnTrait.availableSpawns).fill(PipColor.Yellow));
-                totalSlots = gameObject.rules.spawnsNumber;
-            }
-            if (totalSlots) {
-                sprite = this.createPipsSprite(pipColors, totalSlots);
-            }
+        this.lastDebugLabel = text;
+        this.lastDebugLabelColorHex = colorHex;
+        if (this.debugLabel) {
+            this.rootObj!.remove(this.debugLabel.get3DObject());
+            this.debugLabel.dispose();
+            this.debugLabel = undefined;
         }
-        else if (gameObject.isAircraft() &&
-            gameObject.ammo &&
-            gameObject.name !== this.paradropRules.paradropPlane &&
-            !gameObject.rules.missileSpawn) {
-            sprite = this.createPipsSprite(new Array(gameObject.ammo).fill(PipColor.Green), gameObject.ammo, true);
-        }
-        if (sprite) {
-            sprite.updateMatrix();
-            this.rootObj!.add(sprite);
-            this.pipsSprite = sprite;
+        if (text) {
+            const debugLabel = new DebugLabel(text, colorHex, this.camera);
+            this.debugLabel = debugLabel;
+            debugLabel.create3DObject();
+            debugLabel.get3DObject().renderOrder = 999999;
+            this.rootObj!.add(debugLabel.get3DObject());
         }
     }
-    private computePipsDataKey(gameObject: GameObject): any {
-        if (gameObject.isBuilding()) {
-            return gameObject.garrisonTrait?.units.length;
-        }
-        else if (gameObject.isVehicle()) {
-            if (gameObject.harvesterTrait) {
-                return `${gameObject.harvesterTrait.ore}_${gameObject.harvesterTrait.gems}`;
-            }
-            else if (gameObject.transportTrait) {
-                return gameObject.transportTrait.units.length;
-            }
-            else if (gameObject.airSpawnTrait) {
-                return gameObject.airSpawnTrait.availableSpawns;
-            }
-        }
-        else if (gameObject.isAircraft()) {
-            return gameObject.ammo;
-        }
-        return undefined;
-    }
-    private updateHealthBarSprite(selectionLevel: SelectionLevel): void {
-        if (this.healthBar) {
-            this.rootObj!.remove(this.healthBar);
-            if (this.gameObject.isBuilding()) {
-                this.healthBar = this.createBuildingHealthBar(this.gameObject);
-            }
-            else {
-                const { healthBarWrapper, selectionBox } = this.createUnitHealthBar(this.gameObject);
-                this.healthBar = healthBarWrapper;
-                this.selectionBox = selectionBox;
-                selectionBox.visible = selectionLevel >= SELECTION_LEVEL_MAP[2];
-            }
-            this.rootObj!.add(this.healthBar);
+    /** One more request after the last one clears the marks away. */
+    private requestMarks(now: number, isNeeded: boolean): void {
+        if (isNeeded || this.hasMarks) {
+            this.marks ??= PipMarks.acquire(this.rootObj!);
+            this.marks?.request(this, now);
         }
     }
-    get3DObject(): THREE.Object3D | undefined {
-        return this.rootObj;
+    paintMarks(marks: PipMarks, now: number): boolean {
+        this.hasMarks = this.isDisplayed() && (this.gameObject.isBuilding() ? this.paintBuildingMarks(marks, now) : this.paintUnitMarks(marks, now));
+        return this.hasMarks;
+    }
+    private isDisplayed(): boolean {
+        for (let obj: THREE.Object3D | null | undefined = this.rootObj; obj; obj = obj.parent) {
+            if (!obj.visible) {
+                return false;
+            }
+        }
+        return true;
+    }
+    private getSnapOffset({ hasMotion }: PipMarks, now: number): number {
+        return hasMotion ? getStep(SNAP_OFFSETS, now - this.selectionTime, SNAP_TIME) : 0;
+    }
+    private getFrameColor({ hasMotion }: PipMarks, now: number): THREE.Color {
+        return hasMotion && now - this.selectionTime < SNAP_TIME ? colors.flash : this.markColor;
+    }
+    private isWarning({ hasMotion }: PipMarks, now: number): boolean {
+        return this.gameObject.healthTrait.level === HealthLevel.Red && (!hasMotion || Math.floor(now / WARNING_INTERVAL) % 2 === 0);
+    }
+    private paintUnitMarks(marks: PipMarks, now: number): boolean {
+        const selectionLevel = this.lastSelectionLevel ?? SelectionLevel.None;
+        const isShown = selectionLevel >= SelectionLevel.Hover;
+        const { width, height } = this.sprites.getUnitBarImage(this.gameObject.isInfantry());
+        const left = -width / 2;
+        const top = height / 2;
+        anchor.setFromMatrixPosition(this.healthMesh.matrixWorld);
+        if (isShown) {
+            this.paintLostHealth(marks, now, left + 1, top - 1, height - 2);
+        }
+        if (selectionLevel >= SelectionLevel.Selected) {
+            const isInfantry = this.gameObject.isInfantry();
+            const offset = this.getSnapOffset(marks, now);
+            marks.addFrame(anchor, left - 1 - offset, top + offset, width + 2 + 2 * offset, UNIT_BAR_RISE + (isInfantry ? 8 : 14) + 2 * offset, isInfantry ? 6 : 9, 2, this.getFrameColor(marks, now), true);
+            if (this.isOwn) {
+                this.paintReload(marks, now, left, top - height, width);
+            }
+        }
+        return this.paintPromotion(marks, now) || isShown;
+    }
+    private paintLostHealth(marks: PipMarks, now: number, left: number, top: number, height: number): void {
+        const lost = this.maxHealthPips - this.healthPips;
+        if (lost <= 0) {
+            return;
+        }
+        const pipWidth = this.sprites.getUnitPipWidth();
+        const x = left + this.healthPips * pipWidth;
+        marks.addRect(anchor, x, top, lost * pipWidth, height, this.isWarning(marks, now) ? colors.warning : colors.empty, 0.75);
+        const chip = this.chip.getSize(this.healthPips, now);
+        if (chip > 0) {
+            marks.addRect(anchor, x, top, chip * pipWidth, height, this.getLossColor(now));
+        }
+    }
+    private getLossColor(now: number): THREE.Color {
+        if (this.chip.isFlashing(now)) {
+            return colors.flash;
+        }
+        return this.gameObject.healthTrait.level === HealthLevel.Red ? colors.lateLoss : colors.loss;
+    }
+    private paintReload(marks: PipMarks, now: number, left: number, top: number, width: number): void {
+        const progress = this.reloadMeter.update(this.gameObject, now);
+        if (progress !== undefined) {
+            const inner = width - 2;
+            marks.addMeter(anchor, left, top, width, RELOAD_HEIGHT, Math.max(1, Math.round(inner / RELOAD_SEGMENT)), Math.floor(progress * inner), progress < 1 ? colors.reload : colors.ready);
+        }
+    }
+    private paintPromotion(marks: PipMarks, now: number): boolean {
+        if (this.promotionTime === undefined) {
+            return false;
+        }
+        const elapsed = now - this.promotionTime;
+        if (elapsed >= PROMOTION_TIME) {
+            this.promotionTime = undefined;
+            return false;
+        }
+        const step = Math.floor(elapsed / PROMOTION_STEP);
+        const isBlinkedOut = step >= PROMOTION_RISE.length - 3 && step % 2 === 1;
+        if (!isBlinkedOut) {
+            const width = this.gameObject.isInfantry() ? 9 : 13;
+            const thickness = this.gameObject.isInfantry() ? 2 : 3;
+            const top = PROMOTION_RISE[step] - UNIT_BAR_RISE / 2;
+            for (let i = 0; i < (this.lastVeteranLevel ?? 1); i++) {
+                marks.addChevron(anchor, -(width + 1) / 2, top - i * (thickness + 2), width, thickness, step === 0 ? colors.flash : colors.promotion);
+            }
+        }
+        return true;
+    }
+    private paintBuildingMarks(marks: PipMarks, now: number): boolean {
+        const selectionLevel = this.lastSelectionLevel ?? SelectionLevel.None;
+        if (selectionLevel < SelectionLevel.Hover) {
+            return false;
+        }
+        this.paintLostBuildingHealth(marks, now);
+        if (selectionLevel >= SelectionLevel.Selected && this.gameObject.art.height >= 1) {
+            this.paintRoofCorners(marks, now);
+        }
+        return true;
+    }
+    private paintLostBuildingHealth(marks: PipMarks, now: number): void {
+        const chip = this.chip.getSize(this.healthPips, now);
+        if (!chip) {
+            return;
+        }
+        const { pips } = this.sprites;
+        const { x, y, width, height } = pips.getImage(PipFrame.Green);
+        const color = this.getLossColor(now);
+        for (let i = this.healthPips; i < this.healthPips + chip; i++) {
+            anchor.setFromMatrixPosition(this.healthMesh.matrixWorld);
+            anchor.x += BUILDING_PIP_SPACING;
+            anchor.z += BUILDING_PIP_SPACING * (i + 0.5);
+            marks.addRect(anchor, x - Math.floor(pips.width / 2), Math.floor(pips.height / 2) - y, width, height, color);
+        }
+    }
+    /** Three arms at each corner of the roof. The rims come first, so they do not cut into the arms next to them. */
+    private paintRoofCorners(marks: PipMarks, now: number): void {
+        const { lines } = marks;
+        const { foundation, height } = this.gameObject.art;
+        const width = foundation.width * Coords.getWorldTileSize();
+        const depth = foundation.height * Coords.getWorldTileSize();
+        const color = this.getFrameColor(marks, now);
+        const offset = this.getSnapOffset(marks, now) * Coords.ISO_WORLD_SCALE;
+        for (const style of [LineStyle.Rim, LineStyle.Core]) {
+            for (const [x, z] of ROOF_CORNERS) {
+                const directionX = x ? 1 : -1;
+                const directionZ = z ? 1 : -1;
+                corner.setFromMatrixPosition(this.rootObj!.matrixWorld);
+                corner.x += x * width + directionX * offset;
+                corner.y += Coords.tileHeightToWorld(height);
+                corner.z += z * depth + directionZ * offset;
+                lines.addLine(corner, lineEnd.set(corner.x - (directionX * width) / 4, corner.y, corner.z), color, style);
+                lines.addLine(corner, lineEnd.set(corner.x, corner.y, corner.z - (directionZ * depth) / 4), color, style);
+                lines.addLine(corner, lineEnd.set(corner.x, corner.y - Coords.tileHeightToWorld(height / 4), corner.z), color, style);
+            }
+        }
     }
     dispose(): void {
         this.disposables.dispose();
+        this.marks?.release(this);
+        this.marks = undefined;
+        this.pipsSprite?.geometry.dispose();
+        this.controlGroupSprite?.geometry.dispose();
+        this.primaryFactorySprite?.geometry.dispose();
         this.repairWrench?.dispose();
         this.flyHelper?.dispose();
         this.behindAnim?.dispose();
         this.debugLabel?.dispose();
-        this.animFactory = undefined as any;
     }
 }

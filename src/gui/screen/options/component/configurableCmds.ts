@@ -12,6 +12,10 @@ export const configurableCmds = new Map<KeyCommandType, CommandConfig>([
         { label: "txt_options", desc: "txt_options_desc" },
     ],
     [
+        KeyCommandType.ToggleControlHints,
+        { label: "ts:hinttitle", desc: "ts:hintdesc" },
+    ],
+    [
         KeyCommandType.ToggleAlliance,
         { label: "txt_alliance", desc: "txt_alliance_desc" },
     ],

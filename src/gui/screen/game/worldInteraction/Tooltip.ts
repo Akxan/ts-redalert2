@@ -1,130 +1,148 @@
-import { UiObject } from '@/gui/UiObject';
-import { SpriteUtils } from '@/engine/gfx/SpriteUtils';
-import { CanvasUtils } from '@/engine/gfx/CanvasUtils';
 import * as THREE from 'three';
+import { UiObject } from '@/gui/UiObject';
+import { CanvasLayer } from '@/engine/gfx/pixel/CanvasLayer';
+import { hasPixelGlyphs, measurePixelText } from '@/engine/gfx/pixel/PixelFont';
+import { drawPixelIcon, drawPixelPanel, drawPixelText, HUD_FONT, wrapText } from '@/engine/gfx/pixel/PixelPainter';
+import { PixelRamps } from '@/engine/gfx/pixel/PixelRamps';
+import { isUiMotionOn } from '@/engine/gfx/pixel/UiMotion';
+import { getActiveHudTheme, type HudTheme } from '@/gui/screen/game/component/hud/HudTheme';
+import type { TooltipDetails, TooltipRow, TooltipTone } from './TooltipDetails';
+interface Point {
+    x: number;
+    y: number;
+}
+interface Size {
+    width: number;
+    height: number;
+}
+const POINTER_DISTANCE = 20;
+const MAX_TEXT_WIDTH = 300;
+const PADDING_X = 9;
+const PADDING_Y = 6;
+const LINE_HEIGHT = 17;
+const ROW_HEIGHT = 18;
+const ROW_SPACING = 12;
+const ICON_SPACING = 5;
+const TITLE_FONT = `500 13px ${HUD_FONT}`;
+const ROW_FONT = `500 12px ${HUD_FONT}`;
+const REVEAL_STEPS = 3;
+const REVEAL_INTERVAL = 35;
+const { amber, green, red, steel } = PixelRamps;
+let measureContext: CanvasRenderingContext2D | null | undefined;
+function getMeasureContext(): CanvasRenderingContext2D {
+    measureContext ??= document.createElement('canvas').getContext('2d');
+    if (!measureContext) {
+        throw new Error("Couldn't acquire a 2D canvas context");
+    }
+    return measureContext;
+}
+/** Beside the pointer, on the other side when there is no room, and never outside the viewport. */
+export function placeTooltip(pointer: Point, viewport: Point & Size, size: Size, lowerEdge?: number): Point {
+    const right = viewport.x + viewport.width;
+    const bottom = viewport.y + viewport.height;
+    let x = pointer.x + POINTER_DISTANCE;
+    let y = lowerEdge === undefined ? pointer.y + POINTER_DISTANCE : lowerEdge - size.height;
+    if (x + size.width > right) {
+        x = pointer.x - POINTER_DISTANCE - size.width;
+    }
+    if (y + size.height > bottom) {
+        y = pointer.y - POINTER_DISTANCE - size.height;
+    }
+    return {
+        x: Math.round(Math.max(viewport.x, Math.min(x, right - size.width))),
+        y: Math.round(Math.max(viewport.y, Math.min(y, bottom - size.height))),
+    };
+}
 export class Tooltip extends UiObject {
-    private texture?: THREE.Texture;
-    private mesh?: THREE.Mesh;
-    constructor(private readonly text: string, private readonly color: string, private readonly pointer: any, private readonly viewport: {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-    }) {
+    private readonly layer: CanvasLayer;
+    private readonly titleLines: string[];
+    private readonly rowWidths: number[];
+    private shownAt?: number;
+    private revealed = false;
+    constructor(private readonly details: TooltipDetails, private readonly titleColor: string, anchor: Point, viewport: Point & Size, animated = true) {
         super(new THREE.Object3D());
-    }
-    override create3DObject(): void {
-        if (!this.mesh) {
-            const root = this.get3DObject();
-            if (!root) {
-                throw new Error('Tooltip root object was not created');
-            }
-            const texture = (this.texture = this.createTexture(this.text, this.color));
-            const size = {
-                width: (texture.image as any).width,
-                height: (texture.image as any).height,
-            };
-            const mesh = (this.mesh = this.createMesh(texture, size.width, size.height));
-            const position = this.computePosition(this.pointer, this.viewport, size);
-            mesh.position.x = position.x;
-            mesh.position.y = position.y;
-            root.add(mesh);
-            mesh.updateMatrix();
-        }
-        super.create3DObject();
-    }
-    private createMesh(texture: THREE.Texture, width: number, height: number): THREE.Mesh {
-        const geometry = SpriteUtils.createRectGeometry(width, height);
-        SpriteUtils.addRectUvs(geometry, { x: 0, y: 0, width, height }, { width, height });
-        geometry.translate(width / 2, height / 2, 0);
-        const material = new THREE.MeshBasicMaterial({
-            map: texture,
-            side: THREE.DoubleSide,
-        });
-        const mesh = new THREE.Mesh(geometry, material);
+        const ctx = getMeasureContext();
+        ctx.font = TITLE_FONT;
+        const measure = (text: string): number => ctx.measureText(text).width;
+        this.titleLines = wrapText(measure, details.title, MAX_TEXT_WIDTH).map((line) => line.trim());
+        const titleWidth = Math.max(...this.titleLines.map(measure));
+        ctx.font = ROW_FONT;
+        this.rowWidths = details.rows.map((row) => row.icon[0].length * 2 + ICON_SPACING + this.measureRowText(row, measure));
+        const rowsWidth = this.rowWidths.reduce((sum, width) => sum + width + ROW_SPACING, -ROW_SPACING);
+        const width = 2 * Math.ceil((Math.max(titleWidth, rowsWidth) + 2 * PADDING_X) / 2);
+        const height = this.titleLines.length * LINE_HEIGHT + (details.rows.length ? ROW_HEIGHT : 0) + 2 * PADDING_Y;
+        this.layer = new CanvasLayer(width, height);
+        this.paint(getActiveHudTheme());
+        this.layer.commit();
+        const position = placeTooltip(anchor, viewport, this.layer, details.bottom);
+        const { mesh } = this.layer;
         mesh.matrixAutoUpdate = false;
-        mesh.frustumCulled = false;
-        return mesh;
-    }
-    private createTexture(text: string, color: string): THREE.Texture {
-        const canvas = document.createElement('canvas');
-        canvas.width = 0;
-        canvas.height = 0;
-        const alphaContext = canvas.getContext('2d', { willReadFrequently: true, alpha: true });
-        if (!alphaContext) {
-            throw new Error('Failed to create tooltip alpha canvas context');
-        }
-        let y = 0;
-        for (const line of text.split('\n')) {
-            const rect = CanvasUtils.drawText(alphaContext, line, 0, y, {
-                color,
-                fontFamily: "'Fira Sans Condensed', Arial, sans-serif",
-                fontSize: 12,
-                fontWeight: '500',
-                paddingTop: 5,
-                paddingBottom: 5,
-                paddingLeft: 2,
-                paddingRight: 4,
-                autoEnlargeCanvas: true,
-            });
-            y += rect.height;
-        }
-        const width = canvas.width;
-        const height = canvas.height;
-        const imageData = alphaContext.getImageData(0, 0, width, height);
-        canvas.width = width + 1;
-        canvas.height = height + 1;
-        const context = canvas.getContext('2d', { willReadFrequently: true, alpha: true });
-        if (!context) {
-            throw new Error('Failed to create tooltip canvas context');
-        }
-        context.putImageData(imageData, 1, 1);
-        context.globalCompositeOperation = 'destination-over';
-        context.fillStyle = 'black';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.globalCompositeOperation = 'source-over';
-        context.strokeStyle = color;
-        context.strokeRect(0.5, 0.5, canvas.width - 1, canvas.height - 1);
-        const texture = new THREE.Texture(canvas);
-        texture.minFilter = THREE.NearestFilter;
-        texture.magFilter = THREE.NearestFilter;
-        texture.needsUpdate = true;
-        texture.flipY = false;
-        return texture;
-    }
-    private computePosition(pointer: any, viewport: {
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-    }, size: {
-        width: number;
-        height: number;
-    }): {
-        x: number;
-        y: number;
-    } {
-        const position = { ...pointer.getPosition() };
-        if (position.x + 20 + size.width > viewport.x + viewport.width) {
-            position.x -= 20 + size.width;
+        mesh.position.set(position.x, position.y, 0);
+        mesh.updateMatrix();
+        this.get3DObject()!.add(mesh);
+        if (!animated || !isUiMotionOn()) {
+            this.revealed = true;
         }
         else {
-            position.x += 20;
+            this.layer.setRevealedWidth(width / REVEAL_STEPS);
         }
-        if (position.y + 20 + size.height > viewport.y + viewport.height) {
-            position.y -= 20 + size.height;
+    }
+    override update(now: number): void {
+        super.update(now);
+        if (!this.revealed) {
+            this.shownAt ??= now;
+            const step = 1 + Math.floor((now - this.shownAt) / REVEAL_INTERVAL);
+            this.layer.setRevealedWidth((this.layer.width * step) / REVEAL_STEPS);
+            this.revealed = step >= REVEAL_STEPS;
+        }
+    }
+    private measureRowText(row: TooltipRow, measure: (text: string) => number): number {
+        return hasPixelGlyphs('regular', row.text) ? measurePixelText('regular', row.text) * 2 : Math.ceil(measure(row.text));
+    }
+    private paint(theme: HudTheme): void {
+        const { ctx, width, height } = this.layer;
+        drawPixelPanel(ctx, 0, 0, width, height, theme.panel);
+        ctx.font = TITLE_FONT;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = this.titleColor;
+        this.titleLines.forEach((line, index) => {
+            ctx.fillText(line, PADDING_X, PADDING_Y + index * LINE_HEIGHT + LINE_HEIGHT / 2);
+        });
+        const top = PADDING_Y + this.titleLines.length * LINE_HEIGHT;
+        let x = PADDING_X;
+        this.details.rows.forEach((row, index) => {
+            this.paintRow(ctx, row, x, top + 2, theme);
+            x += this.rowWidths[index] + ROW_SPACING;
+        });
+    }
+    private paintRow(ctx: CanvasRenderingContext2D, row: TooltipRow, x: number, y: number, theme: HudTheme): void {
+        const color = this.getToneColor(row.tone, theme);
+        drawPixelIcon(ctx, row.icon, x, y + Math.floor((14 - row.icon.length * 2) / 2), 2, [color, steel[4]]);
+        const textX = x + row.icon[0].length * 2 + ICON_SPACING;
+        if (hasPixelGlyphs('regular', row.text)) {
+            drawPixelText(ctx, row.text, textX, y, { font: 'regular', color });
         }
         else {
-            position.y += 20;
+            ctx.font = ROW_FONT;
+            ctx.fillStyle = color;
+            ctx.fillText(row.text, textX, y + 7);
         }
-        return position;
+    }
+    private getToneColor(tone: TooltipTone, theme: HudTheme): string {
+        switch (tone) {
+            case 'cost':
+                return amber[4];
+            case 'good':
+                return green[4];
+            case 'bad':
+                return red[5];
+            default:
+                return theme.textDim;
+        }
     }
     override destroy(): void {
         super.destroy();
-        this.texture?.dispose();
-        if (this.mesh) {
-            (this.mesh.material as THREE.Material).dispose();
-            this.mesh.geometry.dispose();
-        }
+        this.layer.dispose();
     }
 }

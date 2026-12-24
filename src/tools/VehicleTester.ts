@@ -43,6 +43,7 @@ import { LightingDirector } from "@/engine/gfx/lighting/LightingDirector";
 import { rampHeights } from "@/game/theater/rampHeights";
 import { ResourceType } from "@/engine/resourceConfigs";
 import { TestToolSupport, type TestToolRuntimeContext } from "@/tools/TestToolSupport";
+import { ToolList, ToolPanel, setRangeValue } from "@/tools/ToolPanel";
 declare const THREE: any;
 export class VehicleTester {
     private static disposables = new CompositeDisposable();
@@ -58,7 +59,7 @@ export class VehicleTester {
     private static world: World;
     private static currentRenderable: any;
     private static currentVehicle: any;
-    private static listEl: HTMLDivElement;
+    private static list?: ToolList;
     private static controlsEl: HTMLDivElement | undefined;
     private static hostElement?: HTMLElement;
     private static vxlGeometryPool: VxlGeometryPool;
@@ -72,10 +73,10 @@ export class VehicleTester {
         renderer.init(hostElement);
         TestToolSupport.placeRendererCanvas(renderer, 212, 0);
         renderer.initStats(document.body);
-        this.buildHomeButton();
+        TestToolSupport.addToolBar(context, "TS:TestVehicles", this.disposables);
         const worldScene = WorldScene.factory({ x: 0, y: 0, width: 800, height: 600 }, new BoxedVar(true), new BoxedVar(ShadowQuality.High));
         this.disposables.add(worldScene);
-        (worldScene.scene.background as any) = new THREE.Color(12632256);
+        (worldScene.scene.background as any) = new THREE.Color(TestToolSupport.stageColor);
         IsoCoords.init({ x: 0, y: 0 });
         this.theater = await Engine.loadTheater(TheaterType.Temperate);
         const rules = new Rules(Engine.getRules());
@@ -146,6 +147,7 @@ export class VehicleTester {
         const bridges = new Bridges(this.theater.tileSets, tileCollection, tileOccupation, mapBounds, this.rules);
         const vehicle = (this.currentVehicle = new ObjectFactory(tileCollection, tileOccupation, bridges, new BoxedVar(1)).create(ObjectType.Vehicle, vehicleType, this.rules as any, this.art as any));
         this.currentVehicleType = vehicleType;
+        this.list?.mark(vehicleType);
         vehicle.owner = player;
         vehicle.position.tile = this.tile;
         const world = (this.world = new World());
@@ -176,223 +178,104 @@ export class VehicleTester {
         this.animateTimer = window.setTimeout(step, 50);
     }
     static buildControls(): void {
-        if (this.controlsEl) {
-            this.controlsEl.remove();
-        }
-        const controls = (this.controlsEl = document.createElement("div"));
-        controls.dataset.testid = "vehicle-controls";
-        controls.style.position = "absolute";
-        controls.style.left = "0";
-        controls.style.top = "0";
-        controls.style.width = "200px";
-        controls.style.padding = "5px";
-        controls.style.background = "rgba(255, 255, 255, 0.5)";
-        controls.style.border = "1px black solid";
-        controls.appendChild(document.createTextNode("Remap color:"));
-        const colorMap = new Map(this.rules.getMultiplayerColors());
-        const colorSelect = document.createElement("select");
-        colorSelect.dataset.testid = "vehicle-color";
-        colorSelect.style.display = "block";
-        colorSelect.addEventListener("change", () => {
-            this.currentVehicle.owner.color = colorMap.get(colorSelect.value);
+        this.controlsEl?.remove();
+        const vehicle = this.currentVehicle;
+        const colors = new Map(this.rules.getMultiplayerColors());
+        const currentColor = [...colors].find(([, color]) => color.asHex() === vehicle.owner.color.asHex())?.[0];
+        const panel = new ToolPanel("TS:ToolControls", "vehicle-controls");
+        this.controlsEl = panel.element;
+        panel.addSelect("TS:ToolColor", "vehicle-color", [...colors.keys()].map((value) => ({ value })), currentColor, (name) => {
+            vehicle.owner.color = colors.get(name);
             this.syncState();
         });
-        controls.appendChild(colorSelect);
-        colorMap.forEach((color, name) => {
-            const option = document.createElement("option");
-            option.innerHTML = name;
-            option.value = name;
-            option.selected = color.asHex() === this.currentVehicle.owner.color.asHex();
-            colorSelect.appendChild(option);
+        panel.addSelect("TS:ToolSlope", "vehicle-ramp", rampHeights.map((_, index) => ({ value: String(index) })), String(this.tile.rampType), (value) => {
+            this.tile.rampType = Number(value);
+            vehicle.tilterTrait?.onTileChange?.(vehicle);
+            this.syncState();
         });
-        controls.appendChild(document.createTextNode("Selection level:"));
-        const selDiv = document.createElement("div");
-        controls.appendChild(selDiv);
-        [SelectionLevel.None, SelectionLevel.Hover, SelectionLevel.Selected].forEach((level) => {
-            const btn = document.createElement("button");
-            btn.innerHTML = SelectionLevel[level];
-            btn.dataset.testid = `vehicle-selection-${SelectionLevel[level].toLowerCase()}`;
-            btn.addEventListener("click", () => {
-                this.currentRenderable.selectionModel.setSelectionLevel(level);
+        const turrets = Array.from({ length: vehicle.rules.turret ? vehicle.rules.turretCount || 0 : 0 }, (_, index) => ({ value: String(index) }));
+        panel.addSelect("TS:ToolTurret", "vehicle-turret", turrets, String(vehicle.turretNo ?? 0), (value) => {
+            vehicle.turretNo = Number(value);
+            this.syncState();
+        });
+        panel.addChoice("TS:ToolSelection", [
+            { value: SelectionLevel.None, label: "TS:ToolNone", testId: "vehicle-selection-none" },
+            { value: SelectionLevel.Hover, label: "TS:ToolHover", testId: "vehicle-selection-hover" },
+            { value: SelectionLevel.Selected, label: "TS:ToolSelected", testId: "vehicle-selection-selected" },
+        ], this.currentRenderable.selectionModel.getSelectionLevel(), (level) => {
+            this.currentRenderable.selectionModel.setSelectionLevel(level);
+            this.syncState();
+        });
+        if (vehicle.veteranTrait) {
+            panel.addChoice("TS:ToolRank", [
+                { value: VeteranLevel.None, label: "TS:ToolNone", testId: "vehicle-veteran-none" },
+                { value: VeteranLevel.Veteran, label: "TS:ToolVeteran", testId: "vehicle-veteran-veteran" },
+                { value: VeteranLevel.Elite, label: "TS:ToolElite", testId: "vehicle-veteran-elite" },
+            ], vehicle.veteranTrait.veteranLevel, (level) => {
+                vehicle.veteranTrait.veteranLevel = level;
                 this.syncState();
             });
-            selDiv.appendChild(btn);
-        });
-        controls.appendChild(document.createTextNode("Veteran level:"));
-        const vetDiv = document.createElement("div");
-        controls.appendChild(vetDiv);
-        if (this.currentVehicle.veteranTrait) {
-            [VeteranLevel.None, VeteranLevel.Veteran, VeteranLevel.Elite].forEach((lvl) => {
-                const btn = document.createElement("button");
-                btn.innerHTML = VeteranLevel[lvl];
-                btn.dataset.testid = `vehicle-veteran-${VeteranLevel[lvl].toLowerCase()}`;
-                btn.addEventListener("click", () => {
-                    this.currentVehicle.veteranTrait.veteranLevel = lvl;
-                    this.syncState();
-                });
-                vetDiv.appendChild(btn);
-            });
         }
-        controls.appendChild(document.createTextNode("Ramp type:"));
-        const rampSelect = document.createElement("select");
-        rampSelect.dataset.testid = "vehicle-ramp";
-        rampSelect.style.display = "block";
-        rampSelect.addEventListener("change", () => {
-            this.tile.rampType = Number(rampSelect.value);
-            this.currentVehicle.tilterTrait?.onTileChange?.(this.currentVehicle);
-            this.syncState();
-        });
-        for (let i = 0; i < rampHeights.length; i++) {
-            const opt = document.createElement("option");
-            opt.innerHTML = String(i);
-            opt.value = String(i);
-            rampSelect.appendChild(opt);
-        }
-        controls.appendChild(rampSelect);
-        controls.appendChild(document.createTextNode("Turret #:"));
-        const turretSelect = document.createElement("select");
-        turretSelect.dataset.testid = "vehicle-turret";
-        turretSelect.style.display = "block";
-        turretSelect.disabled = !this.currentVehicle.rules.turret;
-        turretSelect.addEventListener("change", () => {
-            this.currentVehicle.turretNo = Number(turretSelect.value);
-            this.syncState();
-        });
-        for (let t = 0; t < (this.currentVehicle.rules.turretCount || 0); t++) {
-            const opt = document.createElement("option");
-            opt.innerHTML = String(t);
-            opt.value = String(t);
-            turretSelect.appendChild(opt);
-        }
-        controls.appendChild(turretSelect);
-        controls.appendChild(document.createTextNode("isMoving:"));
-        const moving = document.createElement("input");
-        moving.dataset.testid = "vehicle-moving";
-        moving.type = "checkbox";
-        moving.style.display = "block";
-        moving.addEventListener("change", (e) => {
-            const checked = (e.target as HTMLInputElement).checked;
-            this.currentVehicle.moveTrait.moveState = checked ? MoveState.Moving : MoveState.Idle;
-            if (this.currentVehicle.rules.consideredAircraft && checked) {
-                this.currentVehicle.zone = ZoneType.Air;
+        panel.addCheck("TS:ToolMoving", "vehicle-moving", (checked) => {
+            vehicle.moveTrait.moveState = checked ? MoveState.Moving : MoveState.Idle;
+            if (vehicle.rules.consideredAircraft && checked) {
+                vehicle.zone = ZoneType.Air;
             }
             else {
-                this.currentVehicle.zone = this.currentVehicle.rules.naval ? ZoneType.Water : ZoneType.Ground;
+                vehicle.zone = vehicle.rules.naval ? ZoneType.Water : ZoneType.Ground;
             }
             this.syncState();
         });
-        controls.appendChild(moving);
-        controls.appendChild(document.createTextNode("isFiring:"));
-        const firing = document.createElement("input");
-        firing.dataset.testid = "vehicle-firing";
-        firing.type = "checkbox";
-        firing.style.display = "block";
-        firing.addEventListener("change", (e) => {
-            this.currentVehicle.isFiring = (e.target as HTMLInputElement).checked;
+        panel.addCheck("TS:ToolFiring", "vehicle-firing", (checked) => {
+            vehicle.isFiring = checked;
             this.syncState();
         });
-        controls.appendChild(firing);
-        controls.appendChild(document.createTextNode("isRocking:"));
-        const rocking = document.createElement("input");
-        rocking.dataset.testid = "vehicle-rocking";
-        rocking.type = "checkbox";
-        rocking.style.display = "block";
-        rocking.addEventListener("change", (e) => {
-            const checked = (e.target as HTMLInputElement).checked;
+        panel.addCheck("TS:ToolRocking", "vehicle-rocking", (checked) => {
             if (checked)
-                this.currentVehicle.applyRocking(360 * Math.random(), 1);
+                vehicle.applyRocking(360 * Math.random(), 1);
             else
-                this.currentVehicle.rocking = undefined;
+                vehicle.rocking = undefined;
             this.syncState();
         });
-        controls.appendChild(rocking);
-        if (this.currentVehicle.airSpawnTrait) {
-            controls.appendChild(document.createTextNode("hasSpawns:"));
-            const hasSpawns = document.createElement("input");
-            hasSpawns.dataset.testid = "vehicle-has-spawns";
-            hasSpawns.type = "checkbox";
-            hasSpawns.style.display = "block";
-            hasSpawns.checked = !!this.currentVehicle.airSpawnTrait.availableSpawns;
-            hasSpawns.addEventListener("change", (e) => {
-                const v = (e.target as HTMLInputElement).checked ? 1 : 0;
-                this.currentVehicle.airSpawnTrait.debugSetStorage(null, v);
+        if (vehicle.airSpawnTrait) {
+            panel.addCheck("TS:ToolSpawns", "vehicle-has-spawns", (checked) => {
+                vehicle.airSpawnTrait.debugSetStorage(null, checked ? 1 : 0);
                 this.syncState();
-            });
-            controls.appendChild(hasSpawns);
+            }, { checked: !!vehicle.airSpawnTrait.availableSpawns });
         }
-        controls.appendChild(document.createTextNode("Warped out:"));
-        const warped = document.createElement("input");
-        warped.dataset.testid = "vehicle-warped";
-        warped.type = "checkbox";
-        warped.style.display = "block";
-        warped.addEventListener("change", (e) => {
-            this.currentVehicle.warpedOutTrait?.debugSetActive((e.target as HTMLInputElement).checked);
+        panel.addCheck("TS:ToolWarped", "vehicle-warped", (checked) => {
+            vehicle.warpedOutTrait?.debugSetActive(checked);
             this.syncState();
         });
-        controls.appendChild(warped);
-        controls.appendChild(document.createTextNode("Direction:"));
-        const dirWrap = document.createElement("div");
-        controls.appendChild(dirWrap);
-        const dir = document.createElement("input");
-        dir.dataset.testid = "vehicle-direction";
-        dir.type = "range";
-        dir.min = "-180";
-        dir.max = "180";
-        dir.value = "0";
-        dir.disabled = this.fixedDirection === undefined ? true : false;
-        dir.style.verticalAlign = "middle";
-        dir.addEventListener("input", () => {
-            this.fixedDirection = Number(dir.value);
+        const turning = this.fixedDirection === undefined;
+        panel.addCheck("TS:ToolAutoRotate", "vehicle-auto-rotate", (checked) => {
+            this.fixedDirection = checked ? undefined : 0;
+            direction.disabled = reset.disabled = checked;
+            setRangeValue(direction, 0);
+            this.syncState();
+        }, { checked: turning });
+        const direction = panel.addRange("TS:ToolDirection", "vehicle-direction", { min: -180, max: 180, value: this.fixedDirection, disabled: turning }, (value) => {
+            this.fixedDirection = value;
             this.syncState();
         });
-        dirWrap.appendChild(dir);
-        const reset = document.createElement("button");
-        reset.dataset.testid = "vehicle-direction-reset";
-        reset.innerHTML = "Reset";
-        reset.disabled = this.fixedDirection === undefined;
-        reset.style.verticalAlign = "middle";
-        reset.addEventListener("click", () => {
-            if (this.fixedDirection !== undefined) {
-                this.fixedDirection = 0;
-                dir.value = "0";
-                this.syncState();
-            }
-        });
-        dirWrap.appendChild(reset);
-        const autoRotate = document.createElement("input");
-        autoRotate.dataset.testid = "vehicle-auto-rotate";
-        autoRotate.type = "checkbox";
-        autoRotate.checked = this.fixedDirection === undefined;
-        autoRotate.addEventListener("change", (e) => {
-            this.fixedDirection = (e.target as HTMLInputElement).checked ? undefined : 0;
-            const disabled = this.fixedDirection === undefined;
-            dir.disabled = disabled;
-            reset.disabled = disabled;
-            dir.value = "0";
+        const reset = panel.addButton("TS:ToolReset", "vehicle-direction-reset", () => {
+            this.fixedDirection = 0;
+            setRangeValue(direction, 0);
             this.syncState();
         });
-        controls.appendChild(autoRotate);
-        const autoLabel = document.createElement("label");
-        autoLabel.innerHTML = "Auto rotate";
-        controls.appendChild(autoLabel);
-        const destroy = document.createElement("button");
-        destroy.dataset.testid = "vehicle-destroy";
-        destroy.style.display = "block";
-        destroy.style.color = "red";
-        destroy.innerHTML = "DESTROY";
-        destroy.addEventListener("click", async () => {
-            this.currentVehicle.isDestroyed = true;
-            this.world.removeObject(this.currentVehicle);
-            this.currentVehicle.dispose();
+        reset.disabled = turning;
+        panel.addButton("TS:ToolDestroy", "vehicle-destroy", () => {
+            vehicle.isDestroyed = true;
+            this.world.removeObject(vehicle);
+            vehicle.dispose();
             this.currentVehicle = undefined;
             this.currentVehicleType = undefined;
+            this.list?.mark(undefined);
             this.controlsEl?.remove();
             this.controlsEl = undefined;
             this.syncState();
-        });
-        controls.appendChild(destroy);
-        this.hostElement?.appendChild(controls);
-        TestToolSupport.applyPanelTheme(controls);
+        }, true);
+        this.hostElement?.appendChild(panel.element);
         this.syncState();
     }
     private static syncState(): void {
@@ -408,7 +291,7 @@ export class VehicleTester {
             : null;
         const vxlExtraLightScalar = renderable?.vxlExtraLight?.x ?? null;
         TestToolSupport.setState('vehicle', {
-            availableVehicles: this.listEl?.querySelectorAll('a').length ?? 0,
+            availableVehicles: this.list?.element.querySelectorAll('a').length ?? 0,
             selectedVehicle: this.currentVehicleType ?? null,
             rendered: Boolean(renderable?.get3DObject?.() ?? renderable),
             selectionLevelValue: selectionLevel ?? null,
@@ -441,34 +324,11 @@ export class VehicleTester {
         });
     }
     static buildBrowser(vehicleRules: Map<string, any>): void {
-        const list = (this.listEl = document.createElement("div"));
-        list.style.position = "absolute";
-        list.style.right = "0";
-        list.style.top = "0";
-        list.style.height = "600px";
-        list.style.width = "200px";
-        list.style.overflowY = "auto";
-        list.style.padding = "5px";
-        list.style.background = "rgba(255, 255, 255, 0.5)";
-        list.style.border = "1px black solid";
-        list.appendChild(document.createTextNode("Vehicle types:"));
         const types = [...vehicleRules.keys()]
             .filter((name) => this.art.hasObject(name, ObjectType.Vehicle))
             .sort();
-        types.forEach((name) => {
-            const link = document.createElement("a");
-            link.dataset.vehicleType = name;
-            link.style.display = "block";
-            link.textContent = name;
-            link.setAttribute("href", "javascript:;");
-            link.addEventListener("click", () => {
-                console.log("Selected vehicle", name);
-                this.selectVehicle(name);
-            });
-            list.appendChild(link);
-        });
-        this.hostElement?.appendChild(list);
-        TestToolSupport.applyPanelTheme(list);
+        this.list = new ToolList("TS:ToolTypes", types, "vehicleType", (name) => this.selectVehicle(name));
+        this.hostElement?.appendChild(this.list.element);
         this.syncState();
         setTimeout(() => {
             if (types.length) {
@@ -476,48 +336,11 @@ export class VehicleTester {
             }
         }, 50);
     }
-    private static buildHomeButton(): void {
-        const homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(homeButton);
-        this.disposables.add(() => homeButton.remove());
-    }
     static destroy(): void {
         this.renderer?.dispose?.();
         this.uiAnimationLoop?.destroy?.();
-        this.listEl?.remove?.();
+        this.list?.element.remove();
+        this.list = undefined;
         if (this.controlsEl) {
             this.controlsEl.remove();
             this.controlsEl = undefined;

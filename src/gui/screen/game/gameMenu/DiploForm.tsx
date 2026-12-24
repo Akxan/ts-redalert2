@@ -54,6 +54,7 @@ interface GameOptions {
     destroyableBridges: boolean;
     multiEngineer: boolean;
     noDogEngiKills: boolean;
+    burningTrees?: boolean;
 }
 interface Strings {
     get(key: string, ...args: any[]): string;
@@ -92,9 +93,20 @@ const PlayerConnectionStatus = {
 };
 export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, localPlayer, taunts, singlePlayer, alliancesAllowed, gameModes, gameOpts, mapName, messages, chatHistory, conInfos, onToggleTaunts, onToggleAlliance, onToggleChat, onSendMessage, onCancelMessage, }) => {
     const gameTypeLabel = strings.get(gameModes.getById(gameOpts.gameMode).label);
-    const formatBoolean = (value: boolean): string => value ? strings.get("TXT_ON") : strings.get("TXT_OFF");
+    const settings: [
+        string,
+        boolean
+    ][] = [
+        ["GUI:ShortGame", gameOpts.shortGame],
+        ["GUI:CratesAppear", gameOpts.cratesAppear],
+        ["GUI:SuperWeaponsAllowed", gameOpts.superWeapons],
+        ["GUI:DestroyableBridges", gameOpts.destroyableBridges],
+        ["GUI:MultiEngineer", gameOpts.multiEngineer],
+        ["GUI:NoDogEngiKills", gameOpts.noDogEngiKills],
+        ["TS:BurningTrees", !!gameOpts.burningTrees],
+    ];
     const localPlayerPing = conInfos?.find((info) => info.name === localPlayer?.name)?.ping;
-    return (<div className="diplo-form">
+    return (<div className={singlePlayer ? "diplo-form diplo-form-sp" : "diplo-form"}>
       <div className="players">
         <table>
           <thead>
@@ -108,7 +120,7 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
             </tr>
           </thead>
           <tbody>
-            {localPlayer && (<tr style={{
+            {localPlayer && (<tr className={localPlayer.defeated ? "player-defeated" : undefined} style={{
                 color: localPlayer.defeated
                     ? "grey"
                     : localPlayer.color.asHexString(),
@@ -121,7 +133,7 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
                 <td className="player-ping">
                   {localPlayerPing !== undefined && (<PingIndicator ping={localPlayerPing} strings={strings}/>)}
                 </td>
-                <td className="player-name">{localPlayer.name}</td>
+                <td className="player-name"><span className="player-tag"><span>{localPlayer.name}</span></span></td>
                 <td></td>
                 {!singlePlayer && <td></td>}
                 <td>
@@ -135,7 +147,7 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
             const ping = conInfo?.status === PlayerConnectionStatus.Connected
                 ? conInfo.ping
                 : undefined;
-            return (<tr key={index} style={{
+            return (<tr key={index} className={playerInfo.player.defeated ? "player-defeated" : undefined} style={{
                     color: playerInfo.player.defeated
                         ? "grey"
                         : playerInfo.player.color.asHexString(),
@@ -149,9 +161,11 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
                     {ping !== undefined && (<PingIndicator ping={ping} strings={strings}/>)}
                   </td>
                   <td className="player-name">
-                    {playerInfo.player.isAi
+                    <span className="player-tag"><span>
+                      {playerInfo.player.isAi
                     ? strings.get(aiUiNames.get(playerInfo.player.aiDifficulty as any) || '')
                     : playerInfo.player.name}
+                    </span></span>
                   </td>
                   <td>
                     {(!localPlayer?.isObserver || localPlayer.defeated) && (<input type="checkbox" name="alliance" className={playerInfo.alliance?.status === AllianceStatus.Requested
@@ -178,21 +192,16 @@ export const DiploForm: React.FC<DiploFormProps> = ({ strings, playerInfos, loca
         </table>
       </div>
       <div className="diplo-form-footer">
-        <div className="game-settings">
-          <div>{strings.get("TXT_MAP", mapName)}</div>
-          <div>
-            {[
-            `${strings.get("GUI:GameType")}: ${gameTypeLabel}`,
-            `${strings.get("GUI:ShortGame")}: ${formatBoolean(gameOpts.shortGame)}`,
-            `${strings.get("GUI:CratesAppear")}: ${formatBoolean(gameOpts.cratesAppear)}`,
-            `${strings.get("GUI:SuperWeaponsAllowed")}: ${formatBoolean(gameOpts.superWeapons)}`,
-            `${strings.get("GUI:DestroyableBridges")}: ${formatBoolean(gameOpts.destroyableBridges)}`,
-            `${strings.get("GUI:MultiEngineer")}: ${formatBoolean(gameOpts.multiEngineer)}`,
-            `${strings.get("GUI:NoDogEngiKills")}: ${formatBoolean(gameOpts.noDogEngiKills)}`,
-        ].join(", ")}
+        <div className="game-settings fc-card">
+          <div className="fc-heading">{strings.get("TXT_MAP", mapName)}</div>
+          <div className="game-setting-list">
+            <div className="game-setting game-setting-mode">{strings.get("GUI:GameType")}<b>{gameTypeLabel}</b></div>
+            {settings.map(([label, enabled]) => (<div key={label} className={enabled ? "game-setting game-setting-on" : "game-setting"}>
+              {strings.get(label)}<b>{strings.get(enabled ? "TXT_ON" : "TXT_OFF")}</b>
+            </div>))}
           </div>
         </div>
-        {!singlePlayer && (<div data-r-tooltip={strings.get("STT:TauntsOn")}>
+        {!singlePlayer && (<div className="taunts-toggle" data-r-tooltip={strings.get("STT:TauntsOn")}>
             <label>
               <input type="checkbox" name="taunts" checked={!!taunts} disabled={taunts === undefined} onChange={(e) => onToggleTaunts(e.target.checked)}/>
               {" "}

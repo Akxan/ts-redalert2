@@ -3,8 +3,11 @@ import { Coords } from '@/game/Coords';
 import { rampHeights } from '@/game/theater/rampHeights';
 import { OverlayUtils } from '@/engine/gfx/OverlayUtils';
 import { pointEquals } from '@/util/geometry';
-import { SpriteUtils } from '@/engine/gfx/SpriteUtils';
-import { IsoCoords } from '@/engine/IsoCoords';
+/** Corners of a cell in the order of `rampHeights`. */
+const CORNERS = [[0, 1], [0, 0], [1, 0], [1, 1]];
+/** Edge of the picture of a cell in texels, and how many of them the border is wide: about a pixel on the screen. */
+const BORDER_TEXTURE = 64;
+const BORDER = 2;
 export class PlacementGrid {
     private target?: THREE.Object3D;
     private tilesObject?: THREE.Object3D;
@@ -12,7 +15,7 @@ export class PlacementGrid {
     private readonly tileOverlays = new Map<number, THREE.Mesh>();
     private textureCache?: THREE.Texture;
     private lastRangeCircle?: any;
-    constructor(private readonly viewModel: any, private readonly camera: any, private readonly mapTiles: any) { }
+    constructor(private readonly viewModel: any, private readonly mapTiles: any) { }
     get3DObject(): THREE.Object3D | undefined {
         return this.target;
     }
@@ -101,24 +104,18 @@ export class PlacementGrid {
             this.tileOverlays.set(rampType, this.createTileOverlay(rampType));
         }
     }
+    /** Lies on the ground of a cell, whatever its slope, so that it fits from every side. */
     private createTileOverlay(rampType: number): THREE.Mesh {
-        const screenTileSize = IsoCoords.getScreenTileSize();
-        const geometry = SpriteUtils.createSpriteGeometry({
-            texture: this.getTileOverlayTexture(),
-            textureArea: {
-                x: 0,
-                y: 2 * rampType * screenTileSize.height,
-                width: screenTileSize.width,
-                height: 2 * screenTileSize.height,
-            },
-            align: { x: 0, y: -1 },
-            camera: this.camera,
-            scale: Coords.ISO_WORLD_SCALE,
-        });
-        geometry.applyMatrix4(new THREE.Matrix4().makeTranslation(0, Coords.tileHeightToWorld(1), 0));
+        const size = Coords.getWorldTileSize(), heights = rampHeights[rampType];
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute(CORNERS.flatMap(([x, y], i) =>
+            [x * size, Coords.tileHeightToWorld(heights[i]), y * size]), 3));
+        geometry.setAttribute('uv', new THREE.Float32BufferAttribute(CORNERS.flat(), 2));
+        // The same diagonal as the ground: from the back corner to the front one.
+        geometry.setIndex([1, 0, 3, 1, 3, 2]);
         const material = new THREE.MeshBasicMaterial({
             map: this.getTileOverlayTexture(),
-            alphaTest: 0.5,
+            side: THREE.DoubleSide,
             transparent: true,
             opacity: 0.7,
             depthTest: false,
@@ -132,48 +129,23 @@ export class PlacementGrid {
     private getTilePosition(tile: any): any {
         return Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
     }
+    /** White with a dark border, which every material gives its own colour. */
     private getTileOverlayTexture(): THREE.Texture {
-        let texture = this.textureCache;
-        if (texture) {
-            return texture;
-        }
-        const screenTileSize = IsoCoords.getScreenTileSize();
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        if (!context) {
-            throw new Error("Couldn't acquire canvas 2d context");
-        }
-        canvas.width = THREE.MathUtils.ceilPowerOfTwo(screenTileSize.width);
-        canvas.height = THREE.MathUtils.ceilPowerOfTwo(2 * screenTileSize.height * rampHeights.length);
-        const tileOrigin = IsoCoords.tileToScreen(0, 0);
-        tileOrigin.x += -screenTileSize.width / 2;
-        const halfTileHeight = Coords.ISO_TILE_SIZE / 2;
-        for (let rampType = 0; rampType < rampHeights.length; rampType++) {
-            const heights = rampHeights[rampType];
-            const corners = [
-                [0, 1],
-                [0, 0],
-                [1, 0],
-                [1, 1],
-            ];
-            context.beginPath();
-            const first = IsoCoords.tileToScreen(corners[0][0], corners[0][1]);
-            context.moveTo(-tileOrigin.x + first.x, -tileOrigin.y + first.y + (1 - heights[0]) * halfTileHeight + 2 * rampType * screenTileSize.height);
-            for (let cornerIndex = 1; cornerIndex < corners.length; cornerIndex++) {
-                const screen = IsoCoords.tileToScreen(corners[cornerIndex][0], corners[cornerIndex][1]);
-                context.lineTo(-tileOrigin.x + screen.x, -tileOrigin.y + screen.y + (1 - heights[cornerIndex]) * halfTileHeight + 2 * rampType * screenTileSize.height);
+        if (!this.textureCache) {
+            const data = new Uint8Array(BORDER_TEXTURE ** 2 * 4).fill(255);
+            for (let y = 0; y < BORDER_TEXTURE; y++) {
+                for (let x = 0; x < BORDER_TEXTURE; x++) {
+                    if (Math.min(x, y, BORDER_TEXTURE - 1 - x, BORDER_TEXTURE - 1 - y) < BORDER) {
+                        data.fill(0, (y * BORDER_TEXTURE + x) * 4, (y * BORDER_TEXTURE + x) * 4 + 3);
+                    }
+                }
             }
-            context.closePath();
-            context.lineWidth = 1;
-            context.fillStyle = '#ffffff';
-            context.fill();
-            context.strokeStyle = '#000000';
-            context.stroke();
+            const texture = this.textureCache = new THREE.DataTexture(data, BORDER_TEXTURE, BORDER_TEXTURE);
+            texture.magFilter = THREE.LinearFilter;
+            texture.minFilter = THREE.LinearFilter;
+            texture.needsUpdate = true;
         }
-        texture = new THREE.Texture(canvas);
-        texture.needsUpdate = true;
-        this.textureCache = texture;
-        return texture;
+        return this.textureCache;
     }
     private disposeTilesObject(): void {
         const container = this.get3DObject();

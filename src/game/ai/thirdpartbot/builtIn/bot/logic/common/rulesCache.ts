@@ -2,7 +2,8 @@ import { GameApi, TechnoRules } from "../../../game-api";
 
 // checking technorules directly reduces the amount of calls to getUnitData(), which is a relatively expensive function.
 // A null value indicates an object that does not have TechnoRules.
-const technoRulesCache: { [rulesName: string]: TechnoRules | null } = {};
+// Every match has its own rules: with those of the match before, computers would come to different decisions.
+const caches = new WeakMap<GameApi["rulesApi"], Map<string, TechnoRules | null>>();
 
 export const getCachedTechnoRules = (gameApi: GameApi, unitId: any): TechnoRules | null => {
     const gameObject = gameApi.getGameObjectData(unitId);
@@ -11,36 +12,20 @@ export const getCachedTechnoRules = (gameApi: GameApi, unitId: any): TechnoRules
     }
     const { rulesApi } = gameApi;
     const { name } = gameObject;
-
-    if (technoRulesCache[name]) {
-        // object is present in cache, either with TechnoRules or null (indicating that it does not have TechnoRules)
-        return technoRulesCache[name];
+    let cache = caches.get(rulesApi);
+    if (!cache) {
+        cache = new Map();
+        caches.set(rulesApi, cache);
     }
-
-    const aircraftRules = rulesApi.aircraftRules.get(name);
-    if (aircraftRules) {
-        technoRulesCache[name] = aircraftRules;
-        return aircraftRules;
+    let rules = cache.get(name);
+    if (rules === undefined) {
+        rules =
+            rulesApi.aircraftRules.get(name) ??
+            rulesApi.buildingRules.get(name) ??
+            rulesApi.infantryRules.get(name) ??
+            rulesApi.vehicleRules.get(name) ??
+            null;
+        cache.set(name, rules);
     }
-
-    const buildingRules = rulesApi.buildingRules.get(name);
-    if (buildingRules) {
-        technoRulesCache[name] = buildingRules;
-        return buildingRules;
-    }
-
-    const infantryRules = rulesApi.infantryRules.get(name);
-    if (infantryRules) {
-        technoRulesCache[name] = infantryRules;
-        return infantryRules;
-    }
-
-    const vehicleRules = rulesApi.vehicleRules.get(name);
-    if (vehicleRules) {
-        technoRulesCache[name] = vehicleRules;
-        return vehicleRules;
-    }
-
-    technoRulesCache[name] = null;
-    return null;
+    return rules;
 };

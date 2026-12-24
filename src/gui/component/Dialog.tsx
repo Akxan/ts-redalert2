@@ -1,17 +1,16 @@
 import React from 'react';
-interface DialogViewport {
-    x: number;
-    y: number;
-    width: number | string;
-    height: number | string;
-}
+import classNames from 'classnames';
 export interface ButtonConfig {
     label: string;
     onClick?: () => void;
 }
+/** Decides the icon and the colour of the title bar. */
+export type DialogKind = 'notice' | 'question' | 'input' | 'error';
 export interface DialogProps {
     children?: React.ReactNode;
     className?: string;
+    title?: string;
+    kind?: DialogKind;
     hidden?: boolean;
     buttons: ButtonConfig[];
     viewport: {
@@ -24,20 +23,19 @@ export interface DialogProps {
 }
 export class Dialog extends React.Component<DialogProps> {
     render(): React.ReactNode {
-        if (this.props.hidden) {
+        const { hidden, className, title, kind = 'notice', children, buttons } = this.props;
+        if (hidden) {
             return null;
         }
-        const contentChildren = React.Children.toArray(this.props.children);
-        return React.createElement('div', { style: this.getWrapperStyle() }, React.createElement('div', {
-            className: 'message-box ' + (this.props.className || '')
-        }, React.createElement('div', { className: 'message-box-content' }, contentChildren), React.createElement('div', { className: 'message-box-footer' }, this.props.buttons.map((button, index) => this.renderButton(button, index)))));
-    }
-    private renderButton(button: ButtonConfig, index: number): React.ReactElement {
-        return React.createElement('button', {
-            key: index,
-            className: 'dialog-button',
-            onClick: button.onClick
-        }, button.label);
+        return (<div className={`message-box-overlay message-box-overlay-${kind}`} style={this.getWrapperStyle()}>
+          <div className={classNames('message-box', `message-box-${kind}`, className)} role="dialog" aria-label={title}>
+            {title && <div className="message-box-title">{title}</div>}
+            <div className="message-box-content">{React.Children.toArray(children)}</div>
+            {buttons.length > 0 && (<div className="message-box-footer">
+                {buttons.map((button, index) => (<button key={index} className="dialog-button" onClick={button.onClick}>{button.label}</button>))}
+              </div>)}
+          </div>
+        </div>);
     }
     private getWrapperStyle(): React.CSSProperties {
         const viewport = this.props.viewport;

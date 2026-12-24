@@ -34,11 +34,12 @@ const channelLabels = new Map<ChannelType, string>([
     [ChannelType.CreditTicks, "GUI:CreditsVolume"],
 ]);
 export const SoundOpts: React.FC<SoundOptsProps> = ({ strings, music, mixer }) => (<div className="opts sound-opts">
-    <div className="sound-sliders">
+    <fieldset className="sound-sliders">
+      <legend>{strings.get("TS:VolumeOpts")}</legend>
       {[...channelLabels].map(([channelType, labelKey]) => (<div className="slider-item" key={channelType}>
           <span className="label">{strings.get(labelKey)}</span>
           <Slider min={0} max={10} value={String(10 * mixer.getVolume(channelType))} onChange={(e) => mixer.setVolume(channelType, Number(e.target.value) / 10)}/>
         </div>))}
-    </div>
+    </fieldset>
     {music && <MusicJukebox music={music} strings={strings}/>}
   </div>);

@@ -49,7 +49,7 @@ export class SoundSpec {
                 this.type.push(fallbackType);
             }
         }
-        this.fShift = this.createMinMaxPair(section.getNumberArray("FShift", /\s+/, []));
+        this.fShift = this.createMinMaxPair(section.getNumberArray(section.has("Fshift") ? "Fshift" : "FShift", /\s+/, []));
         this.limit = section.getNumber("Limit", defaults.limit);
         this.loop = section.getNumber("Loop");
         this.range = range;

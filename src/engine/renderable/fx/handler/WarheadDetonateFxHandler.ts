@@ -14,9 +14,17 @@ interface Game {
             weatherConBolts: string[];
         };
     };
+    map: {
+        tiles: {
+            getByMapCoords: (rx: number, ry: number) => {
+                z: number;
+            } | undefined;
+        };
+    };
 }
 interface RenderableManager {
     createTransientAnim: (name: string, callback: (anim: any) => void) => any;
+    locateGround?: (place: THREE.Vector3Like) => Readonly<THREE.Vector3Like> | undefined;
 }
 interface WarheadDetonateEvent {
     explodeAnim?: string;
@@ -29,6 +37,8 @@ interface WarheadDetonateEvent {
     isLightningStrike?: boolean;
 }
 export class WarheadDetonateFxHandler {
+    /** Finds the place where a detonation is seen, undefined for the place where the match has it. */
+    locate?: (event: WarheadDetonateEvent) => Readonly<{ x: number; y: number; z: number }> | undefined;
     private game: Game;
     private renderableManager: RenderableManager;
     private disposables: CompositeDisposable;
@@ -41,8 +51,9 @@ export class WarheadDetonateFxHandler {
             let explodeAnim = event.explodeAnim;
             if (explodeAnim) {
                 this.renderableManager.createTransientAnim(explodeAnim, (anim) => {
-                    let position = event.position.clone();
-                    if (event.target.rules.bullets) {
+                    const seen = this.locate?.(event);
+                    let position = seen ? new THREE.Vector3(seen.x, seen.y, seen.z) : this.getPlace(event.position);
+                    if (event.target.rules.bullets && !seen) {
                         const offset = Coords.getWorldTileSize() / 8;
                         position = new THREE.Vector3(getRandomInt(-offset, offset), 0, getRandomInt(-offset, offset)).add(position);
                     }
@@ -53,13 +64,22 @@ export class WarheadDetonateFxHandler {
                 const bolts = this.game.rules.audioVisual.weatherConBolts;
                 explodeAnim = bolts[getRandomInt(0, bolts.length - 1)];
                 this.renderableManager.createTransientAnim(explodeAnim, (anim) => {
-                    anim.setPosition(event.position);
+                    anim.setPosition(this.renderableManager.locateGround?.(event.position) ?? event.position);
                 });
             }
         };
     }
     init(): void {
         this.disposables.add(this.game.events.subscribe(EventType.WarheadDetonate, this.handleWarheadDetonation));
+    }
+    /** A shot without any distance to fly has no height. */
+    private getPlace(position: THREE.Vector3): THREE.Vector3 {
+        const { x, y, z } = position;
+        if (Number.isFinite(y)) {
+            return position.clone();
+        }
+        const tile = this.game.map.tiles.getByMapCoords(Math.floor(x / Coords.LEPTONS_PER_TILE), Math.floor(z / Coords.LEPTONS_PER_TILE));
+        return new THREE.Vector3(x, Coords.tileHeightToWorld(tile?.z ?? 0), z);
     }
     dispose(): void {
         this.disposables.dispose();

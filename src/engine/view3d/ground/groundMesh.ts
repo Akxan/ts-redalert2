@@ -1,0 +1,156 @@
+import * as THREE from 'three';
+import type { GroundModel } from '@/engine/vfx/core/GroundModel';
+const TILE = 256;
+/** How far the edge of the map goes down into the dark. */
+const SKIRT = 420;
+/** Corners in the order of `GroundModel.corners`: near (x, z+1), back (x, z), right (x+1, z), front (x+1, z+1). */
+const CORNERS = [[0, 1], [0, 0], [1, 0], [1, 1]] as const;
+/** Side of a tile: the neighbour, its two corners in the order in which the wall is seen from outside, and the same two of the neighbour. */
+const SIDES = [
+    { dx: -1, dz: 0, from: 1, to: 0, otherFrom: 2, otherTo: 3 },
+    { dx: 1, dz: 0, from: 3, to: 2, otherFrom: 0, otherTo: 1 },
+    { dx: 0, dz: -1, from: 2, to: 1, otherFrom: 3, otherTo: 0 },
+    { dx: 0, dz: 1, from: 0, to: 3, otherFrom: 1, otherTo: 2 },
+] as const;
+/**
+ * Tops of the tiles in a square of the map: `position`, `aTile`, `aSlope`.
+ * @param size Tiles along one side of the square
+ */
+export function createLandGeometry(ground: GroundModel, left: number, top: number, size: number): THREE.BufferGeometry {
+    const positions: number[] = [], tiles: number[] = [], slopes: number[] = [], indices: number[] = [];
+    const heights = [0, 0, 0, 0], slope = { x: 0, y: 0 };
+    for (let ry = top; ry < Math.min(top + size, ground.height); ry++) {
+        for (let rx = left; rx < Math.min(left + size, ground.width); rx++) {
+            const index = rx + ry * ground.width, first = positions.length / 3;
+            if (!ground.contains(index)) {
+                continue;
+            }
+            ground.corners(index, heights);
+            CORNERS.forEach(([dx, dz], corner) => {
+                positions.push((rx + dx) * TILE, heights[corner], (ry + dz) * TILE);
+                tiles.push(rx, ry);
+                findCornerSlope(ground, rx + dx, ry + dz, heights[corner], slope);
+                slopes.push(slope.x, slope.y);
+            });
+            // The same diagonal as the game: from the back corner to the front one.
+            indices.push(first + 1, first, first + 3, first + 1, first + 3, first + 2);
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('aTile', new THREE.Float32BufferAttribute(tiles, 2));
+    geometry.setAttribute('aSlope', new THREE.Float32BufferAttribute(slopes, 2));
+    geometry.setIndex(indices);
+    return geometry;
+}
+/** Squares along the side of a tile of water at a beach. */
+const BEACH_PARTS = 8;
+/** World units from a flat bank to the place where the water has its full depth below the land, and where it begins to fall. */
+const SLOPE_END = 120;
+const SLOPE_START = 30;
+/** What is this far away from the bank has no bank within its tile. */
+const OPEN = SLOPE_END + TILE / 2;
+/** The land lies right on top of the beach that goes on below it. */
+const LEAST_DROP = 0.6;
+/**
+ * The water in a square of the map: `position`. Open water lies `drop` below the land. Along a flat bank the bottom
+ * rises to the land, so that the waves can run up there, and at a wall or cliff the water stays below.
+ * @param shoreAt World units to the bank, positive on the water, and how soft it is, 0..1
+ */
+export function createWaterGeometry(ground: GroundModel, left: number, top: number, size: number, isWater: (index: number) => boolean, drop: number,
+    shoreAt: (x: number, z: number) => { distance: number; softness: number }): THREE.BufferGeometry {
+    const positions: number[] = [], indices: number[] = [];
+    const heights = [0, 0, 0, 0];
+    for (let ry = top; ry < Math.min(top + size, ground.height); ry++) {
+        for (let rx = left; rx < Math.min(left + size, ground.width); rx++) {
+            const index = rx + ry * ground.width;
+            if (!ground.contains(index) || !isWater(index)) {
+                continue;
+            }
+            ground.corners(index, heights);
+            const [near, back, right, front] = heights;
+            const isOpen = CORNERS.every(([dx, dz]) => shoreAt((rx + dx) * TILE, (ry + dz) * TILE).distance > OPEN);
+            const parts = isOpen ? 1 : BEACH_PARTS, first = positions.length / 3;
+            for (let row = 0; row <= parts; row++) {
+                for (let column = 0; column <= parts; column++) {
+                    const u = column / parts, v = row / parts, x = (rx + u) * TILE, z = (ry + v) * TILE;
+                    const level = v >= u ? back + (front - near) * u + (near - back) * v : back + (right - back) * u + (front - right) * v;
+                    const { distance, softness } = shoreAt(x, z);
+                    const way = Math.min(1, Math.max(0, (distance - SLOPE_START) / (SLOPE_END - SLOPE_START)));
+                    const depth = 1 - softness * (1 - way * way * (3 - 2 * way));
+                    positions.push(x, level - LEAST_DROP - (drop - LEAST_DROP) * depth, z);
+                }
+            }
+            for (let row = 0; row < parts; row++) {
+                for (let column = 0; column < parts; column++) {
+                    const at = first + row * (parts + 1) + column, below = at + parts + 1;
+                    indices.push(at, below, below + 1, at, below + 1, at + 1);
+                }
+            }
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    return geometry;
+}
+/** Upright sides where the ground breaks off: `position`, `aOut`. */
+export function createWallGeometry(ground: GroundModel): THREE.BufferGeometry {
+    const positions: number[] = [], outs: number[] = [], indices: number[] = [];
+    const heights = [0, 0, 0, 0], others = [0, 0, 0, 0];
+    for (let index = 0; index < ground.width * ground.height; index++) {
+        if (!ground.contains(index)) {
+            continue;
+        }
+        const rx = index % ground.width, ry = Math.floor(index / ground.width);
+        ground.corners(index, heights);
+        for (const { dx, dz, from, to, otherFrom, otherTo } of SIDES) {
+            const x = rx + dx, z = ry + dz, other = x + z * ground.width;
+            const isInside = x >= 0 && z >= 0 && x < ground.width && z < ground.height && ground.contains(other);
+            if (isInside) {
+                ground.corners(other, others);
+            }
+            const lowFrom = isInside ? Math.min(others[otherFrom], heights[from]) : heights[from] - SKIRT;
+            const lowTo = isInside ? Math.min(others[otherTo], heights[to]) : heights[to] - SKIRT;
+            if (heights[from] - lowFrom < 1 && heights[to] - lowTo < 1) {
+                continue;
+            }
+            const first = positions.length / 3;
+            for (const [corner, low] of [[from, lowFrom], [to, lowTo]]) {
+                const [cx, cz] = CORNERS[corner];
+                positions.push((rx + cx) * TILE, heights[corner], (ry + cz) * TILE, (rx + cx) * TILE, low, (ry + cz) * TILE);
+                outs.push(dx, 0, dz, dx, 0, dz);
+            }
+            indices.push(first, first + 1, first + 3, first, first + 3, first + 2);
+        }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('aOut', new THREE.Float32BufferAttribute(outs, 3));
+    geometry.setIndex(indices);
+    return geometry;
+}
+const around = [0, 0, 0, 0];
+/** Mean slope of the tiles that meet at a corner of the map, so that hills are round. Cliffs stay sharp. */
+function findCornerSlope(ground: GroundModel, column: number, row: number, height: number, target: { x: number; y: number }): void {
+    let count = 0;
+    target.x = target.y = 0;
+    for (let rz = row - 1; rz <= row; rz++) {
+        for (let rx = column - 1; rx <= column; rx++) {
+            const index = rx + rz * ground.width;
+            if (rx < 0 || rz < 0 || rx >= ground.width || rz >= ground.height || !ground.contains(index)) {
+                continue;
+            }
+            ground.corners(index, around);
+            const [near, back, right, front] = around;
+            const own = rz < row ? (rx < column ? front : near) : rx < column ? right : back;
+            if (Math.abs(own - height) < 1) {
+                target.x += (right - back + front - near) / 2 / TILE;
+                target.y += (near - back + front - right) / 2 / TILE;
+                count++;
+            }
+        }
+    }
+    target.x /= Math.max(1, count);
+    target.y /= Math.max(1, count);
+}

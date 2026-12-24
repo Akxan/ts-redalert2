@@ -4,14 +4,14 @@ import { rectContainsPoint } from '@/util/geometry';
 import { clamp } from '@/util/math';
 import { EventDispatcher } from '@/util/event';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
-enum QueryType {
+export enum QueryType {
     None = 0,
     OnScreen = 1,
     OnMap = 2,
     Veteran = 3,
     Health = 4
 }
-interface SelectionUpdate {
+export interface SelectionUpdate {
     selection: any[];
     queryType?: QueryType;
     veteranLevel?: number;
@@ -30,7 +30,7 @@ export class UnitSelectionHandler {
         x: number;
         y: number;
     };
-    private selectBox?: THREE.Line;
+    private selectBox?: THREE.Mesh;
     constructor(private readonly worldScene: any, private readonly uiScene: any, public readonly player: any, private readonly unitSelection: any, private readonly entityIntersectHelper: any, private readonly veteranCap: number) {
         this._onUserSelectionChange.subscribe(() => {
             this.shouldSelectByTypeOnMap = false;
@@ -365,30 +365,27 @@ export class UnitSelectionHandler {
             y: clamp(pointer.y, viewport.y, viewport.y + viewport.height - 1),
         };
     }
-    private createSelectBox(box: THREE.Box2): THREE.Line {
-        const material = new THREE.LineBasicMaterial({
+    private createSelectBox(box: THREE.Box2): THREE.Mesh {
+        const material = new THREE.MeshBasicMaterial({
             color: 0xffffff,
             transparent: true,
             depthTest: false,
             depthWrite: false,
+            side: THREE.DoubleSide,
         });
-        const geometry = this.createBoxGeometry(box);
-        return new THREE.Line(geometry, material);
+        return new THREE.Mesh(this.createBoxGeometry(box), material);
     }
-    private createBoxGeometry(box: THREE.Box2): THREE.BufferGeometry {
-        const min = { x: box.min.x, y: box.min.y };
-        const max = { x: box.max.x, y: box.max.y };
-        const topRight = { x: box.max.x, y: box.min.y };
-        const bottomLeft = { x: box.min.x, y: box.max.y };
-        const positions = new Float32Array([
-            min.x, min.y, 0,
-            bottomLeft.x, bottomLeft.y, 0,
-            max.x, max.y, 0,
-            topRight.x, topRight.y, 0,
-            min.x, min.y, 0,
-        ]);
+    /** A frame of one game pixel. The lines of WebGL are one pixel of the screen thin, however many of them a game pixel has. */
+    private createBoxGeometry({ min, max }: THREE.Box2): THREE.BufferGeometry {
+        const getCorners = (inset: number): number[] => [
+            min.x + inset, min.y + inset, 0,
+            max.x + 1 - inset, min.y + inset, 0,
+            max.x + 1 - inset, max.y + 1 - inset, 0,
+            min.x + inset, max.y + 1 - inset, 0,
+        ];
         const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geometry.setAttribute('position', new THREE.Float32BufferAttribute([...getCorners(0), ...getCorners(1)], 3));
+        geometry.setIndex([0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7]);
         return geometry;
     }
 }

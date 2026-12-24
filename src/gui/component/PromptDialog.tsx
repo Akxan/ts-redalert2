@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { Dialog } from './Dialog';
 export interface PromptDialogProps {
     viewport: any;
+    title?: string;
     promptText: string;
     submitLabel: string;
     cancelLabel: string;
@@ -9,7 +10,7 @@ export interface PromptDialogProps {
     onSubmit: (value: string) => void;
     onDismiss?: () => void;
 }
-export const PromptDialog: React.FC<PromptDialogProps> = ({ viewport, promptText, submitLabel, cancelLabel, inputProps, onSubmit, onDismiss, }) => {
+export const PromptDialog: React.FC<PromptDialogProps> = ({ viewport, title, promptText, submitLabel, cancelLabel, inputProps, onSubmit, onDismiss, }) => {
     const inputRef = useRef<HTMLInputElement>(null);
     const [hidden, setHidden] = useState(false);
     useEffect(() => {
@@ -22,7 +23,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({ viewport, promptText
         setHidden(true);
         onSubmit(inputRef.current?.value || '');
     };
-    return (<Dialog className="prompt-box" hidden={hidden} viewport={viewport} zIndex={100} buttons={[
+    return (<Dialog className="prompt-box" kind="input" title={title} hidden={hidden} viewport={viewport} zIndex={100} buttons={[
             { label: submitLabel, onClick: handleSubmit },
             {
                 label: cancelLabel,
@@ -42,7 +43,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({ viewport, promptText
           </label>
           <input name="promptvalue" type="text" autoComplete="off" data-lpignore="true" ref={inputRef} {...inputProps}/>
         </div>
-        <button type="submit" style={{ visibility: 'hidden' }}/>
+        <button type="submit" hidden/>
       </form>
     </Dialog>);
 };

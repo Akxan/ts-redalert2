@@ -4,6 +4,7 @@ import { HtmlView } from '../jsx/HtmlView';
 import { CompositeDisposable } from '../../util/disposable/CompositeDisposable';
 import { Dialog } from './Dialog';
 import { PromptDialog } from './PromptDialog';
+import type { Strings } from '../../data/Strings';
 export interface ButtonConfig {
     label: string;
     onClick?: () => void;
@@ -17,12 +18,14 @@ export class MessageBoxApi {
     private viewport: any;
     private uiScene: any;
     private jsxRenderer: any;
+    private strings?: Strings;
     private disposables: CompositeDisposable;
     private component: any;
-    constructor(viewport: any, uiScene: any, jsxRenderer: any) {
+    constructor(viewport: any, uiScene: any, jsxRenderer: any, strings?: Strings) {
         this.viewport = viewport;
         this.uiScene = uiScene;
         this.jsxRenderer = jsxRenderer;
+        this.strings = strings;
         this.disposables = new CompositeDisposable();
     }
     show(message: string | React.ReactNode, buttons: string | ButtonConfig[], callback?: (() => void) | {
@@ -30,12 +33,15 @@ export class MessageBoxApi {
     }) {
         this.destroy();
         const options = typeof callback === 'function' ? undefined : callback;
+        const isQuestion = Array.isArray(buttons) && buttons.length > 1;
         let [element] = this.jsxRenderer.render(jsx(HtmlView, {
             innerRef: (ref: any) => (this.component = ref),
             component: Dialog,
             props: {
                 children: typeof message === 'string' ? this.splitNewLines(message) : message,
                 className: options?.className,
+                kind: isQuestion ? 'question' : 'notice',
+                title: this.strings?.get(isQuestion ? 'TS:DialogQuestion' : 'TS:DialogNotice'),
                 viewport: this.viewport.value || this.viewport,
                 zIndex: 101,
                 buttons: typeof buttons === 'string'
@@ -82,6 +88,7 @@ export class MessageBoxApi {
                 innerRef: (ref: any) => (this.component = ref),
                 component: PromptDialog,
                 props: {
+                    title: this.strings?.get('TS:DialogInput'),
                     promptText,
                     submitLabel,
                     cancelLabel,

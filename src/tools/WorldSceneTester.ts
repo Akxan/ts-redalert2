@@ -27,7 +27,7 @@ export class WorldSceneTester {
     private static uiAnimationLoop?: UiAnimationLoop;
     static async main(mixFileLoader: any, gameMapFile: any, parentElement: HTMLElement, _strings: any, context: TestToolRuntimeContext = {}): Promise<void> {
         await TestToolSupport.ensureTheater(TheaterType.Temperate, context.cdnResourceLoader);
-        this.buildHomeButton();
+        TestToolSupport.addToolBar(context, 'TS:TestWorld', this.disposables);
         const hostElement = TestToolSupport.prepareHost(context, 800, 600);
         const renderer = (this.renderer = new Renderer(800, 600));
         renderer.init(hostElement);
@@ -77,7 +77,7 @@ export class WorldSceneTester {
         catch (e) {
             console.warn('[WorldSceneTester] Failed to set initial camera/light focus:', e);
         }
-        (worldScene.scene as any).background = new (THREE as any).Color(0xE0E0E0);
+        (worldScene.scene as any).background = new (THREE as any).Color(0x0b0e12);
         const canvasMetrics = new CanvasMetrics(renderer.getCanvas(), window);
         canvasMetrics.init();
         this.disposables.add(canvasMetrics);
@@ -94,44 +94,6 @@ export class WorldSceneTester {
             startingLocations: gameMap.startingLocations?.length ?? 0,
             viewport: worldScene.viewport,
         });
-    }
-    private static buildHomeButton(): void {
-        const homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(homeButton);
-        this.disposables.add(() => homeButton.remove());
     }
     static destroy(): void {
         TestToolSupport.clearState('worldscene');

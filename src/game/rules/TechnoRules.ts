@@ -262,6 +262,7 @@ export class TechnoRules extends ObjectRules {
     declare lightBlueTint: number;
     declare ambientSound?: string;
     declare createSound?: string;
+    declare createUnitSound?: string;
     declare deploySound?: string;
     declare undeploySound?: string;
     declare voiceSelect?: string;
@@ -276,7 +277,9 @@ export class TechnoRules extends ObjectRules {
     declare impactLandSound?: string;
     declare auxSound1?: string;
     declare auxSound2?: string;
+    declare damageSound?: string;
     declare dieSound?: string;
+    declare sinkingSound?: string;
     declare moveSound?: string;
     declare enterWaterSound?: string;
     declare leaveWaterSound?: string;
@@ -569,6 +572,7 @@ export class TechnoRules extends ObjectRules {
         this.lightBlueTint = this.ini.getNumber("LightBlueTint", 1);
         this.ambientSound = this.ini.getString("AmbientSound") || undefined;
         this.createSound = this.ini.getString("CreateSound") || undefined;
+        this.createUnitSound = this.ini.getString("CreateUnitSound") || undefined;
         this.deploySound = this.ini.getString("DeploySound") || undefined;
         this.undeploySound = this.ini.getString("UndeploySound") || undefined;
         this.voiceSelect = this.ini.getString("VoiceSelect") || undefined;
@@ -583,7 +587,9 @@ export class TechnoRules extends ObjectRules {
         this.impactLandSound = this.ini.getString("ImpactLandSound") || undefined;
         this.auxSound1 = this.ini.getString("AuxSound1") || undefined;
         this.auxSound2 = this.ini.getString("AuxSound2") || undefined;
+        this.damageSound = this.ini.getString("DamageSound") || undefined;
         this.dieSound = this.ini.getString("DieSound") || undefined;
+        this.sinkingSound = this.ini.getString("SinkingSound") || undefined;
         this.moveSound = this.ini.getString("MoveSound") || undefined;
         this.enterWaterSound = this.ini.getString("EnterWaterSound") || undefined;
         this.leaveWaterSound = this.ini.getString("LeaveWaterSound") || undefined;

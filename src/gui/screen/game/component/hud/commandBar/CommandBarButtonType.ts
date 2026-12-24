@@ -1,6 +1,5 @@
 export enum CommandBarButtonType {
     Separator = 0,
-    BugReport = 1,
     Beacon = 2,
     Cheer = 3,
     Deploy = 4,

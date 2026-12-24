@@ -1,7 +1,9 @@
 import { PointerEvents } from '../gui/PointerEvents';
 import { CameraZoom } from '../engine/renderable/CameraZoom';
+import { WheelSteps } from '../gui/screen/game/worldInteraction/WheelSteps';
 interface PointerEventData {
     wheelDeltaY: number;
+    timeStamp: number;
 }
 export class CameraZoomControls {
     private pointerEvents: PointerEvents;
@@ -10,8 +12,9 @@ export class CameraZoomControls {
     constructor(pointerEvents: PointerEvents, cameraZoom: CameraZoom) {
         this.pointerEvents = pointerEvents;
         this.cameraZoom = cameraZoom;
+        const wheelSteps = new WheelSteps();
         this.handleWheel = (event: PointerEventData) => {
-            this.cameraZoom.applyStep(event.wheelDeltaY > 0 ? -0.1 : 0.1);
+            wheelSteps.turn(this.cameraZoom, event);
         };
     }
     init(): void {

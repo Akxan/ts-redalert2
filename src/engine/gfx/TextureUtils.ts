@@ -1,7 +1,6 @@
 import { RgbaBitmap } from "../../data/Bitmap";
 import { Palette } from "../../data/Palette";
 import { fnv32a } from "../../util/math";
-import { CanvasUtils } from "./CanvasUtils";
 import { PalDrawable } from "./drawable/PalDrawable";
 import * as THREE from 'three';
 class TextureUtilsClass {
@@ -36,14 +35,11 @@ class TextureUtilsClass {
         TextureUtilsClass.cache.set(hash, texture);
         return texture;
     }
+    /** Straight from memory. A canvas would be empty after a reset of the graphics card, and with it every sprite. */
     static textureFromPalBitmap(bitmap: RgbaBitmap): THREE.Texture {
-        const canvas = CanvasUtils.canvasFromRgbaImageData(bitmap.data, bitmap.width, bitmap.height);
-        let texture = new THREE.Texture(canvas);
-        texture.minFilter = THREE.NearestFilter;
-        texture.magFilter = THREE.NearestFilter;
+        const texture = new THREE.DataTexture(bitmap.data, bitmap.width, bitmap.height);
+        texture.colorSpace = THREE.SRGBColorSpace;
         texture.needsUpdate = true;
-        texture.flipY = false;
-        texture.colorSpace = (THREE as any).SRGBColorSpace ?? THREE.LinearSRGBColorSpace;
         return texture;
     }
 }

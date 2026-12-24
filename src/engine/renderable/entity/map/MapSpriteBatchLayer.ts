@@ -1,10 +1,16 @@
 import { Coords } from "@/game/Coords";
 import { ImageFinder } from "@/engine/ImageFinder";
+import { SnowHold } from "@/engine/gfx/material/snowCover";
+import { swayOf, type Sway } from "@/engine/gfx/sway/swayOf";
+import { wearOf } from "@/engine/gfx/weathering/wearOf";
+import type { Wear } from "@/engine/gfx/weathering/weathering";
 import { BatchShpBuilder } from "@/engine/renderable/builder/BatchShpBuilder";
 import { ShpAggregator } from "@/engine/renderable/builder/ShpAggregator";
+import { isManMade } from "@/engine/renderable/entity/map/manMade";
 import { MapSpriteTranslation } from "@/engine/renderable/MapSpriteTranslation";
 import { ShadowRenderable } from "@/engine/renderable/ShadowRenderable";
 import { isNotNullOrUndefined } from "@/util/typeGuard";
+import type { PaletteBasicMaterial } from "@/engine/gfx/material/PaletteBasicMaterial";
 import * as THREE from "three";
 interface BatchShpSpec {
     shpFile: any;
@@ -14,10 +20,14 @@ interface BatchShpSpec {
     position: THREE.Vector3;
     offset: THREE.Vector2;
     lightMult?: THREE.Color;
+    wear?: Wear;
+    sway?: Sway;
 }
 interface ObjectSpecs {
     main: BatchShpSpec;
     shadow?: BatchShpSpec;
+    /** Something else is drawn in its place. */
+    isHidden?: boolean;
 }
 export class MapSpriteBatchLayer {
     private label: string;
@@ -37,6 +47,10 @@ export class MapSpriteBatchLayer {
     private target?: THREE.Object3D;
     public meshRenderOrder: number = 0;
     public meshNoDepth: boolean = false;
+    /** For all objects of this layer except ore. */
+    public snowHold: SnowHold = SnowHold.None;
+    /** Its objects give way to the wind, each in its own way. */
+    public sways: boolean = false;
     constructor(label: string, batchedObjectRules: any[], spriteUseDepth: (obj: any) => number, theater: any, art: any, imageFinder: ImageFinder, camera: any, lighting: any, shpAggregator: ShpAggregator) {
         this.label = label;
         this.spriteUseDepth = spriteUseDepth;
@@ -84,9 +98,13 @@ export class MapSpriteBatchLayer {
         return this.shpAggregator.aggregate(shpFrameInfos, filename);
     }
     update(deltaTime: number): void { }
-    updateLighting(): void {
+    /** Without a list the light of the whole map has changed. */
+    updateLighting(tiles?: any[]): void {
+        const changedTiles = tiles && new Set(tiles);
         this.batchShpSpecsByObject.forEach((specs, obj) => {
-            specs.main.lightMult?.copy(this.lighting.compute(obj.art.lightingType, obj.tile));
+            if (!changedTiles || changedTiles.has(obj.tile)) {
+                specs.main.lightMult?.copy(this.lighting.compute(obj.art.lightingType, obj.tile));
+            }
         });
         [...this.batchShpBuilders.values()]
             .flat()
@@ -99,9 +117,35 @@ export class MapSpriteBatchLayer {
         return !obj.rules.crate && this.batchedObjectRules.has(obj.rules);
     }
     private getBatchKey(obj: any): string {
-        return obj.art.paletteType + "_" + obj.art.customPaletteName;
+        return [obj.art.paletteType, obj.art.customPaletteName, this.getSnowHold(obj), !!obj.rules.tiberium].join("_");
+    }
+    private getSnowHold(obj: any): SnowHold {
+        return obj.rules.tiberium ? SnowHold.None : this.snowHold;
     }
     addObject(obj: any): void {
+        const main = this.buildBatchShpSpec(obj, this.aggregatedImageData);
+        if (obj.isTerrain() && !isManMade(obj.name)) {
+            main.wear = undefined;
+        }
+        const shadow = obj.art.hasShadow ? this.buildShadowBatchShpSpec(main, this.aggregatedImageData) : undefined;
+        const specs: ObjectSpecs = { main, shadow };
+        this.batchShpSpecsByObject.set(obj, specs);
+        this.fillIn(obj, specs);
+    }
+    /** What is hidden still follows the match, so that it is right when it is shown again. */
+    setObjectVisible(obj: any, isVisible: boolean): void {
+        const specs = this.batchShpSpecsByObject.get(obj);
+        if (specs && !specs.isHidden !== isVisible) {
+            specs.isHidden = !isVisible;
+            if (isVisible) {
+                this.fillIn(obj, specs);
+            }
+            else {
+                this.takeOut(obj, specs);
+            }
+        }
+    }
+    private fillIn(obj: any, { main, shadow }: ObjectSpecs): void {
         const batchKey = this.getBatchKey(obj);
         let builders = this.batchShpBuilders.get(batchKey);
         if (!builders) {
@@ -113,10 +157,13 @@ export class MapSpriteBatchLayer {
             if (!this.get3DObject())
                 throw new Error("Not implemented");
             const palette = this.theater.getPalette(obj.art.paletteType, obj.art.customPaletteName);
-            const newBuilder = new BatchShpBuilder(this.aggregatedImageData.file, palette, this.camera, this.textureCache, undefined, undefined, undefined, Coords.ISO_WORLD_SCALE);
+            const newBuilder = new BatchShpBuilder(this.aggregatedImageData.file, palette, this.camera, this.textureCache, undefined, undefined, undefined, Coords.ISO_WORLD_SCALE, this.getSnowHold(obj), this.sways);
             builders.push(newBuilder);
             const mesh = newBuilder.build();
             mesh.renderOrder = this.meshRenderOrder;
+            if (obj.rules.tiberium) {
+                (mesh.material as PaletteBasicMaterial).showCraters();
+            }
             if (this.meshNoDepth) {
                 const mat = mesh.material as THREE.Material;
                 mat.depthTest = false;
@@ -125,17 +172,16 @@ export class MapSpriteBatchLayer {
             this.get3DObject()!.add(mesh);
             availableBuilder = newBuilder;
         }
-        const mainSpec = this.buildBatchShpSpec(obj, this.aggregatedImageData);
-        availableBuilder.add(mainSpec as any);
-        let shadowSpec: BatchShpSpec | undefined;
-        if (obj.art.hasShadow) {
+        availableBuilder.add(main as any);
+        if (shadow) {
             let shadowBuilder = this.shadowBatchShpBuilders.find((builder) => !builder.isFull());
             if (!shadowBuilder) {
                 if (!this.get3DObject())
                     throw new Error("Not implemented");
-                const newShadowBuilder = new BatchShpBuilder(this.aggregatedImageData.file, ShadowRenderable.getOrCreateShadowPalette(), this.camera, this.textureCache, 0.5, true, undefined, Coords.ISO_WORLD_SCALE);
+                const newShadowBuilder = new BatchShpBuilder(this.aggregatedImageData.file, ShadowRenderable.getOrCreateShadowPalette(), this.camera, this.textureCache, 0.5, true, undefined, Coords.ISO_WORLD_SCALE, SnowHold.None, this.sways);
                 this.shadowBatchShpBuilders.push(newShadowBuilder);
                 const shadowMesh = newShadowBuilder.build();
+                (shadowMesh.material as PaletteBasicMaterial).showShade();
                 shadowMesh.renderOrder = this.meshRenderOrder;
                 if (this.meshNoDepth) {
                     const mat = shadowMesh.material as THREE.Material;
@@ -145,10 +191,8 @@ export class MapSpriteBatchLayer {
                 this.get3DObject()!.add(shadowMesh);
                 shadowBuilder = newShadowBuilder;
             }
-            shadowSpec = this.buildShadowBatchShpSpec(mainSpec, this.aggregatedImageData);
-            shadowBuilder.add(shadowSpec as any);
+            shadowBuilder.add(shadow as any);
         }
-        this.batchShpSpecsByObject.set(obj, { main: mainSpec, shadow: shadowSpec });
     }
     private buildBatchShpSpec(obj: any, aggregatedData: any): BatchShpSpec {
         const foundation = obj.getFoundation();
@@ -170,6 +214,8 @@ export class MapSpriteBatchLayer {
             position: worldPosition,
             offset: spriteOffset.clone().add(obj.art.getDrawOffset()),
             lightMult: this.lighting.compute(obj.art.lightingType, obj.tile),
+            wear: wearOf(obj).body,
+            sway: this.sways ? swayOf(obj) : undefined,
         };
     }
     private buildShadowBatchShpSpec(mainSpec: BatchShpSpec, aggregatedData: any): BatchShpSpec {
@@ -177,38 +223,48 @@ export class MapSpriteBatchLayer {
         if (imageIndex === undefined) {
             throw new Error("SHP file not found in aggregated image data");
         }
+        const { sway } = mainSpec;
         return {
             ...mainSpec,
             position: mainSpec.position.clone().add(new THREE.Vector3(0, 0.1, 0)),
             flat: true,
             frameNo: imageIndex + aggregatedData.file.numImages / 2,
             lightMult: undefined,
+            sway: sway && sway.give > 0 ? { ...sway, height: aggregatedData.file.getImage(imageIndex).height } : undefined,
         };
     }
     removeObject(obj: any): void {
         const specs = this.batchShpSpecsByObject.get(obj);
-        if (!specs)
-            return;
-        const batchKey = this.getBatchKey(obj);
-        const builders = this.batchShpBuilders.get(batchKey);
-        const mainBuilder = builders?.find((builder) => builder.has(specs.main as any));
-        if (mainBuilder) {
-            mainBuilder.remove(specs.main as any);
-            if (mainBuilder.isEmpty() && builders!.length > 1) {
-                this.get3DObject()?.remove(mainBuilder.build());
-                mainBuilder.dispose();
-                builders?.splice(builders.indexOf(mainBuilder), 1);
-            }
-            if (specs.shadow) {
-                const shadowBuilder = this.shadowBatchShpBuilders.find((builder) => builder.has(specs.shadow as any));
-                shadowBuilder?.remove(specs.shadow as any);
-                if (shadowBuilder?.isEmpty() && this.shadowBatchShpBuilders.length > 1) {
-                    this.get3DObject()?.remove(shadowBuilder.build());
-                    shadowBuilder.dispose();
-                    this.shadowBatchShpBuilders.splice(this.shadowBatchShpBuilders.indexOf(shadowBuilder), 1);
-                }
-            }
+        if (specs) {
+            this.takeOut(obj, specs);
             this.batchShpSpecsByObject.delete(obj);
+        }
+    }
+    private takeOut(obj: any, { main, shadow }: ObjectSpecs): void {
+        this.removeFrom(this.batchShpBuilders.get(this.getBatchKey(obj)) ?? [], main);
+        if (shadow) {
+            this.removeFrom(this.shadowBatchShpBuilders, shadow);
+        }
+    }
+    private removeFrom(builders: BatchShpBuilder[], spec: BatchShpSpec): void {
+        const builder = builders.find((builder) => builder.has(spec as any));
+        builder?.remove(spec as any);
+        if (builder?.isEmpty() && builders.length > 1) {
+            this.get3DObject()?.remove(builder.build());
+            builder.dispose();
+            builders.splice(builders.indexOf(builder), 1);
+        }
+    }
+    /** Takes the picture or the shadow of an object away, for effects that draw it in their own way, or brings it back. */
+    setPartVisible(obj: any, part: "main" | "shadow", visible: boolean): void {
+        const specs = this.batchShpSpecsByObject.get(obj), spec = specs?.[part];
+        const builders = part === "main" ? this.batchShpBuilders.get(this.getBatchKey(obj)) ?? [] : this.shadowBatchShpBuilders;
+        const current = spec && builders.find((builder) => builder.has(spec as any));
+        if (!visible) {
+            current?.remove(spec as any);
+        }
+        else if (spec && !current && !specs?.isHidden) {
+            builders.find((builder) => !builder.isFull())?.add(spec as any);
         }
     }
     hasObject(obj: any): boolean {

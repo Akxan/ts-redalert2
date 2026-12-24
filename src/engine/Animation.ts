@@ -1,5 +1,4 @@
 import { AnimProps } from './AnimProps';
-import { BoxedVar } from '../util/BoxedVar';
 import { getRandomInt } from '../util/math';
 export enum AnimationState {
     NOT_STARTED = 0,
@@ -16,7 +15,9 @@ export class Animation {
     private delayFrames: number = 0;
     private endLoopFlag: boolean = false;
     private playToEndFlag: boolean = false;
-    constructor(public props: AnimProps, public speed: BoxedVar<number>) { }
+    /** Speed relative to the usual one. */
+    pace = 1;
+    constructor(public props: AnimProps, public speed: { readonly value: number }) { }
     getState(): AnimationState {
         return this.state;
     }
@@ -45,7 +46,7 @@ export class Animation {
     }
     update(time: number): void {
         const deltaTime = (time - this.time) / 1000;
-        const rate = this.props.rate * this.speed.value;
+        const rate = this.props.rate * this.speed.value * this.pace;
         const framesToAdvance = Math.floor(deltaTime * rate);
         if (framesToAdvance < 1)
             return;

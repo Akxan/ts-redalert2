@@ -34,7 +34,9 @@ export class GameResBoxApi {
             };
             const dialogProps: DialogProps = {
                 className: classNames("game-res-box"),
-                buttons: [] as any[],
+                kind: "input",
+                title: this.strings.get("ts:gameres_locate_title"),
+                buttons: [],
                 children: React.createElement(GameResForm, {
                     defaultArchiveUrl: defaultArchiveUrl,
                     closable: closable,

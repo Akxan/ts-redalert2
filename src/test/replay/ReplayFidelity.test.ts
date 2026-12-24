@@ -1,0 +1,131 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "fs";
+import { join } from "path";
+import { CaptureBuildingTask } from "@/game/gameobject/task/CaptureBuildingTask";
+import { AiDifficulty } from "@/game/gameopts/GameOpts";
+import { Prng } from "@/game/Prng";
+import { Replay } from "@/network/gamestate/Replay";
+import { ReplayTurnManager } from "@/network/gamestate/ReplayTurnManager";
+
+const ROOT = join(import.meta.dir, "../../..");
+const MATCH_TIMESTAMP = 1766480123457;
+
+function createReplay(): Replay {
+    const replay = new Replay();
+    replay.gameId = "0";
+    replay.gameTimestamp = MATCH_TIMESTAMP;
+    replay.engineVersion = "0.85.0";
+    replay.modHash = "0";
+    replay.gameOpts = {
+        gameMode: 1, gameSpeed: 6, credits: 10000, unitCount: 0, shortGame: true, superWeapons: true,
+        buildOffAlly: false, mcvRepacks: true, cratesAppear: false, mapTitle: "Test map", maxSlots: 2,
+        mapOfficial: true, mapSizeBytes: 1, mapName: "test.map", mapDigest: "digest", destroyableBridges: true,
+        multiEngineer: false, noDogEngiKills: false,
+        humanPlayers: [{ name: "Player", countryId: 0, colorId: 0, startPos: 0, teamId: 0 }],
+        aiPlayers: [],
+    };
+    replay.finish(601);
+    return replay;
+}
+
+function roundTrip(replay: Replay): Replay {
+    const loaded = new Replay();
+    loaded.unserialize(replay.serialize());
+    return loaded;
+}
+
+function play(replay: Replay, hashes: Record<number, number>): void {
+    const game: any = {
+        currentTick: 0,
+        speed: { value: 1 },
+        desiredSpeed: { value: 1, onChange: { subscribe() { }, unsubscribe() { } } },
+        update() { this.currentTick++; },
+        getHash() { return hashes[this.currentTick - 1]; },
+    };
+    const turnManager = new ReplayTurnManager(game, replay, {});
+    turnManager.init();
+    while (turnManager.doGameTurn(0)) { }
+}
+
+describe("replay seed", () => {
+    test("a saved skirmish replays the live game's random sequence", () => {
+        const live = Prng.factory("0", MATCH_TIMESTAMP);
+        const loaded = roundTrip(createReplay());
+        const playback = Prng.factory(loaded.gameId, loaded.gameTimestamp);
+        const draw = (prng: Prng) => Array.from({ length: 20 }, () => prng.generateRandomInt(0, 9999));
+        expect(draw(playback)).toEqual(draw(live));
+    });
+
+    test("GameScreen records the exact timestamp used to seed the game", () => {
+        const src = readFileSync(join(ROOT, "src/gui/screen/game/GameScreen.ts"), "utf8");
+        expect(src).toContain("replay.gameTimestamp = timestamp;");
+    });
+});
+
+describe("replay game options", () => {
+    const captureDelay = (gameOpts: any) => CaptureBuildingTask.getCaptureDelaySeconds(
+        { gameOpts, rules: { general: { engineerCaptureDelay: 12 } } },
+        { owner: { isNeutral: false }, rules: { needsEngineer: false } },
+    );
+
+    // The lobby never sets instantCapture, so the unset option must survive as "off".
+    test.each([undefined, false, true])("engineers capture as fast as in the live game (instantCapture: %p)", (instantCapture) => {
+        const replay = createReplay();
+        replay.gameOpts.instantCapture = instantCapture;
+        expect(captureDelay(roundTrip(replay).gameOpts)).toBe(captureDelay(replay.gameOpts));
+    });
+
+    test("custom AI slots keep the uploaded bot that played them", () => {
+        const ai = { difficulty: AiDifficulty.Custom, countryId: 1, colorId: 1, startPos: 1, teamId: 0 };
+        const replay = createReplay();
+        replay.gameOpts.aiPlayers = [undefined, { ...ai, customBotId: "second: bot, 机器人" }, { ...ai, difficulty: AiDifficulty.Easy }];
+        replay.hashCheckpoints = [{ tick: 300, hash: 7 }];
+        const loaded = roundTrip(replay);
+        expect(loaded.gameOpts.aiPlayers.map((player: any) => player?.customBotId)).toEqual([undefined, "second: bot, 机器人", undefined]);
+        expect(loaded.hashCheckpoints).toEqual(replay.hashCheckpoints);
+    });
+});
+
+describe("replay hash checkpoints", () => {
+    const hashCheckpoints = [{ tick: 300, hash: 4294967295 }, { tick: 600, hash: 0 }];
+
+    test("survive saving and loading", () => {
+        const replay = createReplay();
+        replay.hashCheckpoints = hashCheckpoints;
+        expect(roundTrip(replay).hashCheckpoints).toEqual(hashCheckpoints);
+    });
+
+    test("leave the line Chrono Divide reads as debug info empty", () => {
+        const replay = createReplay();
+        replay.hashCheckpoints = hashCheckpoints;
+        const lines = replay.serialize().split("\n");
+        const end = lines.indexOf("END 601");
+        expect(lines.slice(end + 1)).toEqual(["", "HASHES 300:4294967295,600:0", ""]);
+    });
+
+    test("are optional, and Chrono Divide debug info is not mistaken for them", () => {
+        const serialized = createReplay().serialize();
+        expect(serialized.endsWith("END 601\n")).toBe(true);
+        const loaded = new Replay();
+        loaded.unserialize(`${serialized}${btoa("\0e\0r\0r")}\n`);
+        expect(loaded.hashCheckpoints).toEqual([]);
+        expect(loaded.endTick).toBe(601);
+    });
+
+    test("playback of a saved replay warns only when the simulation diverges", () => {
+        const replay = createReplay();
+        replay.hashCheckpoints = hashCheckpoints;
+        const loaded = roundTrip(replay);
+        const warn = spyOn(console, "warn").mockImplementation(() => { });
+        try {
+            play(loaded, { 300: 4294967295, 600: 0 });
+            expect(warn).not.toHaveBeenCalled();
+            play(loaded, { 300: 4294967295, 600: 1 });
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn.mock.calls[0][0]).toContain("Desync detected at tick 600");
+        }
+        finally {
+            warn.mockRestore();
+        }
+    });
+});

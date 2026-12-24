@@ -1,12 +1,12 @@
 export class InternalPlaybackHandle {
     private playing: boolean = true;
-    private isLoop: boolean = false;
     public stopRequested: boolean = false;
     private sourceNode?: AudioBufferSourceNode;
     private gainNode?: GainNode;
     private panNode?: StereoPannerNode;
     private volumeRequested?: number;
     private panRequested?: number;
+    constructor(public readonly isLoop: boolean = false) { }
     setNodes(sourceNode: AudioBufferSourceNode, gainNode: GainNode, panNode: StereoPannerNode): void {
         this.sourceNode = sourceNode;
         this.gainNode = gainNode;

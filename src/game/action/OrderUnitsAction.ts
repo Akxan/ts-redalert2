@@ -256,13 +256,17 @@ export class OrderUnitsAction extends Action {
         const baseOrder = this.orderFactory.create(this.orderType, selection);
         baseOrder.target = this.target;
         const validOrders: any[] = [];
+        if (!this.target && !baseOrder.targetOptional) {
+            return validOrders;
+        }
         for (const unit of selectedUnits) {
             if (unit.owner !== player ||
                 unit.rules.spawned ||
                 unit.isDestroyed ||
                 unit.isCrashing ||
                 unit.isDisposed ||
-                unit.warpedOutTrait.isActive()) {
+                unit.warpedOutTrait.isActive() ||
+                this.queue && !unit.unitOrderTrait.canQueueOrder()) {
                 continue;
             }
             baseOrder.sourceObject = unit;

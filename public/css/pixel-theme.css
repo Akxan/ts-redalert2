@@ -1,0 +1,5244 @@
+/* 8-bit field console: theme
+ *
+ * Loaded after main-legacy.css. One art pixel is 2 CSS px: frames, bevels, notches and icons sit on that grid.
+ * Nothing here needs an image that only exists after the game resources are loaded.
+ *
+ *  1 Fonts          2 Tokens and skins   3 Root and text     4 Frames
+ *  5 Controls       6 Lists and tables   7 Scrollbars        8 Dialogs and toasts
+ *  9 Chat          10 Splash and import 11 Options          12 Lobby
+ * 13 Map selection 14 LAN               15 Replays          16 Storage
+ * 17 Match forms   18 Other screens     19 Touch and small screens
+ * 20 Motion
+ */
+
+/* ---------------------------------------------------------------- 1 Fonts */
+
+/* 5x7 face plus icons (U+E000 and up). Native size 8 px: use 16, 24 or 32 px. */
+@font-face {
+    font-family: "Field Console";
+    font-weight: 100 900;
+    font-display: block;
+    src: url(../res/fonts/field-console.woff2) format("woff2");
+    unicode-range: U+20-7E, U+A0, U+D7, U+E000-E026;
+}
+
+/* Same letters with 2 px stems. Native size 13 px, the base size of the interface: use 13 or 26 px. */
+@font-face {
+    font-family: "Field Console Text";
+    font-weight: 100 900;
+    font-display: swap;
+    src: url(../res/fonts/field-console-text.woff2) format("woff2");
+    unicode-range: U+20-7E, U+A0, U+D7;
+}
+
+/* ----------------------------------------------------- 2 Tokens and skins */
+
+:root {
+    --fc-ink0: #050608;
+    --fc-ink1: #0b0e12;
+    --fc-ink2: #141a20;
+    --fc-ink3: #1f2830;
+    --fc-ink4: #2e3a44;
+    --fc-steel0: #46545f;
+    --fc-steel1: #66767f;
+    --fc-steel2: #8f9ea3;
+    --fc-steel3: #bcc8c8;
+    --fc-steel4: #e8efe9;
+    --fc-olive0: #151a0e;
+    --fc-olive1: #232c16;
+    --fc-olive2: #39471f;
+    --fc-olive3: #566b2c;
+    --fc-olive4: #7f9640;
+    --fc-olive5: #b0c35e;
+    --fc-amber0: #5a2f05;
+    --fc-amber1: #94540a;
+    --fc-amber2: #d1870f;
+    --fc-amber3: #ffb42a;
+    --fc-amber4: #ffd966;
+    --fc-amber5: #fff3b8;
+    --fc-red0: #2a0606;
+    --fc-red1: #560d0b;
+    --fc-red2: #8e1712;
+    --fc-red3: #c92a1c;
+    --fc-red4: #ef5136;
+    --fc-red5: #ff8f62;
+    --fc-blue0: #07142b;
+    --fc-blue1: #0f2a52;
+    --fc-blue2: #1c4a86;
+    --fc-blue3: #2f76bd;
+    --fc-blue4: #5cabe6;
+    --fc-blue5: #a9def7;
+    --fc-green0: #062312;
+    --fc-green1: #0c4722;
+    --fc-green2: #177a35;
+    --fc-green3: #33b34a;
+    --fc-green4: #7ee06a;
+    --fc-green5: #d0f8a6;
+    --fc-ice2: #b3c9d6;
+    --fc-ice3: #dbe8ee;
+
+    --fc-cjk: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
+    --fc-font-body: "Fira Sans Condensed", Arial, var(--fc-cjk);
+    --fc-font-ui: "Field Console Text", "Fira Sans Condensed", Arial, var(--fc-cjk);
+    --fc-font-display: "Field Console", "Fira Sans Condensed", Arial, var(--fc-cjk);
+
+    --fc-quick: 80ms;
+    --fc-short: 160ms;
+    --fc-long: 240ms;
+
+    --fc-inset: 16px;
+
+    /* 1 bit dither ramp, 24x4 art pixels, dense on the left. Used as a mask, so it takes any colour. */
+    --fc-dither-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='8' viewBox='0 0 24 4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h9v1h-9zM10 0h1v1h-1zM12 0h1v1h-1zM14 0h1v1h-1zM16 0h1v1h-1zM18 0h1v1h-1zM20 0h1v1h-1zM0 1h2v1h-2zM3 1h1v1h-1zM5 1h1v1h-1zM7 1h1v1h-1zM9 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM0 2h9v1h-9zM10 2h1v1h-1zM12 2h1v1h-1zM14 2h1v1h-1zM16 2h1v1h-1zM18 2h1v1h-1zM22 2h1v1h-1zM1 3h3v1h-3zM5 3h1v1h-1zM7 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM15 3h1v1h-1z'/%3E%3C/svg%3E");
+}
+
+/* Skins. Put data-ui-side="allied" or "soviet" on any container to change its accent; without it the look is neutral. */
+:root,
+[data-ui-side] {
+    --fc-line: var(--fc-ink0);
+    --fc-plate: var(--fc-ink1);
+    --fc-panel: var(--fc-ink2);
+    --fc-well: var(--fc-ink0);
+
+    --fc-rim: var(--fc-steel0);
+    --fc-rim-hi: var(--fc-steel1);
+    --fc-rim-lo: var(--fc-ink4);
+
+    --fc-face: var(--fc-olive2);
+    --fc-face-hi: var(--fc-olive4);
+    --fc-face-lo: var(--fc-olive0);
+    --fc-over: var(--fc-olive3);
+    --fc-over-hi: var(--fc-olive5);
+
+    --fc-strip: var(--fc-olive1);
+    --fc-strip-hi: var(--fc-olive3);
+    --fc-bar: var(--fc-olive2);
+
+    --fc-accent: var(--fc-amber3);
+    --fc-accent-hi: var(--fc-amber4);
+    --fc-accent-mid: var(--fc-amber2);
+    --fc-accent-lo: var(--fc-amber0);
+
+    --fc-title: var(--fc-amber4);
+    --fc-text: var(--fc-steel4);
+    --fc-label: var(--fc-steel3);
+    --fc-hint: var(--fc-steel2);
+    --fc-value: var(--fc-amber4);
+    --fc-value-hi: var(--fc-amber5);
+    --fc-off: var(--fc-steel2);
+    --fc-focus: var(--fc-amber3);
+}
+
+[data-ui-side="allied"] {
+    --fc-rim: var(--fc-blue2);
+    --fc-rim-hi: var(--fc-blue3);
+    --fc-rim-lo: var(--fc-blue1);
+    --fc-face: var(--fc-blue1);
+    --fc-face-hi: var(--fc-blue3);
+    --fc-face-lo: var(--fc-blue0);
+    --fc-over: var(--fc-blue2);
+    --fc-over-hi: var(--fc-blue4);
+    --fc-strip: var(--fc-blue1);
+    --fc-strip-hi: var(--fc-blue3);
+    --fc-bar: var(--fc-blue2);
+    --fc-accent: var(--fc-blue4);
+    --fc-accent-hi: var(--fc-blue5);
+    --fc-accent-mid: var(--fc-blue3);
+    --fc-accent-lo: var(--fc-blue1);
+    --fc-title: var(--fc-blue5);
+    --fc-value: var(--fc-blue5);
+    --fc-value-hi: #ffffff;
+    --fc-focus: var(--fc-blue5);
+}
+
+[data-ui-side="soviet"] {
+    --fc-rim: var(--fc-red2);
+    --fc-rim-hi: var(--fc-red3);
+    --fc-rim-lo: var(--fc-red1);
+    --fc-face: var(--fc-red1);
+    --fc-face-hi: var(--fc-red3);
+    --fc-face-lo: var(--fc-red0);
+    --fc-over: var(--fc-red2);
+    --fc-over-hi: var(--fc-red4);
+    --fc-strip: var(--fc-red1);
+    --fc-strip-hi: var(--fc-red3);
+    --fc-bar: var(--fc-red2);
+}
+
+/* -------------------------------------------------------- 3 Root and text */
+
+/* The window around the game, seen when the window is larger than the chosen resolution. */
+body {
+    background: var(--fc-ink1) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Cpath fill='%23141a20' d='M0 0h1v1h-1zM8 8h1v1h-1z'/%3E%3C/svg%3E") 50% 50%;
+}
+
+/* The only text of a browser without scripts. It must not get a display property, other browsers would show its source. */
+body > noscript {
+    max-width: 600px;
+    padding: 16px 24px;
+    color: var(--fc-text);
+    font: 500 13px/22px var(--fc-font-body);
+    background:
+        linear-gradient(var(--fc-accent-mid) 0 0) 8px 24px / 4px 26px no-repeat,
+        linear-gradient(var(--fc-plate) 0 0) 2px 2px / calc(100% - 4px) calc(100% - 4px) no-repeat,
+        linear-gradient(var(--fc-rim) 0 0) 2px 0 / calc(100% - 4px) 100% no-repeat,
+        linear-gradient(var(--fc-rim) 0 0) 0 2px / 100% calc(100% - 4px) no-repeat;
+}
+
+body > noscript h1 {
+    margin: 8px 0;
+    color: var(--fc-title);
+    font: 600 20px/26px var(--fc-font-body);
+}
+
+body > noscript a {
+    color: var(--fc-value);
+}
+
+#ra2web-root {
+    color: var(--fc-text);
+    font-family: var(--fc-font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#ra2web-root :is(input, select, .select, button, textarea) {
+    color: var(--fc-value);
+    font-family: var(--fc-font-ui);
+    letter-spacing: 0;
+}
+
+#ra2web-root :is(a:link, a:visited) {
+    color: var(--fc-blue4);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+#ra2web-root a:hover {
+    color: var(--fc-blue5);
+}
+
+#ra2web-root ::selection {
+    background: var(--fc-amber2);
+    color: var(--fc-ink0);
+}
+
+#ra2web-root :is(input, textarea)::placeholder {
+    color: var(--fc-hint);
+    opacity: 1;
+}
+
+/* -------------------------------------------------------------- 4 Frames */
+
+/* Shared recipe: notched outline, bevel and face, all painted inside a transparent border.
+   Content, scrolling included, never touches the frame. An element only sets its colours:
+   --e-line outline, --e-tl upper left edge, --e-br lower right edge, --e-face fill, --e-text text,
+   --e-b height of the lower edge. The groups below use :where(), so one class is enough to change them.
+   The doubled id beats the many long selectors of main-legacy.css in one go. */
+#ra2web-root#ra2web-root :is(
+    .dialog-button, .icon-button, .close-button, .ladder button,
+    .lan-dialog-close, .bot-upload-close, .bot-upload-btn, .bot-upload-item-remove,
+    input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="search"],
+    textarea, select, .select, .select-layer, .list, .messages, fieldset,
+    .lan-panel, .lan-sdp-textarea, .lan-qr-artwork, .lan-scanner-preview, .replay-details, .mod-details,
+    .toast, .fc-card, .fc-well, .fc-key
+):not(.game-chat-input input) {
+    box-sizing: border-box;
+    border: 4px solid transparent;
+    border-radius: 0;
+    outline: none;
+    color: var(--e-text);
+    background-color: transparent;
+    background-image:
+        linear-gradient(var(--e-tl) 0 0),
+        linear-gradient(var(--e-tl) 0 0),
+        linear-gradient(var(--e-br) 0 0),
+        linear-gradient(var(--e-br) 0 0),
+        linear-gradient(var(--e-face) 0 0),
+        linear-gradient(var(--e-line) 0 0),
+        linear-gradient(var(--e-line) 0 0);
+    background-position:
+        2px 2px,
+        2px 2px,
+        2px calc(100% - 2px),
+        calc(100% - 2px) 4px,
+        2px 2px,
+        2px 0,
+        0 2px;
+    background-size:
+        calc(100% - 6px) 2px,
+        2px calc(100% - 4px - var(--e-b)),
+        calc(100% - 4px) var(--e-b),
+        2px calc(100% - 6px),
+        calc(100% - 4px) calc(100% - 4px),
+        calc(100% - 4px) 100%,
+        100% calc(100% - 4px);
+    background-repeat: no-repeat;
+    background-origin: border-box;
+    background-clip: border-box;
+    box-shadow: none;
+}
+
+/* Raised: anything that is pressed. */
+#ra2web-root :where(
+    .dialog-button, .icon-button, .close-button, .ladder button,
+    .lan-dialog-close, .bot-upload-close, .bot-upload-btn, .bot-upload-item-remove, .fc-key
+) {
+    --e-line: var(--fc-line);
+    --e-tl: var(--fc-face-hi);
+    --e-br: var(--fc-face-lo);
+    --e-face: var(--fc-face);
+    --e-text: var(--fc-value);
+    --e-b: 2px;
+}
+
+@media (hover: hover) {
+    #ra2web-root :where(
+        .dialog-button, .icon-button, .close-button, .ladder button,
+        .lan-dialog-close, .bot-upload-close, .bot-upload-btn, .bot-upload-item-remove, .fc-key
+    ):hover:not(:disabled, .disabled) {
+        --e-tl: var(--fc-over-hi);
+        --e-face: var(--fc-over);
+        --e-text: var(--fc-value-hi);
+    }
+}
+
+#ra2web-root :where(
+    .dialog-button, .icon-button, .close-button, .ladder button,
+    .lan-dialog-close, .bot-upload-close, .bot-upload-btn, .bot-upload-item-remove, .fc-key
+):active:not(:disabled, .disabled) {
+    --e-tl: var(--fc-face-lo);
+    --e-br: var(--fc-face-hi);
+    --e-face: var(--fc-face);
+    --e-text: var(--fc-value-hi);
+    --e-b: 2px;
+}
+
+#ra2web-root :where(
+    .dialog-button, .icon-button, .close-button, .ladder button,
+    .lan-dialog-close, .bot-upload-close, .bot-upload-btn, .bot-upload-item-remove, .fc-key
+):focus-visible {
+    --e-line: var(--fc-focus);
+}
+
+#ra2web-root :where(
+    .dialog-button, .icon-button, .close-button, .ladder button,
+    .lan-dialog-close, .bot-upload-close, .bot-upload-btn, .bot-upload-item-remove, .fc-key
+):is(:disabled, .disabled) {
+    --e-tl: var(--fc-ink3);
+    --e-br: var(--fc-ink1);
+    --e-face: var(--fc-ink2);
+    --e-text: var(--fc-off);
+}
+
+/* Sunken: anything that holds a value or a list. */
+#ra2web-root :where(
+    input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="search"],
+    textarea, select, .select, .list, .messages, .lan-sdp-textarea, .lan-qr-artwork, .lan-scanner-preview, .fc-well
+) {
+    --e-line: var(--fc-rim-lo);
+    --e-tl: var(--fc-line);
+    --e-br: var(--fc-ink3);
+    --e-face: var(--fc-well);
+    --e-text: var(--fc-value);
+    --e-b: 2px;
+}
+
+@media (hover: hover) {
+    #ra2web-root :where(
+        input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="search"],
+        textarea, select, .select
+    ):hover:not(:disabled, .disabled, [readonly]) {
+        --e-line: var(--fc-rim-hi);
+    }
+}
+
+#ra2web-root :where(
+    input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="search"],
+    textarea, select, .select, .list, .messages
+):is(:focus-visible, .open) {
+    --e-line: var(--fc-focus);
+}
+
+#ra2web-root :where(
+    input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="search"],
+    textarea, select, .select
+):is(:disabled, .disabled) {
+    --e-line: var(--fc-ink3);
+    --e-tl: var(--fc-ink2);
+    --e-br: var(--fc-ink2);
+    --e-face: var(--fc-ink2);
+    --e-text: var(--fc-off);
+}
+
+/* Flat: groups and side panels. */
+#ra2web-root :where(fieldset, .lan-panel, .replay-details, .mod-details, .fc-card) {
+    --e-line: var(--fc-rim-lo);
+    --e-tl: var(--fc-panel);
+    --e-br: var(--fc-panel);
+    --e-face: var(--fc-panel);
+    --e-text: var(--fc-label);
+    --e-b: 2px;
+}
+
+/* Plate: the panel a whole screen stands on. Two step notches, a rim with a lit upper edge, brackets in the corners. */
+#ra2web-root#ra2web-root :is(
+    .opts, .key-opts, .lobby-form, .map-sel-form, .replay-sel-form, .mod-sel-form,
+    .storage-explorer, .diplo-form, .con-info-form, .lan-setup-form, .fc-plate, .message-box, .lan-dialog, .bot-upload-dialog,
+    .splash-panel, .login-wrapper, .gamebrowser-wrapper, .qm-form, .ladder
+) {
+    box-sizing: border-box;
+    border: 10px solid transparent;
+    border-radius: 0;
+    color: var(--fc-label);
+    background-color: transparent;
+    background-image:
+        conic-gradient(from 90deg at 2px 2px, transparent 90deg, var(--p-acc, var(--fc-accent)) 0),
+        conic-gradient(from 180deg at calc(100% - 2px) 2px, transparent 90deg, var(--p-acc, var(--fc-accent)) 0),
+        conic-gradient(from 0deg at 2px calc(100% - 2px), transparent 90deg, var(--p-acc, var(--fc-accent)) 0),
+        conic-gradient(from -90deg at calc(100% - 2px) calc(100% - 2px), transparent 90deg, var(--p-acc, var(--fc-accent)) 0),
+        linear-gradient(var(--fc-plate) 0 0),
+        linear-gradient(var(--fc-plate) 0 0),
+        linear-gradient(var(--fc-rim-hi) 0 0),
+        linear-gradient(var(--fc-rim) 0 0),
+        linear-gradient(var(--fc-rim) 0 0),
+        linear-gradient(var(--fc-line) 0 0),
+        linear-gradient(var(--fc-line) 0 0),
+        linear-gradient(var(--fc-line) 0 0);
+    background-position:
+        6px 6px,
+        calc(100% - 6px) 6px,
+        6px calc(100% - 6px),
+        calc(100% - 6px) calc(100% - 6px),
+        6px 4px,
+        4px 6px,
+        6px 2px,
+        4px 2px,
+        2px 4px,
+        4px 0,
+        0 4px,
+        2px 2px;
+    background-size:
+        12px 12px,
+        12px 12px,
+        12px 12px,
+        12px 12px,
+        calc(100% - 12px) calc(100% - 8px),
+        calc(100% - 8px) calc(100% - 12px),
+        calc(100% - 12px) 2px,
+        calc(100% - 8px) calc(100% - 4px),
+        calc(100% - 4px) calc(100% - 8px),
+        calc(100% - 8px) 100%,
+        100% calc(100% - 8px),
+        calc(100% - 4px) calc(100% - 4px);
+    background-repeat: no-repeat;
+    background-origin: border-box;
+    background-clip: border-box;
+    box-shadow: none;
+}
+
+/* ------------------------------------------------------------ 5 Controls */
+
+/* Buttons: a key cap with a thick lower edge, pressed down by one art pixel. */
+#ra2web-root .dialog-button {
+    --e-b: 4px;
+    width: auto;
+    min-width: 126px;
+    height: 26px;
+    margin-top: 10px;
+    padding: 0 8px 2px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 14px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+#ra2web-root .dialog-button:active:not(:disabled) {
+    padding: 2px 8px 0;
+}
+
+#ra2web-root .icon-button {
+    position: relative;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    font: 16px/18px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .send-message-button::before {
+    content: "\E006";
+}
+
+#ra2web-root .refresh-button::before {
+    content: "\E007";
+}
+
+#ra2web-root .icon-button:active:not(:disabled) {
+    padding-top: 2px;
+}
+
+/* Check boxes: a dark socket that lights up. */
+#ra2web-root input[type]:is([type="checkbox"], [type="radio"]) {
+    --c-line: var(--fc-rim-hi);
+    --c-face: var(--fc-well);
+    --c-edge: var(--fc-ink2);
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 18px;
+    height: 18px;
+    margin: 0 6px 0 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    vertical-align: top;
+    background-color: transparent;
+    background-image:
+        linear-gradient(var(--c-edge) 0 0),
+        linear-gradient(var(--c-face) 0 0),
+        linear-gradient(var(--c-line) 0 0),
+        linear-gradient(var(--c-line) 0 0);
+    background-position: 4px 2px, 2px 2px, 2px 0, 0 2px;
+    background-size: 10px 2px, 14px 14px, 14px 18px, 18px 14px;
+    background-repeat: no-repeat;
+}
+
+#ra2web-root input[type="checkbox"]::before {
+    position: absolute;
+    top: 0;
+    left: 2px;
+    width: 14px;
+    height: 18px;
+    color: var(--fc-ink0);
+    font: 16px/18px "Field Console";
+    text-align: center;
+}
+
+#ra2web-root input[type="checkbox"]:checked {
+    --c-line: var(--fc-accent-lo);
+    --c-face: var(--fc-accent);
+    --c-edge: var(--fc-value-hi);
+}
+
+#ra2web-root input[type="checkbox"]:checked::before {
+    content: "\E000";
+}
+
+#ra2web-root input[type="checkbox"].semi-checked-left,
+#ra2web-root input[type="checkbox"].semi-checked-right {
+    --c-line: var(--fc-accent-lo);
+    background-image:
+        linear-gradient(var(--fc-accent) 0 0),
+        linear-gradient(var(--c-face) 0 0),
+        linear-gradient(var(--c-line) 0 0),
+        linear-gradient(var(--c-line) 0 0);
+    background-size: 6px 14px, 14px 14px, 14px 18px, 18px 14px;
+    background-position: 2px 2px, 2px 2px, 2px 0, 0 2px;
+}
+
+#ra2web-root input[type="checkbox"].semi-checked-right {
+    background-position: 10px 2px, 2px 2px, 2px 0, 0 2px;
+}
+
+#ra2web-root input[type][type="radio"] {
+    background-image:
+        linear-gradient(var(--r-dot, transparent) 0 0),
+        linear-gradient(var(--r-dot, transparent) 0 0),
+        linear-gradient(var(--c-face) 0 0),
+        linear-gradient(var(--c-face) 0 0),
+        linear-gradient(var(--c-line) 0 0),
+        linear-gradient(var(--c-line) 0 0),
+        linear-gradient(var(--c-line) 0 0);
+    background-position: 6px 4px, 4px 6px, 4px 2px, 2px 4px, 4px 0, 0 4px, 2px 2px;
+    background-size: 6px 10px, 10px 6px, 10px 14px, 14px 10px, 10px 18px, 18px 10px, 14px 14px;
+}
+
+#ra2web-root input[type="radio"]:checked {
+    --r-dot: var(--fc-accent);
+    --c-line: var(--fc-accent-mid);
+}
+
+@media (hover: hover) {
+    #ra2web-root :is(input[type="checkbox"], input[type="radio"]):hover:not(:disabled) {
+        --c-line: var(--fc-accent-mid);
+    }
+}
+
+#ra2web-root :is(input[type="checkbox"], input[type="radio"]):focus-visible {
+    --c-line: var(--fc-value-hi);
+    outline: 2px solid var(--fc-focus);
+}
+
+#ra2web-root :is(input[type="checkbox"], input[type="radio"]):disabled {
+    --c-line: var(--fc-ink4);
+    --c-face: var(--fc-ink2);
+    --c-edge: var(--fc-ink2);
+    --r-dot: transparent;
+    opacity: 1;
+}
+
+#ra2web-root :is(input[type="checkbox"], input[type="radio"]):disabled:checked {
+    --c-line: var(--fc-ink4);
+    --c-face: var(--fc-steel1);
+    --c-edge: var(--fc-steel2);
+    --r-dot: var(--fc-steel1);
+}
+
+#ra2web-root label input:disabled + span {
+    color: var(--fc-off);
+}
+
+/* Sliders: a groove with a lit bar of segments. The script sets --fc-fill (0 to 1), see sliderFill.ts. */
+#ra2web-root input[type="range"] {
+    --s-fill: var(--fc-accent-mid);
+    --s-top: var(--fc-accent-hi);
+    --s-groove: var(--fc-rim);
+    --s-thumb: var(--fc-steel1);
+    --s-hi: var(--fc-steel3);
+    --s-lo: var(--fc-ink4);
+    --s-line: var(--fc-ink0);
+    --s-grip: var(--fc-ink2);
+    -webkit-appearance: none;
+    appearance: none;
+    height: 26px;
+    margin: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    vertical-align: top;
+}
+
+#ra2web-root input[type="range"]::-webkit-slider-runnable-track {
+    box-sizing: border-box;
+    width: 100%;
+    height: 26px;
+    border: 0;
+    background-color: transparent;
+    background-image:
+        repeating-linear-gradient(90deg, transparent 0 6px, var(--fc-well) 6px 8px),
+        linear-gradient(var(--s-top) 0 0),
+        linear-gradient(var(--s-fill) 0 0),
+        linear-gradient(var(--fc-well) 0 0),
+        linear-gradient(var(--s-groove) 0 0),
+        linear-gradient(var(--s-groove) 0 0);
+    background-position: 2px 10px, 2px 10px, 2px 10px, 2px 10px, 2px 8px, 0 10px;
+    background-size:
+        calc(100% - 4px) 6px,
+        calc(var(--fc-fill, 0) * (100% - 12px) + 4px) 2px,
+        calc(var(--fc-fill, 0) * (100% - 12px) + 4px) 6px,
+        calc(100% - 4px) 6px,
+        calc(100% - 4px) 10px,
+        100% 6px;
+    background-repeat: no-repeat;
+}
+
+#ra2web-root input[type="range"]::-moz-range-track {
+    box-sizing: border-box;
+    width: 100%;
+    height: 10px;
+    border: 0;
+    background-color: transparent;
+    background-image:
+        linear-gradient(var(--fc-well) 0 0),
+        linear-gradient(var(--s-groove) 0 0),
+        linear-gradient(var(--s-groove) 0 0);
+    background-position: 2px 2px, 2px 0, 0 2px;
+    background-size: calc(100% - 4px) 6px, calc(100% - 4px) 10px, 100% 6px;
+    background-repeat: no-repeat;
+}
+
+#ra2web-root input[type="range"]::-moz-range-progress {
+    height: 6px;
+    background-image:
+        repeating-linear-gradient(90deg, transparent 0 6px, var(--fc-well) 6px 8px),
+        linear-gradient(var(--s-top) 2px, var(--s-fill) 0);
+}
+
+#ra2web-root input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    width: 12px;
+    height: 22px;
+    margin-top: 2px;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    background-image:
+        linear-gradient(var(--s-grip) 0 0),
+        linear-gradient(var(--s-hi) 0 0),
+        linear-gradient(var(--s-hi) 0 0),
+        linear-gradient(var(--s-lo) 0 0),
+        linear-gradient(var(--s-lo) 0 0),
+        linear-gradient(var(--s-thumb) 0 0),
+        linear-gradient(var(--s-line) 0 0),
+        linear-gradient(var(--s-line) 0 0);
+    background-position: 5px 6px, 2px 2px, 2px 2px, 2px 18px, 8px 4px, 2px 2px, 2px 0, 0 2px;
+    background-size: 2px 10px, 6px 2px, 2px 16px, 8px 2px, 2px 16px, 8px 18px, 8px 22px, 12px 18px;
+    background-repeat: no-repeat;
+}
+
+#ra2web-root input[type="range"]::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 12px;
+    height: 22px;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    background-image:
+        linear-gradient(var(--s-grip) 0 0),
+        linear-gradient(var(--s-hi) 0 0),
+        linear-gradient(var(--s-hi) 0 0),
+        linear-gradient(var(--s-lo) 0 0),
+        linear-gradient(var(--s-lo) 0 0),
+        linear-gradient(var(--s-thumb) 0 0),
+        linear-gradient(var(--s-line) 0 0),
+        linear-gradient(var(--s-line) 0 0);
+    background-position: 5px 6px, 2px 2px, 2px 2px, 2px 18px, 8px 4px, 2px 2px, 2px 0, 0 2px;
+    background-size: 2px 10px, 6px 2px, 2px 16px, 8px 2px, 2px 16px, 8px 18px, 8px 22px, 12px 18px;
+    background-repeat: no-repeat;
+}
+
+@media (hover: hover) {
+    #ra2web-root input[type="range"]:hover:not(:disabled) {
+        --s-thumb: var(--fc-steel2);
+        --s-hi: var(--fc-steel4);
+        --s-groove: var(--fc-rim-hi);
+    }
+}
+
+#ra2web-root input[type="range"]:is(:active, :focus-visible):not(:disabled) {
+    --s-line: var(--fc-focus);
+    --s-groove: var(--fc-rim-hi);
+}
+
+#ra2web-root input[type="range"]:disabled {
+    --s-fill: var(--fc-steel0);
+    --s-top: var(--fc-steel0);
+    --s-groove: var(--fc-ink4);
+    --s-thumb: var(--fc-ink3);
+    --s-hi: var(--fc-ink4);
+    --s-lo: var(--fc-ink2);
+    --s-grip: var(--fc-ink4);
+    opacity: 1;
+}
+
+/* A value that cannot be edited. */
+#ra2web-root#ra2web-root .fc-readout {
+    min-height: 26px;
+    padding: 0 6px;
+    font: 500 13px/18px var(--fc-font-ui);
+}
+
+/* The readout beside a slider. */
+#ra2web-root .slider-item input[type="text"],
+#ra2web-root input[type="range"] + input[type="text"]:disabled {
+    --e-line: var(--fc-rim-lo);
+    --e-tl: var(--fc-line);
+    --e-br: var(--fc-ink3);
+    --e-face: var(--fc-well);
+    --e-text: var(--fc-value);
+    width: 58px;
+    height: 26px;
+    margin-left: 4px;
+    padding: 0;
+    text-align: center;
+    -webkit-text-fill-color: var(--fc-value);
+    opacity: 1;
+}
+
+/* Text fields. */
+#ra2web-root :is(input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="search"]) {
+    height: 26px;
+    padding: 0 6px;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+#ra2web-root textarea {
+    padding: 4px 6px;
+    font-size: 13px;
+    line-height: 18px;
+}
+
+/* Native select: the arrow is drawn on top of the shared frame. The third id wins over the frame's own list. */
+#ra2web-root#ra2web-root#ra2web-root select {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 26px;
+    padding: 0 24px 0 6px;
+    line-height: 18px;
+    background-image:
+        linear-gradient(var(--fc-accent) 0 0),
+        linear-gradient(var(--fc-accent) 0 0),
+        linear-gradient(var(--fc-accent) 0 0),
+        linear-gradient(var(--e-br) 0 0),
+        linear-gradient(var(--e-tl) 0 0),
+        linear-gradient(var(--e-face) 0 0),
+        linear-gradient(var(--e-line) 0 0),
+        linear-gradient(var(--e-line) 0 0);
+    background-position:
+        calc(100% - 8px) 10px, calc(100% - 10px) 12px, calc(100% - 12px) 14px,
+        2px calc(100% - 2px), 2px 2px, 2px 2px, 2px 0, 0 2px;
+    background-size:
+        10px 2px, 6px 2px, 2px 2px,
+        calc(100% - 4px) 2px, calc(100% - 4px) 2px, calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 100% calc(100% - 4px);
+}
+
+#ra2web-root#ra2web-root#ra2web-root select:disabled {
+    --fc-accent: var(--fc-steel0);
+}
+
+#ra2web-root select option {
+    background: var(--fc-ink2);
+    color: var(--fc-value);
+}
+
+/* Select.tsx */
+#ra2web-root .select {
+    height: 26px;
+}
+
+#ra2web-root .select .select-value {
+    height: 18px;
+    padding: 0 24px 0 6px;
+    line-height: 18px;
+}
+
+#ra2web-root .select::before {
+    content: "\E002";
+    pointer-events: none;
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 18px;
+    height: 18px;
+    color: var(--fc-accent);
+    font: 16px/18px var(--fc-font-display);
+    text-align: center;
+    background:
+        linear-gradient(var(--fc-face-hi) 0 0) 0 0 / 100% 2px no-repeat,
+        linear-gradient(var(--fc-face-lo) 0 0) 0 100% / 100% 2px no-repeat,
+        linear-gradient(var(--fc-face-hi) 0 0) 0 0 / 2px 100% no-repeat,
+        linear-gradient(var(--fc-face-lo) 0 0) 100% 0 / 2px 100% no-repeat,
+        var(--fc-face);
+}
+
+@media (hover: hover) {
+    #ra2web-root .select:hover:not(.disabled)::before {
+        color: var(--fc-value-hi);
+        background-color: var(--fc-over);
+    }
+}
+
+#ra2web-root .select.open::before {
+    content: "\E003";
+}
+
+#ra2web-root .select.disabled::before {
+    color: var(--fc-steel0);
+    background: var(--fc-ink3);
+}
+
+#ra2web-root .select .select-layer {
+    --e-line: var(--fc-focus);
+    --e-tl: var(--fc-ink3);
+    --e-br: var(--fc-ink3);
+    --e-face: var(--fc-ink1);
+    --e-text: var(--fc-label);
+    --e-b: 2px;
+    z-index: 20;
+    top: 24px;
+    left: -4px;
+    width: max-content;
+    min-width: calc(100% + 8px);
+    max-width: 280px;
+    max-height: 264px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    animation: fc-drop var(--fc-quick) steps(2, start) both;
+}
+
+#ra2web-root .select.up .select-layer {
+    top: auto;
+    bottom: 24px;
+    animation-name: fc-rise;
+}
+
+#ra2web-root .select .select-layer .option {
+    height: 24px;
+    padding: 0 6px;
+    line-height: 24px;
+}
+
+#ra2web-root .select .select-layer .option.selected {
+    background: linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat var(--fc-bar);
+    color: var(--fc-value-hi);
+    padding-left: 10px;
+}
+
+#ra2web-root .select .select-layer .option.disabled {
+    color: var(--fc-steel1);
+}
+
+/* Things open in a few whole steps. No fading: half transparent text is hard to read and costs a layer. */
+@keyframes fc-drop {
+    from {
+        transform: translateY(-8px);
+    }
+}
+
+@keyframes fc-rise {
+    from {
+        transform: translateY(8px);
+    }
+}
+
+/* Colour select: the whole field is the swatch. */
+#ra2web-root .player-color-select.bg-color .select .select-value {
+    padding: 0 20px 0 0;
+}
+
+#ra2web-root .player-color-select.bg-color .select.disabled .select-value > div {
+    opacity: .5;
+}
+
+#ra2web-root .player-color-select .select .select-layer .option.bg-color {
+    height: 24px;
+    padding: 2px 4px 2px 4px;
+}
+
+#ra2web-root .player-color-select .select .select-layer .option.bg-color.selected {
+    padding-left: 8px;
+}
+
+/* ButtonSelect.tsx: a row of keys, one of them held down. */
+#ra2web-root .button-select .option {
+    height: 26px;
+    padding: 0 10px;
+    border: 4px solid transparent;
+    font: 500 13px/18px var(--fc-font-ui);
+}
+
+#ra2web-root .button-select .option.selected:not(.disabled) {
+    --e-line: var(--fc-accent);
+    --e-tl: var(--fc-face-lo);
+    --e-br: var(--fc-over-hi);
+    --e-face: var(--fc-over);
+    --e-text: var(--fc-value-hi);
+}
+
+/* Hint.tsx */
+#ra2web-root .info {
+    position: relative;
+    display: inline-block;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0 0 0 4px;
+    color: var(--fc-accent-mid);
+    font: 16px/18px var(--fc-font-display);
+    text-align: center;
+    vertical-align: middle;
+    outline: none;
+}
+
+#ra2web-root .info::before {
+    content: "\E009";
+}
+
+#ra2web-root .info:is(:hover, :focus) {
+    color: var(--fc-value-hi);
+}
+
+#ra2web-root .info-text {
+    --t-line: var(--fc-accent);
+    position: absolute;
+    top: 22px;
+    left: 50%;
+    z-index: 30;
+    visibility: hidden;
+    box-sizing: border-box;
+    width: 236px;
+    margin-left: -118px;
+    padding: 8px 12px;
+    background:
+        linear-gradient(var(--fc-ink3) 0 0) 2px 2px / calc(100% - 4px) calc(100% - 4px) no-repeat,
+        linear-gradient(var(--t-line) 0 0) 2px 0 / calc(100% - 4px) 100% no-repeat,
+        linear-gradient(var(--t-line) 0 0) 0 2px / 100% calc(100% - 4px) no-repeat;
+    color: var(--fc-text);
+    font: 500 13px/18px var(--fc-font-body);
+    text-align: left;
+    white-space: normal;
+    pointer-events: none;
+}
+
+#ra2web-root .info:is(:hover, :focus) .info-text {
+    visibility: visible;
+}
+
+/* Progress bars and meters: lit segments in a groove. */
+#ra2web-root :is(progress, meter, .con-info-form td.player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter) {
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    height: 14px;
+    padding: 4px;
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    background-image:
+        linear-gradient(var(--fc-well) 0 0),
+        linear-gradient(var(--fc-rim) 0 0),
+        linear-gradient(var(--fc-rim) 0 0);
+    background-position: 2px 2px, 2px 0, 0 2px;
+    background-size: calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 100% calc(100% - 4px);
+    background-repeat: no-repeat;
+}
+
+#ra2web-root progress::-webkit-progress-bar {
+    background: transparent;
+}
+
+#ra2web-root progress::-webkit-progress-value {
+    background: repeating-linear-gradient(90deg, var(--m-fill, var(--fc-accent)) 0 6px, transparent 6px 8px);
+    background-blend-mode: normal;
+}
+
+#ra2web-root progress::-moz-progress-bar {
+    background: repeating-linear-gradient(90deg, var(--m-fill, var(--fc-accent)) 0 6px, transparent 6px 8px);
+    background-blend-mode: normal;
+}
+
+#ra2web-root meter::-webkit-meter-inner-element {
+    display: block;
+}
+
+#ra2web-root :is(meter, .player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter)::-webkit-meter-bar {
+    height: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+#ra2web-root :is(meter, .player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter)::-webkit-meter-optimum-value {
+    background: repeating-linear-gradient(90deg, var(--fc-green3) 0 6px, transparent 6px 8px);
+    background-blend-mode: normal;
+}
+
+#ra2web-root :is(meter, .player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter)::-webkit-meter-suboptimum-value {
+    background: repeating-linear-gradient(90deg, var(--fc-amber3) 0 6px, transparent 6px 8px);
+    background-blend-mode: normal;
+}
+
+#ra2web-root :is(meter, .player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter)::-webkit-meter-even-less-good-value {
+    background: repeating-linear-gradient(90deg, var(--fc-red4) 0 6px, transparent 6px 8px);
+    background-blend-mode: normal;
+}
+
+#ra2web-root :is(meter, .player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter)::-moz-meter-bar {
+    height: 6px;
+    margin: 0;
+    border: 0;
+    background: repeating-linear-gradient(90deg, var(--fc-green3) 0 6px, transparent 6px 8px);
+    background-blend-mode: normal;
+}
+
+#ra2web-root :is(meter, .player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter):-moz-meter-sub-optimum::-moz-meter-bar {
+    background: repeating-linear-gradient(90deg, var(--fc-amber3) 0 6px, transparent 6px 8px);
+}
+
+#ra2web-root :is(meter, .player-ping meter, .gamebrowser-wrapper .games .game .game-ping meter):-moz-meter-sub-sub-optimum::-moz-meter-bar {
+    background: repeating-linear-gradient(90deg, var(--fc-red4) 0 6px, transparent 6px 8px);
+}
+
+/* Groups: a card with its name on a strip that breaks up into dots. */
+#ra2web-root fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0 8px 8px;
+}
+
+#ra2web-root#ra2web-root :is(legend, .fc-heading, .lan-panel-header h3) {
+    position: relative;
+    float: left;
+    box-sizing: border-box;
+    width: calc(100% + 16px);
+    height: 22px;
+    margin: -2px -8px 6px;
+    padding: 0 60px 0 10px;
+    color: var(--fc-title);
+    font: 600 13px/22px var(--fc-font-ui);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    background:
+        linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat,
+        linear-gradient(90deg, var(--fc-strip) calc(100% - 48px), transparent 0);
+}
+
+#ra2web-root#ra2web-root :is(legend, .fc-heading, .lan-panel-header h3)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 48px;
+    height: 22px;
+    background: var(--fc-strip);
+    -webkit-mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+    mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+}
+
+#ra2web-root :is(legend, .fc-heading) + * {
+    clear: left;
+}
+
+/* ----------------------------------------------------- 6 Lists and tables */
+
+#ra2web-root .list {
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+/* A list with a title: the title is a strip on top of it. */
+#ra2web-root .list-title {
+    position: relative;
+    box-sizing: border-box;
+    min-height: 22px;
+    margin: 0 0 4px;
+    padding: 0 60px 0 10px;
+    color: var(--fc-title);
+    font: 600 13px/22px var(--fc-font-ui);
+    text-align: left;
+    background:
+        linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat,
+        linear-gradient(90deg, var(--fc-strip) calc(100% - 48px), transparent 0);
+}
+
+#ra2web-root .list-title::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 48px;
+    background: var(--fc-strip);
+    -webkit-mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+    mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+}
+
+#ra2web-root :is(.list-header, .list .list-item) {
+    padding: 3px 8px 3px 10px;
+    font-family: var(--fc-font-ui);
+    line-height: 18px;
+}
+
+#ra2web-root .list-header {
+    background: var(--fc-strip);
+    color: var(--fc-title);
+}
+
+#ra2web-root .list .list-item {
+    color: var(--fc-label);
+}
+
+#ra2web-root .list .list-item:nth-child(even) {
+    background: var(--fc-ink1);
+}
+
+@media (hover: hover) {
+    #ra2web-root .list .list-item:hover:not(.disabled) {
+        background: var(--fc-ink3);
+        color: var(--fc-text);
+    }
+}
+
+#ra2web-root .list .list-item.selected:not(.disabled) {
+    background: linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat var(--fc-bar);
+    color: var(--fc-value-hi);
+}
+
+#ra2web-root .list .list-item.disabled {
+    background: transparent;
+    color: var(--fc-steel1);
+}
+
+#ra2web-root table {
+    border-collapse: collapse;
+    font-family: var(--fc-font-ui);
+}
+
+#ra2web-root th {
+    color: var(--fc-title);
+    font-weight: 600;
+    text-align: left;
+}
+
+/* ------------------------------------------------------------ 7 Scrollbars */
+
+#ra2web-root ::-webkit-scrollbar {
+    width: 16px;
+    height: 16px;
+    border: 0;
+    background: var(--fc-ink0);
+}
+
+#ra2web-root ::-webkit-scrollbar-track {
+    background: conic-gradient(var(--fc-ink3) 25%, var(--fc-ink1) 0 50%, var(--fc-ink3) 0 75%, var(--fc-ink1) 0) 0 0 / 4px 4px;
+}
+
+#ra2web-root ::-webkit-scrollbar-corner {
+    background: var(--fc-ink1);
+}
+
+#ra2web-root ::-webkit-scrollbar-thumb,
+#ra2web-root ::-webkit-scrollbar-thumb:vertical,
+#ra2web-root ::-webkit-scrollbar-thumb:horizontal {
+    min-width: 32px;
+    min-height: 32px;
+    border: 0;
+    background-color: var(--fc-face);
+    background-image:
+        linear-gradient(var(--fc-face-hi) 0 0),
+        linear-gradient(var(--fc-face-hi) 0 0),
+        linear-gradient(var(--fc-face-lo) 0 0),
+        linear-gradient(var(--fc-face-lo) 0 0),
+        repeating-linear-gradient(var(--fc-over-hi) 0 2px, transparent 2px 4px);
+    background-position: 0 0, 0 0, 0 100%, 100% 0, 50% 50%;
+    background-size: 100% 2px, 2px 100%, 100% 2px, 2px 100%, 8px 10px;
+    background-repeat: no-repeat;
+}
+
+#ra2web-root ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--fc-over);
+}
+
+#ra2web-root ::-webkit-scrollbar-thumb:active {
+    background-color: var(--fc-face-hi);
+}
+
+#ra2web-root ::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+#ra2web-root ::-webkit-scrollbar-button:vertical:start:decrement,
+#ra2web-root ::-webkit-scrollbar-button:vertical:end:increment {
+    display: block;
+    width: 16px;
+    height: 16px;
+    border: 0;
+    background-color: var(--fc-face);
+    background-image:
+        linear-gradient(var(--fc-accent) 0 0),
+        linear-gradient(var(--fc-accent) 0 0),
+        linear-gradient(var(--fc-accent) 0 0),
+        linear-gradient(var(--fc-face-hi) 0 0),
+        linear-gradient(var(--fc-face-lo) 0 0);
+    background-size: 2px 2px, 6px 2px, 10px 2px, 100% 2px, 100% 2px;
+    background-position: 7px 5px, 5px 7px, 3px 9px, 0 0, 0 100%;
+    background-repeat: no-repeat;
+}
+
+#ra2web-root ::-webkit-scrollbar-button:vertical:end:increment {
+    background-position: 7px 9px, 5px 7px, 3px 5px, 0 0, 0 100%;
+}
+
+#ra2web-root ::-webkit-scrollbar-button:vertical:start:decrement:hover,
+#ra2web-root ::-webkit-scrollbar-button:vertical:end:increment:hover {
+    background-color: var(--fc-over);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+    #ra2web-root {
+        scrollbar-color: var(--fc-face-hi) var(--fc-ink1);
+    }
+}
+
+/* --------------------------------------------------- 8 Dialogs and toasts */
+
+#ra2web-root .message-box-overlay {
+    background: rgba(5, 6, 8, .6);
+}
+
+#ra2web-root .message-box {
+    display: flex;
+    flex-direction: column;
+    inset: 0;
+    width: 452px;
+    max-width: calc(100% - 16px);
+    height: fit-content;
+    max-height: calc(100% - 16px);
+    margin: auto;
+    transform: none;
+    box-shadow: 6px 6px 0 rgba(5, 6, 8, .7);
+    animation: fc-pop var(--fc-short) steps(3, start) both;
+}
+
+@keyframes fc-pop {
+    from {
+        transform: scaleY(.1);
+    }
+}
+
+#ra2web-root .message-box-title {
+    position: relative;
+    flex: none;
+    height: 26px;
+    margin: -6px -6px 0;
+    padding: 0 12px 0 36px;
+    overflow: hidden;
+    color: var(--fc-title);
+    font: 600 14px/26px var(--fc-font-ui);
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background: linear-gradient(90deg, var(--fc-strip) calc(100% - 96px), transparent 0);
+}
+
+#ra2web-root .message-box-title::before {
+    content: "\E022";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 28px;
+    height: 26px;
+    background: var(--fc-accent);
+    color: var(--fc-ink0);
+    font: 16px/26px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .message-box-title::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 48px;
+    width: 48px;
+    height: 100%;
+    background: var(--fc-strip);
+    -webkit-mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+    mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+}
+
+#ra2web-root .message-box-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 20px 22px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    color: var(--fc-text);
+    font-size: 14px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .message-box-footer {
+    position: static;
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0 6px 6px;
+}
+
+#ra2web-root .message-box-footer:empty {
+    display: none;
+}
+
+#ra2web-root .message-box-footer .dialog-button {
+    margin: 0;
+}
+
+#ra2web-root .prompt-box .field label {
+    display: block;
+    margin-bottom: 8px;
+}
+
+#ra2web-root .prompt-box .field input[type="text"] {
+    width: 100%;
+    margin: 0;
+}
+
+#ra2web-root .toasts {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    pointer-events: none;
+}
+
+#ra2web-root .toasts .toast {
+    --e-line: var(--fc-accent-lo);
+    --e-tl: var(--fc-ink3);
+    --e-br: var(--fc-ink3);
+    --e-face: var(--fc-ink1);
+    --e-text: var(--fc-text);
+    --e-b: 2px;
+    position: relative;
+    width: fit-content;
+    max-width: 600px;
+    margin: 0;
+    padding: 4px 10px 4px 34px;
+    line-height: 18px;
+    animation: fc-toast var(--fc-long) steps(5, start) both;
+}
+
+#ra2web-root .toasts .toast::before {
+    content: "\E00A";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    background: var(--fc-accent);
+    color: var(--fc-ink0);
+    font: 16px/1 var(--fc-font-display);
+}
+
+/* What became of the picture after a reset of the graphics card. Browsers paint the canvas white then, so the cover hides it and
+   everything that lies over it. Only messages and errors stand above. */
+#ra2web-root .graphics-notice {
+    position: absolute;
+    inset: 0;
+    z-index: 100;
+}
+
+#ra2web-root .graphics-notice-cover {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: default;
+}
+
+#ra2web-root .graphics-notice .splash-text {
+    font-size: 14px;
+    line-height: 22px;
+}
+
+#ra2web-root .graphics-notice-match {
+    margin-top: 4px;
+    color: var(--fc-text);
+    font: 13px/20px var(--fc-font-ui);
+}
+
+#ra2web-root .graphics-notice .message-box {
+    width: 552px;
+}
+
+#ra2web-root .graphics-notice :is(p, ol) {
+    margin: 0;
+    padding: 0;
+}
+
+#ra2web-root .graphics-notice ol + p {
+    margin-top: 10px;
+}
+
+#ra2web-root .graphics-notice ol {
+    margin-top: 10px;
+    list-style: none;
+    counter-reset: way;
+}
+
+#ra2web-root .graphics-notice li {
+    position: relative;
+    padding: 6px 0 6px 34px;
+    counter-increment: way;
+}
+
+#ra2web-root .graphics-notice li::before {
+    content: counter(way);
+    position: absolute;
+    top: 6px;
+    left: 0;
+    width: 22px;
+    height: 22px;
+    background: var(--fc-red1);
+    color: var(--fc-red5);
+    font: 16px/22px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .graphics-notice-note {
+    inset: 10px 10px auto;
+    align-items: center;
+}
+
+@keyframes fc-toast {
+    from {
+        transform: translateX(-100%);
+    }
+}
+
+/* ------------------------------------------------------------------ 9 Chat */
+
+#ra2web-root .chat-wrapper .messages {
+    --e-text: var(--fc-text);
+    margin-bottom: 6px;
+    padding: 2px 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    line-height: 18px;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+#ra2web-root .chat-wrapper .messages .message {
+    overflow-wrap: anywhere;
+}
+
+/* Names carry the colour of their army, and dark blue on black cannot be read: the colour moves into a swatch. */
+#ra2web-root .chat-wrapper .messages span[style^="color"] {
+    -webkit-text-fill-color: var(--fc-text);
+}
+
+#ra2web-root .chat-wrapper .messages span[style^="color"]::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 10px;
+    margin-right: 4px;
+    background: currentColor;
+}
+
+#ra2web-root .chat-wrapper .messages .message.operator-message {
+    color: var(--fc-blue5) !important;
+}
+
+#ra2web-root .chat-wrapper .messages .message.type-page {
+    color: var(--fc-amber4);
+}
+
+#ra2web-root .chat-wrapper .messages .message.type-whisper {
+    color: var(--fc-green4);
+}
+
+#ra2web-root .chat-wrapper .new-message-wrapper {
+    padding-right: 30px;
+}
+
+#ra2web-root .chat-wrapper .new-message {
+    color: var(--fc-label);
+}
+
+#ra2web-root .chat-wrapper .new-message label {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .chat-wrapper .new-message input {
+    min-width: 0;
+}
+
+/* ------------------------------------------- 10 Splash, import and errors */
+
+#ra2web-root .splash {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: var(--fc-ink0) 50% 50% no-repeat;
+    color: var(--fc-text);
+}
+
+/* An error takes the place of the boot panel, so it brings the same wall along. */
+#ra2web-root .splash:not(.splash-picture),
+#ra2web-root .graphics-notice-cover,
+#ra2web-root .splash-host ~ div .message-box-overlay-error {
+    background-image:
+        linear-gradient(var(--fc-olive1) 0 0),
+        linear-gradient(var(--fc-olive1) 0 0),
+        conic-gradient(from 90deg at 2px 2px, transparent 90deg, var(--fc-ink2) 0);
+    background-position: 0 calc(50% - 100px), 0 calc(50% + 100px), 50% 50%;
+    background-size: 100% 2px, 100% 2px, 32px 32px;
+    background-repeat: no-repeat, no-repeat, repeat;
+    background-color: var(--fc-ink1);
+}
+
+#ra2web-root .splash-panel {
+    position: relative;
+    box-sizing: border-box;
+    width: 440px;
+    max-width: calc(100% - 32px);
+    margin-bottom: 40px;
+    padding: 18px 22px 16px;
+    text-align: center;
+}
+
+#ra2web-root .splash-emblem {
+    width: 128px;
+    height: 128px;
+    margin: 0 auto 14px;
+    background: url(../res/img/emblem.png) 0 0 / 100% 100% no-repeat;
+    image-rendering: pixelated;
+}
+
+#ra2web-root .splash-text {
+    min-height: 18px;
+    color: var(--fc-value);
+    font: 500 13px/18px var(--fc-font-ui);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .splash-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 16px;
+    margin-top: 12px;
+}
+
+#ra2web-root .splash-bar-track,
+#root:empty {
+    flex: 1 1 auto;
+    height: 14px;
+    padding: 4px;
+    box-sizing: border-box;
+    overflow: hidden;
+    background:
+        linear-gradient(var(--fc-well) 0 0) 2px 2px / calc(100% - 4px) 10px no-repeat,
+        linear-gradient(var(--fc-rim) 0 0) 2px 0 / calc(100% - 4px) 14px no-repeat,
+        linear-gradient(var(--fc-rim) 0 0) 0 2px / 100% 10px no-repeat;
+}
+
+#ra2web-root .splash-bar-fill,
+#root:empty::before {
+    width: calc(var(--fc-fill) * 100%);
+    height: 6px;
+    background:
+        repeating-linear-gradient(90deg, transparent 0 6px, var(--fc-well) 6px 8px),
+        linear-gradient(var(--fc-accent-hi) 2px, var(--fc-accent-mid) 0);
+}
+
+#ra2web-root .splash-percent {
+    flex: none;
+    min-width: 42px;
+    color: var(--fc-title);
+    font: 16px/16px var(--fc-font-display);
+    text-align: right;
+}
+
+/* No percentage known: three cells walk through the groove. */
+#ra2web-root .splash-bar-busy .splash-bar-fill,
+#root:empty::before {
+    width: 24px;
+    animation: fc-walk 1.6s steps(16) infinite;
+}
+
+#ra2web-root .splash-bar-busy .splash-percent {
+    display: none;
+}
+
+/* The program is still on its way: the bar stands alone, at the place it will have in the boot panel. */
+#root:empty {
+    max-width: min(376px, 100% - 96px);
+    margin-top: 134px;
+}
+
+#root:empty::before {
+    content: "";
+    display: block;
+}
+
+@media (scripting: none) {
+    #root {
+        display: none;
+    }
+}
+
+@keyframes fc-walk {
+    from {
+        transform: translateX(-24px);
+    }
+    to {
+        transform: translateX(392px);
+    }
+}
+
+/* A picture from the game files fills the screen: only a small status plate is laid over it. */
+#ra2web-root .splash-picture {
+    align-items: flex-start;
+    justify-content: flex-start;
+    background-color: #000000;
+}
+
+#ra2web-root .splash-picture .splash-panel {
+    width: 320px;
+    margin: 8px;
+    padding: 4px 8px;
+    text-align: left;
+}
+
+#ra2web-root .splash-picture .splash-emblem {
+    display: none;
+}
+
+#ra2web-root .splash-picture .splash-bar {
+    margin-top: 6px;
+}
+
+/* Import of the game files. */
+#ra2web-root .message-box.game-res-box {
+    width: 640px;
+    height: fit-content;
+    margin: auto;
+    text-align: center;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content {
+    padding: 12px 18px 10px;
+}
+
+#ra2web-root .game-res-box p {
+    margin: 0;
+}
+
+#ra2web-root .game-res-box .message-box-title::before {
+    content: "\E019";
+}
+
+#ra2web-root .message-box.game-res-box .close-button {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    font: 16px/18px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .close-button::before {
+    content: "\E001";
+}
+
+#ra2web-root .game-res-box .game-res-lead {
+    margin-bottom: 12px;
+    color: var(--fc-text);
+    font-size: 13px;
+    line-height: 20px;
+}
+
+#ra2web-root .game-res-box .link-container {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .link-container .link-field {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+#ra2web-root .game-res-box .link-field label {
+    flex: none;
+    color: var(--fc-label);
+    font-size: 13px;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .link-container .link-field input {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .dialog-button {
+    margin: 0;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .drop-container {
+    --d-line: var(--fc-rim);
+    padding: 16px 12px;
+    border: 0;
+    background:
+        repeating-linear-gradient(90deg, var(--d-line) 0 8px, transparent 8px 14px) 0 0 / 100% 2px no-repeat,
+        repeating-linear-gradient(90deg, var(--d-line) 0 8px, transparent 8px 14px) 0 100% / 100% 2px no-repeat,
+        repeating-linear-gradient(var(--d-line) 0 8px, transparent 8px 14px) 0 0 / 2px 100% no-repeat,
+        repeating-linear-gradient(var(--d-line) 0 8px, transparent 8px 14px) 100% 0 / 2px 100% no-repeat,
+        var(--fc-panel);
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .drop-container.dropzone-active {
+    --d-line: var(--fc-accent);
+    background-color: var(--fc-over);
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .drop-container .drop-figures {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 16px;
+    height: auto;
+    margin: 0;
+    color: var(--fc-text);
+    font-size: 13px;
+    pointer-events: none;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .drop-container .drop-figures * {
+    margin: 0;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .drop-container .drop-figure {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 220px;
+}
+
+#ra2web-root .drop-figure img {
+    image-rendering: pixelated;
+}
+
+#ra2web-root .drop-figure span {
+    color: var(--fc-value);
+    font: 500 13px/18px var(--fc-font-ui);
+}
+
+#ra2web-root .game-res-box .drop-or {
+    color: var(--fc-hint);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .drop-container .drop-figures .drop-or {
+    margin-top: 40px;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .drop-container .desc {
+    margin-top: 14px;
+    color: var(--fc-text);
+    font-size: 14px;
+    line-height: 20px;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .browse-buttons {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .browse-buttons .dialog-button:first-child {
+    margin: 0;
+}
+
+#ra2web-root .message-box.game-res-box .message-box-content .browse-container .archive-formats {
+    margin-top: 8px;
+    color: var(--fc-hint);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+/* Errors before the game files are there. */
+#ra2web-root .message-box-error {
+    --p-acc: var(--fc-red4);
+}
+
+#ra2web-root .message-box-error .message-box-title {
+    color: var(--fc-red5);
+    background: linear-gradient(90deg, var(--fc-red1) calc(100% - 96px), transparent 0);
+}
+
+#ra2web-root .message-box-error .message-box-title::before {
+    content: "\E00A";
+    background: var(--fc-red4);
+}
+
+#ra2web-root .message-box-error .message-box-title::after {
+    background: var(--fc-red1);
+}
+
+#ra2web-root .message-box-question .message-box-title::before {
+    content: "\E009";
+}
+
+#ra2web-root .message-box-input .message-box-title::before {
+    content: "\E00B";
+}
+
+#ra2web-root .message-box-notice .message-box-title::before {
+    content: "\E008";
+}
+
+/* ------------------------------------------------------------- 11 Options */
+
+/* Every form fills the area it is given and leaves a margin for the art behind it. */
+#ra2web-root :is(
+    .opts, .key-opts, .lobby-form, .map-sel-form, .replay-sel-form, .mod-sel-form,
+    .storage-explorer, .diplo-form, .con-info-form, .lan-setup-form, .fc-plate, .gamebrowser-wrapper, .qm-form, .ladder
+) {
+    width: auto;
+    height: calc(100% - 2 * var(--fc-inset));
+    margin: var(--fc-inset);
+    padding: 0;
+}
+
+#ra2web-root#ra2web-root .opts.general-opts {
+    width: auto;
+    max-width: none;
+    padding: 4px;
+    container-type: inline-size;
+}
+
+#ra2web-root .opts-columns {
+    --ctl: 148px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    max-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+@container (min-width: 540px) {
+    #ra2web-root .opts-columns {
+        --ctl: 134px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+        height: 100%;
+    }
+
+    #ra2web-root .opts-gameplay {
+        --ctl: 122px;
+    }
+
+    #ra2web-root .opts-graphics {
+        display: flex;
+        flex-direction: column;
+        grid-column: 2;
+        grid-row: 1 / 3;
+    }
+
+    #ra2web-root .opts-graphics > * {
+        flex: none;
+    }
+
+    #ra2web-root .opts-graphics > .opts-preview {
+        display: block;
+        flex: 1 1 0;
+    }
+}
+
+@container (min-width: 760px) {
+    #ra2web-root .opts-columns > fieldset {
+        --ctl: 176px;
+    }
+}
+
+#ra2web-root#ra2web-root .opts.general-opts fieldset + fieldset {
+    margin-top: 0;
+}
+
+/* One option per row: name, dotted leader, control. */
+#ra2web-root#ra2web-root .opts.general-opts :is(.item, .slider-item) {
+    display: flex;
+    align-items: center;
+    clear: left;
+    min-height: 30px;
+    margin: 0;
+    text-align: left;
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .item > label {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    min-width: 0;
+}
+
+#ra2web-root#ra2web-root .opts.general-opts :is(.item, .slider-item) span.label {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    color: var(--fc-label);
+    line-height: 16px;
+    text-align: left;
+}
+
+#ra2web-root#ra2web-root .opts.general-opts :is(.item, .slider-item) span.label::after {
+    content: "";
+    flex: 1 1 0;
+    height: 2px;
+    min-width: 0;
+    margin: 0 2px 0 6px;
+    background: repeating-linear-gradient(90deg, var(--fc-rim-lo) 0 2px, transparent 2px 6px);
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .item > :not(label, .label),
+#ra2web-root#ra2web-root .opts.general-opts .item > label > div {
+    flex: none;
+    width: var(--ctl);
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .select,
+#ra2web-root#ra2web-root .opts.general-opts .resolution-select .select {
+    min-width: 0;
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .item > .resolution-select {
+    flex: 0 1 188px;
+    min-width: var(--ctl);
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .resolution-item > span.label {
+    flex: 1 0 auto;
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .slider {
+    display: flex !important;
+    flex: none;
+    width: var(--ctl);
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .slider input[type="range"] {
+    flex: 1 1 auto;
+    width: 0;
+}
+
+#ra2web-root#ra2web-root .opts.general-opts .slider input[type="text"] {
+    flex: none;
+    width: 56px;
+}
+
+/* Boxes line up with the arrows of the lists, and long names get the whole row. */
+#ra2web-root#ra2web-root .opts.general-opts .item input[type="checkbox"] {
+    margin: 0 3px 0 0;
+}
+
+/* What the graphics options do, drawn into the space below them. */
+#ra2web-root .opts-preview {
+    display: none;
+    min-height: 0;
+    margin-top: 8px;
+    overflow: hidden;
+}
+
+#ra2web-root .opts-preview-frame {
+    position: relative;
+    box-sizing: border-box;
+    width: fit-content;
+    margin: 0 auto;
+    overflow: hidden;
+}
+
+#ra2web-root .opts-preview canvas {
+    display: block;
+    image-rendering: pixelated;
+}
+
+#ra2web-root .opts-preview-tag {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0 8px 0 6px;
+    background: var(--fc-ink0);
+    color: var(--fc-label);
+    font-size: 12px;
+    line-height: 18px;
+}
+
+#ra2web-root .opts-preview-shaking canvas {
+    animation: fc-shake var(--fc-long) steps(1) 2;
+}
+
+@keyframes fc-shake {
+    0% {
+        transform: translate(-4px, 2px);
+    }
+    25% {
+        transform: translate(4px, -2px);
+    }
+    50% {
+        transform: translate(-2px, -2px);
+    }
+    75% {
+        transform: translate(2px, 2px);
+    }
+}
+
+@media (hover: hover) {
+    #ra2web-root#ra2web-root .opts.general-opts :is(.item, .slider-item):hover span.label {
+        color: var(--fc-text);
+    }
+}
+
+/* Sound. */
+#ra2web-root .opts.sound-opts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: auto;
+    height: calc(100% - 2 * var(--fc-inset));
+    margin: var(--fc-inset);
+    padding: 6px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    touch-action: pan-y;
+}
+
+#ra2web-root .opts.sound-opts fieldset {
+    flex: none;
+}
+
+#ra2web-root .opts.sound-opts .slider-item {
+    display: flex;
+    align-items: center;
+    clear: left;
+    height: 28px;
+    margin: 0;
+}
+
+#ra2web-root .opts.sound-opts .slider-item span.label {
+    display: flex;
+    flex: none;
+    align-items: center;
+    width: 38%;
+    margin: 0;
+    color: var(--fc-label);
+    text-align: left;
+}
+
+#ra2web-root .opts.sound-opts .slider-item span.label::after {
+    content: "";
+    flex: 1 1 8px;
+    height: 2px;
+    min-width: 8px;
+    margin: 0 8px;
+    background: repeating-linear-gradient(90deg, var(--fc-rim-lo) 0 2px, transparent 2px 6px);
+}
+
+#ra2web-root .opts.sound-opts .slider {
+    display: flex !important;
+    flex: 1 1 auto;
+}
+
+#ra2web-root .opts.sound-opts .slider input[type="range"] {
+    flex: 1 1 auto;
+    width: 0;
+}
+
+#ra2web-root .opts.sound-opts .slider input[type="text"] {
+    flex: none;
+}
+
+#ra2web-root .opts.sound-opts .music-jukebox {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 150px;
+    margin: 0;
+}
+
+#ra2web-root .opts.sound-opts .music-jukebox legend {
+    flex: none;
+}
+
+#ra2web-root .opts.sound-opts .music-jukebox .jukebox-content {
+    display: flex;
+    flex: 1 1 0;
+    align-items: stretch;
+    gap: 12px;
+    min-height: 0;
+}
+
+#ra2web-root .opts.sound-opts .music-jukebox .jukebox-content .controls {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 10px;
+    order: 2;
+    width: 126px;
+    margin: 0;
+}
+
+#ra2web-root .opts.sound-opts .music-jukebox .jukebox-content .controls > div {
+    margin: 0;
+}
+
+#ra2web-root .opts.sound-opts .music-jukebox .jukebox-content .controls .dialog-button {
+    width: 100%;
+    margin: 0;
+}
+
+#ra2web-root .opts.sound-opts .music-jukebox .jukebox-content .playlist {
+    flex: 1 1 0;
+    width: auto;
+    height: auto;
+    max-height: none;
+    min-height: 0;
+}
+
+/* Keyboard. */
+#ra2web-root .key-opts {
+    position: static;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    gap: 10px;
+    padding: 6px;
+    transform: none;
+}
+
+#ra2web-root .key-opts :is(.key-opts-list, .key-opts-assigns) {
+    display: contents;
+}
+
+#ra2web-root .key-opts :is(.key-opts-left, .key-opts-right) {
+    width: auto;
+    margin: 0;
+}
+
+#ra2web-root .key-opts .key-opts-list .key-opts-left {
+    display: flex;
+    flex-direction: column;
+    grid-column: 1;
+    grid-row: 1 / 5;
+    min-height: 0;
+}
+
+#ra2web-root .key-opts .key-list {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+#ra2web-root .key-opts .key-list .list-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#ra2web-root .key-opts .key-list .key-label {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* A key of the keyboard. */
+#ra2web-root .key-cap {
+    flex: none;
+    min-width: 8px;
+    height: 16px;
+    padding: 0 5px;
+    background:
+        linear-gradient(var(--fc-ink4) 0 0) 0 14px / 100% 2px no-repeat,
+        var(--fc-steel3);
+    color: var(--fc-ink0);
+    font: 500 13px/15px var(--fc-font-ui);
+    text-align: center;
+}
+
+#ra2web-root .key-opts .key-opts-list .key-opts-right {
+    display: block;
+}
+
+#ra2web-root .key-opts .key-opts-list .key-opts-right .key-opts-desc-container {
+    height: 112px;
+    margin: 0;
+}
+
+#ra2web-root .key-opts .key-opts-desc {
+    clear: left;
+    max-height: 72px;
+    overflow: auto;
+    color: var(--fc-text);
+    line-height: 18px;
+}
+
+#ra2web-root .key-opts :is(.key-opts-cur-assign, .key-opts-ch-assign) {
+    display: block;
+    grid-column: 2;
+    height: auto;
+    margin: 0;
+}
+
+#ra2web-root .key-opts :is(.key-opts-cur-assign-label, .key-opts-ch-assign-label, .key-opts-ch-assign-current > :first-child) {
+    margin-bottom: 4px;
+    color: var(--fc-label);
+    line-height: 18px;
+}
+
+#ra2web-root .key-opts .key-opts-cur-assign .key-opts-right {
+    min-height: 18px;
+    margin-top: 4px;
+    color: var(--fc-red5);
+    line-height: 18px;
+}
+
+#ra2web-root .key-opts .key-opts-ch-assign input {
+    width: 100%;
+    margin: 0;
+}
+
+#ra2web-root .key-opts .key-opts-ch-assign-current {
+    display: flex;
+    gap: 8px;
+    min-height: 18px;
+    margin-top: 6px;
+    line-height: 18px;
+}
+
+#ra2web-root .key-opts .key-opts-ch-assign-current > :last-child {
+    color: var(--fc-value);
+}
+
+#ra2web-root .key-opts .key-opts-ch-assign .key-opts-right {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 0;
+}
+
+#ra2web-root .key-opts .key-opts-ch-assign .dialog-button {
+    flex: 1 1 0;
+    min-width: 116px;
+    margin: 0;
+}
+
+#ra2web-root .key-opts .key-opts-ch-assign-warn {
+    align-self: end;
+    grid-column: 2;
+    margin: 0;
+    line-height: 18px;
+}
+
+/* --------------------------------------------------------------- 12 Lobby */
+
+#ra2web-root#ra2web-root .lobby-form {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 4px;
+}
+
+#ra2web-root#ra2web-root .lobby-form > * {
+    flex: none;
+    margin: 0;
+}
+
+#ra2web-root .lobby-form .game-server {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 0;
+}
+
+/* Player table: one grid for the header and all rows. */
+#ra2web-root#ra2web-root .lobby-form .player-slots {
+    height: auto;
+    min-height: 0;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot {
+    display: grid;
+    grid-template-columns: 16px 16px 16px minmax(0, 1fr) 47px 118px 52px 52px 52px;
+    column-gap: 6px;
+    align-items: center;
+    box-sizing: border-box;
+    height: 28px;
+    margin: 0;
+    padding: 0 6px;
+}
+
+/* Alone against the computer there is no chat: taller rows use its place. */
+#ra2web-root#ra2web-root .lobby-form.lobby-form-sp {
+    gap: 14px;
+    padding: 6px;
+}
+
+#ra2web-root#ra2web-root .lobby-form.lobby-form-sp .player-slot {
+    grid-template-columns: minmax(0, 1fr) 47px 126px 60px 60px 60px;
+    column-gap: 8px;
+}
+
+#ra2web-root#ra2web-root .lobby-form.lobby-form-sp .player-slots {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+}
+
+#ra2web-root#ra2web-root .lobby-form.lobby-form-sp .player-slot:not(.player-slot-header) {
+    flex: 0 1 40px;
+    height: auto;
+    min-height: 30px;
+}
+
+#ra2web-root .lobby-form .player-slot:nth-child(even) {
+    background: var(--fc-panel);
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot.player-slot-header {
+    height: 22px;
+    margin-bottom: 2px;
+    background: linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat var(--fc-strip);
+    color: var(--fc-title);
+    font: 600 13px/22px var(--fc-font-ui);
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot-header > div {
+    width: auto;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot-header .player-header-players {
+    grid-column: 1 / span 4;
+    padding-left: 4px;
+}
+
+#ra2web-root#ra2web-root .lobby-form.lobby-form-sp .player-slot-header .player-header-players {
+    grid-column: 1;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot-header .player-header-side {
+    grid-column: span 2;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot > *,
+#ra2web-root#ra2web-root .lobby-form .player-slot .country-select > * {
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot .country-select {
+    display: contents;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot .country-select .player-country-icon {
+    height: 23px;
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot .player-name,
+#ra2web-root#ra2web-root .lobby-form .player-slot .select {
+    width: 100%;
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot .player-team-select {
+    grid-column: -2;
+}
+
+/* The slot of this computer. */
+#ra2web-root .lobby-form .player-slot input.player-name {
+    --e-text: var(--fc-value-hi);
+}
+
+#ra2web-root#ra2web-root .lobby-form .player-slot :is(.player-color-select, .player-start-pos-select, .player-team-select) .select-value {
+    padding: 0 18px 0 0;
+    text-align: center;
+    text-overflow: clip;
+}
+
+/* Game rules. */
+#ra2web-root#ra2web-root .lobby-form .game-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 0 12px;
+    padding: 0 8px;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options > .fc-heading {
+    float: none;
+    flex: 0 0 calc(100% + 16px);
+    margin: -2px -8px 8px;
+}
+
+#ra2web-root#ra2web-root .lobby-form.lobby-form-sp .game-options {
+    padding-bottom: 8px;
+}
+
+#ra2web-root#ra2web-root .lobby-form.lobby-form-sp .game-options > :is(.game-options-left, .game-options-right) {
+    grid-auto-rows: 34px;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options::after {
+    display: none;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options > div {
+    float: none;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options-left {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: auto auto;
+    grid-auto-rows: 26px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 8px;
+    width: auto;
+    height: auto;
+    padding: 0;
+    column-count: auto;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options :is(.game-options-left, .game-options-right) > div {
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options label {
+    display: flex;
+    align-items: center;
+    color: var(--fc-label);
+    line-height: 16px;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options-right {
+    display: grid;
+    flex: none;
+    grid-auto-rows: 26px;
+    align-items: center;
+    width: 262px;
+    padding-left: 12px;
+    background: linear-gradient(var(--fc-rim-lo) 0 0) 0 0 / 2px 100% no-repeat;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options-right .slider-item {
+    display: flex;
+    align-items: center;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options-right .slider-item span.label {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    color: var(--fc-label);
+    line-height: 16px;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options-right .slider {
+    display: flex !important;
+    flex: none;
+    width: 160px;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options-right .slider input[type="range"] {
+    flex: 1 1 auto;
+    width: 0;
+}
+
+#ra2web-root#ra2web-root .lobby-form .game-options-right .slider input[type="text"] {
+    flex: none;
+    width: 58px;
+}
+
+/* A guest sees the rules but cannot change them: still easy to read. */
+#ra2web-root#ra2web-root .lobby-form .all-disabled :is(span, input[type="text"]:disabled) {
+    color: var(--fc-off);
+    -webkit-text-fill-color: var(--fc-off);
+}
+
+/* Chat takes the rest of the plate. */
+#ra2web-root#ra2web-root .lobby-form .chat-wrapper {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 82px;
+}
+
+#ra2web-root#ra2web-root .lobby-form .chat-wrapper .messages {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+}
+
+/* Empty box of a rank, ping or state that is not known. */
+#ra2web-root :is(.rank-indicator, .ping-indicator, .player-status) img {
+    display: block;
+    image-rendering: pixelated;
+}
+
+/* ------------------------------------------------------- 13 Map selection */
+
+/* Title bar of a plate: same strip and icon tile as on a dialog. */
+#ra2web-root :is(.map-sel-title, .fc-titlebar) {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    height: 26px;
+    margin: -6px -6px 0;
+    padding: 0 108px 0 36px;
+    overflow: hidden;
+    color: var(--fc-title);
+    font: 600 14px/26px var(--fc-font-ui);
+    text-align: left;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background: linear-gradient(90deg, var(--fc-strip) calc(100% - 96px), transparent 0);
+}
+
+#ra2web-root :is(.map-sel-title, .fc-titlebar)::before {
+    content: var(--t-icon, "\E022");
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 28px;
+    height: 26px;
+    background: var(--fc-accent);
+    color: var(--fc-ink0);
+    font: 16px/26px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root :is(.map-sel-title, .fc-titlebar)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 48px;
+    width: 48px;
+    height: 100%;
+    background: var(--fc-strip);
+    -webkit-mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+    mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+}
+
+#ra2web-root .map-sel-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 6px;
+}
+
+#ra2web-root .map-sel-form .map-sel-title {
+    --t-icon: "\E01E";
+    margin: -6px -6px 0;
+    text-align: left;
+}
+
+#ra2web-root .map-sel-form .map-sel-body {
+    display: grid;
+    flex: 1 1 0;
+    grid-template-columns: minmax(0, 11fr) minmax(0, 16fr);
+    gap: 12px;
+    min-height: 0;
+}
+
+#ra2web-root .map-sel-form :is(.map-sel-game-mode, .map-sel-map) {
+    display: flex;
+    flex-direction: column;
+    width: auto;
+    min-height: 0;
+    margin: 0;
+}
+
+#ra2web-root .map-sel-form .list-title {
+    flex: none;
+    height: 30px;
+    margin-bottom: 4px;
+    line-height: 30px;
+}
+
+#ra2web-root .map-sel-form .list-title::after {
+    top: 0;
+    height: 30px;
+}
+
+#ra2web-root .map-sel-form :is(.game-mode-list, .map-list) {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+}
+
+#ra2web-root .map-sel-form .list .list-item {
+    padding-top: 5px;
+    padding-bottom: 5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* The strip above the maps also holds the sort order. */
+#ra2web-root .map-sel-form .map-sel-map .list-title {
+    padding-right: 2px;
+    background:
+        linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat,
+        var(--fc-strip);
+}
+
+#ra2web-root .map-sel-form .map-sel-map .list-title::after {
+    display: none;
+}
+
+#ra2web-root .map-sel-form .map-list-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: 30px;
+}
+
+#ra2web-root .map-sel-form .map-list-title > div:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .map-sel-form .map-list-sort {
+    display: flex;
+    flex: none;
+    align-items: center;
+    font-weight: 500;
+}
+
+#ra2web-root .map-sel-form .map-list-sort label {
+    width: 18px;
+    overflow: hidden;
+    color: var(--fc-accent-mid);
+    font: 0/0 var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .map-sel-form .map-list-sort label::before {
+    content: "\E00C";
+    font-size: 16px;
+    line-height: 18px;
+}
+
+#ra2web-root .map-sel-form .map-list-sort .map-list-sort-select {
+    width: 138px;
+    min-width: 0;
+    margin-left: 4px;
+}
+
+#ra2web-root .map-sel-form .map-sel-search {
+    flex: none;
+    margin-top: 8px;
+}
+
+#ra2web-root .map-sel-form .map-sel-search label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--fc-label);
+}
+
+#ra2web-root .map-sel-form .map-sel-search label span {
+    margin: 0;
+}
+
+#ra2web-root .map-sel-form .map-sel-search label span::before {
+    content: "\E00D";
+    margin-right: 6px;
+    color: var(--fc-accent-mid);
+    font: 16px/18px var(--fc-font-display);
+    vertical-align: top;
+}
+
+#ra2web-root .map-sel-form .map-sel-search input {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+}
+
+/* ----------------------------------------------------------------- 14 LAN */
+
+#ra2web-root#ra2web-root .lan-setup-form[data-lan-view] {
+    height: calc(100% - 2 * var(--fc-inset));
+    min-height: 0;
+    padding: 4px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form > * {
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-panel {
+    min-height: 0;
+    margin: 0;
+    padding: 0 8px 8px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-panel-header {
+    display: block;
+    margin: 0 0 8px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-panel-header > span {
+    display: block;
+    clear: left;
+    color: var(--fc-hint);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: left;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-unsupported-panel p {
+    clear: left;
+    margin: 0;
+    color: var(--fc-text);
+    line-height: 20px;
+}
+
+/* First page: who am I, and what was played here. */
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-layout {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-profile-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 0 24px;
+    clear: left;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-input-label {
+    margin: 0 0 4px;
+    color: var(--fc-label);
+    line-height: 18px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-field-hint {
+    margin-top: 6px;
+    color: var(--fc-hint);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-profile-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-stat {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fc-label);
+    line-height: 18px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-stat span {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    color: var(--fc-label);
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-stat span::after {
+    content: "";
+    flex: 1 1 8px;
+    height: 2px;
+    margin: 0 8px;
+    background: repeating-linear-gradient(90deg, var(--fc-rim-lo) 0 2px, transparent 2px 6px);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-stat strong {
+    overflow: hidden;
+    color: var(--fc-value);
+    font-family: var(--fc-font-ui);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form :is(.tone-good, .lan-entry-stat .tone-good) {
+    --tone: var(--fc-green3);
+    color: var(--fc-green4);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .tone-warn {
+    --tone: var(--fc-amber3);
+    color: var(--fc-amber4);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .tone-bad {
+    --tone: var(--fc-red4);
+    color: var(--fc-red5);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-panel {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-panel .lan-panel-header {
+    flex: none;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-list {
+    flex: 1 1 0;
+    min-height: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-item {
+    padding: 5px 8px 5px 10px;
+    border: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form :is(.lan-entry-recent-item-top, .lan-entry-recent-item-meta) {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-item-top strong {
+    flex: 1 1 auto;
+    overflow: hidden;
+    color: var(--fc-value);
+    font-weight: 600;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-item-meta {
+    margin: 3px 0;
+    color: var(--fc-label);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-item-meta span + span + span {
+    color: var(--fc-hint);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form :is(.lan-entry-recent-item-top span, .lan-entry-recent-item-members) {
+    margin: 0;
+    overflow: hidden;
+    color: var(--fc-hint);
+    font-size: 13px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-item-members::before {
+    content: "\E015";
+    margin-right: 6px;
+    color: var(--fc-steel1);
+    font: 16px/18px var(--fc-font-display);
+    vertical-align: top;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-chip {
+    display: block;
+    min-height: 0;
+    padding: 0 6px;
+    border: 0;
+    background: var(--fc-steel0);
+    color: var(--fc-steel4);
+    font: 600 13px/16px var(--fc-font-ui);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-recent-chip.role-host {
+    background: var(--fc-accent);
+    color: var(--fc-ink0);
+}
+
+/* Nothing played yet: the three steps to a match. */
+#ra2web-root#ra2web-root .lan-setup-form .lan-entry-empty-state {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    min-height: 0;
+    padding: 8px;
+    border: 0;
+    background: none;
+    color: var(--fc-text);
+    line-height: 20px;
+}
+
+#ra2web-root .lan-entry-empty-state p {
+    margin: 0;
+}
+
+#ra2web-root .lan-steps {
+    clear: left;
+    counter-reset: lan-step;
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#ra2web-root .lan-steps li {
+    counter-increment: lan-step;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 440px;
+    color: var(--fc-label);
+}
+
+#ra2web-root .lan-steps li::before {
+    content: counter(lan-step);
+}
+
+#ra2web-root .lan-steps li::before,
+#ra2web-root .lan-step {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    background: var(--fc-accent);
+    color: var(--fc-ink0);
+    font: 16px/22px var(--fc-font-display);
+    text-align: center;
+}
+
+/* Room: the lobby stands on the plate of the page and has none of its own. */
+#ra2web-root#ra2web-root .lan-setup-form :is(.lan-waiting-main, .lan-room-form-shell) {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-room-form-shell > .lobby-form {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form[data-lan-view] .lan-room-form-shell > .lobby-form :is(.player-slots, .game-options, .lobby-form-before-chat, .chat-wrapper) {
+    min-height: 0;
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form[data-lan-view] .lan-room-form-shell > .lobby-form .game-options {
+    padding: 0 8px;
+}
+
+/* Notes about many players scroll, so that the last line of the chat can always be read. */
+#ra2web-root#ra2web-root .lan-setup-form[data-lan-view] .lan-room-form-shell > .lobby-form .lobby-form-before-chat {
+    flex: 0 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form[data-lan-view] .lan-room-form-shell > .lobby-form .chat-wrapper {
+    min-height: 64px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-room-form-shell > .lobby-form .messages {
+    height: auto;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-room-status-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-status-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 0;
+    padding: 0 8px 0 10px;
+    border: 0;
+    background: linear-gradient(var(--tone, var(--fc-steel0)) 0 0) 0 0 / 4px 100% no-repeat var(--fc-ink3);
+    font: 500 13px/20px var(--fc-font-ui);
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-status-chip strong {
+    color: var(--fc-value);
+    font-weight: 600;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-status-divider {
+    color: var(--fc-steel1);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-room-loading-panel {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    color: var(--fc-text);
+}
+
+/* Invitation and joining. */
+#ra2web-root .lan-dialog-overlay {
+    padding: 12px;
+    background: rgba(5, 6, 8, .6);
+}
+
+#ra2web-root#ra2web-root .lan-dialog {
+    display: flex;
+    flex-direction: column;
+    width: min(900px, 100%);
+    max-height: 100%;
+    overflow: visible;
+    box-shadow: 6px 6px 0 rgba(5, 6, 8, .7);
+    animation: fc-pop var(--fc-short) steps(3, start) both;
+}
+
+#ra2web-root#ra2web-root .lan-dialog-header {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: 26px;
+    margin: -6px -6px 0;
+    padding: 0 0 0 36px;
+    border: 0;
+    background: linear-gradient(90deg, var(--fc-strip) calc(100% - 96px), transparent 0);
+}
+
+#ra2web-root#ra2web-root .lan-dialog-header::before {
+    content: "\E01C";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 28px;
+    height: 26px;
+    background: var(--fc-accent);
+    color: var(--fc-ink0);
+    font: 16px/26px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root#ra2web-root .lan-dialog-header::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 48px;
+    width: 48px;
+    height: 100%;
+    background: var(--fc-strip);
+    -webkit-mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+    mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+}
+
+#ra2web-root#ra2web-root .lan-dialog-header h3 {
+    flex: 1 1 auto;
+    margin: 0;
+    color: var(--fc-title);
+    font: 600 14px/26px var(--fc-font-ui);
+}
+
+#ra2web-root#ra2web-root .lan-dialog-close {
+    position: relative;
+    z-index: 1;
+    width: 26px;
+    min-width: 0;
+    height: 26px;
+    min-height: 0;
+    padding: 0;
+    cursor: inherit;
+    font: 16px/18px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .lan-dialog-close::before {
+    content: "\E001";
+}
+
+#ra2web-root#ra2web-root .lan-dialog-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 8px 2px 2px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+#ra2web-root#ra2web-root .lan-dialog-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 316px;
+    gap: 8px;
+    align-items: stretch;
+}
+
+#ra2web-root#ra2web-root .lan-dialog-side {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+#ra2web-root#ra2web-root .lan-dialog-side > .lan-text-panel {
+    flex: 1 1 auto;
+}
+
+#ra2web-root#ra2web-root .lan-dialog-grid-even {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+#ra2web-root#ra2web-root .lan-dialog-grid-even > .lan-dialog-side {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+#ra2web-root#ra2web-root .lan-dialog-grid-even .lan-scanner-panel {
+    grid-row: 1 / 3;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-text-panel > .lan-actions:first-child {
+    margin-top: 8px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-panel-header h3 .lan-step {
+    float: left;
+    margin: 0 8px 0 -10px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-qr-card {
+    margin: 0;
+    clear: left;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form :is(.lan-qr-artwork, .lan-scanner-preview) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 240px;
+}
+
+/* Dark on light with a wide margin: the pair every camera reads. */
+#ra2web-root .lan-qr-artwork.lan-qr-ready {
+    --e-tl: var(--fc-steel4);
+    --e-br: var(--fc-steel3);
+    --e-face: var(--fc-steel4);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-qr-artwork img {
+    width: auto;
+    max-width: 100%;
+    image-rendering: pixelated;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-scanner-preview {
+    --mark: var(--fc-accent);
+    position: relative;
+    clear: left;
+    height: 224px;
+    min-height: 0;
+}
+
+#ra2web-root .lan-scanner-preview::after {
+    content: "";
+    position: absolute;
+    inset: 14px;
+    pointer-events: none;
+    background:
+        linear-gradient(var(--mark) 0 0) 0 0 / 18px 2px,
+        linear-gradient(var(--mark) 0 0) 0 0 / 2px 18px,
+        linear-gradient(var(--mark) 0 0) 100% 0 / 18px 2px,
+        linear-gradient(var(--mark) 0 0) 100% 0 / 2px 18px,
+        linear-gradient(var(--mark) 0 0) 0 100% / 18px 2px,
+        linear-gradient(var(--mark) 0 0) 0 100% / 2px 18px,
+        linear-gradient(var(--mark) 0 0) 100% 100% / 18px 2px,
+        linear-gradient(var(--mark) 0 0) 100% 100% / 2px 18px;
+    background-repeat: no-repeat;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-scanner-preview video {
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    object-fit: contain;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-qr-placeholder {
+    padding: 16px;
+    color: var(--fc-hint);
+    line-height: 20px;
+}
+
+#ra2web-root .lan-qr-placeholder::before {
+    content: "\E01C";
+    display: block;
+    margin-bottom: 8px;
+    color: var(--fc-steel1);
+    font: 32px/32px var(--fc-font-display);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-sdp-textarea {
+    display: block;
+    height: 64px;
+    min-height: 0;
+    margin-top: 8px;
+    padding: 2px 6px;
+    font: 500 13px/18px var(--fc-font-ui);
+    overflow-wrap: anywhere;
+    resize: none;
+}
+
+/* The code as text: one line beside its buttons. */
+#ra2web-root#ra2web-root .lan-setup-form .lan-code-panel {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 6px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-code-panel > :is(.lan-panel-header, .lan-qr-card) {
+    grid-column: 1 / 3;
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-code-panel .lan-qr-artwork {
+    height: 100%;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-code-panel .lan-sdp-textarea {
+    height: 26px;
+    margin: 0;
+    padding: 0 6px;
+    overflow: hidden;
+    overflow-wrap: normal;
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-code-panel .lan-actions {
+    margin: 0;
+}
+
+#ra2web-root .lan-code-panel .lan-actions .dialog-button {
+    flex: none;
+    min-width: 92px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+#ra2web-root .lan-actions .dialog-button {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    padding-right: 6px;
+    padding-left: 6px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form :is(.lan-hint, .lan-join-hint) {
+    margin: 8px 0 0;
+    color: var(--fc-hint);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-hint {
+    flex: 1 0 100%;
+    margin: 0;
+    text-align: right;
+    color: var(--fc-green4);
+}
+
+#ra2web-root#ra2web-root .lan-setup-form .lan-error-text {
+    margin-top: 8px;
+    color: var(--fc-red5);
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+/* Online: the pages of the LAN with a list of the rooms on the server. */
+#ra2web-root#ra2web-root .online-form .online-room {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 13fr) minmax(0, 9fr) minmax(0, 14fr) 32px 56px 48px;
+    align-items: center;
+    column-gap: 8px;
+}
+
+#ra2web-root .online-form .online-room > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .online-form .online-room strong {
+    font-weight: 600;
+}
+
+/* Inside the list, so its columns stand above the ones of the rooms also with a scroll bar. */
+#ra2web-root .online-form .list-header.online-room {
+    position: sticky;
+    top: 0;
+    clear: left;
+    border: 0;
+}
+
+#ra2web-root .online-form .online-lock.locked::before {
+    content: "\E021";
+    color: var(--fc-accent);
+    font: 16px/18px var(--fc-font-display);
+    vertical-align: top;
+}
+
+#ra2web-root#ra2web-root .online-form .online-field {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    color: var(--fc-label);
+    line-height: 18px;
+}
+
+#ra2web-root#ra2web-root .online-form .online-field strong {
+    overflow: hidden;
+    color: var(--fc-value);
+    font-family: var(--fc-font-ui);
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .online-form .lan-entry-stat > * {
+    flex: none;
+}
+
+#ra2web-root#ra2web-root .online-form .lan-entry-stat > span:first-child {
+    flex: 1 1 auto;
+}
+
+#ra2web-root#ra2web-root .online-form .lan-entry-stat .online-delay {
+    margin-left: 12px;
+}
+
+#ra2web-root#ra2web-root .online-form .lan-entry-stat .online-delay::after {
+    content: none;
+}
+
+#ra2web-root#ra2web-root .online-form .online-dialog {
+    width: min(480px, 100%);
+}
+
+#ra2web-root#ra2web-root .online-form .online-dialog .lan-dialog-header::before {
+    content: "\E01B";
+}
+
+#ra2web-root#ra2web-root .online-form .online-dialog .lan-dialog-body {
+    display: grid;
+    gap: 10px;
+    padding: 12px 8px 6px;
+}
+
+#ra2web-root#ra2web-root .online-form .online-dialog .lan-dialog-body > * {
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .online-form .online-dialog .online-field {
+    grid-template-columns: 84px minmax(0, 1fr) auto;
+}
+
+#ra2web-root .online-form .online-question {
+    color: var(--fc-text);
+    line-height: 20px;
+}
+
+#ra2web-root#ra2web-root .online-form .online-dialog-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+#ra2web-root .online-form :is(.online-dialog, .online-connection) .dialog-button {
+    min-width: 96px;
+    margin: 0;
+}
+
+#ra2web-root .online-form .online-copy {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 8px;
+}
+
+#ra2web-root#ra2web-root .online-form .online-copy .lan-hint {
+    grid-column: 1 / -1;
+    min-height: 18px;
+}
+
+/* In place of the rooms, or over the own one: the server is not there. */
+#ra2web-root#ra2web-root .online-form .lan-panel.online-connection {
+    display: grid;
+    gap: 14px;
+    justify-items: center;
+    width: min(420px, 100%);
+    box-sizing: border-box;
+    margin: auto;
+    padding: 20px;
+}
+
+#ra2web-root .online-form .online-connection p {
+    margin: 0;
+    color: var(--fc-text);
+    line-height: 20px;
+    text-align: center;
+}
+
+#ra2web-root .online-form .online-connection .online-copy {
+    width: 100%;
+}
+
+#ra2web-root .online-form .online-pulse {
+    width: 240px;
+    height: 6px;
+    overflow: hidden;
+    background: var(--fc-well);
+}
+
+#ra2web-root .online-form .online-pulse::before {
+    content: "";
+    display: block;
+    width: 24px;
+    height: 6px;
+    background: repeating-linear-gradient(90deg, transparent 0 6px, var(--fc-well) 6px 8px), linear-gradient(var(--fc-accent-hi) 2px, var(--fc-accent-mid) 0);
+    animation: fc-walk 1.6s steps(16) infinite;
+}
+
+#ra2web-root#ra2web-root .online-form .online-advice {
+    flex: 1 0 100%;
+    margin: 0;
+    color: var(--fc-hint);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+/* What can be done with a seat, below what it can hold. */
+#ra2web-root .select .select-layer .option.action {
+    color: var(--fc-accent);
+}
+
+/* ------------------------------------------------------------- 15 Replays */
+
+#ra2web-root .replay-sel-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px;
+}
+
+#ra2web-root .replay-sel-form > * {
+    flex: none;
+}
+
+#ra2web-root .replay-sel-form .list-title {
+    margin-bottom: -4px;
+}
+
+#ra2web-root .replay-sel-form .replay-list {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+}
+
+#ra2web-root .replay-sel-form .replay-list .list-item {
+    align-items: center;
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+
+/* A star marks the recordings the player chose to keep. */
+#ra2web-root .replay-mark {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    color: var(--fc-steel0);
+    font: 16px/18px var(--fc-font-display);
+}
+
+#ra2web-root .replay-mark::before {
+    content: "\E020";
+}
+
+#ra2web-root .replay-kept {
+    color: var(--fc-accent);
+}
+
+#ra2web-root .replay-kept::before {
+    content: "\E016";
+}
+
+#ra2web-root .replay-sel-form .replay-list .replay-name {
+    flex: 1 1 0;
+    width: auto;
+    margin-right: 12px;
+}
+
+#ra2web-root .replay-sel-form .replay-list .replay-time {
+    flex: none;
+    color: var(--fc-hint);
+}
+
+#ra2web-root .replay-sel-form .replay-list .list-item.selected .replay-time {
+    color: var(--fc-label);
+}
+
+/* Fixed height: the list must not jump while the details of the next recording are read. */
+#ra2web-root#ra2web-root .replay-sel-form .replay-details {
+    height: 144px;
+    margin: 0;
+    padding: 4px 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+#ra2web-root .replay-details table {
+    width: 100%;
+}
+
+#ra2web-root .replay-details td {
+    padding: 0;
+    color: var(--fc-value);
+    line-height: 21px;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .replay-details td:first-child {
+    width: 104px;
+    padding-right: 12px;
+    color: var(--fc-hint);
+    white-space: nowrap;
+}
+
+/* Name of a player with a swatch in his colour. The text itself stays readable whatever that colour is. */
+#ra2web-root .player-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 14px;
+}
+
+#ra2web-root .player-tag {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    white-space: nowrap;
+}
+
+#ra2web-root .player-tag::before {
+    content: "";
+    flex: none;
+    width: 6px;
+    height: 10px;
+    margin-right: 6px;
+    border: 2px solid var(--fc-ink0);
+    outline: 2px solid var(--fc-rim-lo);
+    outline-offset: 0;
+    background: currentColor;
+}
+
+#ra2web-root .player-tag > span {
+    color: var(--fc-text);
+}
+
+#ra2web-root .replay-sel-form .storage-warning {
+    margin: 0;
+    padding: 4px 10px;
+    background: linear-gradient(var(--fc-red4) 0 0) 0 0 / 4px 100% no-repeat var(--fc-red0);
+    color: var(--fc-red5);
+    line-height: 18px;
+}
+
+#ra2web-root .keep-replay-box .field label {
+    display: block;
+    margin-bottom: 8px;
+}
+
+#ra2web-root .keep-replay-box .field input[type="text"] {
+    width: 100%;
+    margin: 0;
+}
+
+/* ------------------------------------------------------------- 16 Storage */
+
+/* The explorer brings its own stylesheet, StorageFileExplorer.css. */
+#ra2web-root .storage-explorer {
+    position: relative;
+    padding: 4px;
+}
+
+/* --------------------------------------------------------- 17 Match forms */
+
+/* Diplomacy and connection details. The menu container sets data-ui-side, so both take the colour of the side played. */
+#ra2web-root :is(.diplo-form, .con-info-form) {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 4px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    container-type: size;
+}
+
+#ra2web-root .diplo-form .players,
+#ra2web-root .con-info-form .con-info-form-content {
+    flex: 0 1 auto;
+    min-height: 84px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+    background: var(--fc-well);
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) table {
+    width: 100%;
+    margin: 0;
+    table-layout: fixed;
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-sizing: border-box;
+    height: 26px;
+    padding: 0 6px;
+    overflow: hidden;
+    background: var(--fc-strip);
+    color: var(--fc-title);
+    font: 600 13px/26px var(--fc-font-ui);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) thead th:first-child {
+    background: linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat var(--fc-strip);
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) tbody tr:nth-child(even) {
+    background: var(--fc-ink1);
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) tbody td {
+    box-sizing: border-box;
+    width: auto;
+    height: 30px;
+    padding: 0 6px;
+    line-height: 18px;
+    text-align: center;
+    vertical-align: middle;
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) :is(th, td):first-child {
+    width: 66px;
+    padding-left: 12px;
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) :is(th, td).player-name {
+    width: auto;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root :is(.diplo-form, .con-info-form) .player-country-icon {
+    display: flex;
+    align-items: center;
+}
+
+#ra2web-root .player-defeated .player-tag > span {
+    color: var(--fc-hint);
+    text-decoration: line-through;
+}
+
+#ra2web-root .diplo-form :is(th, td).player-ping {
+    width: 22px;
+    min-width: 0;
+    padding: 0 3px;
+}
+
+#ra2web-root .diplo-form :is(th, td):not(.player-country, .player-ping, .player-name) {
+    width: 78px;
+}
+
+#ra2web-root .diplo-form td:last-child {
+    color: var(--fc-value);
+    font-family: var(--fc-font-display);
+    font-size: 16px;
+}
+
+#ra2web-root .diplo-form td input[type="checkbox"] {
+    margin: 0;
+    vertical-align: middle;
+}
+
+#ra2web-root .diplo-form input[type="checkbox"]:disabled {
+    opacity: 1;
+}
+
+#ra2web-root :is(.diplo-form-footer, .con-info-form-footer) {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+    gap: 6px;
+    width: auto;
+    max-width: none;
+    margin: 0;
+}
+
+/* Alone against the computer there is no chat, so the list of players takes the room. */
+#ra2web-root .diplo-form-sp .players {
+    flex: 1 1 0;
+}
+
+#ra2web-root .diplo-form-sp .diplo-form-footer {
+    flex: none;
+}
+
+#ra2web-root :is(.diplo-form-footer, .con-info-form-footer) > * {
+    flex: none;
+    margin: 0;
+}
+
+#ra2web-root :is(.diplo-form-footer, .con-info-form-footer) > .chat {
+    flex: 1 0 84px;
+}
+
+#ra2web-root :is(.diplo-form-footer, .con-info-form-footer) .chat-wrapper {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+#ra2web-root :is(.diplo-form-footer, .con-info-form-footer) .chat-wrapper .messages {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 0;
+}
+
+#ra2web-root#ra2web-root .diplo-form .game-settings {
+    padding: 0 8px 4px;
+}
+
+/* A lamp in front of every rule: lit when the rule is on. */
+#ra2web-root .game-setting-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 20px;
+}
+
+#ra2web-root .game-setting {
+    position: relative;
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    height: 22px;
+    padding-left: 16px;
+    color: var(--fc-label);
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+#ra2web-root .game-setting::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: 0;
+    width: 6px;
+    height: 6px;
+    border: 2px solid var(--fc-ink0);
+    background: var(--fc-steel0);
+}
+
+#ra2web-root .game-setting-on::before {
+    background: var(--fc-green4);
+}
+
+#ra2web-root .game-setting-mode {
+    grid-column: 1 / -1;
+    padding-left: 0;
+}
+
+#ra2web-root .game-setting-mode::before {
+    display: none;
+}
+
+#ra2web-root .game-setting::after {
+    content: "";
+    flex: 1 1 8px;
+    order: 1;
+    height: 2px;
+    min-width: 8px;
+    margin: 0 6px;
+    background: repeating-linear-gradient(90deg, var(--fc-rim-lo) 0 2px, transparent 2px 6px);
+}
+
+#ra2web-root .game-setting b {
+    order: 2;
+    color: var(--fc-hint);
+    font-weight: 500;
+}
+
+#ra2web-root :is(.game-setting-on, .game-setting-mode) b {
+    color: var(--fc-value);
+}
+
+#ra2web-root .taunts-toggle label {
+    display: inline-flex;
+    align-items: center;
+    height: 26px;
+    color: var(--fc-label);
+}
+
+#ra2web-root .con-info-form :is(th, td).player-ping {
+    width: 40%;
+    text-align: left;
+}
+
+#ra2web-root .con-info-form td.player-ping meter {
+    width: calc(100% - 52px);
+    height: 14px;
+    border: 0;
+    vertical-align: middle;
+}
+
+#ra2web-root .con-info-form .ping-value {
+    display: inline-block;
+    width: 44px;
+    margin-left: 8px;
+    color: var(--fc-value);
+}
+
+#ra2web-root .con-info-form :is(th, td).player-time {
+    width: 60px;
+    padding-right: 12px;
+    text-align: right;
+}
+
+#ra2web-root .con-info-form td.player-time {
+    color: var(--fc-value);
+}
+
+/* How long the match still waits. */
+#ra2web-root .con-info-form .time-allowed {
+    height: 30px;
+    padding: 0 12px 0 36px;
+    overflow: hidden;
+    background:
+        linear-gradient(var(--fc-accent) 0 0) 0 0 / 28px 100% no-repeat,
+        var(--fc-strip);
+    color: var(--fc-title);
+    font: 600 14px/30px var(--fc-font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .con-info-form .time-allowed::before {
+    content: "\E01B";
+    float: left;
+    width: 28px;
+    margin-left: -36px;
+    color: var(--fc-ink0);
+    font: 16px/30px var(--fc-font-display);
+    text-align: center;
+}
+
+@container (max-height: 440px) {
+    #ra2web-root :is(.diplo-form, .con-info-form) tbody td {
+        height: 26px;
+    }
+
+    #ra2web-root .diplo-form .game-setting {
+        height: 18px;
+    }
+
+    #ra2web-root .diplo-form :is(th, td):not(.player-country, .player-ping, .player-name) {
+        width: 58px;
+    }
+
+    #ra2web-root :is(.diplo-form, .diplo-form-footer) {
+        gap: 4px;
+    }
+}
+
+/* -------------------------------------------------------- 18 Other screens */
+
+/* NoticePanel.tsx: a screen that only has something to say. */
+#ra2web-root .notice-panel {
+    --t-icon: "\E00A";
+    height: auto;
+    padding: 6px;
+}
+
+#ra2web-root .notice-panel p {
+    margin: 0;
+    padding: 18px 12px;
+    color: var(--fc-text);
+    font-size: 14px;
+    line-height: 22px;
+}
+
+#ra2web-root .report-bug p {
+    margin: 0 0 12px;
+}
+
+/* Test tools: a wall of big keys. */
+#ra2web-root .test-entry {
+    --t-icon: "\E026";
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 6px;
+}
+
+#ra2web-root .test-entry-list {
+    display: grid;
+    flex: 0 1 auto;
+    grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+    gap: 8px;
+    min-height: 0;
+    overflow-y: auto;
+    touch-action: pan-y;
+}
+
+#ra2web-root#ra2web-root .fc-tile {
+    --e-b: 4px;
+    display: grid;
+    grid-template: "icon label" auto "icon text" auto / 48px minmax(0, 1fr);
+    align-content: center;
+    gap: 2px 12px;
+    min-height: 72px;
+    padding: 4px 10px 6px 4px;
+    text-align: left;
+}
+
+#ra2web-root .fc-tile-icon {
+    grid-area: icon;
+    align-self: center;
+    height: 48px;
+    background: var(--fc-ink1);
+    color: var(--fc-accent);
+    font: 32px/48px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .fc-tile-label {
+    grid-area: label;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+}
+
+#ra2web-root .fc-tile-text {
+    grid-area: text;
+    color: var(--fc-label);
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 16px;
+}
+
+/* BotUploadDialog.tsx */
+#ra2web-root .bot-upload-dialog-overlay {
+    background: rgba(5, 6, 8, .6);
+}
+
+#ra2web-root#ra2web-root .bot-upload-dialog {
+    width: 484px;
+    max-width: calc(100% - 16px);
+    max-height: calc(100% - 32px);
+    box-shadow: 6px 6px 0 rgba(5, 6, 8, .7);
+    animation: fc-pop var(--fc-short) steps(3, start) both;
+}
+
+#ra2web-root .bot-upload-header {
+    position: relative;
+    flex: none;
+    height: 26px;
+    margin: -6px -6px 0;
+    padding: 0 0 0 36px;
+    border: 0;
+    background: linear-gradient(90deg, var(--fc-strip) calc(100% - 96px), transparent 0);
+}
+
+#ra2web-root .bot-upload-header::before {
+    content: "\E01A";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 28px;
+    height: 26px;
+    background: var(--fc-accent);
+    color: var(--fc-ink0);
+    font: 16px/26px var(--fc-font-display);
+    text-align: center;
+}
+
+#ra2web-root .bot-upload-header::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 48px;
+    width: 48px;
+    height: 100%;
+    background: var(--fc-strip);
+    -webkit-mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+    mask: var(--fc-dither-right) 0 0 / 48px 8px repeat-y;
+}
+
+#ra2web-root .bot-upload-header h3 {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fc-title);
+    font: 600 14px/26px var(--fc-font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .bot-upload-header .bot-upload-close {
+    flex: none;
+    z-index: 1;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    font: 16px/18px var(--fc-font-display);
+    text-align: center;
+    cursor: inherit;
+}
+
+#ra2web-root .bot-upload-close::before {
+    content: "\E001";
+}
+
+#ra2web-root .bot-upload-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    padding: 12px 6px 8px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
+
+#ra2web-root#ra2web-root .bot-upload-section {
+    flex: none;
+    margin: 0;
+    padding: 0 8px 8px;
+}
+
+#ra2web-root .bot-upload-input {
+    width: 100%;
+    padding: 4px 0;
+    color: var(--fc-label);
+    font: 500 13px/18px var(--fc-font-ui);
+    outline: none;
+}
+
+/* The button inside a native file field cannot take the shared frame, so it gets a plain key cap. */
+#ra2web-root .bot-upload-input::file-selector-button {
+    height: 26px;
+    margin: 0 10px 0 0;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 0;
+    background:
+        linear-gradient(var(--fc-face-hi) 0 0) 0 0 / 100% 2px no-repeat,
+        linear-gradient(var(--fc-face-lo) 0 0) 0 100% / 100% 4px no-repeat,
+        var(--fc-face);
+    color: var(--fc-value);
+    font: 600 13px/22px var(--fc-font-ui);
+}
+
+@media (hover: hover) {
+    #ra2web-root .bot-upload-input:not(:disabled)::file-selector-button:hover {
+        background-color: var(--fc-over);
+        color: var(--fc-value-hi);
+    }
+}
+
+#ra2web-root .bot-upload-input:focus-visible::file-selector-button {
+    outline: 2px solid var(--fc-focus);
+    outline-offset: -2px;
+}
+
+#ra2web-root .bot-upload-hint {
+    margin: 0;
+    color: var(--fc-hint);
+    font-size: 13px;
+    line-height: 18px;
+}
+
+#ra2web-root :is(.bot-upload-status, .bot-upload-message) {
+    flex: none;
+    margin: 0;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 0;
+    background: linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat var(--fc-strip);
+    color: var(--fc-text);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .bot-upload-message-success {
+    background: linear-gradient(var(--fc-green3) 0 0) 0 0 / 4px 100% no-repeat var(--fc-green0);
+    color: var(--fc-green5);
+}
+
+#ra2web-root .bot-upload-message-error {
+    background: linear-gradient(var(--fc-red4) 0 0) 0 0 / 4px 100% no-repeat var(--fc-red0);
+    color: var(--fc-red5);
+}
+
+#ra2web-root .bot-upload-empty {
+    padding: 12px;
+    color: var(--fc-hint);
+    font-size: 13px;
+}
+
+#ra2web-root .bot-upload-item {
+    gap: 12px;
+    min-height: 32px;
+    padding: 2px 0;
+    border: 0;
+    font: 500 13px/18px var(--fc-font-ui);
+}
+
+#ra2web-root .bot-upload-item + .bot-upload-item {
+    background: linear-gradient(var(--fc-rim-lo) 0 0) 0 0 / 100% 2px no-repeat;
+}
+
+#ra2web-root .bot-upload-item-info {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    min-width: 0;
+    line-height: 18px;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .bot-upload-item-name {
+    color: var(--fc-value);
+    font-weight: 600;
+}
+
+#ra2web-root :is(.bot-upload-item-version, .bot-upload-item-author) {
+    color: var(--fc-hint);
+}
+
+#ra2web-root .bot-upload-item .bot-upload-item-remove {
+    flex: none;
+    height: 26px;
+    padding: 0 10px;
+    font: 500 13px/18px var(--fc-font-ui);
+    cursor: inherit;
+}
+
+#ra2web-root .bot-upload-footer {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    padding: 0 6px 6px;
+    border: 0;
+    background: none;
+}
+
+#ra2web-root .bot-upload-footer .dialog-button {
+    margin: 0;
+}
+
+/* Download of add-ons, shown in a corner of the menu. */
+#ra2web-root .prefetch-progress {
+    color: var(--fc-label);
+}
+
+#ra2web-root .prefetch-progress > div {
+    display: flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    background: rgba(5, 6, 8, .8);
+}
+
+/* Mods. */
+#ra2web-root .mod-sel-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px;
+}
+
+#ra2web-root .mod-sel-form .mod-list {
+    flex: 1 1 0;
+    height: auto;
+    min-height: 80px;
+}
+
+#ra2web-root#ra2web-root .mod-sel-form .mod-details {
+    flex: none;
+    margin: 0;
+    padding: 6px 10px;
+    line-height: 20px;
+}
+
+#ra2web-root .mod-sel-form .mod-details .mod-desc {
+    touch-action: pan-y;
+}
+
+/* Log in, new account, passwords. */
+#ra2web-root .login-wrapper {
+    width: 500px;
+    height: auto;
+    padding: 6px;
+}
+
+#ra2web-root .login-wrapper .title {
+    margin: 0;
+    color: var(--fc-title);
+    font: 600 14px/26px var(--fc-font-ui);
+}
+
+#ra2web-root .login-box .field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+#ra2web-root .login-box .field label {
+    flex: none;
+    margin: 0;
+    color: var(--fc-label);
+}
+
+#ra2web-root .login-box .field :is(input[type="text"], input[type="password"], .server-list) {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    margin: 0;
+}
+
+#ra2web-root .login-wrapper .refresh-button {
+    margin: 0;
+}
+
+#ra2web-root .login-wrapper .server-list .list-item .online-text {
+    color: var(--fc-green4);
+}
+
+#ra2web-root .login-wrapper .server-list .list-item .offline-text {
+    color: var(--fc-red5);
+}
+
+#ra2web-root .login-wrapper .news > div {
+    clear: left;
+    color: var(--fc-text);
+    font: 400 14px/22px var(--fc-font-body);
+}
+
+/* Game browser, quick match and ladder. */
+#ra2web-root .gamebrowser-wrapper .players-list {
+    width: 168px;
+}
+
+#ra2web-root .gamebrowser-wrapper .refresh-button {
+    background-position: initial;
+}
+
+#ra2web-root#ra2web-root .qm-form .opts {
+    height: auto;
+    margin: 0 8px 0 0;
+    padding: 6px;
+}
+
+#ra2web-root .qm-form .qm-profile :is(.player-rank .rank-number, .promo-progress .next-rank .promotion-indicator) {
+    color: var(--fc-green4);
+}
+
+#ra2web-root .ladder .ladder-content .list.ladder-types .list-item {
+    border: 0;
+    background: var(--fc-ink2);
+}
+
+#ra2web-root .ladder .ladder-content .list.ladder-types .list-item:is(:hover, .selected) {
+    background: linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat var(--fc-bar);
+}
+
+#ra2web-root .ladder :is(.season-info, table) {
+    border: 2px solid var(--fc-rim-lo);
+}
+
+#ra2web-root .ladder table thead th {
+    border: 0;
+    background: var(--fc-strip);
+}
+
+#ra2web-root .ladder table tr:nth-child(n) {
+    background: var(--fc-ink1);
+}
+
+#ra2web-root .ladder table tr:nth-child(even) {
+    background: var(--fc-ink2);
+}
+
+#ra2web-root .ladder table tr.selected {
+    background: var(--fc-bar);
+    color: var(--fc-value-hi);
+}
+
+/* ----------------------------------------------- 19 Touch and small screens */
+
+/* Fingers need room. A phone also shows the whole menu scaled down, so everything that is touched grows. */
+#ra2web-root#ra2web-root[data-mobile-layout="true"] :is(.dialog-button, .button-select .option) {
+    height: 36px;
+    line-height: 24px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] :is(.icon-button, .bot-upload-item-remove, .lan-dialog-close, .bot-upload-close) {
+    height: 34px;
+    line-height: 26px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] :is(.icon-button, .lan-dialog-close, .bot-upload-close) {
+    width: 34px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] :is(
+    .select, .fc-readout,
+    input[type="text"], input[type="url"], input[type="password"], input[type="number"], input[type="search"]
+) {
+    height: 34px;
+    line-height: 26px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .select .select-value {
+    height: 26px;
+    padding-right: 32px;
+    line-height: 26px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .select::before {
+    width: 26px;
+    height: 26px;
+    line-height: 26px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] :is(.player-color-select, .player-start-pos-select, .player-team-select) .select::before {
+    width: 18px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] :is(.player-color-select, .player-start-pos-select, .player-team-select) .select .select-value {
+    padding-right: 20px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .select .select-layer {
+    top: 32px;
+    max-height: 288px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .select.up .select-layer {
+    top: auto;
+    bottom: 32px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .select .select-layer .option {
+    height: 34px;
+    line-height: 34px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .player-color-select .select .select-layer .option.bg-color {
+    height: 34px;
+}
+
+#ra2web-root[data-mobile-layout="true"] input[type="range"] {
+    height: 34px;
+}
+
+#ra2web-root[data-mobile-layout="true"] input[type="range"]::-webkit-slider-runnable-track {
+    height: 34px;
+    padding-top: 4px;
+    background-position: 2px 14px, 2px 14px, 2px 14px, 2px 14px, 2px 12px, 0 14px;
+}
+
+/* The box keeps its size, the area that reacts does not. */
+#ra2web-root[data-mobile-layout="true"] input[type="checkbox"]::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .list .list-item {
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .opts.general-opts :is(.item, .slider-item) {
+    min-height: 40px;
+}
+
+#ra2web-root#ra2web-root[data-mobile-layout="true"] .opts.sound-opts .slider-item {
+    height: 34px;
+}
+
+/* Wide bars are for mice. */
+#ra2web-root[data-mobile-layout="true"] ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+}
+
+#ra2web-root[data-mobile-layout="true"] ::-webkit-scrollbar-button:vertical {
+    display: none;
+}
+
+/* --------------------------------------------- 20 Tester pages and live mode */
+
+/* Name of the page and the way back. It stands in the corner of the window, outside the scaled page. */
+.tool-bar {
+    position: fixed;
+    top: 8px;
+    left: 8px;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    color: var(--fc-title);
+    font: 600 13px/26px var(--fc-font-ui);
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+    -webkit-user-select: none;
+    background:
+        linear-gradient(var(--fc-plate) 0 0) 2px 2px / calc(100% - 4px) calc(100% - 4px) no-repeat,
+        linear-gradient(var(--fc-rim) 0 0) 2px 0 / calc(100% - 4px) 100% no-repeat,
+        linear-gradient(var(--fc-rim) 0 0) 0 2px / 100% calc(100% - 4px) no-repeat;
+}
+
+.tool-bar .tool-title {
+    padding: 0 8px;
+    white-space: nowrap;
+}
+
+.tool-bar button {
+    --e-tl: var(--fc-face-hi);
+    --e-br: var(--fc-face-lo);
+    --e-face: var(--fc-face);
+    box-sizing: border-box;
+    height: 26px;
+    padding: 0 10px 2px;
+    border: 0;
+    border-radius: 0;
+    outline: 0;
+    color: var(--fc-value);
+    font: 600 13px/20px var(--fc-font-ui);
+    white-space: nowrap;
+    cursor: pointer;
+    background:
+        linear-gradient(var(--e-tl) 0 0) 2px 2px / calc(100% - 4px) 2px no-repeat,
+        linear-gradient(var(--e-br) 0 0) 2px calc(100% - 2px) / calc(100% - 4px) 2px no-repeat,
+        linear-gradient(var(--e-face) 0 0) 2px 2px / calc(100% - 4px) calc(100% - 4px) no-repeat,
+        linear-gradient(var(--e-line, var(--fc-line)) 0 0) 2px 0 / calc(100% - 4px) 100% no-repeat,
+        linear-gradient(var(--e-line, var(--fc-line)) 0 0) 0 2px / 100% calc(100% - 4px) no-repeat;
+}
+
+@media (hover: hover) {
+    .tool-bar button:hover {
+        --e-tl: var(--fc-over-hi);
+        --e-face: var(--fc-over);
+        color: var(--fc-value-hi);
+    }
+}
+
+.tool-bar button:active {
+    --e-tl: var(--fc-face-lo);
+    --e-br: var(--fc-face-hi);
+    padding: 2px 10px 0;
+}
+
+.tool-bar button:focus-visible {
+    --e-line: var(--fc-focus);
+}
+
+.tool-bar .tool-back::before,
+.tool-bar .tool-home::before {
+    content: "\E005";
+    margin-right: 6px;
+    font: 16px/20px var(--fc-font-display);
+    vertical-align: -1px;
+}
+
+.tool-bar .tool-back ~ .tool-home::before {
+    content: "\E023";
+}
+
+/* Small windows keep only the icons. */
+@media (max-width: 1000px), (max-height: 700px) {
+    .tool-bar {
+        top: 2px;
+        left: 2px;
+        padding: 2px;
+    }
+
+    .tool-bar .tool-title {
+        display: none;
+    }
+
+    .tool-bar .tool-back,
+    .tool-bar .tool-home {
+        width: 26px;
+        padding: 0 0 2px;
+        overflow: hidden;
+        font-size: 0;
+    }
+
+    .tool-bar .tool-back::before,
+    .tool-bar .tool-home::before {
+        margin: 0;
+    }
+}
+
+/* In low windows the frame counter would lie on the keys of the left panel. */
+@media (max-height: 700px) {
+    .tool-stage ~ .stats-layer {
+        right: 0;
+        left: auto !important;
+    }
+}
+
+/* The picture of a page in a frame, with panels left and right of it. */
+.tool-stage > canvas {
+    box-shadow: 0 0 0 2px var(--fc-line), 0 0 0 4px var(--fc-rim-lo);
+}
+
+#ra2web-root .tool-panel {
+    position: absolute;
+    top: 0;
+    width: 200px;
+    max-height: 100%;
+    padding: 0 8px 8px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    font: 500 13px/18px var(--fc-font-ui);
+    touch-action: pan-y;
+}
+
+.tool-stage > canvas:focus {
+    outline: none;
+}
+
+#ra2web-root .tool-panel-left {
+    left: 0;
+}
+
+#ra2web-root .tool-panel-right {
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 0 0 2px;
+    overflow: hidden;
+}
+
+/* A page without a picture: the list has the room for itself. */
+#ra2web-root .tool-panel:only-child {
+    width: 100%;
+}
+
+#ra2web-root#ra2web-root .tool-panel-right > .fc-heading {
+    flex: none;
+    width: 100%;
+    margin: -2px 0 4px;
+}
+
+#ra2web-root .tool-count {
+    margin-left: 8px;
+    color: var(--fc-hint);
+}
+
+#ra2web-root .tool-list {
+    flex: 1;
+    min-height: 0;
+}
+
+#ra2web-root .tool-list .list-item:is(:link, :visited) {
+    display: block;
+    overflow: hidden;
+    color: var(--fc-label);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (hover: hover) {
+    #ra2web-root .tool-list .list-item:hover {
+        color: var(--fc-text);
+    }
+}
+
+#ra2web-root .tool-list .list-item.selected {
+    color: var(--fc-value-hi);
+}
+
+#ra2web-root .tool-list .list-item:focus-visible {
+    outline: 2px solid var(--fc-focus);
+    outline-offset: -2px;
+}
+
+/* A line of a panel: the name on the left, the control at the right end. */
+#ra2web-root .tool-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+    margin-top: 2px;
+}
+
+#ra2web-root .tool-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--fc-label);
+    white-space: nowrap;
+}
+
+#ra2web-root#ra2web-root .tool-row:not(.tool-row-wide) > :is(select, input[type="range"], input[type="text"], input[type="password"], input[type="number"], .tool-inline, .tool-choice) {
+    flex: none;
+    width: var(--tool-control, 100px);
+    height: 26px;
+    margin: 0;
+    line-height: 18px;
+}
+
+#ra2web-root .tool-row > input[type="checkbox"] {
+    margin: 0;
+}
+
+#ra2web-root .tool-row-wide {
+    display: block;
+    margin-top: 6px;
+}
+
+#ra2web-root .tool-row-wide > .tool-label {
+    display: block;
+    margin-bottom: 2px;
+}
+
+#ra2web-root .tool-inline {
+    display: flex;
+    gap: 2px;
+}
+
+#ra2web-root#ra2web-root :is(.tool-row .tool-inline, .live-panel-content .live-send) > input {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 26px;
+    line-height: 18px;
+}
+
+#ra2web-root :is(.tool-panel, .live-panel-content, .tool-sandbox) .fc-key {
+    min-width: 0;
+    height: 26px;
+    padding: 0 6px;
+    overflow: hidden;
+    font: 600 13px/18px var(--fc-font-ui);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .tool-panel > .fc-key {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+}
+
+/* Keys side by side: one of them stays down. */
+#ra2web-root .tool-choice {
+    display: flex;
+    gap: 2px;
+}
+
+#ra2web-root .tool-choice > .fc-key {
+    flex: 1 1 auto;
+    padding: 0 2px;
+}
+
+#ra2web-root .fc-key[aria-pressed="true"]:not(:disabled) {
+    --e-line: var(--fc-accent-mid);
+    --e-tl: var(--fc-face-lo);
+    --e-br: var(--fc-over-hi);
+    --e-face: var(--fc-over);
+    --e-text: var(--fc-value-hi);
+}
+
+#ra2web-root .tool-keys {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+}
+
+#ra2web-root .tool-keys > .wide {
+    grid-column: 1 / -1;
+}
+
+#ra2web-root .tool-stack {
+    display: grid;
+    gap: 2px;
+}
+
+#ra2web-root .tool-panel .tool-stack > .fc-key {
+    height: 20px;
+    padding: 0 6px;
+    line-height: 12px;
+    text-align: left;
+}
+
+/* Names and values, joined by dots. */
+#ra2web-root .tool-stats {
+    padding: 0 8px 4px;
+}
+
+#ra2web-root .tool-stats > .tool-row {
+    clear: left;
+    align-items: baseline;
+    gap: 6px;
+    min-height: 0;
+    margin: 0;
+    line-height: 20px;
+}
+
+#ra2web-root .tool-stats .tool-label {
+    display: flex;
+    flex: 1 0 auto;
+    align-items: baseline;
+}
+
+#ra2web-root .tool-stats .tool-label::after {
+    content: "";
+    flex: 1;
+    min-width: 12px;
+    height: 2px;
+    margin: 0 0 3px 6px;
+    background: repeating-linear-gradient(90deg, var(--fc-ink4) 0 2px, transparent 2px 6px);
+}
+
+#ra2web-root .tool-value {
+    color: var(--fc-value);
+    font: 500 13px/20px var(--fc-font-ui);
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+#ra2web-root .tool-stats > meter {
+    display: block;
+    clear: left;
+    width: 100%;
+    margin-bottom: 2px;
+}
+
+/* Benchmark report. */
+#ra2web-root .tool-report {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: min(760px, 100%);
+    height: 100%;
+    margin: 0 auto;
+    padding: 6px;
+}
+
+#ra2web-root .tool-report .fc-titlebar {
+    --t-icon: "\E013";
+}
+
+#ra2web-root .tool-report-status {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 16px;
+    height: 26px;
+    color: var(--fc-text);
+    font: 600 13px/26px var(--fc-font-ui);
+}
+
+#ra2web-root .tool-report-status > progress {
+    flex: 1;
+}
+
+#ra2web-root .tool-report .passed {
+    color: var(--fc-green4);
+}
+
+#ra2web-root .tool-report .failed {
+    color: var(--fc-red5);
+}
+
+#ra2web-root .tool-report-table {
+    flex: none;
+    width: 100%;
+}
+
+#ra2web-root .tool-report-table :is(th, td) {
+    padding: 4px 8px;
+    font: 500 13px/20px var(--fc-font-ui);
+    text-align: left;
+    white-space: nowrap;
+}
+
+#ra2web-root .tool-report-table th {
+    background: var(--fc-strip);
+    font-weight: 600;
+}
+
+#ra2web-root .tool-report-table td {
+    border-bottom: 2px solid var(--fc-ink3);
+    color: var(--fc-label);
+}
+
+#ra2web-root .tool-report-table :is(th, td):last-child {
+    text-align: right;
+}
+
+#ra2web-root .tool-report-table td:last-child {
+    font: 16px/20px var(--fc-font-display);
+}
+
+#ra2web-root .tool-report-table i {
+    display: inline-block;
+    height: 8px;
+    margin-right: 8px;
+    background: repeating-linear-gradient(90deg, var(--fc-steel1) 0 6px, transparent 6px 8px);
+}
+
+#ra2web-root .tool-report-table td:nth-child(3) i {
+    background: repeating-linear-gradient(90deg, var(--fc-green3) 0 6px, transparent 6px 8px);
+}
+
+#ra2web-root .tool-report > .list-title {
+    flex: none;
+    margin: 0;
+}
+
+#ra2web-root#ra2web-root .tool-report-raw {
+    --e-text: var(--fc-label);
+    flex: 1;
+    min-height: 0;
+    margin: -10px 0 0;
+    padding: 4px 8px;
+    overflow: auto;
+    font: 12px/16px Menlo, Consolas, monospace;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* Sandbox: a tool box over the map. */
+#ra2web-root .tool-sandbox {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 1001;
+    display: flex;
+    flex-direction: column;
+    width: 320px;
+    height: auto;
+    max-height: calc(100% - 84px);
+    margin: 0;
+    padding: 6px;
+    font: 500 13px/18px var(--fc-font-ui);
+}
+
+#ra2web-root .tool-sandbox[data-collapsed="true"] {
+    width: 240px;
+}
+
+#ra2web-root .tool-sandbox-title {
+    --t-icon: "\E01D";
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-right: 0;
+    overflow: visible;
+}
+
+#ra2web-root .tool-sandbox-title::after {
+    display: none;
+}
+
+#ra2web-root .tool-sandbox-title > span {
+    flex: 1;
+}
+
+#ra2web-root .tool-sandbox-body {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 0;
+    margin-top: 6px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+}
+
+#ra2web-root .tool-sandbox[data-collapsed="true"] .tool-sandbox-body {
+    display: none;
+}
+
+#ra2web-root .tool-sandbox-body > * {
+    flex: none;
+}
+
+#ra2web-root .tool-sandbox-body > :is(.tool-keys, .list-title) {
+    margin: 4px 0;
+}
+
+#ra2web-root .tool-sandbox-body > .tool-row {
+    --tool-control: 210px;
+    margin: 0;
+}
+
+#ra2web-root .tool-status {
+    --e-text: var(--fc-label);
+    margin-top: 4px;
+    padding: 4px 8px;
+    white-space: pre-wrap;
+}
+
+/* Live mode: names over the battlefield and a panel that folds up at its right edge. */
+#ra2web-root .live-loading {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: #000;
+}
+
+/* The loading screen has a tip of its own down there. */
+#ra2web-root .world-page:has(+ .live-loading) .world-hint {
+    visibility: hidden;
+}
+
+#ra2web-root .live-tags {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+#ra2web-root .live-tag {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0 6px;
+    border: 2px solid var(--fc-rim-hi);
+    color: var(--fc-text);
+    font: 600 13px/18px var(--fc-font-ui);
+    text-align: center;
+    white-space: pre;
+    background: var(--fc-ink0);
+}
+
+#ra2web-root .live-tag-base {
+    padding: 2px 10px;
+    border-color: var(--fc-over-hi);
+    color: var(--fc-value-hi);
+}
+
+#ra2web-root .live-interaction-panel {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    height: auto;
+    margin: 0;
+    overflow: hidden;
+}
+
+#ra2web-root#ra2web-root .live-panel-toggle {
+    --e-tl: var(--fc-ink4);
+    --e-br: var(--fc-ink1);
+    --e-face: var(--fc-ink3);
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 30px;
+    padding: 0;
+    font: 16px/16px var(--fc-font-display);
+}
+
+@media (hover: hover) {
+    #ra2web-root#ra2web-root .live-panel-toggle:hover {
+        --e-tl: var(--fc-over-hi);
+        --e-face: var(--fc-over);
+    }
+}
+
+#ra2web-root .live-panel-toggle::before {
+    content: "\E004";
+}
+
+#ra2web-root [data-collapsed="true"] .live-panel-toggle::before {
+    content: "\E005";
+}
+
+#ra2web-root .live-panel-content {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    font: 500 13px/18px var(--fc-font-ui);
+    touch-action: pan-y;
+}
+
+#ra2web-root [data-collapsed="true"] .live-panel-content {
+    visibility: hidden;
+}
+
+#ra2web-root .live-panel-content > * {
+    flex: none;
+    margin: 0;
+}
+
+/* The key that folds the panel stands before the title. */
+#ra2web-root .live-panel-content > .list-title:first-child {
+    min-height: 26px;
+    margin-left: 36px;
+    line-height: 26px;
+}
+
+#ra2web-root .live-intro {
+    color: var(--fc-label);
+    font-family: var(--fc-font-body);
+}
+
+#ra2web-root .live-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px;
+    color: var(--fc-text);
+    background: var(--fc-ink0);
+}
+
+#ra2web-root .live-status::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    background: var(--fc-steel1);
+}
+
+#ra2web-root .live-status[data-state="on"]::before {
+    background: var(--fc-green3);
+}
+
+#ra2web-root .live-status[data-state="error"] {
+    color: var(--fc-red5);
+}
+
+#ra2web-root .live-status[data-state="error"]::before {
+    background: var(--fc-red4);
+}
+
+#ra2web-root .live-panel-content .tool-row {
+    --tool-control: 178px;
+    margin: 0;
+}
+
+#ra2web-root .live-credentials {
+    display: grid;
+    gap: 2px;
+}
+
+#ra2web-root .live-credentials[hidden] {
+    display: none;
+}
+
+#ra2web-root .live-send {
+    display: flex;
+    gap: 4px;
+}
+
+#ra2web-root .live-log {
+    --e-text: var(--fc-label);
+    min-height: 124px;
+    padding: 4px 6px;
+}
+
+#ra2web-root .live-log time {
+    margin-right: 8px;
+    color: var(--fc-hint);
+}
+
+/* --------------------------------------------------------------- 21 Motion */
+
+[data-ui-motion="off"] {
+    --fc-quick: 0s;
+    --fc-short: 0s;
+    --fc-long: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root {
+        --fc-quick: 0s;
+        --fc-short: 0s;
+        --fc-long: 0s;
+    }
+}

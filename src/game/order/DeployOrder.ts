@@ -1,4 +1,5 @@
 import { Order } from "./Order";
+import { OrderFeedbackType } from "./OrderFeedbackType";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
 import { DeployIntoTask } from "@/game/gameobject/task/morph/DeployIntoTask";
@@ -19,6 +20,7 @@ export class DeployOrder extends Order {
         this.minimapAllowed = false;
         this.targetOptional = !targeted;
         this.singleSelectionRequired = targeted;
+        this.feedbackType = targeted ? OrderFeedbackType.Move : OrderFeedbackType.None;
     }
     getPointerType = (): PointerType => {
         return this.isAllowed() ? PointerType.Deploy : PointerType.NoDeploy;

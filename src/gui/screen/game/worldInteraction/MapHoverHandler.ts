@@ -115,7 +115,8 @@ export class MapHoverHandler {
                 }
             }
             else if (gameObject.isBuilding?.() && foundation && (foundation.width > 1 || foundation.height > 1)) {
-                tile = groundTile;
+                // Below a high cliff there is no ground behind the upper part of a building.
+                tile = groundTile ?? gameObject.tile;
             }
             else if (gameObject.isTechno?.() && !gameObject.art?.isVoxel) {
                 tile = gameObject.tile;

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { PLAIN_WEAR, type Wear } from '../weathering/weathering';
+import type { BatchGroup } from './MeshBatchManager';
 export enum BatchMode {
     Instancing = 0,
     Merging = 1
@@ -9,8 +11,16 @@ export class BatchedMesh extends THREE.Mesh {
     public opacity: number = 1;
     public extraLight: THREE.Vector3 = new THREE.Vector3(0, 0, 0);
     public paletteIndex: number = 0;
+    /** Height in the space of the geometry up to which mud covers the model, and how fresh it is, 0 to 1. */
+    public readonly dirt: THREE.Vector2 = new THREE.Vector2(-Infinity, 0);
+    /** Height above its place, seen on the screen and in world units, up to which water hides a sprite. */
+    public hiddenHeight: number = 0;
+    /** Rust, snow and soot, for all that stands in the open. */
+    public wear: Wear = PLAIN_WEAR;
     public clippingPlanes: THREE.Plane[] = [];
     public clippingPlanesHash: string = "";
+    /** Where MeshBatchManager put this mesh the last time. */
+    public batchGroup?: BatchGroup;
     constructor(geometry: THREE.BufferGeometry, material: THREE.Material, batchMode: BatchMode = BatchMode.Instancing) {
         super(geometry, material);
         this.geometry = geometry;

@@ -17,6 +17,9 @@ export class Format5 {
             inputPos += 2;
             if (!compressedSize || !decompressedSize)
                 break;
+            if (inputPos + compressedSize > input.length) {
+                throw new Error('Packed data ends too early');
+            }
             let decompressed: Uint8Array;
             if (format === 80) {
                 decompressed = Format80.decode(input.subarray(inputPos, inputPos + compressedSize), decompressedSize);

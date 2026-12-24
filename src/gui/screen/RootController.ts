@@ -2,11 +2,23 @@ import { Controller } from './Controller';
 import { ScreenType } from './ScreenType';
 export class RootController extends Controller {
     private serverRegions?: any;
+    private expected?: { arrival: Promise<void>; onWait: () => void };
     constructor(serverRegions?: any) {
         super();
         this.serverRegions = serverRegions;
     }
+    /**
+     * Announces screens that are added later.
+     * @param onWait Called when somebody goes to one of them before they have arrived
+     */
+    expectScreens(arrival: Promise<void>, onWait: () => void): void {
+        this.expected = { arrival, onWait };
+    }
     async goToScreenBlocking(screenType: ScreenType, params?: any): Promise<void> {
+        if (this.expected && !this.screens.has(screenType)) {
+            this.expected.onWait();
+            await this.expected.arrival;
+        }
         return super.goToScreenBlocking(screenType, params);
     }
     goToScreen(screenType: ScreenType, params?: any): void {

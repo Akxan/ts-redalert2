@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { LobbyForm } from '@/gui/screen/mainMenu/lobby/component/LobbyForm';
 import { LobbyType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
 import { MainMenuScreenType } from '../../ScreenType';
@@ -11,9 +13,11 @@ import { MainMenuScreen } from '@/gui/screen/mainMenu/MainMenuScreen';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { MusicType } from '@/engine/sound/Music';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
+import { AiDifficulty, type AiPlayerInfo } from '@/game/gameopts/GameOpts';
 import { MapFile } from '@/data/MapFile';
 import { PregameController, PregameMapSelectionResult } from '@/gui/screen/mainMenu/lobby/PregameController';
 import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
+import { BotUploadDialog } from '@/gui/component/BotUploadDialog';
 
 interface GameMode {
     id: number;
@@ -118,9 +122,9 @@ export class SkirmishScreen extends MainMenuScreen {
         await this.unrender();
     }
 
-    onUnstack(params?: SkirmishUnstackParams): void {
+    async onUnstack(params?: SkirmishUnstackParams): Promise<void> {
         if (params) {
-            this.pregameController?.applyMapSelection(params);
+            await this.pregameController?.applyMapSelection(params);
         }
         this.updateMapPreview();
         this.initView();
@@ -187,6 +191,8 @@ export class SkirmishScreen extends MainMenuScreen {
 
     private initLobbyForm(): void {
         const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+            width: '100%',
+            height: '100%',
             innerRef: (ref: any) => (this.lobbyForm = ref),
             component: LobbyForm,
             props: this.buildFormProps(),
@@ -291,10 +297,20 @@ export class SkirmishScreen extends MainMenuScreen {
             return;
         }
 
+        if (gameOpts.aiPlayers.some((ai) => ai?.difficulty === AiDifficulty.Custom && !this.findUploadedBot(ai))) {
+            this.messageBoxApi.show(this.strings.get('TS:BotMissing'), this.strings.get('GUI:Ok'));
+            return;
+        }
+
         const gameId = '0';
         const timestamp = Date.now();
         const fallbackRoute = new MainMenuRoute(MainMenuScreenType.Skirmish, {});
         this.rootController.createGame(gameId, timestamp, '', this.playerName, gameOpts, true, false, false, false, fallbackRoute);
+    }
+
+    private findUploadedBot({ customBotId }: AiPlayerInfo): unknown {
+        const registry = BotRegistry.getInstance();
+        return customBotId ? registry.get(customBotId) : registry.getUploadedBots()[0];
     }
 
     private syncDebugState(): void {
@@ -335,120 +351,20 @@ export class SkirmishScreen extends MainMenuScreen {
     }
 
     private showBotUploadDialog(): void {
-        const overlay = document.createElement('div');
-        overlay.className = 'bot-upload-dialog-overlay';
-        overlay.innerHTML = `
-            <div class="bot-upload-dialog" onclick="event.stopPropagation()">
-                <div class="bot-upload-header">
-                    <h3>${this.strings.get('GUI:BotUpload:Title') || 'Upload AI Bot Script'}</h3>
-                    <button class="bot-upload-close" id="bot-upload-close-btn">×</button>
-                </div>
-                <div class="bot-upload-body">
-                    <div class="bot-upload-section">
-                        <label class="bot-upload-label">${this.strings.get('GUI:BotUpload:Select') || 'Select Bot Zip File'}</label>
-                        <input type="file" accept=".zip" class="bot-upload-input" id="bot-upload-file" />
-                        <div class="bot-upload-hint">${this.strings.get('GUI:BotUpload:Hint') || 'Upload a .zip file containing bot.ts or index.ts'}</div>
-                    </div>
-                    <div id="bot-upload-message"></div>
-                    <div class="bot-upload-section">
-                        <h4>${this.strings.get('GUI:BotUpload:Manage') || 'Manage Bots'}</h4>
-                        <div id="bot-upload-list"></div>
-                    </div>
-                </div>
-                <div class="bot-upload-footer">
-                    <button class="dialog-button" id="bot-upload-ok-btn">${this.strings.get('GUI:Ok') || 'OK'}</button>
-                </div>
-            </div>
-        `;
-
-        const closeDialog = () => {
-            overlay.remove();
-        };
-
-        overlay.addEventListener('click', (event) => {
-            if (event.target === overlay) {
-                closeDialog();
-            }
-        });
-
-        document.getElementById('ra2web-root')?.appendChild(overlay);
-        document.getElementById('bot-upload-close-btn')?.addEventListener('click', closeDialog);
-        document.getElementById('bot-upload-ok-btn')?.addEventListener('click', closeDialog);
-
-        const fileInput = document.getElementById('bot-upload-file') as HTMLInputElement;
-        fileInput?.addEventListener('change', async () => {
-            const file = fileInput.files?.[0];
-            if (!file) {
-                return;
-            }
-
-            const messageDiv = document.getElementById('bot-upload-message');
-            if (messageDiv) {
-                messageDiv.innerHTML = '<div class="bot-upload-status">Loading...</div>';
-            }
-
-            try {
-                const { BotUploader } = await import('@/game/ai/thirdpartbot/BotUploader');
-                const result = await BotUploader.processUpload(file);
-
-                if (result.success && result.meta && messageDiv) {
-                    messageDiv.innerHTML = `<div class="bot-upload-message bot-upload-message-success">${this.strings.get('GUI:BotUpload:Success') || 'Bot uploaded successfully!'}</div>`;
-                    this.persistBots();
-                    this.refreshBotList();
-                    this.refreshLobbyForm();
-                }
-                else if (messageDiv) {
-                    messageDiv.innerHTML = `<div class="bot-upload-message bot-upload-message-error">${(result.errors || ['Upload failed']).join('\n')}</div>`;
-                }
-            }
-            catch (error) {
-                if (messageDiv) {
-                    messageDiv.innerHTML = `<div class="bot-upload-message bot-upload-message-error">Error: ${(error as Error).message}</div>`;
-                }
-            }
-
-            fileInput.value = '';
-        });
-
-        this.refreshBotList();
-    }
-
-    private refreshBotList(): void {
-        const listDiv = document.getElementById('bot-upload-list');
-        if (!listDiv) {
-            return;
-        }
-
-        import('@/game/ai/thirdpartbot/BotRegistry').then(({ BotRegistry }) => {
-            const bots = BotRegistry.getInstance().getUploadedBots();
-            if (bots.length === 0) {
-                listDiv.innerHTML = `<div class="bot-upload-empty">${this.strings.get('GUI:BotUpload:NoBot') || 'No custom bots uploaded'}</div>`;
-                return;
-            }
-
-            listDiv.innerHTML = bots.map((bot) => `
-                <div class="bot-upload-item">
-                    <div class="bot-upload-item-info">
-                        <span class="bot-upload-item-name">${bot.displayName}</span>
-                        <span class="bot-upload-item-version">v${bot.version}</span>
-                        <span class="bot-upload-item-author">by ${bot.author}</span>
-                    </div>
-                    <button class="bot-upload-item-remove" data-bot-id="${bot.id}">${this.strings.get('GUI:BotUpload:Remove') || 'Remove'}</button>
-                </div>
-            `).join('');
-
-            listDiv.querySelectorAll('.bot-upload-item-remove').forEach((button) => {
-                button.addEventListener('click', () => {
-                    const botId = (button as HTMLElement).dataset.botId;
-                    if (botId) {
-                        BotRegistry.getInstance().unregister(botId);
-                        this.persistBots();
-                        this.refreshBotList();
-                        this.refreshLobbyForm();
-                    }
-                });
-            });
-        });
+        const host = document.createElement('div');
+        const root = createRoot(host);
+        root.render(createElement(BotUploadDialog, {
+            strings: this.strings,
+            onClose: () => {
+                root.unmount();
+                host.remove();
+            },
+            onBotsChange: () => {
+                this.persistBots();
+                this.refreshLobbyForm();
+            },
+        }));
+        document.getElementById('ra2web-root')?.appendChild(host);
     }
 
     private loadPersistedBots(): void {

@@ -1,16 +1,13 @@
 import { Coords } from '@/game/Coords';
+import type { Wear } from '@/engine/gfx/weathering/weathering';
+import { getPictureRotation } from '@/engine/gfx/facing';
 import * as THREE from 'three';
-interface Camera {
-    rotation: {
-        y: number;
-    };
-}
 export abstract class VxlBuilder {
-    protected camera: Camera;
+    protected camera: THREE.Object3D;
     protected object?: THREE.Object3D;
     protected sections?: Map<string, THREE.Mesh>;
     protected localBoundingBox?: THREE.Box3;
-    constructor(camera: Camera) {
+    constructor(camera: THREE.Object3D) {
         this.camera = camera;
     }
     build(): THREE.Object3D {
@@ -18,7 +15,7 @@ export abstract class VxlBuilder {
             return this.object;
         }
         const rootObject = this.object = new THREE.Object3D();
-        const scale = Math.cos(this.camera.rotation.y) * Coords.ISO_WORLD_SCALE;
+        const scale = Math.cos(getPictureRotation(this.camera).y) * Coords.ISO_WORLD_SCALE;
         rootObject.scale.set(scale, scale, scale);
         const rotationContainer = new THREE.Object3D();
         rotationContainer.rotation.x = -Math.PI / 2;
@@ -58,5 +55,10 @@ export abstract class VxlBuilder {
     getLocalBoundingBox(): THREE.Box3 | undefined {
         return this.localBoundingBox;
     }
+    /**
+     * Rust, snow and soot, for builders that draw them. To be called after `build`.
+     * @param hasEngine The rear deck is warm and stays free of snow.
+     */
+    setWear(_wear: Wear, _hasEngine: boolean = false): void { }
     abstract createVxlMeshes(): Map<string, THREE.Mesh>;
 }

@@ -630,6 +630,8 @@ export class LobbyScreen extends MainMenuScreen {
     }
     private initLobbyForm(): void {
         const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+            width: "100%",
+            height: "100%",
             innerRef: (ref: any) => (this.lobbyForm = ref),
             component: LobbyForm,
             props: this.formModel,

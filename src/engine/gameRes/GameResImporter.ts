@@ -10,7 +10,7 @@ import { Palette } from '../../data/Palette';
 import { ShpFile } from '../../data/ShpFile';
 import { ImageUtils } from '../gfx/ImageUtils';
 import * as stringUtils from '../../util/string';
-import { VideoConverter } from './VideoConverter';
+import { MediaConverter } from './MediaConverter';
 import { InvalidArchiveError } from './importError/InvalidArchiveError';
 import { FileNotFoundError as VfsFileNotFoundError } from '../../data/vfs/FileNotFoundError';
 import { IOError } from '../../data/vfs/IOError';
@@ -21,7 +21,6 @@ import { ArchiveDownloadError } from './importError/ArchiveDownloadError';
 import type { Config } from '../../Config';
 import type { Strings } from '../../data/Strings';
 import type { DataStream } from '../../data/DataStream';
-import type { FFmpeg } from '@ffmpeg/ffmpeg';
 interface SevenZipWasmModule {
     FS: any;
     callMain: (args: string[]) => void;
@@ -62,16 +61,27 @@ function wrapFsOpen(originalFsOpen: any, prefilledContents: Map<string, Uint8Arr
 }
 export type ImportProgressCallback = (text?: string, backgroundImage?: Blob | string) => void;
 export type ImportSource = URL | File | FileSystemDirectoryHandle | FileSystemFileHandle;
+const MP3_OPTIONS = ["-vn", "-ar", "22050", "-q:a", "5"];
+const WEBM_OPTIONS = ["-vcodec", "libvpx", "-crf", "10", "-b:v", "2M", "-an"];
 export class GameResImporter {
     private appConfig: Config;
     private strings: Strings;
     private sentry?: any;
+    private readonly converter = new MediaConverter();
     constructor(appConfig: Config, strings: Strings, sentry?: any) {
         this.appConfig = appConfig;
         this.strings = strings;
         this.sentry = sentry;
     }
     async import(source: ImportSource | undefined, targetRfsRootDir: RealFileSystemDir, onProgress: ImportProgressCallback): Promise<void> {
+        try {
+            await this.importFiles(source, targetRfsRootDir, onProgress);
+        }
+        finally {
+            this.converter.dispose();
+        }
+    }
+    private async importFiles(source: ImportSource | undefined, targetRfsRootDir: RealFileSystemDir, onProgress: ImportProgressCallback): Promise<void> {
         const essentialMixes = ["ra2.mix", "language.mix", "multi.mix", "theme.mix"];
         const optionalMixes = new Set(["theme.mix"]);
         const tauntsDirName = Engine.rfsSettings.tauntsDir;
@@ -373,6 +383,9 @@ export class GameResImporter {
             console.warn(`File "${mixVirtualFile.filename}" not found in mix database. Skipping music import.`);
             return;
         }
+        if (!await this.converter.isReady()) {
+            return;
+        }
         const totalFiles = knownMusicFiles.length;
         let processedFiles = 0;
         for (const wavFileNameInMix of knownMusicFiles) {
@@ -388,13 +401,7 @@ export class GameResImporter {
                 if (wavFileEntry.stream.byteLength > 0) {
                     let mp3Data: Uint8Array | undefined;
                     try {
-                        const ffmpeg = await this.createFFmpeg();
-                        const wavData = new Uint8Array(wavFileEntry.stream.buffer, wavFileEntry.stream.byteOffset, wavFileEntry.stream.byteLength);
-                        await ffmpeg.writeFile(wavFileNameInMix, wavData);
-                        await ffmpeg.exec(["-i", wavFileNameInMix, "-vn", "-ar", "22050", "-q:a", "5", mp3FileName]);
-                        mp3Data = await ffmpeg.readFile(mp3FileName) as Uint8Array;
-                        await ffmpeg.deleteFile(wavFileNameInMix);
-                        await ffmpeg.deleteFile(mp3FileName);
+                        mp3Data = await this.converter.convert(wavFileNameInMix, wavFileEntry.getBytes(), mp3FileName, MP3_OPTIONS);
                     }
                     catch (e) {
                         console.warn(`Failed to convert music file "${wavFileNameInMix}" to MP3. Skipping.`, e);
@@ -422,18 +429,7 @@ export class GameResImporter {
         }
     }
     private async importVideo(languageMixVirtualFile: VirtualFile, targetRfsRootDir: RealFileSystemDir): Promise<void> {
-        let ffmpeg: FFmpeg;
-        try {
-            ffmpeg = await this.createFFmpeg();
-        }
-        catch (e: any) {
-            if (e.message?.match(/Load failed|Failed to fetch/i)) {
-                const error = new DownloadError("Failed to load FFmpeg for video conversion");
-                (error as any).originalError = e;
-                throw error;
-            }
-            this.sentry?.captureException(new Error("FFmpeg creation failed for video import"));
-            console.error("Skipping video import due to FFmpeg creation failure.", e);
+        if (!await this.converter.isReady()) {
             return;
         }
         const langMix = new MixFile(languageMixVirtualFile.stream as DataStream);
@@ -477,7 +473,7 @@ export class GameResImporter {
         const binkFileEntry = langMix.openFile(actualVideoFileName);
         let webmBuffer: Uint8Array;
         try {
-            webmBuffer = await new VideoConverter().convertBinkVideo(ffmpeg, binkFileEntry);
+            webmBuffer = await this.converter.convert(binkFileEntry.filename, binkFileEntry.getBytes(), "video.webm", WEBM_OPTIONS);
         }
         catch (e) {
             this.sentry?.captureException(new Error(`Bink to WebM conversion failed for ${actualVideoFileName}`), { extra: { error: e } });
@@ -487,24 +483,6 @@ export class GameResImporter {
         const webmBlob = new Blob([webmBuffer as any], { type: "video/webm" });
         const virtualWebmFile = VirtualFile.fromBytes(webmBuffer, webmFileName);
         await targetRfsRootDir.writeFile(virtualWebmFile);
-    }
-    private async createFFmpeg(): Promise<FFmpeg> {
-        const ffmpegModule = await import("@ffmpeg/ffmpeg");
-        const FFmpegClass = ffmpegModule.FFmpeg;
-        if (typeof FFmpegClass !== 'function') {
-            console.error('[GameResImporter] FFmpeg class is not available:', typeof FFmpegClass);
-            throw new Error('FFmpeg class is not available from @ffmpeg/ffmpeg module');
-        }
-        const ffmpeg = new FFmpegClass();
-        const originalDefine = (window as any).define;
-        (window as any).define = undefined;
-        try {
-            await ffmpeg.load();
-        }
-        finally {
-            (window as any).define = originalDefine;
-        }
-        return ffmpeg;
     }
     private async importSplashImage(ra2MixVirtualFile: VirtualFile, targetRfsRootDir: RealFileSystemDir): Promise<Blob | undefined> {
         console.log('[GameResImporter] Starting splash image import from ra2.mix...');

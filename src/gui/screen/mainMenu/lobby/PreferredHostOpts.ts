@@ -12,6 +12,7 @@ export class PreferredHostOpts {
     destroyableBridges: boolean = true;
     multiEngineer: boolean = false;
     noDogEngiKills: boolean = false;
+    burningTrees: boolean = true;
     slotsClosed: Set<number> = new Set();
     serialize(): string {
         return [
@@ -28,10 +29,11 @@ export class PreferredHostOpts {
             Number(this.destroyableBridges),
             Number(this.multiEngineer),
             Number(this.noDogEngiKills),
+            Number(this.burningTrees),
         ].join(';');
     }
     unserialize(data: string): this {
-        const [gameSpeed, credits, unitCount, shortGame, superWeapons, buildOffAlly, mcvRepacks, cratesAppear, slotsClosed, hostTeams = '0', destroyableBridges = '1', multiEngineer, noDogEngiKills] = data.split(';');
+        const [gameSpeed, credits, unitCount, shortGame, superWeapons, buildOffAlly, mcvRepacks, cratesAppear, slotsClosed, hostTeams = '0', destroyableBridges = '1', multiEngineer, noDogEngiKills, burningTrees = '1'] = data.split(';');
         this.gameSpeed = Number(gameSpeed);
         this.credits = Number(credits);
         this.unitCount = Number(unitCount);
@@ -44,6 +46,7 @@ export class PreferredHostOpts {
         this.destroyableBridges = Boolean(Number(destroyableBridges));
         this.multiEngineer = Boolean(Number(multiEngineer));
         this.noDogEngiKills = Boolean(Number(noDogEngiKills));
+        this.burningTrees = Boolean(Number(burningTrees));
         this.slotsClosed = new Set(slotsClosed && slotsClosed.length > 0
             ? slotsClosed.split(',').map(Number)
             : []);
@@ -76,6 +79,7 @@ export class PreferredHostOpts {
         this.destroyableBridges = gameOpts.destroyableBridges;
         this.multiEngineer = gameOpts.multiEngineer;
         this.noDogEngiKills = gameOpts.noDogEngiKills;
+        this.burningTrees = gameOpts.burningTrees ?? false;
         return this;
     }
 }

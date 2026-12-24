@@ -3,14 +3,16 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { Coords } from '@/game/Coords';
 import { GameSpeed } from '@/game/GameSpeed';
 import { SparkFx } from '@/engine/renderable/fx/SparkFx';
-import * as THREE from 'three';
+import type * as THREE from 'three';
 interface Game {
     events: {
         subscribe: (event: EventType, handler: (event: any) => void) => {
             dispose: () => void;
         };
     };
-    speed: any;
+    speed: {
+        value: number;
+    };
 }
 interface RenderableManager {
     addEffect: (effect: any) => void;
@@ -27,6 +29,9 @@ interface GameObject {
     healthTrait: {
         health: number;
     };
+    rules: {
+        organic: boolean;
+    };
 }
 interface Attacker {
     obj?: GameObject;
@@ -39,6 +44,7 @@ export class ParasiteSparkFxHandler {
     private game: Game;
     private renderableManager: RenderableManager;
     private disposables: CompositeDisposable;
+    private handleObjectDamaged: (event: DamageEvent) => void;
     constructor(game: Game, renderableManager: RenderableManager) {
         this.game = game;
         this.renderableManager = renderableManager;
@@ -51,9 +57,8 @@ export class ParasiteSparkFxHandler {
                 event.target.healthTrait.health > 0) {
                 const position = event.target.position.worldPosition.clone();
                 position.y += Coords.tileHeightToWorld(0.5);
-                const duration = 20 / GameSpeed.BASE_TICKS_PER_SECOND;
-                const sparkFx = new SparkFx(position, new THREE.Color(1, 1, 1), duration, this.game.speed);
-                this.renderableManager.addEffect(sparkFx);
+                const duration = 20 / GameSpeed.BASE_TICKS_PER_SECOND / this.game.speed.value;
+                this.renderableManager.addEffect(new SparkFx(position, duration));
             }
         };
     }

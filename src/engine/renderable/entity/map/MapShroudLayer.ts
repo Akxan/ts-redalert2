@@ -5,10 +5,10 @@ import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 import { ShpTextureAtlas } from "@/engine/renderable/builder/ShpTextureAtlas";
 import { Palette } from "@/data/Palette";
 import { Color } from "@/util/Color";
-import { MapShroud, ShroudType } from "@/game/map/MapShroud";
-import { BufferGeometryUtils } from "@/engine/gfx/BufferGeometryUtils";
+import { ShroudType } from "@/game/map/MapShroud";
 import { PaletteBasicMaterial } from "@/engine/gfx/material/PaletteBasicMaterial";
 import { Engine } from "@/engine/Engine";
+import { CellAttribute, CellStrips, readSpriteCorners, CORNER_TRIANGLES } from "./CellStrips";
 import * as THREE from "three";
 const edgeFrameMap = [
     [1, 32],
@@ -46,212 +46,214 @@ const cornerFrameMap = [
     [140, 31],
 ].reduce((map, [key, value]) => ((map[key] = value), map), new Array(256).fill(undefined));
 const edgeMaskTable = [0, 5, 12, 13, 10, 15, 14, 15, 3, 7, 15, 15, 11, 15, 15, 15];
+const FRAME_COUNT = 47;
+/** A frame has four corners with two values each. */
+const UVS_PER_FRAME = 8;
+interface ShroudCoords {
+    sx: number;
+    sy: number;
+}
+interface ShroudChange {
+    type: "incremental" | "full" | "cover" | "clear";
+    coords?: ShroudCoords[];
+}
 export class MapShroudLayer {
     private shroud: any;
     private imageFinder: any;
     private camera: any;
-    private disposables: CompositeDisposable;
-    private needsIncrementalUpdate: any[] = [];
-    private needsFullUpdate: boolean | string = false;
-    private target: any;
-    private uvAttribute: any;
-    private uvElemsPerPiece: number;
-    private uvLookup: Float32Array;
+    private disposables = new CompositeDisposable();
+    private pendingCoords: ShroudCoords[] = [];
+    private pendingFullUpdate?: ShroudChange["type"];
+    private target?: THREE.Object3D;
+    private strips!: CellStrips;
+    private uvs!: CellAttribute;
+    private frameUvs = new Float32Array(FRAME_COUNT * UVS_PER_FRAME);
+    /** False for frames that leave the ground as it is, like the one of explored cells. */
+    private isFrameVisible: boolean[] = [];
+    /** Frame shown by every cell. */
+    private frames!: Uint8Array;
+    private updateMark!: Uint32Array;
+    private updateCount = 0;
+    private readonly probe: ShroudCoords = { sx: 0, sy: 0 };
+    private readonly onShroudChange = (event: ShroudChange): void => {
+        if (event.type === "incremental") {
+            for (const coords of event.coords!) {
+                this.pendingCoords.push(coords);
+            }
+        }
+        else {
+            this.pendingFullUpdate = event.type;
+        }
+    };
     constructor(shroud: any, imageFinder: any, camera: any) {
         this.shroud = shroud;
         this.imageFinder = imageFinder;
         this.camera = camera;
-        this.disposables = new CompositeDisposable();
-        this.needsIncrementalUpdate = [];
-        this.needsFullUpdate = false;
-        this.onShroudChange = (event: any) => {
-            if (event.type === "incremental") {
-                this.needsIncrementalUpdate.push(...event.coords);
-            }
-            else {
-                this.needsFullUpdate = event.type;
-            }
-        };
-        this.camera = camera;
     }
-    private onShroudChange: (event: any) => void;
-    get3DObject() {
+    get3DObject(): THREE.Object3D | undefined {
         return this.target;
     }
-    create3DObject() {
-        let object3D = this.get3DObject();
-        if (!object3D) {
-            object3D = new (THREE as any).Object3D();
-            object3D.name = "map_shroud_layer";
-            object3D.matrixAutoUpdate = false;
-            this.target = object3D;
-            this.createTileObjects(object3D);
+    create3DObject(): void {
+        if (!this.target) {
+            this.target = new THREE.Object3D();
+            this.target.name = "map_shroud_layer";
+            this.target.matrixAutoUpdate = false;
+            this.createTileObjects(this.target);
             this.shroud.onChange.subscribe(this.onShroudChange);
             this.disposables.add(() => this.shroud.onChange.unsubscribe(this.onShroudChange));
         }
     }
-    setShroud(shroud: any) {
+    setShroud(shroud: any): void {
         this.shroud.onChange.unsubscribe(this.onShroudChange);
         this.shroud = shroud;
         this.shroud.onChange.subscribe(this.onShroudChange);
-        this.needsFullUpdate = "full";
+        this.pendingFullUpdate = "full";
     }
-    createTileObjects(parent: any) {
+    private createTileObjects(parent: THREE.Object3D): void {
         const shroudFile = this.imageFinder.find(Engine.shroudFileName.split(".")[0], false);
-        let textureAtlas = new ShpTextureAtlas().fromShpFile(shroudFile);
-        this.disposables.add(textureAtlas);
-        let palette = new Palette();
-        let colors = [new Color(0, 0, 0), new Color(0, 0, 0)];
-        for (let i = 0; i < 254; i++) {
-            const alpha = Math.min(255, Math.floor((i / 125) * 255));
-            colors.push(new Color(alpha, alpha, alpha));
-        }
-        palette.setColors(colors);
-        const paletteTexture = TextureUtils.textureFromPalette(palette);
-        let geometries = [];
-        let tileCount = 0;
-        const mapSize = this.shroud.getSize();
-        for (let y = 0; y < mapSize.height; y++) {
-            for (let x = 0; x < mapSize.width; x++) {
-                const shroudCoords = { sx: x, sy: y };
-                const frameNo = this.getFrameNo(shroudCoords);
-                const tileGeometry = this.createTileGeometry(shroudCoords, textureAtlas, frameNo);
-                geometries.push(tileGeometry);
-                tileCount++;
-            }
-        }
+        const textureAtlas = new ShpTextureAtlas().fromShpFile(shroudFile);
+        const palette = this.createPalette();
+        const corners = this.readFrames(shroudFile, textureAtlas, palette);
         const material = new PaletteBasicMaterial({
             map: textureAtlas.getTexture(),
-            palette: paletteTexture,
+            palette: TextureUtils.textureFromPalette(palette),
             alphaTest: 0.01,
             flatShading: true,
             transparent: true,
             premultipliedAlpha: true,
             depthTest: false,
-            blending: (THREE as any).MultiplyBlending,
+            blending: THREE.MultiplyBlending,
         });
-        let mergedGeometry = BufferGeometryUtils.mergeBufferGeometries(geometries);
-        if (mergedGeometry.getAttribute("position").count !==
-            SpriteUtils.VERTICES_PER_SPRITE * tileCount) {
-            throw new Error("Vertex count mismatch");
+        this.disposables.add(textureAtlas, material);
+        const { width, height } = this.shroud.getSize();
+        const count = width * height;
+        const columns = new Int32Array(count), rows = new Int32Array(count);
+        const positions = new Float32Array(count * 12);
+        for (let cell = 0; cell < count; cell++) {
+            const sx = cell % width, sy = Math.floor(cell / width);
+            const { rx, ry } = this.shroud.shroudCoordsToWorld({ sx, sy });
+            const { x, y, z } = Coords.tile3dToWorld(rx, ry, 0);
+            columns[cell] = sx - sy;
+            rows[cell] = sx + sy;
+            const local = corners(this.getFrameNo(sx, sy));
+            for (let i = 0; i < 12; i += 3) {
+                positions[cell * 12 + i] = local[i] + x;
+                positions[cell * 12 + i + 1] = local[i + 1] + y;
+                positions[cell * 12 + i + 2] = local[i + 2] + z;
+            }
         }
-        this.uvAttribute = mergedGeometry.getAttribute("uv");
-        this.uvElemsPerPiece =
-            (this.uvAttribute.count * this.uvAttribute.itemSize) / tileCount;
-        this.uvLookup = new Float32Array(47 * this.uvElemsPerPiece);
-        for (let frameIndex = 0; frameIndex < 47; frameIndex++) {
-            let spriteGeometry = SpriteUtils.createSpriteGeometry(this.getTileGeometryOptions(textureAtlas, frameIndex));
-            this.uvLookup.set(spriteGeometry.getAttribute("uv").array, frameIndex * this.uvElemsPerPiece);
+        this.strips = new CellStrips(this.camera, material, 999999, { columns, rows, positions, triangles: CORNER_TRIANGLES });
+        this.strips.isCellDrawn = (cell) => this.isFrameVisible[this.frames[cell]];
+        this.uvs = new CellAttribute(this.strips, "uv", 2);
+        this.frames = new Uint8Array(count).fill(255);
+        this.updateMark = new Uint32Array(count);
+        this.updateAllCells();
+        this.disposables.add(this.strips);
+        parent.add(this.strips);
+    }
+    private createPalette(): Palette {
+        const palette = new Palette();
+        const colors = [new Color(0, 0, 0), new Color(0, 0, 0)];
+        for (let i = 0; i < 254; i++) {
+            const brightness = Math.min(255, Math.floor((i / 125) * 255));
+            colors.push(new Color(brightness, brightness, brightness));
         }
-        geometries.forEach((geometry) => geometry.dispose());
-        let mesh = new (THREE as any).Mesh(mergedGeometry, material);
-        mesh.renderOrder = 999999;
-        mesh.matrixAutoUpdate = false;
-        mesh.frustumCulled = false;
-        parent.add(mesh);
-        this.disposables.add(mergedGeometry, material);
+        palette.setColors(colors);
+        return palette;
     }
-    createTileGeometry(shroudCoords: any, textureAtlas: any, frameNo: number) {
-        const { rx, ry } = this.shroud.shroudCoordsToWorld(shroudCoords);
-        const worldPos = Coords.tile3dToWorld(rx, ry, 0);
-        let spriteGeometry = SpriteUtils.createSpriteGeometry(this.getTileGeometryOptions(textureAtlas, frameNo));
-        spriteGeometry.applyMatrix4(new (THREE as any).Matrix4().makeTranslation(worldPos.x, worldPos.y, worldPos.z));
-        return spriteGeometry;
+    /** Fills the frame tables and returns the corners of a frame relative to its cell. */
+    private readFrames(shroudFile: any, textureAtlas: ShpTextureAtlas, palette: Palette): (frameNo: number) => Float32Array {
+        const cornersByFrame: Float32Array[] = [];
+        for (let frameNo = 0; frameNo < FRAME_COUNT; frameNo++) {
+            const geometry = SpriteUtils.createSpriteGeometry({
+                texture: textureAtlas.getTexture(),
+                textureArea: textureAtlas.getTextureArea(frameNo),
+                flat: true,
+                align: { x: 0, y: -1 },
+                camera: this.camera,
+                scale: Coords.ISO_WORLD_SCALE,
+            });
+            cornersByFrame.push(readSpriteCorners(geometry, "position", 3));
+            this.frameUvs.set(readSpriteCorners(geometry, "uv", 2), frameNo * UVS_PER_FRAME);
+            // The picture is multiplied by the frame: white changes nothing, index 0 is not drawn at all.
+            const pixels: Uint8Array = shroudFile.getImage(frameNo).imageData;
+            this.isFrameVisible.push(pixels.some((index) => index !== 0 && palette.getColor(index).r < 255));
+        }
+        return (frameNo) => cornersByFrame[frameNo];
     }
-    getTileGeometryOptions(textureAtlas: any, frameNo: number) {
-        return {
-            texture: textureAtlas.getTexture(),
-            textureArea: textureAtlas.getTextureArea(frameNo),
-            flat: true,
-            align: { x: 0, y: -1 },
-            camera: this.camera,
-            scale: Coords.ISO_WORLD_SCALE,
-        };
-    }
-    update(deltaTime: number) {
-        if (this.needsFullUpdate) {
-            if (this.needsFullUpdate === "cover" || this.needsFullUpdate === "clear") {
-                this.toggleAllTiles(this.needsFullUpdate === "cover"
-                    ? ShroudType.Unexplored
-                    : ShroudType.Explored);
+    update(_deltaTime: number): void {
+        if (this.pendingFullUpdate) {
+            if (this.pendingFullUpdate === "full") {
+                this.updateAllCells();
+                this.pendingCoords.length = 0;
             }
             else {
-                this.updateAllTiles();
-                this.needsIncrementalUpdate = [];
+                const frameNo = this.pendingFullUpdate === "cover" ? 15 : 0;
+                for (let cell = 0; cell < this.frames.length; cell++) {
+                    this.setFrame(cell, frameNo);
+                }
             }
-            this.uvAttribute.needsUpdate = true;
-            this.needsFullUpdate = false;
+            this.pendingFullUpdate = undefined;
         }
-        if (this.needsIncrementalUpdate.length) {
-            const tilesToUpdate = this.extendToAdjacentTiles(this.needsIncrementalUpdate);
-            this.updateTiles(tilesToUpdate);
-            this.uvAttribute.needsUpdate = true;
-            this.needsIncrementalUpdate.length = 0;
+        if (this.pendingCoords.length) {
+            this.updateAround(this.pendingCoords);
+            this.pendingCoords.length = 0;
         }
     }
-    extendToAdjacentTiles(coords: any[]) {
-        let tileMap = new Map();
-        const mapSize = this.shroud.getSize();
-        for (const coord of coords) {
-            for (let dx = -1; dx <= 1; dx++) {
-                for (let dy = -1; dy <= 1; dy++) {
-                    const x = coord.sx + dx;
-                    const y = coord.sy + dy;
-                    if (x >= 0 && y >= 0 && x < mapSize.width && y < mapSize.height) {
-                        tileMap.set(x + "_" + y, { sx: x, sy: y });
+    /** The frame of a cell depends on its eight neighbours. */
+    private updateAround(coords: ShroudCoords[]): void {
+        const { width, height } = this.shroud.getSize();
+        const mark = ++this.updateCount;
+        for (const { sx, sy } of coords) {
+            for (let y = Math.max(0, sy - 1); y <= Math.min(height - 1, sy + 1); y++) {
+                for (let x = Math.max(0, sx - 1); x <= Math.min(width - 1, sx + 1); x++) {
+                    const cell = x + y * width;
+                    if (this.updateMark[cell] !== mark) {
+                        this.updateMark[cell] = mark;
+                        this.setFrame(cell, this.getFrameNo(x, y));
                     }
                 }
             }
         }
-        return [...tileMap.values()];
     }
-    updateTiles(coords: any[]) {
-        const mapSize = this.shroud.getSize();
-        for (const coord of coords) {
-            const tileIndex = coord.sx + coord.sy * mapSize.width;
-            this.updateTilePiece(tileIndex, this.getFrameNo(coord));
+    private updateAllCells(): void {
+        const { width } = this.shroud.getSize();
+        for (let cell = 0; cell < this.frames.length; cell++) {
+            this.setFrame(cell, this.getFrameNo(cell % width, Math.floor(cell / width)));
         }
     }
-    updateAllTiles() {
-        const mapSize = this.shroud.getSize();
-        for (let y = 0; y < mapSize.height; y++) {
-            for (let x = 0; x < mapSize.width; x++) {
-                const shroudCoords = { sx: x, sy: y };
-                const tileIndex = shroudCoords.sx + shroudCoords.sy * mapSize.width;
-                this.updateTilePiece(tileIndex, this.getFrameNo(shroudCoords));
-            }
+    private setFrame(cell: number, frameNo: number): void {
+        const previous = this.frames[cell];
+        if (previous === frameNo) {
+            return;
+        }
+        this.frames[cell] = frameNo;
+        const isVisible = this.isFrameVisible[frameNo];
+        if (isVisible) {
+            this.uvs.set(cell, this.frameUvs, frameNo * UVS_PER_FRAME);
+            this.uvs.uploadCell(cell);
+        }
+        if (isVisible !== this.isFrameVisible[previous]) {
+            this.strips.invalidateCell(cell);
         }
     }
-    toggleAllTiles(shroudType: any) {
-        const frameNo = shroudType === ShroudType.Unexplored ? 15 : 0;
-        const uvData = this.uvLookup.subarray(frameNo * this.uvElemsPerPiece, (1 + frameNo) * this.uvElemsPerPiece);
-        let uvArray = this.uvAttribute.array;
-        const mapSize = this.shroud.getSize();
-        for (let i = 0, total = mapSize.width * mapSize.height; i < total; i++) {
-            uvArray.set(uvData, i * this.uvElemsPerPiece);
-        }
-    }
-    updateTilePiece(tileIndex: number, frameNo: number) {
-        this.uvAttribute.array.set(this.uvLookup.subarray(frameNo * this.uvElemsPerPiece, (frameNo + 1) * this.uvElemsPerPiece), tileIndex * this.uvElemsPerPiece);
-    }
-    getFrameNo(shroudCoords: any): number {
-        if (this.shroud.getShroudTypeByShroudCoords(shroudCoords) ===
-            ShroudType.Unexplored) {
+    private getFrameNo(sx: number, sy: number): number {
+        if (this.isShrouded(sx, sy)) {
             return 15;
         }
         let edgeValue = 0;
-        if (this.hasShroudedNeighbour(shroudCoords, 0, -1))
+        if (this.isShrouded(sx, sy - 1))
             edgeValue += 1;
-        if (this.hasShroudedNeighbour(shroudCoords, 1, 0))
+        if (this.isShrouded(sx + 1, sy))
             edgeValue += 2;
-        if (this.hasShroudedNeighbour(shroudCoords, 0, 1))
+        if (this.isShrouded(sx, sy + 1))
             edgeValue += 4;
-        if (this.hasShroudedNeighbour(shroudCoords, -1, 0))
+        if (this.isShrouded(sx - 1, sy))
             edgeValue += 8;
         let cornerValue = 0;
         for (let dx = -1; dx <= 1; dx += 2) {
             for (let dy = -1; dy <= 1; dy += 2) {
-                if (this.hasShroudedNeighbour(shroudCoords, dx, dy)) {
+                if (this.isShrouded(sx + dx, sy + dy)) {
                     const bitIndex = dx + 1 + ((dy + 1) >> 1);
                     cornerValue += 1 << bitIndex;
                 }
@@ -276,13 +278,13 @@ export class MapShroudLayer {
         }
         return edgeValue;
     }
-    hasShroudedNeighbour({ sx, sy }: any, dx: number, dy: number): boolean {
-        return (this.shroud.getShroudTypeByShroudCoords({
-            sx: sx + dx,
-            sy: sy + dy,
-        }) === ShroudType.Unexplored);
+    private isShrouded(sx: number, sy: number): boolean {
+        const { probe } = this;
+        probe.sx = sx;
+        probe.sy = sy;
+        return this.shroud.getShroudTypeByShroudCoords(probe) === ShroudType.Unexplored;
     }
-    dispose() {
+    dispose(): void {
         this.disposables.dispose();
     }
 }

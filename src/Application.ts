@@ -17,10 +17,15 @@ import { GameResConfig } from './engine/gameRes/GameResConfig';
 import { GameResSource } from './engine/gameRes/GameResSource';
 import { LocalPrefs, StorageKey } from './LocalPrefs';
 import type { Viewport, ViewportRect } from './gui/Viewport';
-import { Gui } from './Gui';
+import { Gui, type MenuRoute } from './Gui';
 import { BasicErrorBoxApi } from './gui/component/BasicErrorBoxApi';
+import { isBlock } from './engine/gfx/recovery/askForContext';
+import { createBlockedBox, listWaysOut } from './gui/recovery/GraphicsNotice';
+import { MainMenuScreenType } from './gui/screen/ScreenType';
+import { TEST_MENU_ROUTE } from './gui/screen/mainMenu/main/testTools';
 import { Engine } from './engine/Engine';
 import { ResourceLoader } from './engine/ResourceLoader';
+import { RendererError } from './engine/gfx/RendererError';
 import { ImageContext } from './gui/component/ImageContext';
 import { ConsoleVars } from './ConsoleVars';
 import { GeneralOptions } from './gui/screen/options/GeneralOptions';
@@ -28,29 +33,16 @@ import { FullScreen } from './gui/FullScreen';
 import { browserFileSystemAccess } from './engine/gameRes/browserFileSystemAccess';
 import type { TestToolRuntimeContext } from './tools/TestToolSupport';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime';
+import { getVisualQuality } from './performance/quality/QualityManager';
+import { setupVisualQuality } from './performance/quality/setupVisualQuality';
 
-async function importDevModuleByPath(modulePath: string): Promise<any> {
-    // Use a non-literal dynamic import so entry typecheck does not pull tools into
-    // the simulation-layer compile graph; tools adapt at runtime instead.
-    return import(/* @vite-ignore */ modulePath);
-}
-
-const optionalDevModuleImporters: Record<string, () => Promise<any>> = {
-    './tools/VxlTester': () => importDevModuleByPath('./tools/VxlTester'),
-    './tools/LobbyFormTester': () => importDevModuleByPath('./tools/LobbyFormTester'),
-    './tools/SoundTester': () => importDevModuleByPath('./tools/SoundTester'),
-    './tools/BuildingTester': () => importDevModuleByPath('./tools/BuildingTester'),
-    './tools/InfantryTester': () => importDevModuleByPath('./tools/InfantryTester'),
-    './tools/AircraftTester': () => importDevModuleByPath('./tools/AircraftTester'),
-    './tools/VehicleTester': () => importDevModuleByPath('./tools/VehicleTester'),
-    './tools/TestToolSupport': () => importDevModuleByPath('./tools/TestToolSupport'),
-    './tools/ShpTester': () => importDevModuleByPath('./tools/ShpTester'),
-    './tools/WorldSceneTester': () => importDevModuleByPath('./tools/WorldSceneTester'),
-    './tools/UnitMovementTester': () => importDevModuleByPath('./tools/UnitMovementTester'),
-    './tools/PerformanceTester': () => importDevModuleByPath('./tools/PerformanceTester'),
-    './tools/LiveInteractionTester': () => importDevModuleByPath('./tools/LiveInteractionTester'),
-    './tools/SceneSandboxTester': () => importDevModuleByPath('./tools/SceneSandboxTester'),
-};
+// Lazy-load the in-app tools. import.meta.glob lets Vite emit a chunk for each of
+// them in production builds, while tsc does not follow it, so the entry typecheck
+// still leaves the tools out of its compile graph.
+const optionalDevModuleImporters = import.meta.glob<any>([
+    './tools/*Tester.ts',
+    './tools/TestToolSupport.ts',
+]);
 
 export type SplashScreenUpdateCallback = (props: ComponentProps<typeof SplashScreenComponent> | null) => void;
 class MockLocalPrefs extends LocalPrefs {
@@ -89,7 +81,7 @@ export class Application {
     private static readonly MOBILE_BASE_VIEWPORT = { width: 800, height: 600 };
     private static readonly MIN_DESKTOP_VIEWPORT = { width: 800, height: 600 };
     private async importOptionalDevModule<T = any>(path: string): Promise<T> {
-        const importer = optionalDevModuleImporters[path];
+        const importer = optionalDevModuleImporters[`${path}.ts`];
         if (!importer) {
             throw new Error(`Unknown optional dev module: ${path}`);
         }
@@ -120,7 +112,6 @@ export class Application {
     private fsAccessLib: any;
     private gameResConfig: GameResConfig | undefined;
     private cdnResourceLoader: any;
-    private gpuTier: any;
     private splashScreenUpdateCallback?: SplashScreenUpdateCallback;
     private gui?: Gui;
     private preferredViewportSize?: {
@@ -171,7 +162,6 @@ export class Application {
             console.log('[Application] config.ini loaded and parsed successfully.');
             console.log('[Application] Config object dump:', this.config);
             console.log('[Application] Verification: Default Locale from config:', this.config.defaultLocale);
-            console.log('[Application] Verification: Viewport Width from config:', this.config.viewport.width);
             console.log('[Application] Verification: Dev Mode from config:', this.config.devMode);
             console.log('[Application] Verification: Servers URL from config:', this.config.serversUrl);
         }
@@ -233,6 +223,7 @@ export class Application {
             console.error(`[Application] Failed to load or parse JSON locale file "${jsonLocaleFile}":`, error);
             console.warn(`[Application] Continuing without strings from ${jsonLocaleFile}.`);
         }
+        this.strings.locale = this.currentLocale;
         console.log('[Application] Translations loading finished. Final locale: ', this.currentLocale);
         console.log('[Application] Sample string GUI:OKAY ->', this.strings.get('GUI:OKAY'));
         console.log('[Application] Sample string GUI:Cancel ->', this.strings.get('GUI:Cancel'));
@@ -258,21 +249,14 @@ export class Application {
             }
         }
     }
+    /** The game fills the window unless the player or the owner of the site wants a fixed size. */
     private initializePreferredViewportSize(): void {
-        if (!this.hasLoadedGeneralOptionsFromStorage && this.generalOptions.graphics.resolution.value === undefined) {
-            const defaultViewportSize = {
-                width: this.config?.viewport?.width ?? 1024,
-                height: this.config?.viewport?.height ?? 768,
-            };
-            this.generalOptions.graphics.resolution.value = defaultViewportSize;
-            this.preferredViewportSize = defaultViewportSize;
-            console.log('[Application] Initialized preferred viewport size from config defaults', defaultViewportSize);
-            return;
+        const { resolution } = this.generalOptions.graphics, siteSize = this.config?.viewport;
+        if (!this.hasLoadedGeneralOptionsFromStorage && siteSize?.width && siteSize.height) {
+            resolution.value ??= { ...siteSize };
         }
-        this.preferredViewportSize = this.generalOptions.graphics.resolution.value
-            ? { ...this.generalOptions.graphics.resolution.value }
-            : null;
-        console.log('[Application] Initialized preferred viewport size from options', this.preferredViewportSize);
+        this.preferredViewportSize = resolution.value ? { ...resolution.value } : null;
+        console.log('[Application] Initialized preferred viewport size', this.preferredViewportSize ?? 'fit-window');
     }
     private bindPerformanceRuntimeVars(): void {
         const performanceOptions = this.generalOptions.performance;
@@ -286,6 +270,7 @@ export class Application {
         const debugRoot = ((window as any).__ra2debug ??= {});
         debugRoot.generalOptions = this.generalOptions;
         debugRoot.runtimeVars = this.runtimeVars;
+        Object.defineProperty(debugRoot, 'quality', { configurable: true, get: () => getVisualQuality().describe() });
         installPerformanceDebugApi(debugRoot);
     }
     private setPreferredViewportSize(resolution?: {
@@ -325,20 +310,10 @@ export class Application {
         width: number;
         height: number;
     } {
-        if (this.preferredViewportSize === null) {
-            return {
-                width: this.normalizeViewportDimension(availableSize.width, Application.MIN_DESKTOP_VIEWPORT.width),
-                height: this.normalizeViewportDimension(availableSize.height, Application.MIN_DESKTOP_VIEWPORT.height),
-            };
-        }
-        const requestedResolution = this.getRequestedResolution();
-        const defaultWidth = this.config?.viewport?.width ?? 1024;
-        const defaultHeight = this.config?.viewport?.height ?? 768;
-        const targetWidth = requestedResolution?.width ?? defaultWidth;
-        const targetHeight = requestedResolution?.height ?? defaultHeight;
+        const wanted = this.getRequestedResolution() ?? availableSize;
         return {
-            width: this.normalizeViewportDimension(Math.min(availableSize.width, targetWidth), Application.MIN_DESKTOP_VIEWPORT.width),
-            height: this.normalizeViewportDimension(Math.min(availableSize.height, targetHeight), Application.MIN_DESKTOP_VIEWPORT.height),
+            width: this.normalizeViewportDimension(Math.min(availableSize.width, wanted.width), Application.MIN_DESKTOP_VIEWPORT.width),
+            height: this.normalizeViewportDimension(Math.min(availableSize.height, wanted.height), Application.MIN_DESKTOP_VIEWPORT.height),
         };
     }
     private computeViewportSize(isFullScreen: boolean, availableSize: { width: number; height: number; }, mobileLayout: boolean): {
@@ -385,7 +360,9 @@ export class Application {
     private computeViewportLayout(isFullScreen: boolean): ViewportRect {
         const availableSize = this.getAvailableDisplaySize();
         const mobileLayout = this.isMobileLayout();
-        const logicalSize = this.computeViewportSize(isFullScreen, availableSize, mobileLayout);
+        // The keyboard of a phone takes a part of the screen: the page becomes smaller, but keeps the field it writes into.
+        const isTyping = mobileLayout && Boolean(document.activeElement?.matches('input[type=text], input[type=password], textarea'));
+        const logicalSize = isTyping ? this.viewport.value : this.computeViewportSize(isFullScreen, availableSize, mobileLayout);
         const scale = Math.min(1, availableSize.width / logicalSize.width, availableSize.height / logicalSize.height);
         return {
             x: 0,
@@ -434,10 +411,6 @@ export class Application {
         console.log(`[Application] onFullScreenChange: ${isFullScreen}`);
         this.updateViewportSize(isFullScreen);
     }
-    private async loadGpuBenchmarkData(): Promise<any> {
-        console.log('[MVP] Skipping Application.loadGpuBenchmarkData()');
-        return { tier: 1, type: 'MOCK_GPU' };
-    }
     public async main(): Promise<void> {
         console.log('Application.main() called');
         this.rootEl = document.getElementById("ra2web-root");
@@ -454,6 +427,12 @@ export class Application {
         }
         this.viewportAdapter.rootElement = this.rootEl;
         this.applyRootLayout(this.viewport.value);
+        setupVisualQuality({
+            rootElement: this.rootEl,
+            graphics: this.generalOptions.graphics,
+            storage: this.localPrefs,
+            hasSavedOptions: this.hasLoadedGeneralOptionsFromStorage,
+        });
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback({
                 width: this.viewport.value.width,
@@ -494,9 +473,7 @@ export class Application {
                 width: this.viewport.value.width,
                 height: this.viewport.value.height,
                 parentElement: this.rootEl,
-                loadingText: this.strings.get("gui:loadingex"),
-                copyrightText: this.strings.get("txt_copyright") + "\n" + this.strings.get("gui:wwbrand"),
-                disclaimerText: this.strings.get("ts:disclaimer")
+                loadingText: this.strings.get("gui:loadingex")
             });
         }
         try {
@@ -525,9 +502,6 @@ export class Application {
             this.generalOptions.graphics.resolution.onChange.subscribe(this.handlePreferredResolutionChange);
             this.updateViewportSize();
         }
-        this.loadGpuBenchmarkData()
-            .then(gpuData => this.gpuTier = gpuData)
-            .catch(e => this.sentry?.captureException(e));
         this.fsAccessLib = browserFileSystemAccess;
         const urlParams = new URLSearchParams(window.location.search);
         const modName = urlParams.get('mod');
@@ -535,34 +509,6 @@ export class Application {
         try {
             const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "res/", this.sentry);
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
-            try {
-                const vfsAny: any = (Engine as any).vfs;
-                if (vfsAny?.debugListFileOwners) {
-                    vfsAny.debugListFileOwners('rules.ini');
-                    vfsAny.debugListFileOwners('art.ini');
-                    vfsAny.debugListFileOwners('rulescd.ini');
-                    vfsAny.debugListFileOwners('artcd.ini');
-                }
-                try {
-                    const rulesFile = (Engine as any).vfs.openFile('rules.ini');
-                    const rulesHead = rulesFile.readAsString().split(/\r?\n/).slice(0, 40);
-                    console.log('[Diag] rules.ini head (first 40 lines):', rulesHead);
-                }
-                catch (e) {
-                    console.warn('[Diag] Failed to read rules.ini head:', e);
-                }
-                try {
-                    const rulesCdFile = (Engine as any).vfs.openFile('rulescd.ini');
-                    const rulesCdHead = rulesCdFile.readAsString().split(/\r?\n/).slice(0, 40);
-                    console.log('[Diag] rulescd.ini head (first 40 lines):', rulesCdHead);
-                }
-                catch (e) {
-                    console.warn('[Diag] Failed to read rulescd.ini head:', e);
-                }
-            }
-            catch (e) {
-                console.warn('[Diag] VFS ownership diagnostics failed:', e);
-            }
             if (configToPersist) {
                 if (configToPersist.isCdn()) {
                     this.localPrefs.removeItem(StorageKey.GameRes);
@@ -579,170 +525,10 @@ export class Application {
                 : undefined;
             ImageContext.vfs = Engine.vfs;
             try {
-                console.log("Engine.iniFiles.has('rules.ini'):", Engine.iniFiles.has("rules.ini"));
-                console.log("Engine.iniFiles.has('art.ini'):", Engine.iniFiles.has("art.ini"));
-                console.log("[Diag] Engine.iniFiles.has('rulescd.ini'):", Engine.iniFiles.has("rulescd.ini"));
-                console.log("[Diag] Engine.iniFiles.has('artcd.ini'):", Engine.iniFiles.has("artcd.ini"));
                 Engine.loadRules();
-                try {
-                    const rulesIniUsed = Engine.getFileNameVariant('rules.ini');
-                    const artIniUsed = Engine.getFileNameVariant('art.ini');
-                    console.log('[Diag] Using base INIs:', { rulesIniUsed, artIniUsed });
-                    const hasAPSplashSection = !!Engine.getIni(artIniUsed).getSection('APSplash') || !!Engine.getIni(rulesIniUsed).getSection('APSplash');
-                    console.log('[Diag] APSplash section present in INIs:', hasAPSplashSection);
-                    try {
-                        const orderedSections: any[] = (Engine.getRules() as any).getOrderedSections?.() ?? [];
-                        console.log('[Diag] Merged rules - first sections:', orderedSections.slice(0, 120).map(s => s.name));
-                    }
-                    catch (e) {
-                        console.warn('[Diag] Failed to dump ordered sections from merged rules:', e);
-                    }
-                    try {
-                        const mergedRules: any = Engine.getRules();
-                        const warheads = mergedRules?.getSection?.('Warheads');
-                        const listed: string[] = [];
-                        if (warheads?.entries) {
-                            warheads.entries.forEach((v: any) => {
-                                if (typeof v === 'string')
-                                    listed.push(v);
-                                else if (Array.isArray(v))
-                                    listed.push(...v);
-                            });
-                        }
-                        console.log('[Diag] Warheads listed (sample):', listed.slice(0, 40), 'total=', listed.length);
-                    }
-                    catch (e) {
-                        console.warn('[Diag] Failed to dump Warheads list from merged rules:', e);
-                    }
-                    try {
-                        const mergedRules: any = Engine.getRules();
-                        const ObjectType: any = (Engine as any).ObjectType || (window as any).ra2web?.engine?.type?.ObjectType;
-                        const hasCdestSection = !!mergedRules.getSection?.('CDEST');
-                        console.log('[Diag] CDEST section exists in merged rules:', hasCdestSection);
-                        try {
-                            const s = mergedRules.getSection?.('CDEST');
-                            if (s?.entries) {
-                                const keys: string[] = [];
-                                s.entries.forEach((_v: any, k: string) => keys.push(k));
-                                console.log('[Diag] CDEST merged keys (sample):', keys.slice(0, 30));
-                                console.log('[Diag] CDEST Primary/Secondary/ElitePrimary/EliteSecondary:', s.get?.('Primary'), s.get?.('Secondary'), s.get?.('ElitePrimary'), s.get?.('EliteSecondary'));
-                            }
-                        }
-                        catch (e) {
-                            console.warn('[Diag] CDEST merged entries dump failed:', e);
-                        }
-                        const cdest = mergedRules.getObject?.('CDEST', ObjectType?.Vehicle ?? 2);
-                        let weaponName: string | undefined = cdest?.primary || cdest?.elitePrimary || cdest?.secondary || cdest?.eliteSecondary;
-                        if (weaponName) {
-                            const wpn = mergedRules.getWeapon(weaponName);
-                            console.log('[Diag] CDEST weapon mapping:', { weapon: wpn.name, warhead: wpn.warhead });
-                            const hasWh = !!mergedRules.getSection?.(wpn.warhead);
-                            console.log('[Diag] CDEST warhead section exists in merged rules:', hasWh);
-                        }
-                        else {
-                            console.log('[Diag] CDEST weapon mapping: no primary/secondary found');
-                        }
-                        try {
-                            const cdestSection = mergedRules.getSection?.('CDEST');
-                            const spawnsName = cdestSection?.get?.('Spawns');
-                            console.log('[Diag] CDEST Spawns:', spawnsName);
-                            if (spawnsName) {
-                                try {
-                                    const spawnedRules = mergedRules.getObject?.(spawnsName, ObjectType?.Aircraft ?? 1);
-                                    const spawnedPrimary = spawnedRules?.primary || spawnedRules?.elitePrimary || spawnedRules?.secondary || spawnedRules?.eliteSecondary;
-                                    if (spawnedPrimary) {
-                                        const spawnedWpn = mergedRules.getWeapon(spawnedPrimary);
-                                        console.log('[Diag] Spawned unit primary:', { weapon: spawnedWpn.name, warhead: spawnedWpn.warhead });
-                                    }
-                                    else {
-                                        console.log('[Diag] Spawned unit has no primary/secondary');
-                                    }
-                                }
-                                catch (e) {
-                                    console.warn('[Diag] Spawned unit probe failed:', e);
-                                }
-                            }
-                        }
-                        catch (e) {
-                            console.warn('[Diag] CDEST Spawns probe failed:', e);
-                        }
-                        try {
-                            const aswMerged = mergedRules.getSection?.('ASWLauncher');
-                            const aswMergedWh = aswMerged?.get?.('Warhead');
-                            console.log('[Diag] ASWLauncher in merged rules: warhead=', aswMergedWh);
-                        }
-                        catch (e) {
-                            console.warn('[Diag] ASWLauncher merged probe failed:', e);
-                        }
-                        try {
-                            const baseAsw = Engine.getIni('rules.ini').getSection('ASWLauncher');
-                            const baseAswWh = baseAsw?.get?.('Warhead');
-                            console.log('[Diag] ASWLauncher in base rules.ini: warhead=', baseAswWh);
-                        }
-                        catch (e) {
-                            console.warn('[Diag] ASWLauncher base probe failed:', e);
-                        }
-                        try {
-                            const apsInRulesCd = !!Engine.getIni('rulescd.ini').getSection('APSplash');
-                            const apsInArtCd = !!Engine.getIni('artcd.ini').getSection('APSplash');
-                            console.log('[Diag] APSplash in rulescd.ini:', apsInRulesCd, 'APSplash in artcd.ini:', apsInArtCd);
-                        }
-                        catch (e) {
-                            console.warn('[Diag] APSplash custom INI presence probe failed:', e);
-                        }
-                        try {
-                            const mergedHasAPSplash = !!mergedRules.getSection?.('APSplash');
-                            console.log('[Diag] APSplash section exists in merged rules:', mergedHasAPSplash);
-                        }
-                        catch (e) {
-                            console.warn('[Diag] APSplash merged presence check failed:', e);
-                        }
-                        try {
-                            const baseCdest = Engine.getIni('rules.ini').getSection('CDEST');
-                            const customCdest = Engine.getIni('rulescd.ini').getSection('CDEST');
-                            console.log('[Diag] Base CDEST present:', !!baseCdest, 'Custom CDEST present:', !!customCdest);
-                            if (baseCdest) {
-                                console.log('[Diag] Base CDEST Primary/Secondary:', baseCdest.get?.('Primary'), baseCdest.get?.('Secondary'));
-                            }
-                            if (customCdest) {
-                                console.log('[Diag] Custom CDEST Primary/Secondary:', customCdest.get?.('Primary'), customCdest.get?.('Secondary'));
-                            }
-                        }
-                        catch (e) {
-                            console.warn('[Diag] Base/Custom CDEST probe failed:', e);
-                        }
-                    }
-                    catch (e) {
-                        console.warn('[Diag] CDEST mapping diagnostics failed:', e);
-                    }
-                }
-                catch (e) {
-                    console.warn('[Diag] INI presence diagnostics failed:', e);
-                }
-                try {
-                    const baseArt = Engine.getIni('art.ini');
-                    const customArt = Engine.getIni('artcd.ini');
-                    const mergedArt = Engine.getArt();
-                    const probe = (name: string) => ({
-                        name,
-                        base: !!baseArt?.getSection(name),
-                        custom: !!customArt?.getSection(name),
-                        merged: !!mergedArt?.getSection(name),
-                    });
-                    console.log('[Diag] Art sections presence:', probe('GI'), probe('CONS'), probe('SEAL'), probe('ENGINEER'), probe('ROCK'));
-                }
-                catch (e) {
-                    console.warn('[Diag] Art presence diagnostics failed:', e);
-                }
             }
             catch (err) {
                 console.error('[Application] Engine.loadRules() failed:', err);
-            }
-            if (typeof window.gtag === 'function') {
-                window.gtag('event', 'app_init', {
-                    res: this.gameResConfig?.source || 'unknown',
-                    modName: modName || '<none>'
-                });
             }
             this.sentry?.configureScope((scope: any) => {
                 scope.setTag('mod', modName || '<none>');
@@ -787,171 +573,80 @@ export class Application {
             cdnResourceLoader: this.cdnResourceLoader,
             mapResourceLoader: new ResourceLoader(this.config.mapsBaseUrl ?? ''),
             rootElement: this.rootEl ?? undefined,
+            strings: this.strings,
+            generalOptions: this.generalOptions,
         };
+    }
+    /** Without this the window would stay empty, for example on an old device that has no WebGL 2. */
+    private showStartError(error: unknown): void {
+        if (error instanceof RendererError) {
+            console.error(`[Application] The browser gives no picture: ${error.reason}`);
+            const isShutOut = isBlock(error.reason);
+            if (isShutOut || this.localPrefs.getBool(StorageKey.HadPicture)) {
+                // The machine is good enough, so this is the end of an accident with the graphics card.
+                this.rootEl!.append(createBlockedBox(this.strings, [...listWaysOut(this.strings, isShutOut), this.strings.get('TS:GraphicsUpdate')]));
+                return;
+            }
+        }
+        const message = error instanceof RendererError
+            ? `${this.strings.get('TS:RendererInitError')}\n\n${this.strings.get('TS:RendererInitHint')}`
+            : this.strings.get('TS:StartFailed');
+        void new BasicErrorBoxApi(this.viewport, this.strings, this.rootEl!).show(message, true);
     }
     private initRouting(): void {
         let currentHandler: any = null;
+        /** Goes up with every page, so that a slow one notices that the visitor is gone. */
+        let visit = 0;
         this.routing.addRoute("*", async () => {
+            visit++;
             if (currentHandler && currentHandler.destroy) {
                 console.log('[Application] Destroying current handler');
                 await currentHandler.destroy();
                 currentHandler = null;
             }
         });
-        this.routing.addRoute("/", async () => {
+        const openMenu = async (startRoute?: MenuRoute) => {
             console.log('[Application] Initializing main page');
             this.applyRootLayout(this.viewport.value);
             this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen);
-            await this.gui.init();
+            try {
+                await this.gui.init(startRoute);
+            }
+            catch (error) {
+                this.sentry?.captureException(error);
+                this.showStartError(error);
+            }
             currentHandler = this;
-        });
-        this.routing.addRoute("/vxltest", async () => {
+        };
+        /** Opens a test page. It is the current one from the start: whoever leaves while it loads closes it. */
+        const openTester = async (name: string, run: (tester: any) => Promise<void>) => {
             if (!Engine.vfs) {
                 throw new Error("Original game files must be provided.");
             }
-            console.log('[Application] Initializing VxlTester');
-            const { VxlTester } = await this.importOptionalDevModule('./tools/VxlTester');
-            await VxlTester.main(Engine.vfs, this.runtimeVars, this.createTestToolContext());
-            currentHandler = VxlTester;
-        });
-        this.routing.addRoute("/lobbytest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
+            console.log(`[Application] Initializing ${name}`);
+            const ownVisit = visit, tester = (await this.importOptionalDevModule(`./tools/${name}`))[name];
+            if (ownVisit === visit) {
+                currentHandler = tester;
+                await run(tester);
             }
-            console.log('[Application] Initializing LobbyFormTester');
-            const { LobbyFormTester } = await this.importOptionalDevModule('./tools/LobbyFormTester');
-            await LobbyFormTester.main(this.rootEl!, this.strings, this.createTestToolContext());
-            currentHandler = LobbyFormTester;
-        });
-        this.routing.addRoute("/soundtest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing SoundTester');
-            const { SoundTester } = await this.importOptionalDevModule('./tools/SoundTester');
-            await SoundTester.main(Engine.vfs, this.rootEl!, this.createTestToolContext());
-            currentHandler = SoundTester;
-        });
-        this.routing.addRoute("/buildtest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing BuildingTester');
-            const { BuildingTester } = await this.importOptionalDevModule('./tools/BuildingTester');
-            await BuildingTester.main([], this.createTestToolContext());
-            currentHandler = BuildingTester;
-        });
-        this.routing.addRoute("/inftest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing InfantryTester');
-            const { InfantryTester } = await this.importOptionalDevModule('./tools/InfantryTester');
-            await InfantryTester.main(this.runtimeVars, this.createTestToolContext());
-            currentHandler = InfantryTester;
-        });
-        this.routing.addRoute("/airtest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing AircraftTester');
-            const { AircraftTester } = await this.importOptionalDevModule('./tools/AircraftTester');
-            await AircraftTester.main(this.runtimeVars, this.createTestToolContext());
-            currentHandler = AircraftTester;
-        });
-        this.routing.addRoute("/vehicletest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing VehicleTester');
-            const { VehicleTester } = await this.importOptionalDevModule('./tools/VehicleTester');
-            await VehicleTester.main(this.runtimeVars, this.createTestToolContext());
-            currentHandler = VehicleTester;
-        });
-        this.routing.addRoute("/shptest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing ShpTester');
-            const { TestToolSupport } = await this.importOptionalDevModule('./tools/TestToolSupport');
-            const gameMap = await TestToolSupport.loadMap(this.createTestToolContext().mapResourceLoader!, "mp03t4.map");
-            const { ShpTester } = await this.importOptionalDevModule('./tools/ShpTester');
-            await ShpTester.main(Engine.vfs, gameMap, this.rootEl!, this.strings, this.createTestToolContext());
-            currentHandler = ShpTester;
-        });
-        this.routing.addRoute("/worldscenetest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing WorldSceneTester');
-            const { TestToolSupport } = await this.importOptionalDevModule('./tools/TestToolSupport');
-            const gameMap = await TestToolSupport.loadMap(this.createTestToolContext().mapResourceLoader!, "mp03t4.map");
-            const { WorldSceneTester } = await this.importOptionalDevModule('./tools/WorldSceneTester');
-            await WorldSceneTester.main(Engine.vfs, gameMap, this.rootEl!, this.strings, this.createTestToolContext());
-            currentHandler = WorldSceneTester;
-        });
-        this.routing.addRoute("/unitmovementtest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing UnitMovementTester');
-            const { TestToolSupport } = await this.importOptionalDevModule('./tools/TestToolSupport');
-            const gameMap = await TestToolSupport.loadMap(this.createTestToolContext().mapResourceLoader!, "mp03t4.map");
-            const { UnitMovementTester } = await this.importOptionalDevModule('./tools/UnitMovementTester');
-            await UnitMovementTester.main(Engine.vfs, gameMap, this.rootEl!, this.strings, this.createTestToolContext());
-            currentHandler = UnitMovementTester;
-        });
-        this.routing.addRoute("/perftest", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing PerformanceTester');
-            const { PerformanceTester } = await this.importOptionalDevModule('./tools/PerformanceTester');
-            await PerformanceTester.main(this.rootEl!, this.strings, this.runtimeVars, this.generalOptions, this.createTestToolContext());
-            currentHandler = PerformanceTester;
-        });
-        this.routing.addRoute("/scenesandbox", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing SceneSandboxTester');
-            const { TestToolSupport } = await this.importOptionalDevModule('./tools/TestToolSupport');
-            const mapCandidates = ["mp18s3.map", "mp03t4.map"];
-            let loadedMap: any;
-            let loadedMapName = "";
-            for (const mapName of mapCandidates) {
-                try {
-                    loadedMap = await TestToolSupport.loadMap(this.createTestToolContext().mapResourceLoader!, mapName);
-                    loadedMapName = mapName;
-                    break;
-                }
-                catch (error) {
-                    console.warn(`[Application] Failed to load sandbox map "${mapName}"`, error);
-                }
-            }
-            if (!loadedMap) {
-                throw new Error("Failed to load a scene sandbox map.");
-            }
-            const { SceneSandboxTester } = await this.importOptionalDevModule('./tools/SceneSandboxTester');
-            await SceneSandboxTester.main(Engine.vfs, loadedMap, this.rootEl!, this.strings, this.createTestToolContext(), {
-                mapName: loadedMapName,
-            });
-            currentHandler = SceneSandboxTester;
-        });
-        this.routing.addRoute("/liveinteraction", async () => {
-            if (!Engine.vfs) {
-                throw new Error("Original game files must be provided.");
-            }
-            console.log('[Application] Initializing LiveInteractionTester');
-            const { TestToolSupport } = await this.importOptionalDevModule('./tools/TestToolSupport');
-            const gameMap = await TestToolSupport.loadMap(this.createTestToolContext().mapResourceLoader!, "2_reconcile.map");
-            const { LiveInteractionTester } = await this.importOptionalDevModule('./tools/LiveInteractionTester');
-            await LiveInteractionTester.main(Engine.vfs, gameMap, this.rootEl!, this.strings, this.createTestToolContext(), {
-                generalOptions: this.generalOptions,
-                runtimeVars: this.runtimeVars,
-            });
-            currentHandler = LiveInteractionTester;
-        });
+        };
+        /** The models of units, buildings and pieces. */
+        const openShowRoom = (page: string) => openTester('ShowRoomTester', (tester) => tester.main(page, this.runtimeVars, this.createTestToolContext()));
+        this.routing.addRoute("/", () => openMenu());
+        this.routing.addRoute(TEST_MENU_ROUTE, ([group]) => openMenu({ screenType: MainMenuScreenType.TestEntry, params: { group } }));
+        this.routing.addRoute("/vxltest", () => openShowRoom('vxl'));
+        this.routing.addRoute("/buildtest", () => openShowRoom('building'));
+        this.routing.addRoute("/inftest", () => openShowRoom('infantry'));
+        this.routing.addRoute("/airtest", () => openShowRoom('aircraft'));
+        this.routing.addRoute("/vehicletest", () => openShowRoom('vehicle'));
+        this.routing.addRoute("/lobbytest", () => openTester('LobbyFormTester', (tester) => tester.main(this.rootEl!, this.strings, this.createTestToolContext())));
+        this.routing.addRoute("/soundtest", () => openTester('SoundTester', (tester) => tester.main(Engine.vfs, this.rootEl!, this.createTestToolContext())));
+        this.routing.addRoute("/shptest", () => openTester('ShpTester', (tester) => tester.main(this.strings, this.createTestToolContext())));
+        this.routing.addRoute("/worldscenetest", () => openTester('WorldSceneTester', (tester) => tester.main(this.strings, this.createTestToolContext())));
+        this.routing.addRoute("/unitmovementtest", () => openTester('UnitMovementTester', (tester) => tester.main(this.strings, this.createTestToolContext())));
+        this.routing.addRoute("/scenesandbox", () => openTester('SceneSandboxTester', (tester) => tester.main(this.strings, this.createTestToolContext())));
+        this.routing.addRoute("/liveinteraction", () => openTester('LiveInteractionTester', (tester) => tester.main(this.strings, this.createTestToolContext())));
+        this.routing.addRoute("/perftest", () => openTester('PerformanceTester', (tester) => tester.main(this.rootEl!, this.strings, this.runtimeVars, this.generalOptions, this.createTestToolContext())));
         this.routing.init();
     }
     async destroy(): Promise<void> {
@@ -992,28 +687,6 @@ export class Application {
                         height: this.viewport.value.height,
                         parentElement: this.rootEl,
                         backgroundImage: url
-                    });
-                }
-            },
-            setCopyrightText: (text: string) => {
-                console.log(`[Application] Splash Copyright: ${text}`);
-                if (this.splashScreenUpdateCallback) {
-                    this.splashScreenUpdateCallback({
-                        width: this.viewport.value.width,
-                        height: this.viewport.value.height,
-                        parentElement: this.rootEl,
-                        copyrightText: text
-                    });
-                }
-            },
-            setDisclaimerText: (text: string) => {
-                console.log(`[Application] Splash Disclaimer: ${text}`);
-                if (this.splashScreenUpdateCallback) {
-                    this.splashScreenUpdateCallback({
-                        width: this.viewport.value.width,
-                        height: this.viewport.value.height,
-                        parentElement: this.rootEl,
-                        disclaimerText: text
                     });
                 }
             },
@@ -1117,9 +790,6 @@ export class Application {
                 template + " " + fileField;
             errorMessage += "\n\n" + replaced;
         }
-        else if (error.name === "DownloadError" || error.message?.match(/XHR error|Failed to fetch|CompileError: WebAssembly|SystemJS|NetworkError|Load failed/i)) {
-            errorMessage += "\n\n" + strings.get("ts:downloadfailed");
-        }
         else if (error.name === "ArchiveDownloadError") {
             const urlField = (error as any).url || '';
             const template = strings.get("ts:import_archive_download_failed");
@@ -1127,6 +797,9 @@ export class Application {
                 template.replace(/%s/g, urlField) :
                 template + " " + urlField;
             errorMessage = replaced;
+        }
+        else if (error.name === "DownloadError" || error.message?.match(/XHR error|Failed to fetch|CompileError: WebAssembly|SystemJS|NetworkError|Load failed/i)) {
+            errorMessage += "\n\n" + strings.get("ts:downloadfailed");
         }
         else if (error.name === "NoStorageError") {
             errorMessage += "\n\n" + strings.get("ts:import_no_storage");
@@ -1157,10 +830,5 @@ export class Application {
             const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
             await errorBox.show(errorMessage, false);
         }
-    }
-}
-declare global {
-    interface Window {
-        gtag?: (...args: any[]) => void;
     }
 }

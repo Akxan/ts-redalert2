@@ -35,7 +35,8 @@ export class Serializer {
             Number(gameOpts.destroyableBridges),
             Number(gameOpts.multiEngineer),
             Number(gameOpts.noDogEngiKills),
-            Number(gameOpts.instantCapture ?? true),
+            // The simulation treats an unset option as off, so a replay has to store it as off.
+            Number(gameOpts.instantCapture ?? false),
             Number(gameOpts.delayedOils ?? false),
             Number(gameOpts.balanceChanges ?? false),
             ...(gameOpts.unknown ? [gameOpts.unknown] : [])

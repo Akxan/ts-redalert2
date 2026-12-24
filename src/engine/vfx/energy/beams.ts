@@ -1,0 +1,153 @@
+import type { BeamColors } from "./beamColors";
+import { MAX_BOLT_POINTS, MAX_CHANNEL_STEPS, type BoltShape } from "./BoltShape";
+import type { PixelStrokes } from "./PixelStrokes";
+import { ScreenLine, type Point } from "./ScreenLine";
+/** Beams start and end inside things, so they are drawn this many pixels in front of them. */
+export const BEAM_NEARER = 26;
+/** Repeatable noise, 0 to 1. */
+export function hash(index: number, salt: number = 0): number {
+    const value = Math.sin(index * 127.1 + salt * 311.7) * 43758.5453;
+    return value - Math.floor(value);
+}
+const line = new ScreenLine();
+/** One stroke along `line` between two of its places. */
+function strokeAlong(strokes: PixelStrokes, from: number, to: number, width: number, color: number, coverage: number,
+    side0: number = 0, side1: number = side0, endWidth: number = width): void {
+    const { x, y, z } = line.at(from, side0);
+    line.at(to, side1);
+    strokes.add(x, y, z, line.x, line.y, line.z, width, color, coverage, BEAM_NEARER, endWidth);
+}
+function strokeDot(strokes: PixelStrokes, t: number, side: number, width: number, color: number, coverage: number = 1): void {
+    const { x, y, z } = line.at(t, side);
+    strokes.add(x, y, z, x, y, z, width, color, coverage, BEAM_NEARER + 2);
+}
+/** Highest number of strokes that `strokeBolt()` adds. */
+export const MAX_BOLT_STROKES = 2 * MAX_BOLT_POINTS + MAX_CHANNEL_STEPS;
+/**
+ * @param width Pixels of the white core
+ * @param coverage Below 1 it breaks into pixels
+ */
+export function strokeBolt(strokes: PixelStrokes, shape: BoltShape, colors: BeamColors, width: number,
+    coverage: number = 1, nearer: number = BEAM_NEARER): void {
+    strokeChannels(strokes, shape, width + 4, 3, colors.dark, coverage * 0.5, nearer);
+    strokeChannels(strokes, shape, width + 2, 0, colors.bright, coverage, nearer);
+    strokeChannels(strokes, shape, 0, 1, width > 1 ? colors.light : colors.bright, coverage, nearer);
+    strokeChannels(strokes, shape, width, 0, colors.core, coverage, nearer);
+}
+/** Strokes the main channel and everything else in two widths, 0 leaves them out. */
+function strokeChannels(strokes: PixelStrokes, { points, branches, branchCount }: BoltShape, mainWidth: number, sideWidth: number,
+    color: number, coverage: number, nearer: number): void {
+    for (let b = 0; b < branchCount; b++) {
+        const { start, count, level } = branches[b];
+        const width = b === 0 ? mainWidth : sideWidth;
+        const steps = width ? count - 1 : 0;
+        // Forks die away towards their tip.
+        const loss = level === 0 ? 0 : 0.6;
+        for (let step = 0; step < steps; step++) {
+            const i = (start + step) * 3;
+            strokes.add(points[i], points[i + 1], points[i + 2], points[i + 3], points[i + 4], points[i + 5], width, color,
+                coverage * (1 - loss * (step / steps)), nearer, width, coverage * (1 - loss * ((step + 1) / steps)));
+        }
+    }
+}
+const LASER_PIECES = 10;
+/**
+ * Straight and thin. It goes out in steps, first where it comes from.
+ * @param power 1 = a single tower or tank, up to 4 when others feed it
+ */
+export function strokeLaser(strokes: PixelStrokes, from: Point, to: Point, colors: BeamColors, power: number, progress: number): void {
+    line.set(from, to);
+    const width = Math.round(power);
+    // How far each piece has cooled down: 0 = white hot, 4 = gone.
+    const front = progress * 1.75;
+    for (let layer = 0; layer < 3; layer++) {
+        for (let piece = 0; piece < LASER_PIECES; piece++) {
+            const middle = (piece + 0.5) / LASER_PIECES;
+            const age = Math.floor(Math.max(0, front - middle * 0.75) * 4);
+            const start = piece / LASER_PIECES;
+            const end = (piece + 1) / LASER_PIECES;
+            if (layer === 0 && age < 3) {
+                strokeAlong(strokes, start, end, width + (age === 0 ? 4 : 2), colors.dark, age === 2 ? 0.35 : 0.55);
+            }
+            else if (layer === 1 && age < 3) {
+                strokeAlong(strokes, start, end, age === 0 ? width + 2 : Math.max(1, width), age === 2 ? colors.dark : colors.bright, 1);
+            }
+            else if (layer === 2 && age < 4) {
+                strokeAlong(strokes, start, end, age < 2 ? Math.max(1, width - age) : 1,
+                    age === 0 ? colors.core : age === 1 ? colors.light : colors.bright, age === 3 ? 0.4 : 1);
+            }
+        }
+    }
+    strokeGlints(strokes, colors, progress, width);
+}
+/** Dust that lights up while it drifts through the beam. */
+function strokeGlints(strokes: PixelStrokes, colors: BeamColors, progress: number, width: number): void {
+    const count = Math.min(18, Math.ceil(line.length / 22));
+    const seed = Math.round(line.length * 7);
+    for (let i = 0; i < count; i++) {
+        const born = hash(i, seed) * 0.8;
+        const age = (progress - born) / 0.3;
+        if (age >= 0 && age < 1) {
+            const side = (hash(i, seed + 1) - 0.5) * (width + 7) + age * 3;
+            strokeDot(strokes, hash(i, seed + 2), side, 1, age < 0.5 ? colors.core : colors.light);
+        }
+    }
+}
+/** Pixels between two swellings of the ray. */
+const PULSE = 26;
+/** A ray that swells in waves running to the target, with motes drifting out of it. */
+export function strokeRadiation(strokes: PixelStrokes, from: Point, to: Point, colors: BeamColors, seconds: number, progress: number): void {
+    line.set(from, to);
+    const pieces = Math.min(40, Math.max(2, Math.round(line.length / 6)));
+    const time = Math.floor(seconds * 20) / 20;
+    const fade = progress < 0.65 ? 1 : progress < 0.8 ? 0.6 : 0.3;
+    const wave = (t: number) => 0.5 + 0.5 * Math.sin((t * line.length / PULSE) * Math.PI * 2 - time * 26);
+    const sway = (t: number) => Math.sin(t * line.length / 17 + time * 9) * 1.6 * Math.sin(t * Math.PI);
+    for (let layer = 0; layer < 3; layer++) {
+        for (let piece = 0; piece < pieces; piece++) {
+            const t0 = piece / pieces;
+            const t1 = (piece + 1) / pieces;
+            const swell = wave((t0 + t1) / 2);
+            if (layer === 0) {
+                strokeAlong(strokes, t0, t1, 5 + Math.round(swell * 4), colors.dark, 0.5 * fade, sway(t0), sway(t1));
+            }
+            else if (layer === 1) {
+                strokeAlong(strokes, t0, t1, 1 + Math.round(swell * 3), swell > 0.6 ? colors.light : colors.bright, fade, sway(t0), sway(t1));
+            }
+            else if (swell > 0.55) {
+                strokeAlong(strokes, t0, t1, 1, colors.core, fade, sway(t0), sway(t1));
+            }
+        }
+    }
+    const motes = Math.min(22, Math.ceil(line.length / 14));
+    for (let i = 0; i < motes; i++) {
+        const age = (seconds * (1.4 + hash(i, 3)) + hash(i, 4)) % 1;
+        const side = (hash(i, 5) - 0.5) * 6 + (hash(i, 6) - 0.5) * 16 * age;
+        strokeDot(strokes, hash(i, 7) + 0.04 * age, side, hash(i, 8) > 0.7 && age < 0.5 ? 2 : 1,
+            age < 0.4 ? colors.light : colors.bright, fade);
+    }
+}
+/** Two waves that cross each other: bright where they meet, dark in between. */
+export function strokeChrono(strokes: PixelStrokes, from: Point, to: Point, colors: BeamColors, seconds: number, progress: number): void {
+    line.set(from, to);
+    const pieces = Math.min(56, Math.max(2, Math.round(line.length / 4)));
+    const time = Math.floor(seconds * 20) / 20;
+    const fade = progress < 0.7 ? 1 : progress < 0.85 ? 0.6 : 0.3;
+    const amplitude = Math.min(5, 2 + progress * 6);
+    const wave = (t: number, sign: number) => sign * amplitude * Math.min(1, t * 6, (1 - t) * 6) *
+        Math.sin((t * line.length) / 9 - sign * time * 14);
+    strokeAlong(strokes, 0, 1, 11, colors.dark, 0.3 * fade);
+    for (const sign of [-1, 1]) {
+        for (let piece = 0; piece < pieces; piece++) {
+            const t0 = piece / pieces;
+            const t1 = (piece + 1) / pieces;
+            strokeAlong(strokes, t0, t1, 1, sign < 0 ? colors.bright : colors.light, fade, wave(t0, sign), wave(t1, sign));
+        }
+    }
+    for (let piece = 0; piece <= pieces; piece++) {
+        const t = piece / pieces;
+        if (Math.abs(wave(t, 1) - wave(t, -1)) < 1.6) {
+            strokeDot(strokes, t, wave(t, 1), 3, colors.core, fade);
+        }
+    }
+}

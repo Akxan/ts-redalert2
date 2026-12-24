@@ -52,13 +52,10 @@ export const GameResForm: React.FC<GameResFormProps> = ({ closable, strings, def
             }
         }
     };
-    return (<div>
-            {closable && (<div className="close-button" onClick={onClose} role="button" tabIndex={0} aria-label="Close">
-                    
-                </div>)}
-            <div className="title">{strings.get("ts:gameres_locate_title")}</div>
+    return (<div className="game-res-form">
+            {closable && (<button type="button" className="close-button" onClick={onClose} aria-label="Close"/>)}
             <div className="browse-container">
-                <p>{strings.get("ts:gameres_import_desc")}</p>
+                <p className="game-res-lead">{strings.get("ts:gameres_import_desc")}</p>
                 <form className="link-container" onSubmit={handleSubmit}>
                     <p className="link-field">
                         <label htmlFor="archiveUrlInput">{strings.get("ts:gameres_download_url")}</label>
@@ -81,16 +78,19 @@ export const GameResForm: React.FC<GameResFormProps> = ({ closable, strings, def
                 onDrop(e.dataTransfer);
             }
         }}>
-                    <p className="drop-figures">
-                        <img src="res/img/drag-archive.png" width="98" height="133" alt="Archive File Example"/>
-                        {strings.get("ts:gameres_or")}
-                        <img src="res/img/drag-folder.png" width="99" height="153" alt="Folder Example"/>
-                    </p>
-                    <p className="desc">
-                        {strings.get("ts:gameres_drop_desc")}
-                        <br />
-                        {strings.get("ts:gameres_or")}
-                    </p>
+                    <div className="drop-figures">
+                        <div className="drop-figure">
+                            <img src="res/img/drag-archive.png" width="96" height="96" alt=""/>
+                            <span>Red-Alert-2-Multiplayer.exe</span>
+                        </div>
+                        <span className="drop-or">{strings.get("ts:gameres_or")}</span>
+                        <div className="drop-figure">
+                            <img src="res/img/drag-folder.png" width="96" height="96" alt=""/>
+                            <span>Command and Conquer Red Alert II</span>
+                        </div>
+                    </div>
+                    <p className="desc">{strings.get("ts:gameres_drop_desc")}</p>
+                    <p className="drop-or">{strings.get("ts:gameres_or")}</p>
                     <p className="browse-buttons">
                         <button type="button" className="dialog-button" onClick={onBrowseFolder}>
                             {strings.get("ts:gameres_browse_folder")}
@@ -99,10 +99,8 @@ export const GameResForm: React.FC<GameResFormProps> = ({ closable, strings, def
                             {strings.get("ts:gameres_browse_archive")}
                         </button>
                     </p>
-                    <p className="archive-formats">
-                        <em>{strings.get("ts:gameres_supported_archive_formats")}</em>
-                    </p>
                 </div>
+                <p className="archive-formats">{strings.get("ts:gameres_supported_archive_formats")}</p>
             </div>
         </div>);
 };

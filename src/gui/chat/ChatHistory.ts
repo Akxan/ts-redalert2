@@ -3,24 +3,17 @@ import { RECIPIENT_ALL } from '@/network/gservConfig';
 import { BoxedVar } from '@/util/BoxedVar';
 import { EventDispatcher } from '@/util/event';
 export class ChatHistory {
-    private lastWhisperFrom: BoxedVar<string | undefined>;
-    private lastWhisperTo: BoxedVar<string | undefined>;
-    private lastComposeTarget: BoxedVar<{
+    readonly lastWhisperFrom = new BoxedVar<string | undefined>(undefined);
+    readonly lastWhisperTo = new BoxedVar<string | undefined>(undefined);
+    readonly lastComposeTarget = new BoxedVar<{
         type: ChatRecipientType;
         name: string;
-    }>;
-    private messages: any[];
-    private _onNewMessage: EventDispatcher;
-    constructor() {
-        this.lastWhisperFrom = new BoxedVar(undefined);
-        this.lastWhisperTo = new BoxedVar(undefined);
-        this.lastComposeTarget = new BoxedVar({
-            type: ChatRecipientType.Channel,
-            name: RECIPIENT_ALL,
-        });
-        this.messages = [];
-        this._onNewMessage = new EventDispatcher();
-    }
+    }>({
+        type: ChatRecipientType.Channel,
+        name: RECIPIENT_ALL,
+    });
+    private messages: any[] = [];
+    private _onNewMessage = new EventDispatcher();
     get onNewMessage() {
         return this._onNewMessage.asEvent();
     }

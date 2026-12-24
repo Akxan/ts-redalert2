@@ -117,6 +117,9 @@ export class UpdateQueueAction extends Action {
         const player = this.player;
         const item = this.item;
         const queue = player.production.getQueue(this.queueType);
+        if (item && player.production.getQueueTypeForObject(item) !== this.queueType) {
+            return;
+        }
         if (this.updateType === UpdateType.Resume) {
             if (queue.status === QueueStatus.OnHold) {
                 queue.status = QueueStatus.Active;

@@ -114,5 +114,6 @@ export enum KeyCommandType {
     SidebarPageDown = "SidebarPageDown",
     SidebarDown = "SidebarDown",
     ToggleFps = "ToggleFps",
-    Scoreboard = "Scoreboard"
+    Scoreboard = "Scoreboard",
+    ToggleControlHints = "ToggleControlHints"
 }

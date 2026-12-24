@@ -1,0 +1,108 @@
+import { PIXEL_RISE } from "../../core/SpriteBatch";
+import { LYING, Toppling } from "../../wreck/pieces/Toppling";
+import type { TreeState } from "../FireState";
+/** Seconds that a fire needs for a tree which fell before it was through. */
+const REST_OF_FIRE = 7;
+/** Seconds that a tree lies there before it crumbles, and that it needs for that. */
+const LIE_SECONDS = { green: 80, black: 9 };
+const CRUMBLE_SECONDS = 4;
+/** Seconds that the ashes glow and smoke. */
+const GLOW_SECONDS = 24;
+const STUMP_SECONDS = 240;
+/** The view follows the steps of the match smoothly, per second. */
+const FOLLOW_RATE = 3;
+/** How long flames show after they have caught, as a share of the whole time. */
+const FULL_FIRE = 0.3;
+/** One tree that burns, falls or has become a stump. All of it follows from the match, nothing goes back to it. */
+export class BurningTree implements TreeState {
+    burnt = 0;
+    /** 0 to 1, what of the fallen tree has gone to dust. */
+    crumbled = 0;
+    fallX = 0;
+    fallZ = 0;
+    private motion?: Toppling;
+    private rest = 0;
+    private isAlight = false;
+    private target = 0;
+    /**
+     * @param x, y, z Foot of the trunk in world units
+     * @param height In pixels of its picture
+     */
+    constructor(readonly rx: number, readonly ry: number, readonly x: number, readonly y: number, readonly z: number, readonly height: number) { }
+    /** From upright, in radians. */
+    get lean(): number {
+        return this.motion?.lean ?? 0;
+    }
+    /** Lies on the ground. */
+    get hasLanded(): boolean {
+        return !!this.motion?.hasLanded;
+    }
+    get burning(): number {
+        return this.isAlight && this.burnt < 1 ? Math.min(1, this.burnt / FULL_FIRE, (1 - this.burnt) / 0.12) : 0;
+    }
+    /** 1 to 0, embers in what is left after the flames. */
+    get glow(): number {
+        return this.isAlight && this.hasLanded && this.burnt >= 1 ? Math.max(0, 1 - this.rest / GLOW_SECONDS) : 0;
+    }
+    /** Its leaves are gone. */
+    get isBare(): boolean {
+        return this.burnt > 0.6;
+    }
+    get charred(): number {
+        return Math.min(1, this.burnt * 1.25);
+    }
+    get fall(): number {
+        return this.lean / LYING;
+    }
+    get isFalling(): boolean {
+        return this.lean > 0 && !this.hasLanded;
+    }
+    get isStump(): boolean {
+        return this.crumbled >= 1;
+    }
+    /** Nothing is left to see. */
+    get isGone(): boolean {
+        return this.rest > STUMP_SECONDS;
+    }
+    /** @param share Of the burning time that is over in the match */
+    burnTo(share: number): void {
+        this.isAlight = true;
+        this.target = Math.max(this.target, share);
+    }
+    /** It lights up at once, as in the fire of an explosion. */
+    flareUp(share: number): void {
+        this.isAlight = true;
+        this.burnt = Math.max(this.burnt, share);
+    }
+    /**
+     * @param dirX, dirZ Unit vector along the ground
+     * @param push Radians per second
+     */
+    topple(dirX: number, dirZ: number, push: number): void {
+        if (!this.motion) {
+            this.fallX = dirX;
+            this.fallZ = dirZ;
+            this.motion = new Toppling(this.height * PIXEL_RISE, push);
+        }
+    }
+    /** @returns True in the moment in which it hits the ground */
+    update(dt: number): boolean {
+        const { motion } = this;
+        if (!motion) {
+            this.burnt += (this.target - this.burnt) * Math.min(1, dt * FOLLOW_RATE);
+            return false;
+        }
+        if (this.isAlight) {
+            this.burnt = Math.min(1, this.burnt + dt / REST_OF_FIRE);
+        }
+        if (!motion.hasLanded) {
+            return motion.update(dt);
+        }
+        if (this.isAlight && this.burnt < 1) {
+            return false;
+        }
+        this.rest += dt;
+        this.crumbled = Math.min(1, Math.max(0, (this.rest - (this.isAlight ? LIE_SECONDS.black : LIE_SECONDS.green)) / CRUMBLE_SECONDS));
+        return false;
+    }
+}

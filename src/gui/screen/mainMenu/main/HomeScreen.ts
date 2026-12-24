@@ -6,6 +6,7 @@ import { MusicType } from '../../../../engine/sound/Music';
 import { MessageBoxApi } from '../../../component/MessageBoxApi';
 import { FullScreen } from '../../../FullScreen';
 import { getHumanReadableKey } from '@/gui/screen/options/component/getHumanReadableKey';
+import type { OnlineLobby } from '@/gui/screen/mainMenu/online/OnlineLobby';
 interface SidebarButton {
     label: string;
     tooltip?: string;
@@ -20,16 +21,19 @@ export class HomeScreen implements Screen {
     private storageEnabled: boolean;
     private quickMatchEnabled: boolean;
     private fullScreen?: FullScreen;
+    private onlineLobby?: OnlineLobby;
     private controller?: MainMenuController;
+    private showsOnline = false;
     public title: string;
     public musicType: MusicType;
-    constructor(strings: Strings, messageBoxApi: MessageBoxApi, appVersion: string, storageEnabled: boolean = false, quickMatchEnabled: boolean = false, fullScreen?: FullScreen) {
+    constructor(strings: Strings, messageBoxApi: MessageBoxApi, appVersion: string, storageEnabled: boolean = false, quickMatchEnabled: boolean = false, fullScreen?: FullScreen, onlineLobby?: OnlineLobby) {
         this.strings = strings;
         this.messageBoxApi = messageBoxApi;
         this.appVersion = appVersion;
         this.storageEnabled = storageEnabled;
         this.quickMatchEnabled = quickMatchEnabled;
         this.fullScreen = fullScreen;
+        this.onlineLobby = onlineLobby;
         this.title = this.strings.get("GUI:MainMenu") || "Main Menu";
         this.musicType = MusicType.Intro;
     }
@@ -38,12 +42,29 @@ export class HomeScreen implements Screen {
     }
     onEnter(): void {
         console.log('[HomeScreen] Entering home screen');
+        this.showButtons();
+        if (this.controller) {
+            this.controller.showSidebarButtons();
+            this.controller.toggleMainVideo(true);
+            this.controller.showVersion(this.appVersion);
+        }
+        this.onlineLobby?.onChange.subscribe(this.handleOnlineChange);
+        void this.onlineLobby?.checkServer();
+    }
+    /** A server that was not there, or did not answer yet when the menu opened. */
+    private readonly handleOnlineChange = (): void => {
+        if (this.onlineLobby!.isReachable !== this.showsOnline) {
+            this.showButtons();
+        }
+    };
+    private showButtons(): void {
+        this.showsOnline = this.onlineLobby?.isReachable ?? false;
         const buttons: SidebarButton[] = [
             {
-                label: '遭遇战',
-                tooltip: '与AI进行单人遭遇战',
+                label: this.strings.get('TS:HomeSkirmish'),
+                tooltip: this.strings.get('TS:HomeSkirmishDesc'),
                 onClick: async () => {
-                    console.log('[HomeScreen] 遭遇战 clicked');
+                    console.log('[HomeScreen] Skirmish clicked');
                     try {
                         if (this.controller) {
                             this.controller.goToScreen(MainMenuScreenType.Skirmish);
@@ -51,21 +72,26 @@ export class HomeScreen implements Screen {
                     }
                     catch (error) {
                         console.error('[HomeScreen] Failed to navigate to Skirmish:', error);
-                        await this.messageBoxApi.alert('遭遇战 - 功能开发中\n\n基本框架已配置，但仍需完善以下组件：\n• 游戏规则系统\n• 地图加载器\n• AI对手系统\n• 游戏模式管理器', this.strings.get('GUI:OK') || 'OK');
+                        await this.messageBoxApi.alert(this.strings.get('TS:ScreenFailed'), this.strings.get('GUI:OK') || 'OK');
                     }
                 }
             },
+            ...(this.showsOnline ? [{
+                label: this.strings.get('TS:HomeOnline'),
+                tooltip: this.strings.get('TS:HomeOnlineDesc'),
+                onClick: () => this.controller?.goToScreen(MainMenuScreenType.Online),
+            }] : []),
             {
-                label: '直播互动',
-                tooltip: '进入直播互动模式，响应进房、点赞、礼物等事件并驱动双方出兵对抗',
+                label: this.strings.get('TS:HomeLive'),
+                tooltip: this.strings.get('TS:HomeLiveDesc'),
                 onClick: () => {
                     console.log('[HomeScreen] Live Interaction clicked');
                     window.location.hash = '/liveinteraction';
                 }
             },
             {
-                label: '录像回放',
-                tooltip: '查看和回放游戏录像',
+                label: this.strings.get('TS:HomeReplays'),
+                tooltip: this.strings.get('TS:HomeReplaysDesc'),
                 onClick: () => {
                     console.log('[HomeScreen] Replays clicked');
                     if (this.controller) {
@@ -74,8 +100,8 @@ export class HomeScreen implements Screen {
                 }
             },
             {
-                label: '局域网联机',
-                tooltip: '手工交换 SDP，建立局域网 P2P 数据通道',
+                label: this.strings.get('TS:HomeLan'),
+                tooltip: this.strings.get('TS:HomeLanDesc'),
                 onClick: () => {
                     console.log('[HomeScreen] LAN Setup clicked');
                     if (this.controller) {
@@ -90,20 +116,11 @@ export class HomeScreen implements Screen {
                 tooltip: this.strings.get('STT:Mods') || 'Manage and play modified versions of the base game',
                 onClick: async () => {
                     console.log('[HomeScreen] Mods clicked');
-                    await this.messageBoxApi.alert('Mods - 功能开发中\n\n需要模组管理系统', this.strings.get('GUI:OK') || 'OK');
+                    await this.messageBoxApi.alert(this.strings.get('TS:ModsUnfinished'), this.strings.get('GUI:OK') || 'OK');
                 }
             });
         }
         buttons.push({
-            label: this.strings.get('TS:InfoAndCredits') || 'Info & Credits',
-            tooltip: this.strings.get('STT:InfoAndCredits') || 'Information and credits',
-            onClick: () => {
-                console.log('[HomeScreen] Info & Credits clicked');
-                if (this.controller) {
-                    this.controller.pushScreen(MainMenuScreenType.InfoAndCredits);
-                }
-            }
-        }, {
             label: this.strings.get('GUI:Options') || 'Options',
             tooltip: this.strings.get('STT:MainButtonOptions') || 'Game options and settings',
             onClick: () => {
@@ -113,8 +130,8 @@ export class HomeScreen implements Screen {
                 }
             }
         }, {
-            label: '底层测试入口',
-            tooltip: '进入底层文件系统与测试工具',
+            label: this.strings.get('TS:TestTools'),
+            tooltip: this.strings.get('TS:TestToolsDesc'),
             onClick: () => {
                 console.log('[HomeScreen] Test Entry clicked');
                 if (this.controller) {
@@ -131,15 +148,11 @@ export class HomeScreen implements Screen {
                 this.toggleFullscreen();
             }
         });
-        if (this.controller) {
-            this.controller.setSidebarButtons(buttons);
-            this.controller.showSidebarButtons();
-            this.controller.toggleMainVideo(true);
-            this.controller.showVersion(this.appVersion);
-        }
+        this.controller?.setSidebarButtons(buttons);
     }
     async onLeave(): Promise<void> {
         console.log('[HomeScreen] Leaving home screen');
+        this.onlineLobby?.onChange.unsubscribe(this.handleOnlineChange);
         if (this.controller) {
             this.controller.hideVersion();
             await this.controller.hideSidebarButtons();
@@ -169,9 +182,9 @@ export class HomeScreen implements Screen {
         }
         catch (err) {
             console.error('Error toggling fullscreen:', err);
-            await this.messageBoxApi.alert(document.fullscreenElement
-                ? '无法退出全屏模式'
-                : '无法进入全屏模式\n\n请检查浏览器权限设置', this.strings.get('GUI:OK') || 'OK');
+            await this.messageBoxApi.alert(this.strings.get(document.fullscreenElement
+                ? 'TS:FullscreenLeaveFailed'
+                : 'TS:FullscreenEnterFailed'), this.strings.get('GUI:OK') || 'OK');
         }
     }
 }

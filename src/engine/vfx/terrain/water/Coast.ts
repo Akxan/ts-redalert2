@@ -1,0 +1,84 @@
+import { TerrainType } from "@/engine/type/TerrainType";
+import { Surface, type GroundModel } from "../../core/GroundModel";
+import { PART_CELLS, PART_COLUMNS, type TileParts } from "../TileParts";
+import { SHORE_SAMPLES, type ShoreField, type ShoreSource } from "./ShoreField";
+interface MapTile {
+    rx: number;
+    ry: number;
+    terrainType: number;
+}
+/** Mask cells along one side of a sample of the shore field. */
+const BLOCK = PART_CELLS / SHORE_SAMPLES;
+/** Samples that the shade of a bridge reaches beyond it on the side of the viewer. */
+const SHADE_REACH = 1;
+const SOFTNESS: Record<Surface, number> = {
+    [Surface.Soil]: 0.6,
+    [Surface.Grass]: 0.6,
+    [Surface.Hard]: 0,
+    [Surface.Rock]: 0,
+    [Surface.Sand]: 1,
+    [Surface.Snow]: 0.8,
+    [Surface.Water]: 1,
+};
+/** The coast of a map as the pictures of its tiles show it. A river goes on below its bridges. */
+export class Coast implements ShoreSource {
+    readonly width: number;
+    readonly height: number;
+    private wet: Uint8Array;
+    constructor(private ground: GroundModel, tiles: readonly MapTile[], private parts: TileParts) {
+        this.width = ground.width;
+        this.height = ground.height;
+        this.wet = new Uint8Array(this.width * this.height);
+        for (const { rx, ry, terrainType } of tiles) {
+            this.wet[rx + ry * this.width] = terrainType === TerrainType.Water ? 1 : 0;
+        }
+    }
+    contains(index: number): boolean {
+        return this.ground.contains(index);
+    }
+    waterAt(index: number, column: number, row: number): number {
+        const { numbers, masks } = this.parts;
+        const mask = numbers[index * 2] + numbers[index * 2 + 1] * 256 - 1;
+        if (mask < 0) {
+            return this.wet[index];
+        }
+        const start = ((mask % PART_COLUMNS) + Math.floor(mask / PART_COLUMNS) * PART_COLUMNS * PART_CELLS) * PART_CELLS;
+        const stride = PART_COLUMNS * PART_CELLS;
+        let count = 0;
+        for (let y = row * BLOCK; y < (row + 1) * BLOCK; y++) {
+            for (let x = column * BLOCK; x < (column + 1) * BLOCK; x++) {
+                count += masks[start + x + y * stride] === Surface.Water ? 1 : 0;
+            }
+        }
+        return count / (BLOCK * BLOCK);
+    }
+    softnessOf(index: number): number {
+        return SOFTNESS[this.ground.surfaceOf(index)];
+    }
+    /** Numbers of the tiles where a low bridge crosses the water. */
+    findBridges({ left, top, columns, rows }: ShoreField): number[] {
+        const bridges: number[] = [];
+        for (let ry = top; ry < top + rows; ry++) {
+            for (let rx = left; rx < left + columns; rx++) {
+                const index = rx + ry * this.width;
+                if (this.wet[index] && this.ground.surfaceOf(index) === Surface.Hard) {
+                    bridges.push(index);
+                }
+            }
+        }
+        return bridges;
+    }
+}
+/** How dark it is below bridges, 0..1 for every sample of the field. */
+export function createShade({ left, top, columns, rows, distance }: ShoreField, bridges: number[], width: number): Float32Array {
+    const stride = columns * SHORE_SAMPLES;
+    const shade = new Float32Array(distance.length);
+    for (const index of bridges) {
+        const column = ((index % width) - left) * SHORE_SAMPLES;
+        const row = (Math.floor(index / width) - top) * SHORE_SAMPLES;
+        for (let y = row; y < Math.min(rows * SHORE_SAMPLES, row + SHORE_SAMPLES + SHADE_REACH); y++) {
+            shade.fill(1, column + y * stride, Math.min(stride, column + SHORE_SAMPLES + SHADE_REACH) + y * stride);
+        }
+    }
+    return shade;
+}

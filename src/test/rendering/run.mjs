@@ -10,4 +10,5 @@ const server = await createServer({
 try {
     await server.ssrLoadModule('/src/test/rendering/Instancing.test.ts');
     await server.ssrLoadModule('/src/test/rendering/DirectionalShadowFitter.test.ts');
+    await server.ssrLoadModule('/src/test/rendering/Renderer.test.ts');
 } finally { await server.close(); }

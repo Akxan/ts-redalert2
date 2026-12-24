@@ -1,0 +1,202 @@
+import { ChannelType } from "@/engine/sound/ChannelType";
+import { LOOPS, SINGLES, type Take } from "./library";
+import type { Bus } from "./SoundDesk";
+export type LoopName = keyof typeof LOOPS;
+export type SingleName = keyof typeof SINGLES;
+/**
+ * The mixture. All levels are loudness in dB, measured as in `recordings`, for something in the middle of the view.
+ * The guns, explosions and voices of the game are expected around -15 and must stay in front. With the default
+ * volumes the ambient channel comes out 8 dB below the one of the effects.
+ */
+export interface SingleSpec {
+    bus: Bus;
+    level: number;
+    /** Share by which the pitch varies. */
+    spread: number;
+    /** Seconds until the next one of the kind may start. */
+    gap: number;
+    /** How far outside of the view it can be heard, in pixels. */
+    reach: number;
+    /** Rare and important: does not give way to others and is worth waiting for. */
+    major: boolean;
+    /** Seconds it may come late, the usual ones if missing. */
+    patience?: number;
+}
+function small(level: number, gap: number, spread = 0.08): SingleSpec {
+    return { bus: ChannelType.Effect, level, spread, gap, reach: 160, major: false };
+}
+function big(level: number, gap: number, spread = 0.08): SingleSpec {
+    return { bus: ChannelType.Effect, level, spread, gap, reach: 500, major: true };
+}
+function sky(level: number, gap: number): SingleSpec {
+    return { bus: ChannelType.Ambient, level, spread: 0.06, gap, reach: 700, major: true };
+}
+function step(level: number): SingleSpec {
+    return { bus: ChannelType.Effect, level, spread: 0.07, gap: 0.04, reach: 60, major: false };
+}
+export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
+    thunderNear: sky(-10, 1.5),
+    thunderMid: sky(-16, 2),
+    thunderFar: sky(-20, 3),
+    gustSoft: sky(-27, 4),
+    gustStrong: sky(-21, 4),
+    stepEarth: step(-33),
+    stepGrass: step(-34),
+    stepSand: step(-34),
+    stepPaved: step(-32),
+    stepRock: step(-32),
+    stepMud: step(-31),
+    stepPuddle: step(-29),
+    stepWater: step(-29),
+    stepSnow: step(-31),
+    stepSlush: step(-31),
+    stepBlood: step(-33),
+    stepWood: step(-32),
+    stepMetal: step(-32),
+    pawSoft: step(-38),
+    pawHard: step(-37),
+    pawWater: step(-34),
+    pawSnow: step(-36),
+    pawMud: step(-36),
+    mechHard: step(-25),
+    mechSoft: step(-26),
+    mechWater: step(-25),
+    mechSnow: step(-26),
+    splashWheel: small(-26, 0.35),
+    splashTrack: small(-24, 0.45),
+    squelch: small(-31, 0.5),
+    trackSqueal: small(-33, 1.4),
+    stoneSmall: small(-30, 0.09),
+    stoneBig: small(-24, 0.18),
+    gravelSpill: small(-28, 0.7),
+    metalPlate: small(-28, 0.14),
+    metalPipe: small(-29, 0.16),
+    metalHeavy: small(-22, 0.35),
+    metalSoft: small(-28, 0.14),
+    woodPlank: small(-29, 0.12),
+    woodBreak: small(-27, 0.25),
+    glassShards: small(-31, 0.2),
+    glassWindow: small(-28, 0.5),
+    flesh: small(-30, 0.18),
+    kickStone: small(-35, 0.12),
+    kickMetal: small(-35, 0.15),
+    kickWood: small(-35, 0.15),
+    scrapeStone: small(-34, 0.4),
+    scrapeMetal: small(-34, 0.4),
+    brassOnStone: small(-37, 0.18),
+    brassOnSoil: small(-39, 0.22),
+    magazineClick: small(-34, 0.22),
+    breechClack: small(-29, 0.3),
+    drip: small(-39, 0.4),
+    plop: small(-33, 0.12),
+    splashSmall: small(-30, 0.12),
+    splashBig: small(-24, 0.25),
+    splashHuge: big(-20, 0.5),
+    bubbles: small(-33, 0.8),
+    ignite: small(-25, 0.5),
+    hiss: small(-31, 0.4),
+    ember: small(-38, 0.15),
+    treeCrack: small(-24, 0.4),
+    treeFall: small(-23, 0.5),
+    branch: small(-30, 0.3),
+    leaves: small(-33, 0.4),
+    snowSlide: small(-31, 0.6),
+    sandPuff: small(-33, 0.14),
+    snowPuff: small(-33, 0.14),
+    rumble: big(-24, 0.6),
+    rumbleHuge: big(-18, 3),
+    gustGale: sky(-19, 4),
+    clothFlap: small(-30, 1.6),
+    sheetRattle: small(-28, 1.2),
+    shutterBang: small(-27, 2.5),
+    treeCreak: small(-32, 1.5),
+    boughBreak: small(-25, 3),
+    leafSwirl: small(-33, 1),
+    hailOnArmour: small(-27, 0.25),
+    hailOnSheet: small(-28, 0.3),
+    hailOnGlass: small(-31, 0.5),
+    hailOnStone: small(-31, 0.2),
+    hailOnGrass: small(-35, 0.25),
+    hailOnWater: small(-31, 0.25),
+    iceStep: step(-31),
+    iceCrack: small(-27, 0.5),
+    iceGroan: small(-34, 5),
+    icicleSnap: small(-34, 0.5),
+    icicleShatter: small(-31, 0.4),
+    stepFrost: step(-31),
+    frostCrack: sky(-35, 8),
+    tinTick: small(-39, 1.5),
+    hotDrop: small(-34, 0.25),
+};
+export interface LoopSpec {
+    bus: Bus;
+    level: number;
+}
+const around = (level: number): LoopSpec => ({ bus: ChannelType.Ambient, level });
+const things = (level: number): LoopSpec => ({ bus: ChannelType.Effect, level });
+export const LOOP_SPECS: Readonly<Record<LoopName, LoopSpec>> = {
+    rainSoft: around(-29),
+    rainSteady: around(-24),
+    rainStorm: around(-19),
+    rainPuddles: around(-28),
+    rainRoof: around(-27),
+    dripping: around(-33),
+    windSoft: around(-33),
+    windStrong: around(-24),
+    windHowl: around(-28),
+    windTrees: around(-27),
+    windSnow: around(-28),
+    sandStorm: around(-23),
+    birdsDay: around(-32),
+    crickets: around(-35),
+    frogs: around(-34),
+    river: around(-30),
+    shore: around(-28),
+    openSea: around(-28),
+    fireSmall: things(-35),
+    fireBig: things(-32),
+    fireTrees: things(-32),
+    tracksEarth: things(-30),
+    tracksPaved: things(-29),
+    tracksSnow: things(-30),
+    tracksMud: things(-29),
+    tracksWater: things(-28),
+    wheelsEarth: things(-33),
+    wheelsPaved: things(-34),
+    wheelsWet: things(-31),
+    wheelsSnow: things(-32),
+    wheelsMud: things(-31),
+    wheelsWater: things(-29),
+    hoverWater: things(-31),
+    hoverGround: things(-33),
+    hullWater: things(-30),
+    windGale: around(-20),
+    windWires: around(-31),
+    snowDrift: around(-25),
+    deepWaves: around(-25),
+    hailThin: around(-28),
+    hailDense: around(-20),
+    hailRoad: around(-25),
+    hailRoof: around(-25),
+    hailWater: around(-27),
+    iceRain: around(-29),
+    coldNight: around(-39),
+    heatAir: around(-36),
+    birdsRain: around(-29),
+    whirlRoar: around(-18),
+    whirlFar: around(-22),
+    whirlDebris: around(-26),
+    rollIce: things(-29),
+};
+/** The recordings that one part of the game plays, and their place in the mixture. */
+export interface SoundBook<Single extends string, Loop extends string> {
+    readonly singles: Readonly<Record<Single, readonly Take[]>>;
+    readonly singleSpecs: Readonly<Record<Single, SingleSpec>>;
+    readonly loops: Readonly<Record<Loop, Take>>;
+    readonly loopSpecs: Readonly<Record<Loop, LoopSpec>>;
+}
+export const MATCH_BOOK: SoundBook<SingleName, LoopName> = { singles: SINGLES, singleSpecs: SINGLE_SPECS, loops: LOOPS, loopSpecs: LOOP_SPECS };
+/** Loudness in dB as a factor. */
+export function toFactor(decibels: number): number {
+    return Math.pow(10, decibels / 20);
+}

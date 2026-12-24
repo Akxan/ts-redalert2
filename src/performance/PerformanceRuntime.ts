@@ -28,9 +28,17 @@ export interface PerformanceTelemetrySnapshot {
     uiFrameMs: number | null;
     gameFps: number | null;
     gameFrameMs: number | null;
+    /** What the main thread needs per frame of a match for the rules and for the picture. */
+    simulationMs: number;
+    visualMs: number;
+    /** Longest pause between two frames within the last seconds. */
+    slowestMs: number;
     metrics: Record<string, PerformanceMetricSnapshot>;
     updatedAt: number;
 }
+
+const COST_SMOOTHING = 0.05;
+const PAUSE_SECONDS = 5;
 
 const createFrameMetricState = (): FrameMetricState => ({
     fps: null,
@@ -42,6 +50,11 @@ class PerformanceTelemetry {
     private readonly metrics = new Map<string, PerformanceMetricState>();
     private readonly uiFrame = createFrameMetricState();
     private readonly gameFrame = createFrameMetricState();
+    private simulationMs = 0;
+    private visualMs = 0;
+    /** The longest pauses of this second and the ones before, newest first. */
+    private readonly pauses = new Float64Array(PAUSE_SECONDS);
+    private pauseSecond = 0;
 
     constructor(private readonly isEnabled: () => boolean) {
     }
@@ -66,6 +79,26 @@ class PerformanceTelemetry {
         this.gameFrame.fps = null;
         this.gameFrame.frameMs = null;
         this.gameFrame.lastSampleAt = 0;
+        this.simulationMs = this.visualMs = 0;
+        this.pauses.fill(0);
+    }
+
+    recordFrameCost(simulationMs: number, visualMs: number): void {
+        if (this.isEnabled()) {
+            this.simulationMs += (simulationMs - this.simulationMs) * COST_SMOOTHING;
+            this.visualMs += (visualMs - this.visualMs) * COST_SMOOTHING;
+        }
+    }
+
+    private recordPause(timestamp: number, pause: number): void {
+        const second = Math.floor(timestamp / 1000);
+        if (second !== this.pauseSecond) {
+            const passed = Math.min(PAUSE_SECONDS, Math.max(0, second - this.pauseSecond));
+            this.pauses.copyWithin(passed, 0);
+            this.pauses.fill(0, 0, passed);
+            this.pauseSecond = second;
+        }
+        this.pauses[0] = Math.max(this.pauses[0], pause);
     }
 
     recordFrame(kind: FrameMetricKind, timestamp: number): void {
@@ -76,6 +109,9 @@ class PerformanceTelemetry {
         if (target.lastTimestamp !== undefined) {
             const delta = timestamp - target.lastTimestamp;
             if (delta > 0) {
+                if (kind === 'game') {
+                    this.recordPause(timestamp, delta);
+                }
                 if (delta > 1200) {
                     target.averageMs = undefined;
                     target.fps = null;
@@ -138,6 +174,9 @@ class PerformanceTelemetry {
             uiFrameMs: this.uiFrame.frameMs,
             gameFps: this.gameFrame.fps,
             gameFrameMs: this.gameFrame.frameMs,
+            simulationMs: this.simulationMs,
+            visualMs: this.visualMs,
+            slowestMs: Math.max(...this.pauses),
             metrics,
             updatedAt: Date.now(),
         };
@@ -196,6 +235,10 @@ export function recordUiPerformanceFrame(timestamp: number): void {
 
 export function recordGamePerformanceFrame(timestamp: number): void {
     telemetry.recordFrame('game', timestamp);
+}
+
+export function recordGameFrameCost(simulationMs: number, visualMs: number): void {
+    telemetry.recordFrameCost(simulationMs, visualMs);
 }
 
 export function resetPerformanceTelemetry(): void {

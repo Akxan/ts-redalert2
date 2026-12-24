@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import AppLogger from '../../../util/logger';
 import { Zip } from '../../../data/zip/Zip';
 import './StorageFileExplorer.css';
@@ -12,6 +12,9 @@ interface ExplorerEntry {
 }
 
 interface StorageFileExplorerProps {
+    strings?: {
+        get(key: string, ...args: any[]): string;
+    };
     rootHandle: FileSystemDirectoryHandle;
     rootLabel: string;
     startIn?: string;
@@ -21,7 +24,7 @@ interface StorageFileExplorerProps {
     onFileSystemChange?: () => void;
     onFileOpen?: (path: string, entry: ExplorerEntry) => void;
     onInfo?: (message: string) => void;
-    promptForText?: (message: string) => Promise<string | undefined>;
+    promptForText?: (message: string, submitLabel?: string) => Promise<string | undefined>;
     confirmAction?: (message: string, confirmLabel?: string, cancelLabel?: string) => Promise<boolean>;
     showAlert?: (message: string, title?: string) => Promise<void> | void;
     downloadMultiple?: (currentPath: string, items: ExplorerEntry[]) => Promise<void>;
@@ -349,6 +352,7 @@ function parseClipboardPayload(dataTransfer: DataTransfer | null): ExplorerClipb
 }
 
 export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
+    strings,
     rootHandle,
     rootLabel,
     startIn,
@@ -367,6 +371,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
     emptyState,
     loadingLabel,
 }) => {
+    const t = (key: string, ...args: any[]): string => strings?.get(`TS:${key}`, ...args) ?? key;
     const initialSegments = normalizeSegments(startIn);
     const [currentSegments, setCurrentSegments] = useState<string[]>(initialSegments);
     const [entries, setEntries] = useState<ExplorerEntry[]>([]);
@@ -476,7 +481,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                     setDragPathHoverIndex(null);
                     setSelectionBoxRect(null);
                     selectionDragRef.current = null;
-                    setError(loadError?.message ?? 'Failed to read directory');
+                    setError(loadError?.message ?? t('FileReadFailed'));
                 }
             }
             finally {
@@ -513,11 +518,21 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         };
     }, [popupMenu]);
 
-    useEffect(() => {
-        if (!popupMenu) {
+    useLayoutEffect(() => {
+        const root = rootRef.current;
+        const popup = popupRef.current;
+        if (!popupMenu || !root || !popup) {
             return;
         }
-        popupRef.current?.focus();
+        // The menu is scaled down on small screens, so client coordinates have to be converted.
+        const rootRect = root.getBoundingClientRect();
+        const scale = rootRect.width / root.offsetWidth || 1;
+        const margin = 2;
+        const left = Math.min((popupMenu.x - rootRect.left) / scale, root.clientWidth - popup.offsetWidth - margin);
+        const top = Math.min((popupMenu.y - rootRect.top) / scale, root.clientHeight - popup.offsetHeight - margin);
+        popup.style.left = `${Math.round(Math.max(margin, left))}px`;
+        popup.style.top = `${Math.round(Math.max(margin, top))}px`;
+        popup.focus();
     }, [popupMenu]);
 
     useEffect(() => () => {
@@ -560,9 +575,9 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         onInfo?.(message);
     };
 
-    const requestText = async (message: string) => {
+    const requestText = async (message: string, submitLabel?: string) => {
         if (promptForText) {
-            return promptForText(message);
+            return promptForText(message, submitLabel);
         }
         const value = window.prompt(message);
         return value === null ? undefined : value;
@@ -702,7 +717,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         setHistoryIndex(baseHistory.length);
     };
 
-    const refresh = async () => {
+    const refresh = async (keepMessage = false) => {
         setLoading(true);
         setError(null);
         try {
@@ -712,7 +727,9 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             setEntries(nextEntries);
             setSelectedIds(new Set());
             setFocusedId(null);
-            setStatusMessage('已刷新');
+            if (!keepMessage) {
+                setStatusMessage(t('FileRefreshed'));
+            }
             setDragPathHoverIndex(null);
             setSelectionBoxRect(null);
             selectionDragRef.current = null;
@@ -721,7 +738,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             AppLogger.error('[StorageFileExplorer] Failed to refresh directory:', refreshError);
             setEntries([]);
             setSelectedIds(new Set());
-            setError(refreshError?.message ?? 'Failed to refresh directory');
+            setError(refreshError?.message ?? t('FileReadFailed'));
         }
         finally {
             setLoading(false);
@@ -764,7 +781,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         const nextPath = buildPath(currentSegments, entry.id);
         if (onFileOpen) {
             onFileOpen(nextPath, entry);
-            emitInfo(`打开文件: ${entry.name}`);
+            emitInfo(t('FileOpened', entry.name));
             return;
         }
         try {
@@ -772,11 +789,11 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             const fileHandle = await currentDirHandle.getFileHandle(entry.id);
             const file = await fileHandle.getFile();
             await downloadSingleFile(file);
-            emitInfo(`已下载文件: ${entry.name}`);
+            emitInfo(t('FileDownloaded', entry.name));
         }
         catch (openError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to open file:', openError);
-            setError(openError?.message ?? '打开文件失败');
+            setError(openError?.message ?? t('FileOpenFailed'));
         }
     };
 
@@ -803,7 +820,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                 let shouldOverwrite = true;
                 try {
                     await targetDirHandle.getFileHandle(fileName);
-                    shouldOverwrite = await requestConfirm(`文件 "${fileName}" 已存在。是否覆盖？`, '覆盖', '取消');
+                    shouldOverwrite = await requestConfirm(t('FileExists', fileName), t('FileReplace'));
                 }
                 catch {
                 }
@@ -825,17 +842,17 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                 }
             }
             if (skippedFiles.length) {
-                await showMessage(`以下文件不允许上传到当前目录:\n${skippedFiles.join('\n')}`, '上传已跳过');
+                await showMessage(t('FileUploadBlocked', skippedFiles.join('\n')), t('FileUploadSkipped'));
             }
             if (modified) {
-                emitInfo(`已上传 ${files.length - skippedFiles.length} 个文件`);
+                emitInfo(t('FileUploaded', files.length - skippedFiles.length));
                 onFileSystemChange?.();
-                await refresh();
+                await refresh(true);
             }
         }
         catch (uploadError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to upload files:', uploadError);
-            setError(uploadError?.message ?? '上传失败');
+            setError(uploadError?.message ?? t('FileUploadFailed'));
         }
         finally {
             setLoading(false);
@@ -848,11 +865,11 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             return;
         }
         if (!targetEntry.canModify) {
-            await showMessage('当前项目不允许重命名。');
+            await showMessage(t('FileNoRename'));
             return;
         }
         const originalPath = buildPath(currentSegments, targetEntry.id);
-        const nextNameInput = (await requestText(`输入 "${targetEntry.name}" 的新名称:`))?.trim();
+        const nextNameInput = (await requestText(t('FileNewName', targetEntry.name), t('FileRename')))?.trim();
         if (!nextNameInput || nextNameInput === targetEntry.id) {
             return;
         }
@@ -869,7 +886,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         try {
             const currentDirHandle = await navigateToPath(rootHandle, currentSegments);
             if (await entryExists(currentDirHandle, nextName)) {
-                await showMessage(`"${nextName}" 已存在。`);
+                await showMessage(t('FileTaken', nextName));
                 return;
             }
             const sourceHandle = targetEntry.type === 'folder'
@@ -877,23 +894,23 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                 : await currentDirHandle.getFileHandle(targetEntry.id);
             await cloneHandleToDirectory(sourceHandle, currentDirHandle, nextName);
             await currentDirHandle.removeEntry(targetEntry.id, { recursive: true });
-            emitInfo(`已重命名: ${targetEntry.name} -> ${nextName}`);
+            emitInfo(t('FileRenamed', targetEntry.name, nextName));
             onFileSystemChange?.();
-            await refresh();
+            await refresh(true);
             focusEntry(nextName);
         }
         catch (renameError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to rename entry:', renameError);
-            setError(renameError?.message ?? '重命名失败');
+            setError(renameError?.message ?? t('FileRenameFailed'));
         }
     };
 
     const handleCreateFolder = async () => {
         if (canCreateFolder && !canCreateFolder(currentPath, currentSegments)) {
-            await showMessage('当前目录不允许新建文件夹。');
+            await showMessage(t('FileNoFolderHere'));
             return;
         }
-        const folderName = (await requestText('输入新文件夹名称:'))?.trim();
+        const folderName = (await requestText(t('FileFolderName'), t('FileCreate')))?.trim();
         if (!folderName) {
             return;
         }
@@ -905,13 +922,13 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         try {
             const currentDirHandle = await navigateToPath(rootHandle, currentSegments);
             await currentDirHandle.getDirectoryHandle(folderName, { create: true });
-            emitInfo(`已创建文件夹: ${folderName}`);
+            emitInfo(t('FileFolderCreated', folderName));
             onFileSystemChange?.();
-            await refresh();
+            await refresh(true);
         }
         catch (createError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to create folder:', createError);
-            setError(createError?.message ?? '创建文件夹失败');
+            setError(createError?.message ?? t('FileFolderFailed'));
         }
     };
 
@@ -924,18 +941,16 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             .filter((path) => isSystemFile?.(path));
         if (systemFiles.length) {
             const confirmedSystemDelete = await requestConfirm(
-                `文件 "${systemFiles.map((path) => path.split('/').pop()).join(', ')}" 是系统文件。删除它们可能导致游戏无法正常工作。\n\n您确定要继续吗？`,
-                '删除',
-                '取消',
+                t('FileDeleteSystem', systemFiles.map((path) => path.split('/').pop()).join(', ')),
+                t('FileDelete'),
             );
             if (!confirmedSystemDelete) {
                 return;
             }
         }
         const confirmedDelete = await requestConfirm(
-            `您确定要永久删除这 ${entriesToDelete.length} 个项目吗？`,
-            '删除',
-            '取消',
+            t('FileDeleteConfirm', entriesToDelete.length),
+            t('FileDelete'),
         );
         if (!confirmedDelete) {
             return;
@@ -945,13 +960,13 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             for (const entry of entriesToDelete) {
                 await currentDirHandle.removeEntry(entry.id, { recursive: true });
             }
-            emitInfo(`已删除 ${entriesToDelete.length} 个项目`);
+            emitInfo(t('FileDeleted', entriesToDelete.length));
             onFileSystemChange?.();
-            await refresh();
+            await refresh(true);
         }
         catch (deleteError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to delete entries:', deleteError);
-            setError(deleteError?.message ?? '删除失败');
+            setError(deleteError?.message ?? t('FileDeleteFailed'));
         }
     };
 
@@ -1003,19 +1018,19 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                     chunks.push(value);
                 }
                 await downloadBlob(new Blob(chunks as any, { type: 'application/zip' }), 'cdexport.zip');
-                emitInfo(`已打包下载 ${entriesToDownload.length} 个项目`);
+                emitInfo(t('FileZipped', entriesToDownload.length));
                 return;
             }
             const entry = entriesToDownload[0];
             const fileHandle = await currentDirHandle.getFileHandle(entry.id);
             const file = await fileHandle.getFile();
             await downloadSingleFile(file);
-            emitInfo(`已下载文件: ${entry.name}`);
+            emitInfo(t('FileDownloaded', entry.name));
         }
         catch (downloadError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to download entries:', downloadError);
             if (downloadError?.name !== 'AbortError') {
-                setError(downloadError?.message ?? '下载失败');
+                setError(downloadError?.message ?? t('FileDownloadFailed'));
             }
         }
     };
@@ -1136,14 +1151,14 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             items: entriesToStage.map((entry) => ({ id: entry.id, type: entry.type })),
         });
         setShowPasteOverlay(true);
-        emitInfo(`${mode === 'copy' ? '已复制' : '已剪切'} ${entriesToStage.length} 个项目`);
+        emitInfo(t(mode === 'copy' ? 'FileCopied' : 'FileCut', entriesToStage.length));
     };
 
     const transferEntries = async (payload: InternalDragPayload, mode: 'copy' | 'cut', targetSegments: string[]) => {
         const sourcePath = buildPath(payload.sourceSegments);
         const targetPath = buildPath(targetSegments);
         if (mode === 'cut' && sourcePath === targetPath) {
-            emitInfo('源目录与目标目录相同，未执行移动');
+            emitInfo(t('FileSameFolder'));
             return;
         }
         try {
@@ -1165,7 +1180,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                     targetName = await getAvailableCopyName(targetDirHandle, item.id);
                 }
                 else if (await entryExists(targetDirHandle, targetName)) {
-                    const overwrite = await requestConfirm(`"${targetName}" 已存在。是否覆盖？`, '覆盖', '取消');
+                    const overwrite = await requestConfirm(t('FileExists', targetName), t('FileReplace'));
                     if (!overwrite) {
                         continue;
                     }
@@ -1178,17 +1193,17 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                 modified = true;
             }
             if (modified) {
-                emitInfo(`${mode === 'copy' ? '已粘贴' : '已移动'} ${payload.items.length} 个项目`);
+                emitInfo(t(mode === 'copy' ? 'FilePasted' : 'FileMoved', payload.items.length));
                 onFileSystemChange?.();
                 if (mode === 'cut' && clipboard && buildPath(clipboard.sourceSegments) === sourcePath) {
                     setClipboard(null);
                 }
-                await refresh();
+                await refresh(true);
             }
         }
         catch (pasteError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to paste entries:', pasteError);
-            setError(pasteError?.message ?? '粘贴失败');
+            setError(pasteError?.message ?? t('FilePasteFailed'));
         }
         finally {
             setLoading(false);
@@ -1299,6 +1314,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                 nextIndex = (nextIndex + direction + popupMenu.items.length) % popupMenu.items.length;
                 if (!popupMenu.items[nextIndex]?.disabled) {
                     setPopupMenu({ ...popupMenu, focusIndex: nextIndex });
+                    popupRef.current?.querySelectorAll('.fe_fileexplorer_popup_item_wrap')[nextIndex]?.scrollIntoView({ block: 'nearest' });
                     break;
                 }
             }
@@ -1310,6 +1326,15 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
     };
 
+    const toContentPoint = (itemsScroll: HTMLDivElement, clientX: number, clientY: number) => {
+        const scrollRect = itemsScroll.getBoundingClientRect();
+        const scale = scrollRect.width / itemsScroll.offsetWidth || 1;
+        return {
+            x: (clientX - scrollRect.left) / scale - itemsScroll.clientLeft + itemsScroll.scrollLeft,
+            y: (clientY - scrollRect.top) / scale - itemsScroll.clientTop + itemsScroll.scrollTop,
+        };
+    };
+
     const updateSelectionBox = (clientX: number, clientY: number) => {
         const dragState = selectionDragRef.current;
         const itemsScroll = itemsScrollRef.current;
@@ -1319,8 +1344,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         const scrollRect = itemsScroll.getBoundingClientRect();
         const nextClientX = Math.max(scrollRect.left, Math.min(clientX, scrollRect.right));
         const nextClientY = Math.max(scrollRect.top, Math.min(clientY, scrollRect.bottom));
-        const nextContentX = nextClientX - scrollRect.left + itemsScroll.scrollLeft;
-        const nextContentY = nextClientY - scrollRect.top + itemsScroll.scrollTop;
+        const { x: nextContentX, y: nextContentY } = toContentPoint(itemsScroll, nextClientX, nextClientY);
         const rectLeft = Math.min(dragState.anchorContentX, nextContentX);
         const rectTop = Math.min(dragState.anchorContentY, nextContentY);
         const rectWidth = Math.abs(nextContentX - dragState.anchorContentX);
@@ -1385,17 +1409,20 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         if (!itemsScroll) {
             return;
         }
+        const anchor = toContentPoint(itemsScroll, event.clientX, event.clientY);
+        if (anchor.x - itemsScroll.scrollLeft > itemsScroll.clientWidth) {
+            return;
+        }
         event.preventDefault();
         setPopupMenu(null);
-        const scrollRect = itemsScroll.getBoundingClientRect();
         clearSelectionAutoScroll();
         selectionAutoScrollRef.current.lastClientX = event.clientX;
         selectionAutoScrollRef.current.lastClientY = event.clientY;
         selectionDragRef.current = {
             anchorClientX: event.clientX,
             anchorClientY: event.clientY,
-            anchorContentX: event.clientX - scrollRect.left + itemsScroll.scrollLeft,
-            anchorContentY: event.clientY - scrollRect.top + itemsScroll.scrollTop,
+            anchorContentX: anchor.x,
+            anchorContentY: anchor.y,
             additive: event.metaKey || event.ctrlKey,
             baseSelectedIds: event.metaKey || event.ctrlKey ? new Set(selectedIds) : new Set<string>(),
             moved: false,
@@ -1491,7 +1518,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             if (!items.length) {
                 items.push({
                     id: `${segment.index}:empty`,
-                    label: '没有子文件夹',
+                    label: t('FileNoFolders'),
                     disabled: true,
                     onSelect: () => undefined,
                 });
@@ -1501,7 +1528,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (popupError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to open path segment menu:', popupError);
-            setError(popupError?.message ?? '打开路径菜单失败');
+            setError(popupError?.message ?? t('FileMenuFailed'));
         }
     };
 
@@ -1509,31 +1536,34 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         openPopupMenu([
             {
                 id: 'refresh',
-                label: '刷新',
+                label: t('FileRefresh'),
+                iconClass: 'fe_fileexplorer_popup_item_icon_refresh',
                 onSelect: () => refresh(),
             },
             {
                 id: 'new-folder',
-                label: '新建文件夹',
+                label: t('FileNewFolder'),
                 iconClass: 'fe_fileexplorer_popup_item_icon_folder',
                 disabled: !!(canCreateFolder && !canCreateFolder(currentPath, currentSegments)),
                 onSelect: () => handleCreateFolder(),
             },
             {
                 id: 'upload',
-                label: '上传文件',
+                label: t('FileUpload'),
+                iconClass: 'fe_fileexplorer_popup_item_icon_upload',
                 onSelect: () => handleUploadClick(),
             },
             {
                 id: 'paste',
-                label: '粘贴',
+                label: t('FilePaste'),
                 iconClass: 'fe_fileexplorer_popup_item_icon_paste',
                 disabled: !clipboard?.items.length,
                 onSelect: () => handlePaste(),
             },
             {
                 id: 'select-all',
-                label: '全选',
+                label: t('FileSelectAll'),
+                iconClass: 'fe_fileexplorer_popup_item_icon_select_all',
                 separatorBefore: true,
                 disabled: !entries.length,
                 onSelect: () => {
@@ -1550,39 +1580,40 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         openPopupMenu([
             {
                 id: 'open',
-                label: entry.type === 'folder' ? '打开' : '打开/下载',
+                label: t(entry.type === 'folder' ? 'FileOpen' : 'FileOpenDownload'),
                 iconClass: entry.type === 'folder' ? 'fe_fileexplorer_popup_item_icon_folder' : 'fe_fileexplorer_popup_item_icon_file',
                 onSelect: () => openEntry(entry),
             },
             {
                 id: 'copy',
-                label: '复制',
+                label: t('FileCopy'),
                 iconClass: 'fe_fileexplorer_popup_item_icon_copy',
                 onSelect: () => handleClipboardStage('copy', contextEntries),
             },
             {
                 id: 'cut',
-                label: '剪切',
+                label: t('FileCutAction'),
                 iconClass: 'fe_fileexplorer_popup_item_icon_cut',
                 disabled: contextEntries.some((item) => !item.canModify),
                 onSelect: () => handleClipboardStage('cut', contextEntries),
             },
             {
                 id: 'rename',
-                label: '重命名',
+                label: t('FileRename'),
+                iconClass: 'fe_fileexplorer_popup_item_icon_rename',
                 separatorBefore: true,
                 disabled: !singleContextEntry || !singleContextEntry.canModify,
                 onSelect: () => handleRename(singleContextEntry),
             },
             {
                 id: 'download',
-                label: '下载',
+                label: t('FileDownload'),
                 iconClass: 'fe_fileexplorer_popup_item_icon_download',
                 onSelect: () => handleDownload(contextEntries),
             },
             {
                 id: 'delete',
-                label: '删除',
+                label: t('FileDelete'),
                 iconClass: 'fe_fileexplorer_popup_item_icon_delete',
                 disabled: contextEntries.some((item) => !item.canModify),
                 onSelect: () => handleDelete(contextEntries),
@@ -1633,7 +1664,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         event.clipboardData.setData('text/plain', JSON.stringify({
             'application/x-ra2-fileexplorer-clipboard': payload,
         }));
-        emitInfo(`${mode === 'copy' ? '已复制' : '已剪切'} ${selectedEntries.length} 个项目`);
+        emitInfo(t(mode === 'copy' ? 'FileCopied' : 'FileCut', selectedEntries.length));
     };
 
     const handlePasteEvent = (event: React.ClipboardEvent<HTMLDivElement>) => {
@@ -1703,9 +1734,8 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
     };
     const pasteShortcutLabel = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? 'Cmd+V' : 'Ctrl+V';
     const statusSegments = [
-        selectedEntries.length ? `已选择 ${selectedEntries.length} 项` : `项目 ${entries.length} 个`,
-        currentPath,
-        clipboard ? `${clipboard.mode === 'copy' ? '复制板' : '剪切板'}: ${clipboard.items.length} 项` : '',
+        selectedEntries.length ? t('FileSelected', selectedEntries.length) : t('FileCount', entries.length),
+        clipboard ? t(clipboard.mode === 'copy' ? 'FileClipCopy' : 'FileClipCut', clipboard.items.length) : '',
         error || statusMessage || '',
     ].filter(Boolean);
 
@@ -1739,24 +1769,24 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                     <div className="fe_fileexplorer_navtools">
                         <button
                             type="button"
-                            className={`fe_fileexplorer_navtool_back${historyIndex < 1 ? ' fe_fileexplorer_disabled' : ''}`}
+                            className={`fe_fileexplorer_navtool_back fc-key${historyIndex < 1 ? ' fe_fileexplorer_disabled' : ''}`}
                             onClick={handleGoBack}
                             disabled={historyIndex < 1 || loading}
-                            title="后退"
-                            aria-label="后退"
+                            title={t('FileBack')}
+                            aria-label={t('FileBack')}
                         />
                         <button
                             type="button"
-                            className={`fe_fileexplorer_navtool_forward${historyIndex >= historyEntries.length - 1 ? ' fe_fileexplorer_disabled' : ''}`}
+                            className={`fe_fileexplorer_navtool_forward fc-key${historyIndex >= historyEntries.length - 1 ? ' fe_fileexplorer_disabled' : ''}`}
                             onClick={handleGoForward}
                             disabled={historyIndex >= historyEntries.length - 1 || loading}
-                            title="前进"
-                            aria-label="前进"
+                            title={t('FileForward')}
+                            aria-label={t('FileForward')}
                         />
                         <button
                             ref={navHistoryRef}
                             type="button"
-                            className="fe_fileexplorer_navtool_history"
+                            className="fe_fileexplorer_navtool_history fc-key"
                             onMouseDown={(event) => {
                                 event.preventDefault();
                                 openHistoryMenu();
@@ -1767,19 +1797,19 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                                     openHistoryMenu();
                                 }
                             }}
-                            title="最近访问"
-                            aria-label="最近访问"
+                            title={t('FileRecent')}
+                            aria-label={t('FileRecent')}
                         />
                         <button
                             type="button"
-                            className={`fe_fileexplorer_navtool_up${currentSegments.length < 1 ? ' fe_fileexplorer_disabled' : ''}`}
+                            className={`fe_fileexplorer_navtool_up fc-key${currentSegments.length < 1 ? ' fe_fileexplorer_disabled' : ''}`}
                             onClick={() => navigateToSegments(currentSegments.slice(0, -1))}
                             disabled={currentSegments.length < 1 || loading}
-                            title="上一级"
-                            aria-label="上一级"
+                            title={t('FileUp')}
+                            aria-label={t('FileUp')}
                         />
                     </div>
-                    <div className="fe_fileexplorer_path_wrap">
+                    <div className="fe_fileexplorer_path_wrap fc-well">
                         <div className="fe_fileexplorer_path_icon">
                             <div className="fe_fileexplorer_path_icon_inner" />
                         </div>
@@ -1853,8 +1883,8 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                                             onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
                                             onKeyDown={(event) => handlePathSegmentKeyDown(event, segment, position, 'opts')}
                                             disabled={loading}
-                                            title={`浏览 ${segment.label} 下的文件夹`}
-                                            aria-label={`浏览 ${segment.label} 下的文件夹`}
+                                            title={t('FileBrowse', segment.label)}
+                                            aria-label={t('FileBrowse', segment.label)}
                                         />
                                     </div>
                                 ))}
@@ -1869,74 +1899,75 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                             <div className="fe_fileexplorer_folder_tools">
                                 <button
                                     type="button"
-                                    className="fe_fileexplorer_folder_tool_new_folder"
+                                    className="fe_fileexplorer_folder_tool_new_folder fc-key"
                                     onClick={() => void handleCreateFolder()}
                                     disabled={loading}
-                                    title="新建文件夹"
-                                    aria-label="新建文件夹"
+                                    title={t('FileNewFolder')}
+                                    aria-label={t('FileNewFolder')}
                                 />
                                 <button
                                     type="button"
-                                    className="fe_fileexplorer_folder_tool_upload"
+                                    className="fe_fileexplorer_folder_tool_upload fc-key"
                                     onClick={handleUploadClick}
                                     disabled={loading}
-                                    title="上传"
-                                    aria-label="上传"
+                                    title={t('FileUpload')}
+                                    aria-label={t('FileUpload')}
                                 />
                                 <button
                                     type="button"
-                                    className={`fe_fileexplorer_folder_tool_download${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
+                                    className={`fe_fileexplorer_folder_tool_download fc-key${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
                                     onClick={() => void handleDownload()}
                                     disabled={loading || !selectedEntries.length}
-                                    title="下载"
-                                    aria-label="下载"
+                                    title={t('FileDownload')}
+                                    aria-label={t('FileDownload')}
                                 />
                                 <button
                                     type="button"
-                                    className={`fe_fileexplorer_folder_tool_copy${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
+                                    className={`fe_fileexplorer_folder_tool_copy fc-key${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
                                     onClick={() => handleClipboardStage('copy')}
                                     disabled={loading || !selectedEntries.length}
-                                    title="复制"
-                                    aria-label="复制"
+                                    title={t('FileCopy')}
+                                    aria-label={t('FileCopy')}
                                 />
                                 <button
                                     type="button"
-                                    className={`fe_fileexplorer_folder_tool_paste${clipboard?.items.length ? '' : ' fe_fileexplorer_disabled'}`}
+                                    className={`fe_fileexplorer_folder_tool_paste fc-key${clipboard?.items.length ? '' : ' fe_fileexplorer_disabled'}`}
                                     onClick={() => void handlePaste()}
                                     disabled={loading || !clipboard?.items.length}
-                                    title="粘贴"
-                                    aria-label="粘贴"
+                                    title={t('FilePaste')}
+                                    aria-label={t('FilePaste')}
                                 />
                                 <button
                                     type="button"
-                                    className={`fe_fileexplorer_folder_tool_cut${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
+                                    className={`fe_fileexplorer_folder_tool_cut fc-key${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
                                     onClick={() => handleClipboardStage('cut')}
                                     disabled={loading || !selectedEntries.length}
-                                    title="剪切"
-                                    aria-label="剪切"
+                                    title={t('FileCutAction')}
+                                    aria-label={t('FileCutAction')}
                                 />
                                 <button
                                     type="button"
-                                    className={`fe_fileexplorer_folder_tool_delete${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
+                                    className={`fe_fileexplorer_folder_tool_delete fc-key${selectedEntries.length ? '' : ' fe_fileexplorer_disabled'}`}
                                     onClick={() => void handleDelete()}
                                     disabled={loading || !selectedEntries.length}
-                                    title="删除"
-                                    aria-label="删除"
+                                    title={t('FileDelete')}
+                                    aria-label={t('FileDelete')}
                                 />
                                 <div className="fe_fileexplorer_folder_tool_separator" />
                                 <button
                                     type="button"
-                                    className="fe_fileexplorer_folder_tool_item_checkboxes"
+                                    className="fe_fileexplorer_folder_tool_item_checkboxes fc-key"
+                                    aria-pressed={showCheckboxes}
                                     onClick={() => setShowCheckboxes((value) => !value)}
                                     disabled={loading}
-                                    title="切换复选框"
-                                    aria-label="切换复选框"
+                                    title={t('FileCheckBoxes')}
+                                    aria-label={t('FileCheckBoxes')}
                                 />
                             </div>
                         </div>
                         <div
                             ref={itemsScrollRef}
-                            className={`fe_fileexplorer_items_scroll_wrap${dragActive ? ' fe_fileexplorer_items_scroll_wrap_drag_active' : ''}`}
+                            className={`fe_fileexplorer_items_scroll_wrap fc-well${dragActive ? ' fe_fileexplorer_items_scroll_wrap_drag_active' : ''}`}
                             tabIndex={0}
                             onKeyDown={handleItemsKeyDown}
                             onMouseDown={handleItemsMouseDown}
@@ -2012,10 +2043,10 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                                             <div className="fe_fileexplorer_items_clipboard_overlay_paste_text_wrap">
                                                 <div className="fe_fileexplorer_items_clipboard_overlay_paste_text">
                                                     <div className="fe_fileexplorer_items_clipboard_overlay_paste_text_big">
-                                                        按 {pasteShortcutLabel} 粘贴到当前目录
+                                                        {t('FilePasteHint', pasteShortcutLabel)}
                                                     </div>
                                                     <div className="fe_fileexplorer_items_clipboard_overlay_paste_text_small">
-                                                        或右键打开粘贴菜单
+                                                        {t('FilePasteHintMenu')}
                                                     </div>
                                                 </div>
                                             </div>
@@ -2023,10 +2054,10 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                                     </div>
                                 ) : null}
                                 {dragActive ? (
-                                    <div className="fe_fileexplorer_drop_message">释放文件以上传到当前目录</div>
+                                    <div className="fe_fileexplorer_drop_message">{t('FileDrop')}</div>
                                 ) : null}
                                 {loading ? (
-                                    <div className="fe_fileexplorer_items_message_wrap">{loadingLabel ?? '加载中...'}</div>
+                                    <div className="fe_fileexplorer_items_message_wrap">{loadingLabel ?? t('FileLoading')}</div>
                                 ) : entries.length ? (
                                     <div className="fe_fileexplorer_items_wrap fe_fileexplorer_items_focus">
                                         {entries.map((entry) => {
@@ -2137,9 +2168,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                                                         <div
                                                             className={`fe_fileexplorer_item_icon ${getFileIconClass(entry)}`}
                                                             data-ext={extLabel}
-                                                        >
-                                                            {entry.type === 'file' ? null : null}
-                                                        </div>
+                                                        />
                                                         <div className="fe_fileexplorer_item_text">{entry.name}</div>
                                                     </div>
                                                 </div>
@@ -2148,35 +2177,32 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                                     </div>
                                 ) : (
                                     <div className="fe_fileexplorer_items_message_wrap">
-                                        {emptyState ?? '当前目录为空。'}
+                                        {emptyState ?? t('FileEmpty')}
                                     </div>
                                 )}
                             </div>
                         </div>
                     </div>
                 </div>
-                <div className={`fe_fileexplorer_statusbar_wrap${statusSegments.length > 2 ? ' fe_fileexplorer_statusbar_wrap_multiline' : ''}`}>
+                <div className="fe_fileexplorer_statusbar_wrap">
                     <div className="fe_fileexplorer_statusbar_text_wrap">
                         {statusSegments.map((segment, index) => (
                             <div
                                 key={`${segment}-${index}`}
-                                className={`fe_fileexplorer_statusbar_text_segment_wrap${index === statusSegments.length - 1 ? ' fe_fileexplorer_statusbar_text_segment_wrap_last' : ''}`}
+                                className={`fe_fileexplorer_statusbar_text_segment_wrap${index === statusSegments.length - 1 ? ' fe_fileexplorer_statusbar_text_segment_wrap_last' : ''}${segment === error ? ' fe_fileexplorer_statusbar_text_segment_wrap_error' : ''}`}
                             >
                                 {segment}
                             </div>
                         ))}
-                        {!statusSegments.length ? (
-                            <div className="fe_fileexplorer_statusbar_text_segment_wrap fe_fileexplorer_statusbar_text_segment_wrap_last">{currentPath}</div>
-                        ) : null}
                     </div>
                     <div className="fe_fileexplorer_action_wrap">
                         <button
                             type="button"
-                            className="fe_fileexplorer_open_icon"
+                            className="fe_fileexplorer_open_icon fc-key"
                             onClick={() => void refresh()}
                             disabled={loading}
-                            title="刷新"
-                            aria-label="刷新"
+                            title={t('FileRefresh')}
+                            aria-label={t('FileRefresh')}
                         />
                     </div>
                 </div>
@@ -2184,9 +2210,8 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             {popupMenu ? (
                 <div
                     ref={popupRef}
-                    className="fe_fileexplorer_popup_wrap"
+                    className="fe_fileexplorer_popup_wrap fc-card"
                     tabIndex={0}
-                    style={{ left: popupMenu.x, top: popupMenu.y }}
                     onKeyDown={handlePopupKeyDown}
                 >
                     <div className="fe_fileexplorer_popup_inner_wrap">

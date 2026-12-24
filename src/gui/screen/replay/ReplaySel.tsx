@@ -31,15 +31,18 @@ interface ReplaySelProps {
 export const ReplaySel: React.FC<ReplaySelProps> = ({ strings, replays, selectedReplay, selectedReplayDetails, onSelectReplay }) => {
     const selectedRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
-        selectedRef.current?.scrollIntoView();
-    }, []);
+        selectedRef.current?.scrollIntoView({ block: "nearest" });
+    }, [replays]);
     return (<div className="replay-sel-form">
       <List title={strings.get("GUI:SelectReplay")} className="replay-list">
+        {replays?.length === 0 && (<ListItem disabled={true} style={{ textAlign: "center" }}>
+            {strings.get("TS:NoReplays")}
+          </ListItem>)}
         {replays ? (replays.map((replay) => {
             const isSelected = replay.id === selectedReplay?.id;
             return (<ListItem key={replay.id} selected={isSelected} innerRef={isSelected ? selectedRef : null} onClick={() => onSelectReplay(replay)} onDoubleClick={() => onSelectReplay(replay, true)} style={{ display: "flex" }}>
+                <div className={replay.keep ? "replay-mark replay-kept" : "replay-mark"} data-r-tooltip={strings.get(replay.keep ? "TS:ReplayKept" : "TS:ReplayTemp")}/>
                 <div className="replay-name">
-                  {replay.keep ? "" : "* "}
                   {replay.name}
                 </div>
                 <div className="replay-time" dir="auto">
@@ -50,7 +53,9 @@ export const ReplaySel: React.FC<ReplaySelProps> = ({ strings, replays, selected
             {strings.get("GUI:LoadingEx")}
           </ListItem>)}
       </List>
-      {selectedReplayDetails && (<ReplayDetailsPane replayDetails={selectedReplayDetails} strings={strings}/>)}
+      {selectedReplayDetails
+            ? <ReplayDetailsPane replayDetails={selectedReplayDetails} strings={strings}/>
+            : <div className="replay-details"/>}
       <StorageWarning strings={strings}/>
     </div>);
 };

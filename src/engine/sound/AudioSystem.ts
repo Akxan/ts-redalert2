@@ -1,8 +1,12 @@
 import { ChannelType } from "./ChannelType";
+import { BoxedVar } from "../../util/BoxedVar";
 import { CompositeDisposable } from "../../util/disposable/CompositeDisposable";
 import { InternalPlaybackHandle } from "./InternalPlaybackHandle";
 import { AudioLoop } from "./AudioLoop";
 import { AudioSequence } from "./AudioSequence";
+import { AudioWaker } from "./AudioWaker";
+/** Decoded sounds that are kept. The one that was not heard for the longest time goes first. */
+const MAX_CACHED_BUFFERS = 150;
 const SILENT_MP3 = "data:audio/mpeg;base64,/+MYxAAAAANIAUAAAASEEB/jwOFM/0MM/90b/+RhST//w4NFwOjf///PZu////9lns5GFDv//l9GlUIEEIAAAgIg8Ir/JGq3/+MYxDsLIj5QMYcoAP0dv9HIjUcH//yYSg+CIbkGP//8w0bLVjUP///3Z0x5QCAv/yLjwtGKTEFNRTMuOTeqqqqqqqqqqqqq/+MYxEkNmdJkUYc4AKqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq";
 interface Mixer {
     onVolumeChange: {
@@ -17,26 +21,33 @@ interface AudioFile {
     getData(): ArrayBuffer;
     asFile(): File;
 }
+/** Seconds in which the music comes up when the audio wakes. */
+const MUSIC_FADE_IN = 1.5;
+/** Seconds after which a channel has gone two thirds of the way to a new volume. A jump ticks. */
+const VOLUME_GLIDE = 0.015;
 interface MusicState {
     source: MediaElementAudioSourceNode;
+    gain: GainNode;
     playing: boolean;
     onEnd?: () => void;
 }
 export class AudioSystem {
+    /** Whether sound can be heard. A browser allows that only after the first click, touch or key. */
+    readonly isAwake = new BoxedVar(false);
     private mixer: Mixer;
     private audioContext?: AudioContext;
     private channels = new Map<ChannelType, GainNode>();
     private audioBufferCache = new Map<AudioFile, AudioBuffer>();
     private disposables = new CompositeDisposable();
-    private soundsPlaying = new Set<AudioBufferSourceNode>();
+    /** The last one that is no loop. It belongs to its moment, while loops go on until somebody stops them. */
+    private lastSound?: { stop(): void };
     private musicState?: MusicState;
     constructor(mixer: Mixer) {
         this.mixer = mixer;
     }
     private handleVolumeChange = (channel: ChannelType, mixer: Mixer): void => {
-        this.getChannel(channel).gain.value = mixer.isMuted(channel)
-            ? 0
-            : mixer.getVolume(channel);
+        const volume = mixer.isMuted(channel) ? 0 : mixer.getVolume(channel);
+        this.getChannel(channel).gain.setTargetAtTime(volume, this.audioContext!.currentTime, VOLUME_GLIDE);
     };
     isInitialized(): boolean {
         return !!this.audioContext;
@@ -51,6 +62,7 @@ export class AudioSystem {
         this.mixer.onVolumeChange.subscribe(this.handleVolumeChange);
         this.disposables.add(() => this.mixer.onVolumeChange.unsubscribe(this.handleVolumeChange));
         this.createChannels(this.audioContext, this.mixer);
+        this.disposables.add(new AudioWaker(this.audioContext, this.isAwake, this.unlock));
     }
     dispose(): void {
         this.disposables.dispose();
@@ -63,7 +75,7 @@ export class AudioSystem {
                 catch {
                 }
             }
-            this.soundsPlaying.clear();
+            this.lastSound = undefined;
             this.audioContext = undefined;
         }
     }
@@ -73,7 +85,7 @@ export class AudioSystem {
             .filter((num) => !Number.isNaN(num));
         channelTypes.forEach((channelType) => {
             const gainNode = audioContext.createGain();
-            gainNode.gain.value = mixer.getVolume(channelType);
+            gainNode.gain.value = mixer.isMuted(channelType) ? 0 : mixer.getVolume(channelType);
             this.channels.set(channelType, gainNode);
         });
         const masterChannel = this.getChannel(ChannelType.Master);
@@ -100,24 +112,28 @@ export class AudioSystem {
     setMuted(muted: boolean): void {
         this.mixer.setMuted(ChannelType.Master, muted);
     }
+    /** Where sounds that are mixed elsewhere enter a channel. Undefined while there is no audio. */
+    getInput(channelType: ChannelType): AudioNode | undefined {
+        return this.audioContext && this.channels.get(channelType);
+    }
     playWavFile(file: AudioFile, channel: ChannelType, volume: number = 1, pan: number = 0, delayMs: number = 0, rate: number = 1, loop: boolean = false): InternalPlaybackHandle {
         if (!this.isInitialized()) {
             throw new Error("Can't play audio file because audio system is not initialized");
         }
         const startTime = this.audioContext!.currentTime + delayMs / 1000;
         this.removeSuspendedSounds();
-        return this.playWavFileAtTime(file, channel, startTime, volume, pan, rate, loop);
+        const handle = this.playWavFileAtTime(file, channel, startTime, volume, pan, rate, loop);
+        if (!loop) {
+            this.lastSound = handle;
+        }
+        return handle;
     }
+    /** Sounds are not made up for when the audio wakes. */
     private removeSuspendedSounds(): void {
         if (this.isSuspended()) {
-            this.soundsPlaying.forEach((source) => {
-                try {
-                    source.stop();
-                }
-                catch (error) {
-                    console.error(error);
-                }
-            });
+            this.lastSound?.stop();
+            // The browser may stop the audio at any time, e.g. for a phone call or another output.
+            void this.audioContext!.resume().catch(() => { });
         }
     }
     playWavLoop(files: AudioFile[], channel: ChannelType, volume: number = 1, pan: number = 0, delayMs?: {
@@ -140,7 +156,10 @@ export class AudioSystem {
             .then((buffers) => {
             audioLoop.setBuffers(buffers);
         })
-            .catch((error) => console.error(error));
+            .catch((error) => {
+            console.error(error);
+            audioLoop.stop();
+        });
         audioLoop.start(audioContext.currentTime);
         return audioLoop;
     }
@@ -161,29 +180,45 @@ export class AudioSystem {
             .then((buffers) => {
             audioSequence.setBuffers(buffers);
         })
-            .catch((error) => console.error(error));
+            .catch((error) => {
+            console.error(error);
+            audioSequence.stop();
+        });
         audioSequence.start(audioContext.currentTime);
+        this.lastSound = audioSequence;
         return audioSequence;
     }
     private async decodeFile(file: AudioFile, audioContext: AudioContext): Promise<AudioBuffer> {
-        let buffer = this.audioBufferCache.get(file);
+        let buffer = this.getCachedBuffer(file);
         if (!buffer) {
             const arrayBuffer = new Uint8Array(file.getData()).buffer;
             buffer = await audioContext.decodeAudioData(arrayBuffer);
-            if (this.audioBufferCache.size >= 100) {
-                this.audioBufferCache.delete(this.audioBufferCache.keys().next().value);
-            }
+            this.cacheBuffer(file, buffer);
+        }
+        return buffer;
+    }
+    private getCachedBuffer(file: AudioFile): AudioBuffer | undefined {
+        const buffer = this.audioBufferCache.get(file);
+        if (buffer) {
+            // To the end of the line, the map keeps the order of insertion.
+            this.audioBufferCache.delete(file);
             this.audioBufferCache.set(file, buffer);
         }
         return buffer;
+    }
+    private cacheBuffer(file: AudioFile, buffer: AudioBuffer): void {
+        if (this.audioBufferCache.size >= MAX_CACHED_BUFFERS) {
+            this.audioBufferCache.delete(this.audioBufferCache.keys().next().value!);
+        }
+        this.audioBufferCache.set(file, buffer);
     }
     private playWavFileAtTime(file: AudioFile, channel: ChannelType, startTime: number, volume: number = 1, pan: number = 0, rate: number = 1, loop: boolean = false): InternalPlaybackHandle {
         if (!this.isInitialized()) {
             throw new Error("Can't play audio file because audio system is not initialized");
         }
         const audioContext = this.audioContext!;
-        const handle = new InternalPlaybackHandle();
-        const cachedBuffer = this.audioBufferCache.get(file);
+        const handle = new InternalPlaybackHandle(loop);
+        const cachedBuffer = this.getCachedBuffer(file);
         if (cachedBuffer) {
             this.playAudioBuffer(handle, cachedBuffer, channel, volume, pan, startTime, rate, loop);
         }
@@ -195,18 +230,20 @@ export class AudioSystem {
             }
             catch (error) {
                 console.error("Failed to decode wav file", error);
+                handle.stop();
                 return handle;
             }
             (async () => {
                 const buffer = await audioContext.decodeAudioData(arrayBuffer);
-                if (this.audioBufferCache.size >= 100) {
-                    this.audioBufferCache.delete(this.audioBufferCache.keys().next().value);
-                }
-                this.audioBufferCache.set(file, buffer);
-                if (!handle.stopRequested) {
+                this.cacheBuffer(file, buffer);
+                // Whoever leaves a page takes its sound along.
+                if (!handle.stopRequested && this.audioContext === audioContext) {
                     this.playAudioBuffer(handle, buffer, channel, volume, pan, startTime, rate, loop);
                 }
-            })().catch((error) => console.error(error));
+            })().catch((error) => {
+                console.error(error);
+                handle.stop();
+            });
         }
         return handle;
     }
@@ -223,30 +260,22 @@ export class AudioSystem {
         sourceNode.connect(panNode).connect(gainNode).connect(this.getChannel(channel));
         handle.setNodes(sourceNode, gainNode, panNode);
         sourceNode.addEventListener("ended", () => {
-            this.soundsPlaying.delete(sourceNode);
             (handle as any).playing = false;
         });
-        this.soundsPlaying.add(sourceNode);
         sourceNode.start(startTime);
         return sourceNode;
     }
-    async initMusicLoop(): Promise<void> {
-        if (!this.isInitialized()) {
-            throw new Error("Can't initialize music loop because audio system is not initialized");
-        }
-        if (this.audioContext && this.audioContext.state === 'suspended') {
-            try {
-                await this.audioContext.resume();
-                console.log('[AudioSystem] AudioContext resumed successfully');
-            }
-            catch (error) {
-                console.error('[AudioSystem] Failed to resume AudioContext:', error);
-                throw error;
-            }
-        }
-        if (!this.musicState) {
-            this.initMusicNode();
-        }
+    private unlock = (): void => {
+        this.lastSound?.stop();
+        this.unlockMusic();
+    };
+    /** Some browsers only let an element play on its own that has played within a gesture before. */
+    private unlockMusic(): void {
+        const { source: { mediaElement }, gain } = this.musicState ?? this.initMusicNode();
+        const { currentTime } = this.audioContext!;
+        gain.gain.setValueAtTime(0, currentTime);
+        gain.gain.linearRampToValueAtTime(1, currentTime + MUSIC_FADE_IN);
+        mediaElement.play().then(() => this.musicState!.playing || mediaElement.pause()).catch(() => { });
     }
     async playMusicFile(file: AudioFile, repeat: boolean, onEnded?: () => void): Promise<void> {
         if (!this.isInitialized()) {
@@ -278,7 +307,7 @@ export class AudioSystem {
         audioElement.src = SILENT_MP3;
         audioElement.loop = true;
         const sourceNode = audioContext.createMediaElementSource(audioElement);
-        this.musicState = { source: sourceNode, playing: false };
+        this.musicState = { source: sourceNode, gain: gainNode, playing: false };
         sourceNode.addEventListener("ended", () => {
             this.musicState!.playing = false;
         });
@@ -291,6 +320,10 @@ export class AudioSystem {
     private async playOrResumeMusic(): Promise<void> {
         if (this.musicState && !this.musicState.playing) {
             this.musicState.playing = true;
+            if (this.isSuspended()) {
+                // It starts when the audio wakes.
+                return;
+            }
             try {
                 await this.musicState.source.mediaElement.play()?.catch((error) => console.error(error));
             }

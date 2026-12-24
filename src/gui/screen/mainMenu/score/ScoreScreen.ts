@@ -1,23 +1,22 @@
 import { jsx } from "@/gui/jsx/jsx";
 import { HtmlView } from "@/gui/jsx/HtmlView";
-import { ScoreTable } from "@/gui/screen/mainMenu/score/ScoreTable";
+import { ScoreTable, ScoreTableProps } from "@/gui/screen/mainMenu/score/ScoreTable";
 import { SideType } from "@/game/SideType";
 import { MusicType } from "@/engine/sound/Music";
 import { MainMenuScreen } from "@/gui/screen/mainMenu/MainMenuScreen";
 import { Task } from "@puzzl/core/lib/async/Task";
 import { OperationCanceledError } from "@puzzl/core/lib/async/cancellation/OperationCanceledError";
 import { sleep } from "@puzzl/core/lib/async/sleep";
-interface Game {
-    id: string;
-}
-interface Player {
-    country?: {
-        side: SideType;
-    };
-}
+import type { HtmlReactElement } from "@/gui/HtmlReactElement";
+import { WolGameReportResult, type WolGameReport } from "@/network/WolGameReport";
+import { summarizeScore, type ScoreGame, type ScorePlayer } from "./scoreSummary";
 interface ScoreScreenParams {
-    game: Game;
-    localPlayer: Player;
+    game: ScoreGame;
+    localPlayer: ScorePlayer & {
+        country?: {
+            side: SideType;
+        };
+    };
     singlePlayer: boolean;
     tournament: boolean;
     returnTo: {
@@ -25,43 +24,64 @@ interface ScoreScreenParams {
         params: any;
     };
 }
-interface GameReport {
-    gameId: string;
-}
 interface WolService {
-    getLastGameReport(): GameReport | undefined;
+    getLastGameReport(): WolGameReport | undefined;
 }
-const sideAssets = new Map<SideType, {
+interface SideAssets {
     img: string;
     pal: string;
-}>([
-    [SideType.GDI, { img: "mpascrnl.shp", pal: "mpascrn.pal" }],
-    [SideType.Nod, { img: "mpsscrnl.shp", pal: "mpsscrn.pal" }],
+    skin: ScoreTableProps["side"];
+}
+const alliedAssets: SideAssets = { img: "mpascrnl.shp", pal: "mpascrn.pal", skin: "allied" };
+const sideAssets = new Map<SideType, SideAssets>([
+    [SideType.GDI, alliedAssets],
+    [SideType.Nod, { img: "mpsscrnl.shp", pal: "mpsscrn.pal", skin: "soviet" }],
 ]);
+/** The end of the match decides, but nothing in there may keep the page from opening. */
+function getMusicFor({ game, localPlayer }: ScoreScreenParams): MusicType {
+    try {
+        const { result } = summarizeScore(game, localPlayer);
+        return result === WolGameReportResult.Win ? MusicType.Victory : result === WolGameReportResult.Loss ? MusicType.Defeat : MusicType.Score;
+    }
+    catch (error) {
+        console.warn("The end of the match is unknown to the music", error);
+        return MusicType.Score;
+    }
+}
 export class ScoreScreen extends MainMenuScreen {
     private strings: any;
     private jsxRenderer: any;
-    private wolService: WolService;
-    private scoreTable?: any;
+    private wolService?: WolService;
+    private scoreTable?: HtmlReactElement<ScoreTableProps>;
     private reportUpdateTask?: Task<void>;
-    constructor(strings: any, jsxRenderer: any, wolService: WolService) {
+    private params?: ScoreScreenParams;
+    constructor(strings: any, jsxRenderer: any, wolService?: WolService) {
         super();
         this.strings = strings;
         this.jsxRenderer = jsxRenderer;
         this.wolService = wolService;
         this.musicType = MusicType.Score;
     }
-    async onEnter(params: ScoreScreenParams): Promise<void> {
+    /** @param newParams missing or the same when the window changes its size and the menu draws the screen again */
+    async onEnter(newParams?: ScoreScreenParams): Promise<void> {
+        const isNew = !!newParams && newParams !== this.params;
+        const params = (this.params = newParams ?? this.params);
+        if (!params) {
+            return;
+        }
         this.title = params.singlePlayer
             ? this.strings.get("GUI:SkirmishScore")
             : this.strings.get("GUI:MultiplayerScore");
+        this.musicType = getMusicFor(params);
         this.controller.toggleMainVideo(false);
-        this.initView(params);
-        if (!params.singlePlayer) {
-            this.loadGameReport(params.game);
+        const { wolService } = this;
+        const awaitsReport = !params.singlePlayer && !!wolService;
+        this.initView(params, awaitsReport, isNew);
+        if (awaitsReport) {
+            this.loadGameReport(params.game, wolService!);
         }
     }
-    private initView({ game, localPlayer, singlePlayer, tournament, returnTo, }: ScoreScreenParams): void {
+    private initView({ game, localPlayer, tournament, returnTo }: ScoreScreenParams, awaitsReport: boolean, animate: boolean): void {
         this.controller.setSidebarButtons([
             {
                 label: this.strings.get("GUI:Continue"),
@@ -73,35 +93,34 @@ export class ScoreScreen extends MainMenuScreen {
             },
         ]);
         this.controller.showSidebarButtons();
-        const side = localPlayer.country?.side ?? SideType.GDI;
-        const assets = sideAssets.get(side);
-        if (!assets) {
-            throw new Error("Unsupported sideType " + side);
-        }
-        const [component] = this.jsxRenderer.render(jsx("container", { width: "100%", height: "100%" }, jsx("sprite", { image: assets.img, palette: assets.pal }), jsx(HtmlView, {
+        const { img, pal, skin } = sideAssets.get(localPlayer.country?.side ?? SideType.GDI) ?? alliedAssets;
+        const props: ScoreTableProps = {
+            game,
+            localPlayer,
+            side: skin,
+            tournament,
+            awaitsReport,
+            animate,
+            strings: this.strings,
+        };
+        const [component] = this.jsxRenderer.render(jsx("container", { width: "100%", height: "100%" }, jsx("sprite", { image: img, palette: pal }), jsx(HtmlView, {
             width: "100%",
             height: "100%",
             component: ScoreTable,
-            innerRef: (ref: any) => (this.scoreTable = ref),
-            props: {
-                game: game,
-                singlePlayer: singlePlayer,
-                localPlayer: localPlayer,
-                tournament: tournament,
-                strings: this.strings,
-            },
+            innerRef: (ref: HtmlReactElement<ScoreTableProps>) => (this.scoreTable = ref),
+            props,
         })));
         this.controller.setMainComponent(component);
     }
-    private loadGameReport(game: Game): void {
+    private loadGameReport(game: ScoreGame, wolService: WolService): void {
         this.reportUpdateTask?.cancel();
         const task = (this.reportUpdateTask = new Task(async (cancellationToken) => {
             while (true) {
                 if (cancellationToken.isCancelled())
                     return;
-                const report = this.wolService.getLastGameReport();
+                const report = wolService.getLastGameReport();
                 if (report?.gameId === game.id) {
-                    this.scoreTable.applyOptions((options: any) => {
+                    this.scoreTable?.applyOptions(options => {
                         options.gameReport = report;
                     });
                     return;
@@ -121,6 +140,12 @@ export class ScoreScreen extends MainMenuScreen {
             this.reportUpdateTask = undefined;
         }
         await this.controller.hideSidebarButtons();
+        // The finished match takes a lot of memory. Only a redraw, which enters again, still needs it.
+        setTimeout(() => {
+            if (this.controller.getCurrentScreen() !== this) {
+                this.params = this.scoreTable = undefined;
+            }
+        });
     }
     async onStack(): Promise<void> {
         await this.onLeave();

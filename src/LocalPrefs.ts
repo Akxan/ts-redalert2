@@ -1,5 +1,7 @@
 export enum StorageKey {
     GameRes = "_r_gameRes",
+    CheckedMixes = "_r_checkedMixes",
+    ArrivedPacks = "_r_arrivedPacks",
     Options = "_r_opts_v3",
     Mixer = "_r_mixer_v3",
     MusicOpts = "_r_opts_music",
@@ -21,7 +23,9 @@ export enum StorageKey {
     TauntsEnabled = "_r_taunts",
     LanPlayerName = "_r_lanPlayerName",
     LanRecentPlays = "_r_lanRecentPlays",
-    UploadedBots = "_r_uploadedBots"
+    UploadedBots = "_r_uploadedBots",
+    /** The browser has shown the game before, so this machine can do it. */
+    HadPicture = "_r_hadPicture"
 }
 export class LocalPrefs {
     protected storage: Storage;

@@ -2,11 +2,16 @@ import * as TextureUtils from "../../gfx/TextureUtils";
 import * as SpriteUtils from "../../gfx/SpriteUtils";
 import { ShpTextureAtlas } from "./ShpTextureAtlas";
 import { PaletteBasicMaterial } from "../../gfx/material/PaletteBasicMaterial";
+import { SnowHold } from "../../gfx/material/snowCover";
 import { BatchedMesh, BatchMode } from "../../gfx/batch/BatchedMesh";
+import { renewDrawOrder } from "../../gfx/drawOrder";
+import { setMovingWearPlace, setWearPlace } from "../../gfx/weathering/picturePlace";
+import { PLAIN_WEAR, weathering, type Wear } from "../../gfx/weathering/weathering";
 import * as THREE from 'three';
 export class ShpBuilder {
     static textureCache = new Map();
     static geometryCache = new Map();
+    /** Keeps unused materials, because explosions and the like come back all the time and need their batch again. */
     static materialCache = new Map();
     private scale!: number;
     private depth!: boolean;
@@ -22,6 +27,8 @@ export class ShpBuilder {
     private frameOffset!: number;
     public flat!: boolean;
     private uiAnchorCompensation!: boolean;
+    private snowHold = SnowHold.None;
+    private wear: Wear = PLAIN_WEAR;
     private shpFile: any;
     private palette: any;
     private camera: any;
@@ -49,6 +56,13 @@ export class ShpBuilder {
         ShpBuilder.textureCache.clear();
         ShpBuilder.geometryCache.forEach((cache) => cache.forEach((geometry) => geometry.dispose()));
         ShpBuilder.geometryCache.clear();
+        weathering.atlas.clear();
+        ShpBuilder.materialCache.forEach((cached, key) => {
+            if (!cached.usages) {
+                ShpBuilder.materialCache.delete(key);
+                cached.material.dispose();
+            }
+        });
     }
     constructor(shpFile, palette, camera, scale = 1, depth = false, depthOffset = 0) {
         this.scale = scale;
@@ -74,15 +88,31 @@ export class ShpBuilder {
         }
         this.uiAnchorCompensation = enabled;
     }
-    useMaterial(texture, palette, transparent) {
-        if (texture.format !== THREE.RGBAFormat) {
-            throw new Error("Texture must have format THREE.RGBAFormat");
+    /** For what stands in the open and does not move. */
+    setSnowHold(snowHold: SnowHold) {
+        if (this.mesh) {
+            throw new Error("Snow can only be set before calling build()");
         }
-        this.materialCacheKey = texture.uuid + "_" + palette.uuid + "_" + Number(transparent);
+        this.snowHold = snowHold;
+    }
+    /** The numbers may change later, the picture follows them. */
+    setWear(wear: Wear) {
+        this.wear = wear;
+        if (this.mesh && this.useMeshBatching) {
+            this.mesh.wear = wear;
+        }
+    }
+    useMaterial(texture, palette, transparent) {
+        // Machines and roads differ from roofs only in their geometry, so a building and its machines are drawn together.
+        const snowHold = [SnowHold.Machine, SnowHold.Road].includes(this.snowHold) ? SnowHold.Roofs : this.snowHold;
+        this.materialCacheKey = texture.uuid + "_" + palette.uuid + "_" + Number(transparent) + "_" + snowHold;
         let cached = ShpBuilder.materialCache.get(this.materialCacheKey);
         let material;
         if (cached) {
             material = cached.material;
+            if (!cached.usages) {
+                renewDrawOrder(material);
+            }
             cached.usages++;
         }
         else {
@@ -93,6 +123,7 @@ export class ShpBuilder {
                 paletteCount: this.batchPalettes.length,
                 flatShading: true,
                 transparent: transparent,
+                snowHold,
             });
             cached = { material: material, usages: 1 };
             ShpBuilder.materialCache.set(this.materialCacheKey, cached);
@@ -105,13 +136,7 @@ export class ShpBuilder {
         }
         let cached = ShpBuilder.materialCache.get(this.materialCacheKey);
         if (cached) {
-            if (cached.usages === 1) {
-                ShpBuilder.materialCache.delete(this.materialCacheKey);
-                cached.material.dispose();
-            }
-            else {
-                cached.usages--;
-            }
+            cached.usages--;
         }
     }
     setBatched(batched) {
@@ -162,6 +187,18 @@ export class ShpBuilder {
             scale: this.scale,
         };
     }
+    createGeometry(frameNo) {
+        const options = this.getSpriteGeometryOptions(frameNo);
+        const geometry = SpriteUtils.createSpriteGeometry(options);
+        if (this.snowHold === SnowHold.Machine) {
+            setMovingWearPlace(geometry);
+        }
+        else if (this.snowHold !== SnowHold.None) {
+            const image = this.snowHold === SnowHold.Leaves ? undefined : this.shpFile.getImage(frameNo + this.frameOffset);
+            setWearPlace(geometry, options, image, this.palette, this.snowHold === SnowHold.Road);
+        }
+        return geometry;
+    }
     getGeometryCacheKey(frameNo) {
         return (frameNo +
             this.frameOffset +
@@ -178,7 +215,9 @@ export class ShpBuilder {
             "_" +
             this.depth +
             "_" +
-            this.depthOffset);
+            this.depthOffset +
+            "_" +
+            this.snowHold);
     }
     setFrame(frameNo) {
         if (this.frameNo !== frameNo) {
@@ -188,7 +227,7 @@ export class ShpBuilder {
                 const cacheKey = this.getGeometryCacheKey(frameNo);
                 let geometry = geometryCache.get(cacheKey);
                 if (!geometry) {
-                    geometry = SpriteUtils.createSpriteGeometry(this.getSpriteGeometryOptions(frameNo));
+                    geometry = this.createGeometry(frameNo);
                     geometryCache.set(cacheKey, geometry);
                 }
                 this.mesh.geometry = geometry;
@@ -307,8 +346,7 @@ export class ShpBuilder {
         let geometryCache = this.getGeometryCache();
         let geometry = geometryCache.get(cacheKey);
         if (!geometry) {
-            const options = this.getSpriteGeometryOptions(this.frameNo);
-            geometry = SpriteUtils.createSpriteGeometry(options);
+            geometry = this.createGeometry(this.frameNo);
             geometryCache.set(cacheKey, geometry);
         }
         else {
@@ -320,6 +358,7 @@ export class ShpBuilder {
             const material = this.useMaterial(texture, paletteTexture, transparent);
             mesh = new BatchedMesh(geometry, material, BatchMode.Merging);
             mesh.castShadow = false;
+            mesh.wear = this.wear;
         }
         else {
             const paletteTexture = TextureUtils.textureFromPalette(this.palette);
@@ -329,6 +368,7 @@ export class ShpBuilder {
                 alphaTest: 0.5,
                 flatShading: true,
                 transparent: transparent,
+                snowHold: this.snowHold,
             });
             mesh = new THREE.Mesh(geometry, material);
         }

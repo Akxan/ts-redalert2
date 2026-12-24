@@ -1,5 +1,8 @@
 import { ShpBuilder } from "./builder/ShpBuilder";
 import { ShadowRenderable } from "./ShadowRenderable";
+import { BatchedMesh } from "@/engine/gfx/batch/BatchedMesh";
+import { SnowHold } from "@/engine/gfx/material/snowCover";
+import type { Wear } from "@/engine/gfx/weathering/weathering";
 import { Coords } from "@/game/Coords";
 import * as THREE from "three";
 export class ShpRenderable {
@@ -39,6 +42,14 @@ export class ShpRenderable {
         this.builder.setBatched(batched);
         this.zShapeFixBuilder?.setBatched(batched);
         this.shadowRenderable?.setBatched(batched);
+    }
+    setSnowHold(snowHold: SnowHold): void {
+        this.builder.setSnowHold(snowHold);
+        this.zShapeFixBuilder?.setSnowHold(snowHold);
+    }
+    setWear(wear: Wear): void {
+        this.builder.setWear(wear);
+        this.zShapeFixBuilder?.setWear(wear);
     }
     setBatchPalettes(palettes: any[]): void {
         this.builder.setBatchPalettes(palettes);
@@ -96,6 +107,16 @@ export class ShpRenderable {
     }
     setShadowVisible(visible: boolean): void {
         this.shadowRenderable?.setVisible(visible);
+    }
+    /**
+     * For somebody who stands in water: hides his picture up to this height and lays his shadow on the surface.
+     * @param height World units on the screen, 0 = he stands on land
+     */
+    setWaterline(height: number): void {
+        if (this.shapeMesh instanceof BatchedMesh) {
+            this.shapeMesh.hiddenHeight = height;
+        }
+        this.shadowRenderable?.setRise(height);
     }
     create3DObject(): void {
         if (!this.target) {

@@ -29,7 +29,7 @@ export const KeepReplayBox: React.FC<KeepReplayBoxProps> = ({ defaultName, strin
             onSubmit(value);
         }
     };
-    return (<Dialog className="keep-replay-box" hidden={hidden} viewport={viewport} zIndex={100} buttons={[
+    return (<Dialog className="keep-replay-box" kind="input" title={strings.get("TS:DialogInput")} hidden={hidden} viewport={viewport} zIndex={100} buttons={[
             { label: strings.get("GUI:Ok"), onClick: handleSubmit },
             {
                 label: strings.get("GUI:Cancel"),
@@ -44,7 +44,7 @@ export const KeepReplayBox: React.FC<KeepReplayBoxProps> = ({ defaultName, strin
           <label>{strings.get("GUI:ReplayNamePrompt")}</label>
           <input type="text" name="replayname" autoComplete="off" ref={inputRef} defaultValue={defaultName} maxLength={(Replay as any).maxNameLength}/>
         </div>
-        <button type="submit" style={{ visibility: "hidden" }}/>
+        <button type="submit" hidden={true}/>
       </form>
     </Dialog>);
 };

@@ -41,6 +41,11 @@ export class LanLockstepTurnManager {
         return this.gameTurnMillis;
     }
 
+    /** The direct connections do not measure it. */
+    getDelay(): { roundTrip?: number } {
+        return {};
+    }
+
     setPassiveMode(passive: boolean): void {
         this.passiveMode = passive;
     }

@@ -1,0 +1,165 @@
+import type { Figure } from "@/engine/view3d/model/Figure";
+import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
+import { getSurface, type ModelSpot, type ModelSurface, type Patch } from "@/engine/view3d/model/ModelSurface";
+import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
+import type { ModelPlaces } from "../../core/ModelPlaces";
+import { getGlow, isFlat, MarkKind, type HitMark } from "../HitState";
+import { createCoat, cutMark, type PaintedPatch } from "./coats";
+import type { MarkPicture } from "./MarkPicture";
+import { Stage, type Stuff } from "./markPainters";
+/** How many things can have marks at once. */
+const MOST_COATS: Record<EffectsQuality, number> = {
+    [EffectsQuality.Auto]: 0,
+    [EffectsQuality.Minimal]: 0,
+    [EffectsQuality.Low]: 16,
+    [EffectsQuality.Medium]: 40,
+    [EffectsQuality.High]: 80,
+    [EffectsQuality.Ultra]: 140,
+};
+/** Work of one frame, the rest follows in the next ones. */
+const PATCHES_PER_FRAME = 8;
+const COATS_PER_FRAME = 2;
+/** Heat from which on a mark glows, and from which on it is white. */
+const WARM = 0.2;
+const HOT = 0.55;
+/** World units in front of a mark and behind it in which its surface is looked for: another state of a building has other walls. */
+const NEAR = 14;
+/** The same for marks that were made on the picture. */
+const FAR = 160;
+interface Coat {
+    figure: Figure;
+    /** What it is painted on. */
+    surface: ModelSurface;
+    model?: LoadedModel;
+    /** Tells apart what it shows. */
+    content: number;
+    /** Number of the frame in which it was looked after. */
+    seen: number;
+}
+interface Place {
+    surface: ModelSurface;
+    /** Undefined where the surface is gone. */
+    patch?: Patch;
+}
+/** Paints the marks of hits onto the models of vehicles and buildings. They turn with the part that they are on, and are lit like it. */
+export class ModelMarks {
+    private readonly coats = new Map<object, Coat>();
+    private readonly places = new WeakMap<HitMark, Place>();
+    private version = -1;
+    private frame = 0;
+    private patchesLeft = 0;
+    private coatsLeft = 0;
+    private most = 0;
+    constructor(private readonly models: ModelPlaces, private readonly picture: MarkPicture) { }
+    applyQuality({ tier }: QualityProfile): void {
+        this.most = MOST_COATS[tier];
+    }
+    get size(): number {
+        return this.coats.size;
+    }
+    /** Call it once per frame, before anything is painted. */
+    begin(): void {
+        const { models, coats } = this;
+        this.frame++;
+        this.patchesLeft = PATCHES_PER_FRAME;
+        this.coatsLeft = COATS_PER_FRAME;
+        if (models.version !== this.version) {
+            // The view that has shown them is gone.
+            this.version = models.version;
+            coats.clear();
+        }
+        for (const [target, { seen, figure }] of coats) {
+            if (coats.size > this.most && seen < this.frame - 1 || models.find(target) !== figure) {
+                this.forget(target);
+            }
+        }
+    }
+    /** Shows the marks on a figure as soon as there is time for it. */
+    paint(target: object, figure: Figure, marks: readonly HitMark[], stuff: Stuff, now: number): void {
+        const surface = getSurface(figure.model, figure.state, this.models.isSimple), content = describe(marks, now);
+        let coat = this.coats.get(target);
+        if (!coat) {
+            if (!marks.length || this.coats.size >= this.most) {
+                return;
+            }
+            this.coats.set(target, (coat = { figure, surface, content: 0, seen: 0 }));
+        }
+        coat.seen = this.frame;
+        if ((coat.content === content && coat.surface === surface) || !this.picture.isReady || !this.coatsLeft) {
+            return;
+        }
+        const patches: PaintedPatch[] = [];
+        for (const mark of marks) {
+            const look = this.picture.find(mark.kind, stuff);
+            if (!look) {
+                continue;
+            }
+            const place = this.findPlace(surface, mark, stuff);
+            if (!place) {
+                return;
+            }
+            if (place.patch) {
+                patches.push({ patch: place.patch, area: look.areas[mark.seed % look.areas.length][look.glows ? findStage(mark, now) : Stage.Cold] });
+            }
+        }
+        this.coatsLeft--;
+        this.drop(coat);
+        coat.content = content;
+        coat.surface = surface;
+        coat.model = patches.length ? createCoat(figure.model, this.picture.texture, patches) : undefined;
+        figure.coats = coat.model && [coat.model];
+    }
+    forget(target: object): void {
+        const coat = this.coats.get(target);
+        if (coat) {
+            this.drop(coat);
+            this.coats.delete(target);
+        }
+    }
+    dispose(): void {
+        for (const target of [...this.coats.keys()]) {
+            this.forget(target);
+        }
+    }
+    private drop({ figure, model }: Coat): void {
+        if (model) {
+            figure.coats = undefined;
+            this.models.forget(model);
+        }
+    }
+    /** What a mark covers, undefined if there is no time left to find out in this frame. */
+    private findPlace(surface: ModelSurface, mark: HitMark, stuff: Stuff): Place | undefined {
+        const known = this.places.get(mark);
+        if (known?.surface === surface) {
+            return known;
+        }
+        if (!this.patchesLeft) {
+            return undefined;
+        }
+        this.patchesLeft--;
+        const spot = settle(surface, mark), look = this.picture.find(mark.kind, stuff)!;
+        const place = { surface, patch: spot && cutMark(surface, spot, look, mark.size, mark.turn) };
+        this.places.set(mark, place);
+        return place;
+    }
+}
+/** The place on a surface where a mark lies, seen from outside. */
+function settle(surface: ModelSurface, { x, y, z, nx, ny, nz, piece }: HitMark): ModelSpot | undefined {
+    const way = piece === undefined ? FAR : NEAR;
+    const found = surface.cast({ x: x + nx * way, y: y + ny * way, z: z + nz * way }, { x: -nx, y: -ny, z: -nz }, { reach: way * 2, isSolid: (part) => surface.isFirm(part) });
+    return found && { ...found, nx, ny, nz };
+}
+function findStage(mark: HitMark, now: number): Stage {
+    const glow = getGlow(mark, now);
+    return glow > HOT ? Stage.Hot : glow > WARM ? Stage.Warm : Stage.Cold;
+}
+/** A number that changes with what is to be seen of the marks. */
+function describe(marks: readonly HitMark[], now: number): number {
+    let content = 1;
+    for (const mark of marks) {
+        if (isFlat(mark) || mark.kind === MarkKind.Leak) {
+            content = (Math.imul(content, 31) + mark.seed * 3 + (mark.heat > 0 ? findStage(mark, now) : 0)) | 0;
+        }
+    }
+    return content;
+}

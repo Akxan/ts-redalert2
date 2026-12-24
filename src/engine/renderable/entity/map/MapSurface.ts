@@ -1,31 +1,57 @@
-import * as Coords from "@/game/Coords";
-import * as rampHeights from "@/game/theater/rampHeights";
-import * as BufferGeometryUtils from "@/engine/gfx/BufferGeometryUtils";
+import { Coords } from "@/game/Coords";
+import { shade } from "@/engine/gfx/lighting/shade";
+import { rampHeights } from "@/game/theater/rampHeights";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
+import { CellStrips } from "./CellStrips";
 import * as THREE from "three";
 export const MAGIC_OFFSET = 0.05;
+/** Camera layer of surfaces that show nothing but shadows. WorldScene leaves it out while shadows are off. */
+export const SHADOW_SURFACE_LAYER = 2;
+/** After everything that shadows fall on or that hides them. */
+export const SHADOW_SURFACE_ORDER = 5;
+/**
+ * One look-up with a hard edge instead of the five soft and noisy ones of Three.js. It matches the drawn shadows of
+ * soldiers and trees, and this shader runs for every pixel of the ground.
+ */
+const SHADOW_MASK = `
+uniform vec4 shade;
+float getShadowMask() {
+#if NUM_DIR_LIGHT_SHADOWS > 0
+    return step( 0.5, texture( directionalShadowMap[ 0 ], vDirectionalShadowCoord[ 0 ].xyz ) );
+#else
+    return 1.0;
+#endif
+}`;
+/** Shows shadows and nothing else. */
+export function createShadowMaterial(): THREE.ShadowMaterial {
+    const material = new THREE.ShadowMaterial({ transparent: true, opacity: 0.5 });
+    material.onBeforeCompile = (shader) => {
+        shader.uniforms.shade = shade;
+        shader.fragmentShader = shader.fragmentShader.replace("#include <shadowmask_pars_fragment>", SHADOW_MASK)
+            .replace("vec4( color, opacity", "vec4( shade.rgb, shade.a * opacity");
+    };
+    return material;
+}
 export class MapSurface {
     private visible: boolean = true;
-    private disposables: CompositeDisposable;
+    private disposables = new CompositeDisposable();
     private map: any;
     private theater: any;
+    private camera: THREE.Camera;
     private target?: THREE.Object3D;
-    constructor(map: any, theater: any) {
-        this.disposables = new CompositeDisposable();
+    constructor(map: any, theater: any, camera: THREE.Camera) {
         this.map = map;
         this.theater = theater;
+        this.camera = camera;
     }
     get3DObject(): THREE.Object3D | undefined {
         return this.target;
     }
     create3DObject(): void {
-        let obj = this.get3DObject();
-        if (!obj) {
-            obj = this.createObject();
-            obj.name = "map_surface_shadow";
-            obj.matrixAutoUpdate = false;
-            obj.visible = this.visible;
-            this.target = obj;
+        if (!this.target) {
+            this.target = this.createObject();
+            this.target.name = "map_surface_shadow";
+            this.target.visible = this.visible;
         }
     }
     update(): void { }
@@ -35,40 +61,43 @@ export class MapSurface {
             this.target.visible = visible;
         }
     }
-    private createObject(): THREE.Mesh {
-        const geometries: THREE.BufferGeometry[] = [];
-        const tiles = this.map.tiles;
-        tiles.forEach((tile: any) => {
-            const pos = Coords.Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
-            const geometry = this.createRectGeometry(tile.rampType);
-            geometry.applyMatrix4(new THREE.Matrix4().makeTranslation(pos.x, pos.y + MAGIC_OFFSET, pos.z));
-            geometries.push(geometry);
+    private createObject(): THREE.Object3D {
+        const tiles: any[] = this.map.tiles.getAll();
+        const cornersByRamp = rampHeights.map((heights) => this.createRampCorners(heights));
+        const positions = new Float32Array(tiles.length * 12);
+        tiles.forEach((tile, cell) => {
+            const { x, y, z } = Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
+            const local = cornersByRamp[tile.rampType];
+            for (let i = 0; i < 12; i += 3) {
+                positions[cell * 12 + i] = local[i] + x;
+                positions[cell * 12 + i + 1] = local[i + 1] + (y + MAGIC_OFFSET);
+                positions[cell * 12 + i + 2] = local[i + 2] + z;
+            }
         });
-        const mergedGeometry = BufferGeometryUtils.BufferGeometryUtils.mergeBufferGeometries(geometries);
-        const material = new THREE.ShadowMaterial();
-        material.transparent = true;
-        material.opacity = 0.5;
-        const mesh = new THREE.Mesh(mergedGeometry, material);
-        mesh.receiveShadow = true;
-        mesh.renderOrder = 5;
-        mesh.frustumCulled = false;
-        this.disposables.add(mergedGeometry, material);
-        return mesh;
+        const material = createShadowMaterial();
+        // The shader normalizes the normal. Without one the result is not a number and no shadow is drawn at all.
+        (material as THREE.Material & { defaultAttributeValues?: Record<string, number[]> }).defaultAttributeValues = { normal: [0, 1, 0] };
+        const strips = new CellStrips(this.camera, material, SHADOW_SURFACE_ORDER, {
+            columns: tiles.map((tile) => tile.rx - tile.ry),
+            rows: tiles.map((tile) => tile.rx + tile.ry),
+            positions,
+            triangles: [0, 1, 2, 3, 2, 1],
+        });
+        for (const { mesh } of strips.strips) {
+            mesh.receiveShadow = true;
+            mesh.layers.set(SHADOW_SURFACE_LAYER);
+        }
+        this.disposables.add(strips, material);
+        return strips;
     }
-    private createRectGeometry(rampType: number): THREE.BufferGeometry {
-        const tileSize = Coords.Coords.getWorldTileSize();
-        const heights = rampHeights.rampHeights[rampType];
-        const geometry = new THREE.BufferGeometry();
-        const positions = new Float32Array([
-            0, Coords.Coords.tileHeightToWorld(heights[0]), tileSize,
-            tileSize, Coords.Coords.tileHeightToWorld(heights[3]), tileSize,
-            0, Coords.Coords.tileHeightToWorld(heights[1]), 0,
-            tileSize, Coords.Coords.tileHeightToWorld(heights[2]), 0,
+    private createRampCorners(heights: number[]): Float32Array {
+        const tileSize = Coords.getWorldTileSize();
+        return new Float32Array([
+            0, Coords.tileHeightToWorld(heights[0]), tileSize,
+            tileSize, Coords.tileHeightToWorld(heights[3]), tileSize,
+            0, Coords.tileHeightToWorld(heights[1]), 0,
+            tileSize, Coords.tileHeightToWorld(heights[2]), 0,
         ]);
-        const indices = new Uint16Array([0, 1, 2, 3, 2, 1]);
-        geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-        geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-        return geometry;
     }
     dispose(): void {
         this.disposables.dispose();

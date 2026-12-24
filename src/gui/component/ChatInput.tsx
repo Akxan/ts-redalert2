@@ -1,7 +1,9 @@
 import React, { useRef, useState, useEffect, useImperativeHandle, forwardRef } from 'react';
+import { isForInputMethod } from '@/gui/component/inputMethod';
 import { ChatRecipientType } from '@/network/chat/ChatMessage';
 import { RECIPIENT_TEAM, RECIPIENT_ALL } from '@/network/gservConfig';
 const IMPLICIT_CHANNEL_NAME = '';
+const INPUT_METHOD_KEY = "Process";
 interface ChatInputProps {
     chatHistory?: {
         lastComposeTarget?: {
@@ -161,7 +163,7 @@ export const ChatInput = forwardRef<{
             if (e.key === "Tab")
                 e.preventDefault();
             if (!e.repeat)
-                b(e.key);
+                b(isForInputMethod(e.nativeEvent) ? INPUT_METHOD_KEY : e.key);
             l?.(e);
         }} onKeyUp={(e) => {
             const t = e.target as HTMLInputElement;
@@ -184,10 +186,10 @@ export const ChatInput = forwardRef<{
                     R(i);
                 }
             }
-            else if (e.key === "ArrowUp" && S) {
+            else if (e.key === "ArrowUp" && v !== INPUT_METHOD_KEY && S) {
                 t.value = S;
             }
-            else if (e.key === "Escape" && v !== "Process") {
+            else if (e.key === "Escape" && v !== INPUT_METHOD_KEY) {
                 u?.(t.value.length === 0);
                 t.value = '';
             }

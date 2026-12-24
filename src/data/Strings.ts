@@ -1,6 +1,8 @@
 import { CsfFile } from './CsfFile';
 import { sprintf } from 'sprintf-js';
 export class Strings {
+    /** The language of the texts and its country, as in `zh-CN`. */
+    public locale = 'en-US';
     private data: {
         [key: string]: string;
     } = {};

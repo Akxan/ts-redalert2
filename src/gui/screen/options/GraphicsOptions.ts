@@ -1,27 +1,61 @@
 import { ModelQuality } from "@/engine/renderable/entity/unit/ModelQuality";
 import { ShadowQuality } from "@/engine/renderable/entity/unit/ShadowQuality";
+import { EffectsQuality, PixelFilter, ViewMode, WeatherMode } from "@/performance/quality/VisualQuality";
 import { BoxedVar } from "@/util/BoxedVar";
 interface Resolution {
     width: number;
     height: number;
 }
+function readEnum<T extends number>(raw: string | undefined, values: Record<string, unknown>, fallback: T): T {
+    const value = Number(raw);
+    return raw !== undefined && raw !== "" && values[value] !== undefined ? value as T : fallback;
+}
+function readFlag(raw: string | undefined, fallback: boolean): boolean {
+    return raw === "1" ? true : raw === "0" ? false : fallback;
+}
+/** Older versions gave every new player this small picture and saved it as if it had been chosen. */
+const OLD_DEFAULT_SIZE = "1024x768";
 export class GraphicsOptions {
     resolution: BoxedVar<Resolution | undefined>;
     models: BoxedVar<ModelQuality>;
     shadows: BoxedVar<ShadowQuality>;
+    effects: BoxedVar<EffectsQuality>;
+    weather: BoxedVar<WeatherMode>;
+    pixelFilter: BoxedVar<PixelFilter>;
+    gore: BoxedVar<boolean>;
+    screenShake: BoxedVar<boolean>;
+    hdIcons: BoxedVar<boolean>;
+    /** Models that can be seen from all sides, or the pictures of the original. */
+    view: BoxedVar<ViewMode>;
     constructor() {
         this.resolution = new BoxedVar<Resolution | undefined>(undefined);
         this.models = new BoxedVar(ModelQuality.High);
         this.shadows = new BoxedVar(ShadowQuality.High);
+        this.effects = new BoxedVar<EffectsQuality>(EffectsQuality.Auto);
+        this.weather = new BoxedVar<WeatherMode>(WeatherMode.Random);
+        this.pixelFilter = new BoxedVar<PixelFilter>(PixelFilter.Off);
+        this.gore = new BoxedVar(true);
+        this.screenShake = new BoxedVar(true);
+        this.hdIcons = new BoxedVar(true);
+        this.view = new BoxedVar<ViewMode>(ViewMode.Solid);
     }
+    // Fields are positional and only ever appended, so options saved by older versions keep loading.
     unserialize(data: string): this {
-        const [t, i, r] = data.split(",");
+        const [t, i, r, effects, weather, pixelFilter, gore, screenShake, hdIcons, view] = data.split(",");
         this.models.value = Number(t) as ModelQuality;
         this.shadows.value = Number(i) as ShadowQuality;
         if (r !== undefined) {
-            const s = r.length ? r.split("x").map((e) => Number(e)) : undefined;
+            const isOldDefault = r === OLD_DEFAULT_SIZE && hdIcons === undefined;
+            const s = r.length && !isOldDefault ? r.split("x").map((e) => Number(e)) : undefined;
             this.resolution.value = s ? { width: s[0], height: s[1] } : undefined;
         }
+        this.effects.value = readEnum(effects, EffectsQuality, this.effects.value);
+        this.weather.value = readEnum(weather, WeatherMode, this.weather.value);
+        this.pixelFilter.value = readEnum(pixelFilter, PixelFilter, this.pixelFilter.value);
+        this.gore.value = readFlag(gore, this.gore.value);
+        this.screenShake.value = readFlag(screenShake, this.screenShake.value);
+        this.hdIcons.value = readFlag(hdIcons, this.hdIcons.value);
+        this.view.value = readEnum(view, ViewMode, this.view.value);
         return this;
     }
     serialize(): string {
@@ -31,6 +65,13 @@ export class GraphicsOptions {
             this.resolution.value
                 ? [this.resolution.value.width, this.resolution.value.height].join("x")
                 : "",
+            this.effects.value,
+            this.weather.value,
+            this.pixelFilter.value,
+            Number(this.gore.value),
+            Number(this.screenShake.value),
+            Number(this.hdIcons.value),
+            this.view.value,
         ].join(",");
     }
     applyLowPreset(): void {

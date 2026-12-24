@@ -4,6 +4,6 @@ interface VersionStringProps {
 }
 export const VersionString: React.FC<VersionStringProps> = ({ value }) => {
     return (<div className="menu-version-string">
-      v{value}
+      <span>v{value}</span>
     </div>);
 };

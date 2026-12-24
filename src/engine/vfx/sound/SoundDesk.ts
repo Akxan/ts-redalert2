@@ -1,0 +1,124 @@
+import { ChannelType } from "@/engine/sound/ChannelType";
+/** The part of the audio system of the game that the effects use. */
+export interface AudioOutput {
+    /** Where sounds enter a channel. Undefined while there is no audio. */
+    getInput(channel: ChannelType): AudioNode | undefined;
+}
+/** The surroundings follow the volume of ambient sounds, whatever units and pieces do that of the effects. */
+export type Bus = ChannelType.Ambient | ChannelType.Effect;
+const BUSES: readonly Bus[] = [ChannelType.Ambient, ChannelType.Effect];
+/** Time constants in seconds. */
+const FADE_IN = 0.35;
+const FADE_OUT = 0.07;
+const DUCK = 0.06;
+const RECOVER = 0.9;
+/** Guns, explosions and voices make room for themselves: how loud they are in dB when the surroundings begin to step back, and how far these do. */
+const LOUD = -30;
+const DUCK_SHARE = 0.35;
+const DEEPEST = 6;
+const LISTEN_SECONDS = 0.05;
+/** Milliseconds until everything has faded out. */
+const LAST_SOUNDS = 400;
+/** Changes of a volume below this cannot be heard. */
+const STEP = 0.01;
+/**
+ * The way of all sounds of the effects into the channels of the game. Only listens to the sounds of the game
+ * and never touches them.
+ */
+export class SoundDesk {
+    private inputs = new Map<Bus, GainNode>();
+    private levels = new Map<Bus, number>();
+    private wired?: BaseAudioContext;
+    /** Channels of the game and what listens to them. */
+    private ears = new Map<AudioNode, AnalyserNode>();
+    private samples = new Float32Array(1024);
+    private clock = 0;
+    private duck = 1;
+    constructor(private audio?: AudioOutput) { }
+    /** Uses the audio of the match unless there is one already. */
+    connect(audio: AudioOutput | undefined): void {
+        this.audio ??= audio;
+    }
+    /** Undefined while nothing can be heard: there is no audio, or the browser waits for a click. */
+    get context(): BaseAudioContext | undefined {
+        const context = this.audio?.getInput?.(ChannelType.Ambient)?.context;
+        return context?.state === "running" ? context : undefined;
+    }
+    /** Only while there is a `context`. */
+    getInput(bus: Bus): AudioNode {
+        return this.inputs.get(bus)!;
+    }
+    /** @param isAudible False fades everything out, for a paused match */
+    update(seconds: number, isAudible: boolean): void {
+        const { context } = this;
+        if (!context) {
+            return;
+        }
+        if (context !== this.wired) {
+            this.wire(context);
+        }
+        this.clock += seconds;
+        if (this.clock >= LISTEN_SECONDS) {
+            this.clock = 0;
+            this.duck = Math.pow(10, -Math.min(DEEPEST, Math.max(0, this.measure() - LOUD) * DUCK_SHARE) / 20);
+        }
+        this.fade(ChannelType.Effect, isAudible ? 1 : 0, isAudible ? FADE_IN : FADE_OUT);
+        const isRising = this.duck > this.levels.get(ChannelType.Ambient)!;
+        this.fade(ChannelType.Ambient, isAudible ? this.duck : 0, !isAudible ? FADE_OUT : isRising ? RECOVER : DUCK);
+    }
+    /** Fades out until the next `update`, which does not come while the tab is in the background. */
+    mute(): void {
+        if (this.wired) {
+            BUSES.forEach((bus) => this.fade(bus, 0, FADE_OUT));
+        }
+    }
+    dispose(): void {
+        this.mute();
+        const inputs = [...this.inputs.values()];
+        setTimeout(() => inputs.forEach((input) => input.disconnect()), LAST_SOUNDS);
+        this.unwire();
+    }
+    private wire(context: BaseAudioContext): void {
+        this.unwire();
+        this.wired = context;
+        for (const bus of BUSES) {
+            const input = context.createGain();
+            input.gain.value = 0;
+            input.connect(this.audio!.getInput(bus)!);
+            this.inputs.set(bus, input);
+            this.levels.set(bus, 0);
+        }
+        for (const channel of [ChannelType.Effect, ChannelType.Voice]) {
+            const ear = context.createAnalyser();
+            const input = this.audio!.getInput(channel)!;
+            ear.fftSize = this.samples.length;
+            input.connect(ear);
+            this.ears.set(input, ear);
+        }
+    }
+    private unwire(): void {
+        this.ears.forEach((ear, channel) => channel.disconnect(ear));
+        this.ears.clear();
+        this.inputs.clear();
+        this.wired = undefined;
+    }
+    /** How loud the game is right now, in dB. */
+    private measure(): number {
+        const { samples } = this;
+        let power = 1e-9;
+        this.ears.forEach((ear) => {
+            ear.getFloatTimeDomainData(samples);
+            for (let i = 0; i < samples.length; i++) {
+                power += (samples[i] * samples[i]) / samples.length;
+            }
+        });
+        return 10 * Math.log10(power);
+    }
+    private fade(bus: Bus, level: number, seconds: number): void {
+        const last = this.levels.get(bus)!;
+        if (level !== last && (Math.abs(level - last) > STEP || level === 0)) {
+            this.levels.set(bus, level);
+            this.inputs.get(bus)!.gain.setTargetAtTime(level, this.wired!.currentTime, seconds);
+        }
+    }
+}

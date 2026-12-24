@@ -6,7 +6,9 @@ import { Option } from "@/gui/component/Option";
 import { FlyerHelperMode } from "@/engine/renderable/entity/unit/FlyerHelperMode";
 import { ModelQuality } from "@/engine/renderable/entity/unit/ModelQuality";
 import { ShadowQuality } from "@/engine/renderable/entity/unit/ShadowQuality";
-import { Image } from "@/gui/component/Image";
+import { EffectsQuality, PixelFilter, ViewMode, WeatherMode } from "@/performance/quality/VisualQuality";
+import { Hint } from "@/gui/component/Hint";
+import { OptionsPreview } from "@/gui/screen/options/component/OptionsPreview";
 import { ResolutionSelect } from "@/gui/screen/options/component/Resolution";
 interface Strings {
     get(key: string): string;
@@ -52,30 +54,12 @@ const getJoystickPreference = (localPrefs?: LocalPrefs) => {
     return isCoarsePointer();
 };
 const performanceOptionItems = [
-    {
-        key: 'raycastHelperReuse',
-        label: 'Raycast Helper Reuse',
-    },
-    {
-        key: 'entityIntersectTraversal',
-        label: 'Entity Intersect Traversal',
-    },
-    {
-        key: 'mapTileHitTest',
-        label: 'Map Tile Hit Test',
-    },
-    {
-        key: 'worldViewportCache',
-        label: 'World Viewport Cache',
-    },
-    {
-        key: 'worldSoundLoopCache',
-        label: 'World Sound Loop Cache',
-    },
-    {
-        key: 'telemetry',
-        label: 'Telemetry & Benchmarks',
-    },
+    { key: "raycastHelperReuse", label: "TS:PerfRaycastHelper" },
+    { key: "entityIntersectTraversal", label: "TS:PerfUnitPicking" },
+    { key: "mapTileHitTest", label: "TS:PerfTilePicking" },
+    { key: "worldViewportCache", label: "TS:PerfViewportCache" },
+    { key: "worldSoundLoopCache", label: "TS:PerfSoundCache" },
+    { key: "telemetry", label: "TS:PerfTelemetry", tooltip: "STT:PerfTelemetry" },
 ] as const;
 export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, fullScreen, inGame, localPrefs, }) => {
     const [mobileLayout, setMobileLayout] = useState(() => isCoarsePointer());
@@ -91,8 +75,8 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
             window.visualViewport?.removeEventListener("resize", handleEnvironmentChange);
         };
     }, []);
-    return (<div className="opts general-opts">
-    <fieldset>
+    return (<div className="opts general-opts"><div className="opts-columns">
+    <fieldset className="opts-gameplay">
       <legend>{strings.get("TS:GameplayOpts")}</legend>
       <div className="slider-item">
         <span className="label">{strings.get("GUI:ScrollRate")}</span>
@@ -101,14 +85,11 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
       </div>
       <div className="item" data-r-tooltip={strings.get("STT:MouseAccel")}>
         <label>
-          <span className="label">{strings.get("TS:MouseAccel")}</span>
+          <span className="label">{strings.get("TS:MouseAccel")}<Hint text={strings.get("TS:MouseAccelHint")}/></span>
           <Select initialValue={String(Number(options.mouseAcceleration.value))} onSelect={(value) => (options.mouseAcceleration.value = Boolean(Number(value)))}>
             <Option value="1" label={strings.get("TXT_ON")}/>
             <Option value="0" label={strings.get("TXT_OFF")}/>
           </Select>
-          <span className="info" title={strings.get("TS:MouseAccelHint")}>
-            <Image src="info.png"/>
-          </span>
         </label>
       </div>
       <div className="item" data-r-tooltip={strings.get("STT:AttackMoveButton")}>
@@ -151,7 +132,7 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
       </div>
       {mobileLayout && (<div className="item">
           <label>
-            <span className="label">摇杆</span>
+            <span className="label">{strings.get("TS:VirtualJoystick")}</span>
             <input type="checkbox" checked={mobileJoystickEnabled} onChange={(event) => {
                 const enabled = event.target.checked;
                 const globalWindow = window as any;
@@ -163,14 +144,18 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
           </label>
         </div>)}
     </fieldset>
-    <fieldset>
+    <fieldset className="opts-graphics">
       <legend>{strings.get("TS:GfxOpts")}</legend>
-      <div className="item">
-        <span className="label">{strings.get("TS:Resolution")}</span>
+      <div className="item resolution-item">
+        <span className="label">{strings.get("TS:Resolution")}<Hint text={strings.get("TS:ResolutionHint")}/></span>
         <ResolutionSelect resolution={options.graphics.resolution} fullScreen={fullScreen as any} strings={strings}/>
-        <span className="info" title={strings.get("TS:ResolutionHint")}>
-          <Image src="info.png"/>
-        </span>
+      </div>
+      <div className="item" data-r-tooltip={strings.get("STT:GfxView")}>
+        <span className="label">{strings.get("TS:GfxView")}</span>
+        <Select initialValue={String(options.graphics.view.value)} onSelect={(value) => (options.graphics.view.value = Number(value) as ViewMode)}>
+          <Option value={String(ViewMode.Solid)} label={strings.get("TS:GfxViewSolid")}/>
+          <Option value={String(ViewMode.Classic)} label={strings.get("TS:GfxViewClassic")}/>
+        </Select>
       </div>
       <div className="item" data-r-tooltip={strings.get("STT:GfxModels")}>
         <span className="label">{strings.get("TS:GfxModels")}</span>
@@ -188,15 +173,74 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
           <Option value={String(ShadowQuality.Off)} label={strings.get("TS:GfxQualityOff")}/>
         </Select>
       </div>
+      <div className="item" data-r-tooltip={strings.get("STT:GfxEffects")}>
+        <span className="label">{strings.get("TS:GfxEffects")}</span>
+        <Select initialValue={String(options.graphics.effects.value)} onSelect={(value) => (options.graphics.effects.value = Number(value) as EffectsQuality)}>
+          <Option value={String(EffectsQuality.Auto)} label={strings.get("TS:GfxEffectsAuto")}/>
+          <Option value={String(EffectsQuality.Ultra)} label={strings.get("TS:GfxEffectsUltra")}/>
+          <Option value={String(EffectsQuality.High)} label={strings.get("TS:GfxQualityHigh")}/>
+          <Option value={String(EffectsQuality.Medium)} label={strings.get("TS:GfxQualityMed")}/>
+          <Option value={String(EffectsQuality.Low)} label={strings.get("TS:GfxQualityLow")}/>
+          <Option value={String(EffectsQuality.Minimal)} label={strings.get("TS:GfxEffectsMinimal")}/>
+        </Select>
+      </div>
+      <div className="item" data-r-tooltip={strings.get("STT:GfxWeather")}>
+        <span className="label">{strings.get("TS:GfxWeather")}</span>
+        <Select initialValue={String(options.graphics.weather.value)} onSelect={(value) => (options.graphics.weather.value = Number(value) as WeatherMode)}>
+          <Option value={String(WeatherMode.Random)} label={strings.get("TS:WeatherRandom")}/>
+          <Option value={String(WeatherMode.Rain)} label={strings.get("TS:WeatherRain")}/>
+          <Option value={String(WeatherMode.Storm)} label={strings.get("TS:WeatherStorm")}/>
+          <Option value={String(WeatherMode.Fog)} label={strings.get("TS:WeatherFog")}/>
+          <Option value={String(WeatherMode.Snow)} label={strings.get("TS:WeatherSnow")}/>
+          <Option value={String(WeatherMode.Sand)} label={strings.get("TS:WeatherSand")}/>
+          <Option value={String(WeatherMode.Gale)} label={strings.get("TS:WeatherGale")}/>
+          <Option value={String(WeatherMode.Hail)} label={strings.get("TS:WeatherHail")}/>
+          <Option value={String(WeatherMode.Blizzard)} label={strings.get("TS:WeatherBlizzard")}/>
+          <Option value={String(WeatherMode.FreezingRain)} label={strings.get("TS:WeatherFreezingRain")}/>
+          <Option value={String(WeatherMode.Heat)} label={strings.get("TS:WeatherHeat")}/>
+          <Option value={String(WeatherMode.SunShower)} label={strings.get("TS:WeatherSunShower")}/>
+          <Option value={String(WeatherMode.Tornado)} label={strings.get("TS:WeatherTornado")}/>
+          <Option value={String(WeatherMode.Aurora)} label={strings.get("TS:WeatherAurora")}/>
+          <Option value={String(WeatherMode.Off)} label={strings.get("TS:GfxQualityOff")}/>
+        </Select>
+      </div>
+      <div className="item" data-r-tooltip={strings.get("STT:GfxPixelFilter")}>
+        <span className="label">{strings.get("TS:GfxPixelFilter")}</span>
+        <Select initialValue={String(options.graphics.pixelFilter.value)} onSelect={(value) => (options.graphics.pixelFilter.value = Number(value) as PixelFilter)}>
+          <Option value={String(PixelFilter.Off)} label={strings.get("TS:GfxQualityOff")}/>
+          <Option value={String(PixelFilter.Palette)} label={strings.get("TS:PixelFilterPalette")}/>
+          <Option value={String(PixelFilter.Pixel2)} label={strings.get("TS:PixelFilter2x")}/>
+          <Option value={String(PixelFilter.Pixel3)} label={strings.get("TS:PixelFilter3x")}/>
+        </Select>
+      </div>
+      <div className="item" data-r-tooltip={strings.get("STT:GfxGore")}>
+        <label>
+          <span className="label">{strings.get("TS:GfxGore")}</span>
+          <input type="checkbox" defaultChecked={options.graphics.gore.value} onChange={(e) => (options.graphics.gore.value = e.target.checked)}/>
+        </label>
+      </div>
+      <div className="item" data-r-tooltip={strings.get("STT:GfxScreenShake")}>
+        <label>
+          <span className="label">{strings.get("TS:GfxScreenShake")}</span>
+          <input type="checkbox" defaultChecked={options.graphics.screenShake.value} onChange={(e) => (options.graphics.screenShake.value = e.target.checked)}/>
+        </label>
+      </div>
+      <div className="item" data-r-tooltip={strings.get("STT:GfxHdIcons")}>
+        <label>
+          <span className="label">{strings.get("TS:GfxHdIcons")}</span>
+          <input type="checkbox" defaultChecked={options.graphics.hdIcons.value} onChange={(e) => (options.graphics.hdIcons.value = e.target.checked)}/>
+        </label>
+      </div>
+      <OptionsPreview graphics={options.graphics} label={strings.get("TS:GfxPreview")}/>
     </fieldset>
-    <fieldset>
-      <legend>Performance</legend>
-      {performanceOptionItems.map((item) => (<div className="item" key={item.key}>
+    <fieldset className="opts-performance">
+      <legend>{strings.get("TS:PerfOpts")}</legend>
+      {performanceOptionItems.map((item) => (<div className="item" key={item.key} data-r-tooltip={strings.get("tooltip" in item ? item.tooltip : "STT:PerfSwitch")}>
           <label>
-            <span className="label">{item.label}</span>
+            <span className="label">{strings.get(item.label)}</span>
             <input type="checkbox" defaultChecked={options.performance[item.key].value} onChange={(event) => (options.performance[item.key].value = event.target.checked)}/>
           </label>
         </div>))}
     </fieldset>
-  </div>);
+  </div></div>);
 };

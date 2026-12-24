@@ -24,38 +24,30 @@ export class TrailerSmokePlugin {
         if (this.renderableManager &&
             !this.trailerFx &&
             !this.gameObject.position.worldPosition.equals(this.initialPosition)) {
-            if (this.gameObject.isAircraft()) {
-                let anim;
-                if (this.gameObject.rules.missileSpawn) {
-                    anim = this.art.getAnimation("V3TRAIL");
-                }
-                else if (this.gameObject.isCrashing) {
-                    anim = this.art.getAnimation("SGRYSMK1");
-                }
-                if (anim) {
-                    const images = this.imageFinder.findByObjectArt(anim);
-                    const palette = this.theater.getPalette(anim.paletteType);
-                    const spawnDelay = this.gameObject.art.spawnDelay;
-                    this.trailerFx = new TrailerSmokeFx(this.gameObject.position.worldPosition, spawnDelay, anim, images, palette, this.gameSpeed);
-                    this.renderableManager.addEffect(this.trailerFx);
-                }
-            }
-            if (this.gameObject.isProjectile() || this.gameObject.isDebris()) {
-                const trailerAnim = this.gameObject.isProjectile()
-                    ? this.gameObject.art.trailer
-                    : this.gameObject.rules.trailerAnim;
-                if (trailerAnim) {
-                    const anim = this.art.getAnimation(trailerAnim);
-                    const images = this.imageFinder.findByObjectArt(anim);
-                    const palette = this.theater.getPalette(anim.paletteType);
-                    const spawnDelay = this.gameObject.isProjectile()
-                        ? this.gameObject.art.spawnDelay
-                        : this.gameObject.rules.trailerSeparation;
-                    this.trailerFx = new TrailerSmokeFx(this.gameObject.position.worldPosition, spawnDelay, anim, images, palette, this.gameSpeed);
-                    this.renderableManager.addEffect(this.trailerFx);
-                }
+            const trail = this.findTrail();
+            const anim = trail && this.art.getAnimation(trail.name);
+            const images = anim && this.imageFinder.tryFind(anim.imageName, anim.useTheaterExtension);
+            if (images) {
+                const palette = this.theater.getPalette(anim.paletteType);
+                this.trailerFx = new TrailerSmokeFx(this.gameObject.position.worldPosition, trail.spawnDelay, anim, images, palette, this.gameSpeed);
+                this.renderableManager.addEffect(this.trailerFx);
             }
         }
+    }
+    private findTrail(): {
+        name: string;
+        spawnDelay: number;
+    } | undefined {
+        const { gameObject } = this;
+        const { art, rules } = gameObject;
+        if (gameObject.isAircraft()) {
+            const name = rules.missileSpawn ? "V3TRAIL" : gameObject.isCrashing ? "SGRYSMK1" : undefined;
+            return name ? { name, spawnDelay: art.spawnDelay } : undefined;
+        }
+        if (gameObject.isProjectile()) {
+            return art.trailer ? { name: art.trailer, spawnDelay: art.spawnDelay } : undefined;
+        }
+        return gameObject.isDebris() && rules.trailerAnim ? { name: rules.trailerAnim, spawnDelay: rules.trailerSeparation } : undefined;
     }
     onRemove(): void {
         this.renderableManager = undefined;

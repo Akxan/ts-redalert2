@@ -43,15 +43,12 @@ export class MenuSlotAnimationRunner {
         let animation = this.animation;
         const animationType = this.currentAnimationType;
         if (animation && animationType !== AnimationType.None) {
-            switch (animation.getState()) {
-                case AnimationState.STOPPED:
-                    break;
-                case AnimationState.NOT_STARTED:
-                    animation.start(time, this.delayFrames);
-                // falls through
-                case AnimationState.RUNNING:
-                default:
-                    animation.update(time);
+            const state = animation.getState();
+            if (state === AnimationState.NOT_STARTED) {
+                animation.start(time, this.delayFrames);
+            }
+            if (state !== AnimationState.STOPPED) {
+                animation.update(time);
             }
             if (animation.getState() === AnimationState.STOPPED) {
                 this.collapsed = animationType === AnimationType.SlideOut;

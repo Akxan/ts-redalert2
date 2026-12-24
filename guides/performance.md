@@ -10,7 +10,7 @@
 
 ## 测试结果 · Results
 
-2026-12-16 · [Engine revision 1268ea7](https://github.com/huangkaoya/ts-redalert2/tree/1268ea75f0c7db25a84b0fd4ec97b61ff4f04bdf) · Apple M5 Max · macOS 27.0 · Chrome 159.0.8154.60 · Three.js 0.183.2 · WebGL 2 · 1280 × 720
+2026-12-16 · Engine revision 1268ea7 · Apple M5 Max · macOS 27.0 · Chrome 159.0.8154.60 · Three.js 0.183.2 · WebGL 2 · 1280 × 720
 
 | 视角 / View | 每帧提交数 / Instances | Draw calls | 平均 FPS / Runs 1, 2, 3 | p95 帧间隔 / Runs 1, 2, 3 |
 | --- | ---: | ---: | --- | --- |

@@ -1,6 +1,7 @@
 import { ActionRecord, ReplayEventRecord, ReplayEventType, HashCheckpoint } from './Replay';
 import { ChatMessageReplayEvent } from './replay/ChatMessageReplayEvent';
 import { TauntReplayEvent } from './replay/TauntReplayEvent';
+import { executeAction } from './executeAction';
 import { GameSpeed } from '@/game/GameSpeed';
 import { EventDispatcher } from '@/util/event';
 
@@ -72,12 +73,8 @@ export class ReplayTurnManager {
         const records = this.actionsByTick.get(tick);
         if (records) {
             for (const record of records) {
-                const action = this.actionFactory.create(record.actionType);
-                action.unserialize(record.data);
-                action.player = this.game.getPlayer(record.playerId);
-                action.process();
-
-                const printable = action.print?.();
+                const action = executeAction(this.actionFactory, record.actionType, record.data, this.game.getPlayer(record.playerId));
+                const printable = action?.print?.();
                 if (printable) {
                     this.actionLogger?.debug(`[replay](${action.player?.name})@${tick}: ${printable}`);
                 }

@@ -37,7 +37,7 @@ export class BotRegistry {
             console.warn(`[BotRegistry] Bot "${meta.id}" is already registered, overwriting.`);
         }
         this.bots.set(meta.id, meta);
-        console.info(`[BotRegistry] Registered bot: ${meta.displayName} v${meta.version} by ${meta.author}`);
+        console.info(`[BotRegistry] Registered bot: ${meta.displayName} v${meta.version}`);
     }
 
     /**

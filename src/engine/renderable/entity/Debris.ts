@@ -6,6 +6,7 @@ import { AnimProps } from "@/engine/AnimProps";
 import { SimpleRunner } from "@/engine/animation/SimpleRunner";
 import { Coords } from "@/game/Coords";
 import { ShadowRenderable } from "@/engine/renderable/ShadowRenderable";
+import { faceViewer } from "@/engine/gfx/facing";
 import * as THREE from "three";
 interface GameObject {
     rules: any;
@@ -82,6 +83,10 @@ export class Debris {
     private lastElevation?: number;
     private shadowWrap?: THREE.Object3D;
     private vxlBuilder?: VxlBuilder;
+    /** Extra movement of the drawn piece, set by src/engine/vfx/motion. Zero = exactly as the match has it. */
+    poseObj?: THREE.Object3D;
+    /** Something else shows it, see `setReplaced`. */
+    private isReplaced = false;
     private vxlRotObj!: THREE.Object3D;
     private shpAnimRunner!: SimpleRunner;
     private shpRenderable?: ShpRenderable;
@@ -151,8 +156,17 @@ export class Debris {
     public getPosition(): THREE.Vector3 {
         return this.withPosition.getPosition();
     }
+    /** Whether a model of the 3D view shows it. Then it has no picture, no trail and no flash of its own, only its sounds. */
+    public setReplaced(isReplaced: boolean): void {
+        this.isReplaced = isReplaced;
+        if (this.poseObj) {
+            this.poseObj.visible = !isReplaced;
+        }
+    }
     public update(time: number, deltaTime: number = 0): void {
-        this.plugins.forEach((plugin) => plugin.update(time));
+        if (!this.isReplaced) {
+            this.plugins.forEach((plugin) => plugin.update(time));
+        }
         const elevation = this.gameObject.tile.z + this.gameObject.tileElevation;
         if (this.lastElevation === undefined || this.lastElevation !== elevation) {
             this.lastElevation = elevation;
@@ -179,6 +193,7 @@ export class Debris {
             this.vxlRotObj.updateMatrix();
         }
         else {
+            faceViewer(this.vxlRotObj);
             this.shpAnimRunner.tick(time);
             this.shpRenderable?.setFrame(this.shpAnimRunner.animation.getCurrentFrame());
             this.shpShadowRenderable?.setFrame(this.shpAnimRunner.animation.getCurrentFrame());
@@ -190,7 +205,10 @@ export class Debris {
         rotationObj.rotation.order = "YXZ";
         const mainObject = this.createMainObject();
         rotationObj.add(mainObject);
-        parent.add(rotationObj);
+        const poseObj = this.poseObj = new THREE.Object3D();
+        poseObj.matrixAutoUpdate = false;
+        poseObj.add(rotationObj);
+        parent.add(poseObj);
     }
     private computeSpriteAnchorOffset(offset: {
         x: number;
@@ -272,7 +290,10 @@ export class Debris {
         if (this.gameObject.isDestroyed && this.get3DObject()) {
             const explodeAnim = this.gameObject.explodeAnim;
             if (explodeAnim) {
-                context.createTransientAnim(explodeAnim, (anim: any) => anim.setPosition(this.withPosition.getPosition()));
+                context.createTransientAnim(explodeAnim, (anim: any) => {
+                    anim.setPosition(this.withPosition.getPosition());
+                    anim.isOnlyHeard ||= this.isReplaced;
+                });
             }
         }
     }

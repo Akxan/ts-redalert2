@@ -10,7 +10,6 @@ import { OrderType } from '@/game/order/OrderType';
  * BuiltInBotAdapter — wraps the real BuiltInBot.
  * Delegates all lifecycle methods to the underlying BuiltInBot instance.
  *
- * Source: https://github.com/Supalosa/supalosa-chronodivide-bot
  */
 export class BuiltInBotAdapter extends Bot {
     private innerBot: BuiltInBot;

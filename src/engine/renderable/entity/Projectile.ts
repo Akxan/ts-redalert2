@@ -1,24 +1,20 @@
 import { WithPosition } from "@/engine/renderable/WithPosition";
 import { ShpRenderable } from "@/engine/renderable/ShpRenderable";
 import { Projectile as GameProjectile, ProjectileState } from "@/game/gameobject/Projectile";
-import { Coords } from "@/game/Coords";
-import { LaserFx } from "@/engine/renderable/fx/LaserFx";
 import { WeaponType } from "@/game/WeaponType";
-import { TeslaFx } from "@/engine/renderable/fx/TeslaFx";
-import { GameSpeed } from "@/game/GameSpeed";
-import { LineTrailFx } from "@/engine/renderable/fx/LineTrailFx";
-import { SparkFx } from "@/engine/renderable/fx/SparkFx";
-import { RadBeamFx } from "@/engine/renderable/fx/RadBeamFx";
 import { BlobShadow } from "@/engine/renderable/entity/unit/BlobShadow";
 import { NukeLightingFx } from "@/engine/gfx/lighting/NukeLightingFx";
-import { BatchedMesh } from "@/engine/gfx/batch/BatchedMesh";
 import { ObjectRules } from "@/game/rules/ObjectRules";
+import { classifyWeapon, WeaponClass } from "@/engine/vfx/combat/weaponClass";
+import { toDrawn, toDrawnGround, toDrawnMuzzle } from "@/engine/vfx/core/drawnPlace";
+import { createTravelFx, createWeaponFx, type TravelFx } from "@/engine/vfx/energy/projectileFx";
 import { quaternionFromVec3 } from "@/game/math/geometry";
 import { PaletteType } from "@/engine/type/PaletteType";
+import { faceViewer, turnDirection } from "@/engine/gfx/facing";
 import * as THREE from "three";
+/** World units until a shot from the drawn muzzle is on its path in the match, and before the target where it leaves this path again. */
+const MERGE_WAY = 400;
 export class Projectile {
-    private static sonicWaveGeometry?: THREE.PlaneGeometry;
-    private static sonicWaveMaterial?: THREE.MeshBasicMaterial;
     public gameObject: any;
     public rules: any;
     public imageFinder: any;
@@ -45,11 +41,18 @@ export class Projectile {
     public vxlRotWrapper?: THREE.Object3D;
     public lastDirection?: number;
     public shpRenderable?: ShpRenderable;
-    public sonicWaveMesh?: THREE.Mesh | BatchedMesh;
     public lastState?: any;
     public renderableManager?: any;
     public vxlBuilder?: any;
-    public lineTrailFx?: LineTrailFx;
+    private travelFx?: TravelFx;
+    /** Where the match has fired it, and the way from there to the muzzle on the screen. */
+    private readonly start = new THREE.Vector3();
+    private readonly aside = new THREE.Vector3();
+    /** It has left the barrel of a model, so the offset within the picture of the shooter means nothing. */
+    private hasModelMuzzle = false;
+    /** The way from the goal in the match to the one on the screen. */
+    private readonly beside = new THREE.Vector3();
+    private readonly place = new THREE.Vector3();
     constructor(gameObject: any, rules: any, imageFinder: any, voxels: any, voxelAnims: any, theater: any, palette: any, specialPalette: any, camera: any, gameSpeed: any, lighting: any, lightingDirector: any, vxlBuilderFactory: any, useSpriteBatching: boolean, useMeshInstancing: boolean) {
         this.gameObject = gameObject;
         this.rules = rules;
@@ -123,21 +126,28 @@ export class Projectile {
         y: number;
         z: number;
     }): void {
-        this.withPosition.setPosition(position.x, position.y, position.z);
+        const place = this.place.copy(position);
+        place.addScaledVector(this.aside, Math.max(0, 1 - this.start.distanceTo(position) / MERGE_WAY));
+        this.approachGoal(position);
+        this.withPosition.setPosition(place.x, place.y, place.z);
     }
     getPosition(): THREE.Vector3 {
         return this.withPosition.getPosition();
     }
     update(time: number, deltaTime: number): void {
         this.plugins.forEach((plugin) => plugin.update(time));
-        if (deltaTime > 0 && !this.gameObject.isDestroyed) {
+        if (deltaTime > 0 && !this.gameObject.isDestroyed && this.gameObject.state !== ProjectileState.Impact) {
             const velocity = this.gameObject.velocity.clone();
             const movement = velocity.multiplyScalar(deltaTime);
             const newPosition = movement.add(this.gameObject.position.worldPosition);
             this.setPosition(newPosition);
         }
         this.blobShadow?.update(time, deltaTime);
-        const direction = this.gameObject.direction;
+        const picture = this.shpRenderable?.get3DObject();
+        if (picture) {
+            faceViewer(picture);
+        }
+        const direction = this.vxlRotWrapper ? this.gameObject.direction : turnDirection(this.gameObject.direction);
         if (!this.vxlRotWrapper &&
             this.lastDirection !== undefined &&
             this.lastDirection === direction) {
@@ -155,17 +165,13 @@ export class Projectile {
                 }
                 this.vxlRotWrapper.updateMatrix();
             }
-            else if (this.sonicWaveMesh) {
-                this.sonicWaveMesh.rotation.y = THREE.MathUtils.degToRad(direction);
-                this.sonicWaveMesh.updateMatrix();
-            }
         }
         if (this.gameObject.state !== this.lastState) {
             this.lastState = this.gameObject.state;
             if (this.gameObject.state === ProjectileState.Impact) {
                 this.target!.visible = false;
                 this.renderableManager.createTransientAnim(this.gameObject.impactAnim, (anim: any) => {
-                    anim.setPosition(this.withPosition.getPosition());
+                    anim.setPosition(this.gameObject.position.worldPosition);
                 });
                 if (this.gameObject.isNuke) {
                     this.lightingDirector.addEffect(new NukeLightingFx());
@@ -182,31 +188,6 @@ export class Projectile {
     }
     createObjects(parent: THREE.Object3D): void {
         if (this.gameObject.fromWeapon.rules.isSonic) {
-            if (!Projectile.sonicWaveGeometry) {
-                Projectile.sonicWaveGeometry = this.createSonicWaveGeometry();
-            }
-            if (!Projectile.sonicWaveMaterial) {
-                Projectile.sonicWaveMaterial = new THREE.MeshBasicMaterial({
-                    color: 0xbcbc,
-                    blending: THREE.CustomBlending,
-                    blendEquation: THREE.AddEquation,
-                    blendSrc: THREE.DstColorFactor,
-                    blendDst: THREE.OneFactor,
-                    transparent: true,
-                    opacity: 0.25,
-                    alphaTest: 0.01,
-                    depthTest: false,
-                    depthWrite: false,
-                });
-            }
-            const mesh = new (this.useMeshInstancing ? BatchedMesh : THREE.Mesh)(Projectile.sonicWaveGeometry, Projectile.sonicWaveMaterial);
-            mesh.rotation.order = "YXZ";
-            mesh.rotation.x = -Math.PI / 2;
-            mesh.rotation.y = THREE.MathUtils.degToRad(this.gameObject.direction);
-            mesh.updateMatrix();
-            mesh.matrixAutoUpdate = false;
-            parent.add(mesh);
-            this.sonicWaveMesh = mesh;
             return;
         }
         if (!this.gameObject.rules.inviso &&
@@ -255,19 +236,52 @@ export class Projectile {
             }
         }
     }
-    createSonicWaveGeometry(): THREE.PlaneGeometry {
-        const geometry = new THREE.PlaneGeometry(Coords.LEPTONS_PER_TILE, Coords.LEPTONS_PER_TILE / 3, 10, 10);
-        const positionAttribute = geometry.getAttribute("position") as THREE.BufferAttribute;
-        for (let i = 0; i < positionAttribute.count; i++) {
-            const x = positionAttribute.getX(i);
-            const y = positionAttribute.getY(i);
-            const newY = y + Math.cos((x * Math.PI) / Coords.LEPTONS_PER_TILE) * Coords.ISO_WORLD_SCALE;
-            positionAttribute.setY(i, newY);
+    /**
+     * Whoever fires may have sunk into a crater or lean: on the screen the shot leaves his muzzle there. Splinters belong to nobody
+     * and start where the shot before them has hit.
+     */
+    private leaveMuzzle(): void {
+        const { fromObject, fromWeapon, position: { worldPosition } } = this.gameObject;
+        const { start, aside } = this;
+        start.copy(worldPosition);
+        aside.copy(worldPosition);
+        if (fromObject) {
+            this.hasModelMuzzle = toDrawnMuzzle(this, fromObject, aside, classifyWeapon(fromWeapon, fromObject) === WeaponClass.Rocket);
         }
-        return geometry;
+        else {
+            toDrawnGround(this, aside);
+        }
+        aside.sub(start);
+        this.setPosition(start);
+    }
+    /**
+     * The same at the end: it comes in where the unit is on the screen, also if somebody else has destroyed it in the meantime,
+     * or where the ground is. Whatever else it may be fired at is drawn where the match has it.
+     */
+    private approachGoal(position: THREE.Vector3Like): void {
+        const { beside, gameObject: { target, aimPoint } } = this;
+        const { obj } = target;
+        if (obj && !obj.isUnit()) {
+            return;
+        }
+        const goal = obj?.position.worldPosition ?? aimPoint ?? target.getWorldCoords();
+        const way = Math.min(MERGE_WAY, this.start.distanceTo(goal));
+        const left = goal.distanceTo(position);
+        if (left < way) {
+            if (!obj) {
+                toDrawnGround(this, beside.copy(goal));
+                beside.sub(goal);
+            }
+            else if (obj.isSpawned) {
+                toDrawn(this, obj, beside.copy(goal));
+                beside.sub(goal);
+            }
+            this.place.addScaledVector(beside, 1 - left / way);
+        }
     }
     onCreate(renderableManager: any): void {
         this.renderableManager = renderableManager;
+        this.leaveMuzzle();
         this.plugins.forEach((plugin) => plugin.onCreate(renderableManager));
         const isPrismSecondary = this.gameObject.fromObject?.name === this.rules.general.prism.type &&
             this.gameObject.fromWeapon.type === WeaponType.Secondary;
@@ -305,83 +319,26 @@ export class Projectile {
             }
             if (animName) {
                 renderableManager.createTransientAnim(animName, (anim: any) => {
-                    anim.setPosition(this.gameObject.position.worldPosition);
-                    if (fireOffset.length) {
+                    anim.setPosition(this.getPosition());
+                    if (fireOffset.length && !this.hasModelMuzzle) {
                         anim.extraOffset = { x: fireOffset[0], y: -fireOffset[1] / 2 };
                     }
                 });
             }
         }
-        if (weaponRules.isLaser) {
-            const startPos = this.gameObject.position.worldPosition.clone();
-            const offsetVector = new THREE.Vector3();
-            if (fireOffset.length) {
-                const screenDistance = Coords.screenDistanceToWorld(fireOffset[0], 0);
-                offsetVector.x = 4 * screenDistance.x;
-                offsetVector.z = 4 * screenDistance.y;
-                offsetVector.y = 4 * Coords.tileHeightToWorld(-fireOffset[1] / (Coords.ISO_TILE_SIZE / 2));
-            }
-            const endPos = this.gameObject.target.getWorldCoords().clone();
-            if (this.gameObject.fromObject?.name === this.rules.general.prism.type &&
-                this.gameObject.fromWeapon.type === WeaponType.Secondary) {
-                offsetVector.y += this.gameObject.fromObject.art.primaryFireFlh.vertical;
-                endPos.add(offsetVector);
-            }
-            startPos.add(offsetVector);
-            const color = new THREE.Color(weaponRules.isHouseColor
-                ? this.gameObject.fromPlayer.color.asHex()
-                : 0xff0000);
-            const duration = weaponRules.laserDuration /
-                GameSpeed.BASE_TICKS_PER_SECOND /
-                this.gameSpeed.value;
-            const thickness = 2 * (this.gameObject.baseDamageMultiplier > 1 ? 2 : 1);
-            const laserFx = new LaserFx(this.camera, startPos, endPos, color, duration, thickness);
-            renderableManager.addEffect(laserFx);
+        const weaponFx = createWeaponFx(this.gameObject, this.rules, this.specialPalette, this.gameSpeed.value, this);
+        if (weaponFx) {
+            renderableManager.addEffect(weaponFx);
         }
-        if (weaponRules.isElectricBolt) {
-            const startPos = this.gameObject.position.worldPosition.clone();
-            if (this.gameObject.fromObject?.isBuilding()) {
-                startPos.y += Coords.tileHeightToWorld(1);
-            }
-            const endPos = this.gameObject.target.getWorldCoords();
-            const palette = this.specialPalette;
-            const innerColor = new THREE.Color(palette.getColorAsHex(weaponRules.isAlternateColor ? 5 : 10));
-            const outerColor = new THREE.Color(palette.getColorAsHex(15));
-            const duration = 1 / this.gameSpeed.value;
-            const teslaFx = new TeslaFx(startPos, endPos, innerColor, outerColor, duration);
-            renderableManager.addEffect(teslaFx);
-        }
-        if (weaponRules.isRadBeam) {
-            const startPos = this.gameObject.position.worldPosition.clone();
-            const endPos = this.gameObject.target.getWorldCoords().clone();
-            const color = this.gameObject.fromWeapon.warhead.rules.temporal
-                ? new THREE.Color(...this.rules.audioVisual.chronoBeamColor.map((c: number) => c / 255))
-                : new THREE.Color(...this.rules.radiation.radColor.map((c: number) => c / 255));
-            const duration = 1 / this.gameSpeed.value;
-            const radBeamFx = new RadBeamFx(this.camera, startPos, endPos, color, duration, 1);
-            renderableManager.addEffect(radBeamFx);
-        }
-        if (this.objectArt.useLineTrail) {
-            const color = new THREE.Color().fromArray(this.objectArt.lineTrailColor.map((c: number) => c / 255));
-            const colorDecrement = this.objectArt.lineTrailColorDecrement;
-            const lineTrailFx = new LineTrailFx(() => this.target, color, colorDecrement, this.gameSpeed, this.camera);
-            renderableManager.addEffect(lineTrailFx);
-            this.lineTrailFx = lineTrailFx;
-        }
-        if (weaponRules.useSparkParticles) {
-            const position = this.gameObject.position.worldPosition.clone();
-            const duration = 20 / GameSpeed.BASE_TICKS_PER_SECOND;
-            const sparkFx = new SparkFx(position, new THREE.Color(1, 1, 1), duration, this.gameSpeed);
-            renderableManager.addEffect(sparkFx);
+        this.travelFx = createTravelFx(this.gameObject, () => this.target, this.gameSpeed.value);
+        if (this.travelFx) {
+            renderableManager.addEffect(this.travelFx);
         }
     }
     onRemove(renderableManager: any): void {
         this.renderableManager = undefined;
         this.plugins.forEach((plugin) => plugin.onRemove(renderableManager));
-        if (this.gameObject.overshootTiles) {
-            this.lineTrailFx?.stopTracking();
-        }
-        this.lineTrailFx?.requestFinishAndDispose();
+        this.travelFx?.finish();
     }
     dispose(): void {
         this.plugins.forEach((plugin) => plugin.dispose());

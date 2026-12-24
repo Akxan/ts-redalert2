@@ -1,13 +1,16 @@
 import React, { startTransition, useEffect, useMemo, useRef, useState } from 'react';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
 import { List, ListItem } from '@/gui/component/List';
+import { SelectRevision } from '@/gui/component/SelectRevision';
 import { LobbyForm } from '@/gui/screen/mainMenu/lobby/component/LobbyForm';
-import { LobbyType, PlayerStatus } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
 import { LanRecentPlayRecord } from '@/gui/screen/mainMenu/lan/LanRecentPlay';
 import { RECIPIENT_ALL } from '@/network/gservConfig';
-import { LanMeshSession, LanMeshSnapshot } from '@/network/lan/LanMeshSession';
+import { LanError } from '@/network/lan/LanError';
+import { LanMeshNotice, LanMeshSession, LanMeshSnapshot } from '@/network/lan/LanMeshSession';
 import { LanRoomSession, LanRoomSnapshot } from '@/network/lan/LanRoomSession';
+import { FingerprintPart, OnlineErrorCode, RoomState } from '@/network/online/protocol';
 import { PregameController } from '@/gui/screen/mainMenu/lobby/PregameController';
+import { createRoomFormProps } from '@/gui/screen/mainMenu/lobby/roomForm';
 import { QrCodeCard } from '@/gui/screen/mainMenu/lan/component/QrCodeCard';
 import { QrScannerPanel } from '@/gui/screen/mainMenu/lan/component/QrScannerPanel';
 
@@ -35,11 +38,6 @@ interface LanSetupProps {
     inviteNonce?: number;
     joinNonce?: number;
     recentSessions: LanRecentPlayRecord[];
-    onStartGame: () => Promise<void>;
-    onLeaveRoom: () => Promise<void>;
-    onChangeMap: () => Promise<void>;
-    onToggleReady: () => Promise<void>;
-    onHostPregameChanged: () => void;
     onCommitName?: (name: string) => void;
 }
 
@@ -50,6 +48,8 @@ function trimMessages(messages: UiChatMessage[]): UiChatMessage[] {
     }
     return messages.slice(messages.length - MAX_MESSAGES);
 }
+
+type Tone = 'good' | 'warn' | 'bad';
 
 function createSystemMessage(text: string): UiChatMessage {
     return { text };
@@ -71,65 +71,36 @@ function createInitialMessages(): UiChatMessage[] {
     return [];
 }
 
-function shouldSurfaceSystemLog(text: string): boolean {
-    return /失败|错误|不支持|无法|超时|中断|断开|关闭|拒绝|异常/i.test(text);
+function describeRoomTone({ mesh, room, obstacles }: LanRoomSnapshot): Tone {
+    if (!room) {
+        return mesh.isInRoom ? 'warn' : 'bad';
+    }
+    return obstacles.length ? 'warn' : 'good';
 }
 
-function describeRoomTone(roomSnapshot: LanRoomSnapshot): 'good' | 'warn' | 'bad' {
-    if (roomSnapshot.canStart) {
-        return 'good';
+function describeCompactRoomState(strings: Strings, { room, obstacles }: LanRoomSnapshot): string {
+    if (!room) {
+        return strings.get('TS:LanWaitHost');
     }
-    if (roomSnapshot.isRoomActive || roomSnapshot.mesh.isInRoom) {
-        return 'warn';
-    }
-    return 'bad';
+    return strings.get(obstacles.length ? `TS:NetStart:${obstacles[0]}` : 'TS:LanLinked');
 }
 
-function describeCompactRoomState(roomSnapshot: LanRoomSnapshot): string {
-    if (!roomSnapshot.isRoomActive) {
-        return '等待房主同步';
-    }
-    if (roomSnapshot.canStart) {
-        return '连接完成';
-    }
-    if (roomSnapshot.roomState && !roomSnapshot.roomState.gameOpts.mapOfficial) {
-        return '等待地图同步';
-    }
-    return '等待成员互联';
-}
-
-function describeMemberRoleTone(member: LanRoomSnapshot['members'][number]): 'good' | 'warn' | 'bad' {
-    if (member.isHost || member.ready) {
-        return 'good';
-    }
-    return member.isConnected ? 'warn' : 'bad';
-}
-
-function describeCustomMapTransfer(roomSnapshot: LanRoomSnapshot): { text: string; tone: 'good' | 'warn' | 'bad' } | undefined {
-    if (!roomSnapshot.roomState || roomSnapshot.roomState.gameOpts.mapOfficial) {
+function describeCustomMapTransfer(strings: Strings, room: RoomState | undefined): { text: string; tone: Tone } | undefined {
+    if (!room || room.options.mapOfficial) {
         return undefined;
     }
+    const present = room.members.filter((member) => member.hasMap).length;
+    return present === room.members.length
+        ? { text: strings.get('TS:LanMapDone'), tone: 'good' }
+        : { text: strings.get('TS:LanMapProgress', present, room.members.length), tone: 'warn' };
+}
 
-    const failedMember = roomSnapshot.members.find((member) => member.mapTransfer.status === 'error');
-    if (failedMember) {
-        return {
-            text: `地图同步失败: ${failedMember.name}`,
-            tone: 'bad',
-        };
-    }
+function describeDifferences(strings: Strings, parts: FingerprintPart[]): string {
+    return parts.map((part) => strings.get(`TS:NetPart:${part}`)).join(strings.get('TS:ListSeparator'));
+}
 
-    const completedCount = roomSnapshot.members.filter((member) => member.mapTransfer.status === 'complete').length;
-    if (completedCount >= roomSnapshot.members.length && roomSnapshot.members.length > 0) {
-        return {
-            text: '地图同步完成',
-            tone: 'good',
-        };
-    }
-
-    return {
-        text: `地图同步 ${completedCount}/${roomSnapshot.members.length}`,
-        tone: 'warn',
-    };
+function describeError(strings: Strings, error: unknown): string {
+    return error instanceof LanError ? strings.get(`TS:LanError:${error.code}`) : (error as Error).message;
 }
 
 function formatRecentTimestamp(timestamp: number): string {
@@ -141,22 +112,22 @@ function formatRecentTimestamp(timestamp: number): string {
     return `${month}/${day} ${hours}:${minutes}`;
 }
 
-function describeRecentRole(role: LanRecentPlayRecord['role']): string {
-    return role === 'host' ? '房主' : '成员';
+function describeRecentRole(strings: Strings, role: LanRecentPlayRecord['role']): string {
+    return strings.get(role === 'host' ? 'TS:LanHost' : 'TS:LanMember');
 }
 
-function formatMemberSummary(record: LanRecentPlayRecord): string {
+function formatMemberSummary(strings: Strings, record: LanRecentPlayRecord): string {
+    const playerCount = strings.get('TS:LanPlayers', record.memberCount);
     if (!record.memberNames.length) {
-        return `${record.memberCount} 人房间`;
+        return playerCount;
     }
-    const visibleMembers = record.memberNames.slice(0, 3).join('、');
-    if (record.memberNames.length > 3) {
-        return `${visibleMembers} 等 ${record.memberCount} 人`;
-    }
-    return `${visibleMembers} · ${record.memberCount} 人`;
+    const visibleMembers = record.memberNames.slice(0, 3).join(strings.get('TS:ListSeparator'));
+    const memberText = record.memberNames.length > 3 ? strings.get('TS:LanAndOthers', visibleMembers) : visibleMembers;
+    return `${memberText} · ${playerCount}`;
 }
 
 export const LanSetup: React.FC<LanSetupProps> = ({
+    strings,
     meshSession,
     roomSession,
     chatHistory,
@@ -165,11 +136,11 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     inviteNonce = 0,
     joinNonce = 0,
     recentSessions,
-    onHostPregameChanged,
     onCommitName,
 }) => {
     const [meshSnapshot, setMeshSnapshot] = useState<LanMeshSnapshot>(meshSession.getSnapshot());
     const [roomSnapshot, setRoomSnapshot] = useState<LanRoomSnapshot>(roomSession.getSnapshot());
+    const [refusals, setRefusals] = useState(0);
     const [messages, setMessages] = useState<UiChatMessage[]>(() => {
         const existingMessages = chatHistory.getAll() as UiChatMessage[];
         if (existingMessages.length > 0) {
@@ -184,6 +155,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const [manualResponsePayloadText, setManualResponsePayloadText] = useState('');
     const [busy, setBusy] = useState(false);
     const [clipboardHint, setClipboardHint] = useState<string>();
+    const [importError, setImportError] = useState<string>();
     const [joinDialogOpen, setJoinDialogOpen] = useState(false);
     const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
     const [showAdvancedJoin, setShowAdvancedJoin] = useState(false);
@@ -191,7 +163,6 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const lastResetNonceRef = useRef(resetNonce);
     const lastInviteNonceRef = useRef(inviteNonce);
     const lastJoinNonceRef = useRef(joinNonce);
-    const appMessageLogRef = useRef<any[]>([]);
 
     const supported = typeof RTCPeerConnection !== 'undefined';
 
@@ -222,41 +193,29 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         const handleRoomSnapshot = (nextSnapshot: LanRoomSnapshot) => {
             setRoomSnapshot(nextSnapshot);
         };
-        const handleMeshLog = (entry: { text: string }) => {
-            if (shouldSurfaceSystemLog(entry.text)) {
-                appendSystemMessage(entry.text);
-            }
+        const handleNotice = (notice: LanMeshNotice) => {
+            appendSystemMessage(strings.get(`TS:LanNotice:${notice.kind}`, ...('name' in notice ? [notice.name] : [])));
         };
-        const handleRoomLog = (entry: { text: string }) => {
-            if (shouldSurfaceSystemLog(entry.text)) {
-                appendSystemMessage(entry.text);
-            }
+        const handleRoomError = (code: OnlineErrorCode) => {
+            setRefusals((count) => count + 1);
+            appendSystemMessage(strings.get(`TS:NetError:${code}`));
         };
         const handleChat = (entry: { from: { name: string }; text: string; timestamp: number }) => {
             appendMessage(createChatMessage(entry.from.name, entry.text, entry.timestamp));
         };
-        const handleAppMessage = (entry: { from: unknown; payload: unknown; timestamp: number }) => {
-            appMessageLogRef.current = [...appMessageLogRef.current.slice(-49), {
-                from: entry.from,
-                payload: entry.payload,
-                timestamp: entry.timestamp,
-            }];
-        };
 
         meshSession.onSnapshotChange.subscribe(handleMeshSnapshot);
         roomSession.onSnapshotChange.subscribe(handleRoomSnapshot);
-        meshSession.onLog.subscribe(handleMeshLog);
-        roomSession.onLog.subscribe(handleRoomLog);
+        meshSession.onNotice.subscribe(handleNotice);
+        roomSession.onError.subscribe(handleRoomError);
         meshSession.onChat.subscribe(handleChat);
-        meshSession.onAppMessage.subscribe(handleAppMessage);
 
         return () => {
             meshSession.onSnapshotChange.unsubscribe(handleMeshSnapshot);
             roomSession.onSnapshotChange.unsubscribe(handleRoomSnapshot);
-            meshSession.onLog.unsubscribe(handleMeshLog);
-            roomSession.onLog.unsubscribe(handleRoomLog);
+            meshSession.onNotice.unsubscribe(handleNotice);
+            roomSession.onError.unsubscribe(handleRoomError);
             meshSession.onChat.unsubscribe(handleChat);
-            meshSession.onAppMessage.unsubscribe(handleAppMessage);
         };
     }, [chatHistory, meshSession, roomSession, meshSnapshot.self.name]);
 
@@ -311,21 +270,17 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     }, [inviteDialogOpen, roomSnapshot.canInvite]);
 
     useEffect(() => {
-        if (roomSnapshot.isRoomActive && joinDialogOpen) {
+        if (roomSnapshot.room && joinDialogOpen) {
             setJoinDialogOpen(false);
             setShowAdvancedJoin(false);
         }
-    }, [joinDialogOpen, roomSnapshot.isRoomActive]);
+    }, [joinDialogOpen, roomSnapshot.room]);
 
     useEffect(() => {
         const debugRoot = ((window as any).__ra2debug ??= {});
         debugRoot.lan = {
             meshSnapshot,
             roomSnapshot,
-        };
-        debugRoot.lanApi = {
-            sendAppMessage: (payload: unknown) => meshSession.broadcastAppMessage(payload),
-            getAppMessages: () => appMessageLogRef.current.slice(),
         };
     }, [meshSnapshot, roomSnapshot]);
 
@@ -335,19 +290,15 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         setMeshSnapshot(meshSession.getSnapshot());
         setNameInput(nextSelf.name);
         onCommitName?.(nextSelf.name);
-        if (roomSnapshot.isHost && roomSnapshot.roomState) {
-            pregameController.updateSelfName(nextSelf.name);
-            onHostPregameChanged();
-        }
     };
 
     const handleCreateInvite = async () => {
         if (!supported) {
-            appendSystemMessage('当前浏览器不支持 WebRTC。');
+            appendSystemMessage(strings.get('TS:LanUnsupportedDesc'));
             return;
         }
         if (!roomSession.getSnapshot().canInvite) {
-            appendSystemMessage('当前没有空闲玩家槽位，请先打开一个空位后再邀请。');
+            appendSystemMessage(strings.get('TS:LanNoSlot'));
             return;
         }
         setBusy(true);
@@ -358,7 +309,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
             setClipboardHint(undefined);
         }
         catch (error) {
-            appendSystemMessage((error as Error).message);
+            appendSystemMessage(describeError(strings, error));
         }
         finally {
             setBusy(false);
@@ -367,15 +318,16 @@ export const LanSetup: React.FC<LanSetupProps> = ({
 
     const handleImportPayload = async (payloadText?: string) => {
         if (!supported) {
-            appendSystemMessage('当前浏览器不支持 WebRTC。');
+            appendSystemMessage(strings.get('TS:LanUnsupportedDesc'));
             return;
         }
         const nextPayload = (payloadText ?? manualPayloadText).trim();
         if (!nextPayload) {
-            appendSystemMessage('请先扫码，或者把二维码内容粘贴到文本框里。');
+            appendSystemMessage(strings.get('TS:LanNeedCode'));
             return;
         }
         setBusy(true);
+        setImportError(undefined);
         try {
             commitName();
             await meshSession.importPayload(nextPayload);
@@ -384,8 +336,9 @@ export const LanSetup: React.FC<LanSetupProps> = ({
             setClipboardHint(undefined);
         }
         catch (error) {
-            appendSystemMessage((error as Error).message);
-            throw error;
+            const text = describeError(strings, error);
+            setImportError(text);
+            throw new Error(text);
         }
         finally {
             setBusy(false);
@@ -394,17 +347,17 @@ export const LanSetup: React.FC<LanSetupProps> = ({
 
     const handleCopyPayload = async () => {
         if (!meshSnapshot.activeQrPayloadText) {
-            appendSystemMessage('当前没有可复制的二维码内容。');
+            appendSystemMessage(strings.get('TS:LanNothingToCopy'));
             return;
         }
         try {
             await navigator.clipboard.writeText(meshSnapshot.activeQrPayloadText);
-            setClipboardHint('已复制到剪贴板');
-            appendSystemMessage('二维码内容已复制到剪贴板。');
+            setClipboardHint(strings.get('TS:LanCopied'));
+            appendSystemMessage(strings.get('TS:LanCopied'));
         }
         catch {
-            setClipboardHint('复制失败，请手动复制');
-            appendSystemMessage('浏览器不允许写入剪贴板，请手动复制。');
+            setClipboardHint(strings.get('TS:LanCopyFailed'));
+            appendSystemMessage(strings.get('TS:LanCopyFailed'));
         }
     };
 
@@ -412,53 +365,58 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         try {
             const text = await navigator.clipboard.readText();
             setManualPayloadText(text);
-            appendSystemMessage('已从剪贴板读取二维码内容。');
+            appendSystemMessage(strings.get('TS:LanPasted'));
         }
         catch {
-            appendSystemMessage('浏览器不允许读取剪贴板，请手动粘贴。');
+            appendSystemMessage(strings.get('TS:LanPasteFailed'));
         }
     };
 
-    const handleSendMessage = async ({ value }: { value: string }) => {
+    const handleSendMessage = ({ value }: { value: string }) => {
         try {
-            await meshSession.sendChat(value);
+            meshSession.sendChat(value);
         }
         catch (error) {
-            appendSystemMessage((error as Error).message);
+            appendSystemMessage(describeError(strings, error));
         }
     };
 
     const submitChatMessage = (message: any) => {
         const value = typeof message === 'string' ? message : message?.value;
         if (typeof value === 'string' && value.trim()) {
-            void handleSendMessage({ value });
+            handleSendMessage({ value });
         }
     };
 
-    const waitingMode = roomSnapshot.isRoomActive || meshSnapshot.isInRoom;
-    const selfAssignment = roomSnapshot.roomState?.humanAssignments.find((assignment) => assignment.peerId === meshSnapshot.self.id);
-    const activeSlotIndex = selfAssignment?.slotIndex ?? 0;
-    const selfMember = roomSnapshot.members.find((member) => member.isSelf);
-    const customMapTransfer = describeCustomMapTransfer(roomSnapshot);
+    const { room, member: selfMember } = roomSnapshot;
+    const waitingMode = Boolean(room) || meshSnapshot.isInRoom;
+    const customMapTransfer = describeCustomMapTransfer(strings, room);
+    const strangers = room?.members.filter((member) => member.differences.length) ?? [];
     const latestRecentSession = recentSessions[0];
+    const hasReplyCode = meshSnapshot.activeQrPayloadKind === 'join-response';
     const waitingStatusStrip = waitingMode ? (
         <div className="lan-room-status-strip">
             <div className="lan-status-chip">
-                房间号 <strong>{meshSnapshot.roomId ?? '--'}</strong>
+                {strings.get('TS:LanRoomId')} <strong>{meshSnapshot.roomId ?? '--'}</strong>
             </div>
             <div className="lan-status-chip">
-                成员 <strong data-lan-stat="members">{roomSnapshot.members.length || meshSnapshot.members.length}</strong>
+                {strings.get('TS:LanMembers')} <strong data-lan-stat="members">{room?.members.length ?? meshSnapshot.members.length}</strong>
                 <span className="lan-status-divider">/</span>
-                直连 <strong data-lan-stat="direct-peers">{meshSnapshot.directPeerCount}</strong>
+                {strings.get('TS:LanLinks')} <strong data-lan-stat="direct-peers">{meshSnapshot.directPeerCount}</strong>
             </div>
             <div className={`lan-status-chip tone-${describeRoomTone(roomSnapshot)}`}>
-                {describeCompactRoomState(roomSnapshot)}
+                {describeCompactRoomState(strings, roomSnapshot)}
             </div>
             {selfMember ? (
-                <div className={`lan-status-chip tone-${describeMemberRoleTone(selfMember)}`}>
-                    {selfMember.isHost ? '你是房主' : selfMember.ready ? '已准备' : '未准备'}
+                <div className={`lan-status-chip tone-${selfMember.ready ? 'good' : 'warn'}`}>
+                    {strings.get(roomSnapshot.isHost ? 'TS:LanYouHost' : selfMember.ready ? 'TS:LanIsReady' : 'TS:LanNotReady')}
                 </div>
             ) : null}
+            {strangers.map((member) => (
+                <div className="lan-status-chip tone-bad" key={member.id}>
+                    {strings.get('TS:NetDiffers', member.name, describeDifferences(strings, member.differences))}
+                </div>
+            ))}
             {customMapTransfer ? (
                 <div className={`lan-status-chip tone-${customMapTransfer.tone}`}>
                     {customMapTransfer.text}
@@ -467,101 +425,36 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         </div>
     ) : null;
 
-    const formProps = useMemo(() => {
-        if (!roomSnapshot.roomState) {
-            return undefined;
-        }
-
-        pregameController.hydrate({
-            gameOpts: roomSnapshot.roomState.gameOpts,
-            slotsInfo: roomSnapshot.roomState.slotsInfo,
-            currentMapFile: roomSession.getResolvedCustomMapFile(),
-        });
-
-        const baseProps = pregameController.createLobbyFormProps({
-            lobbyType: roomSnapshot.isHost ? LobbyType.MultiplayerHost : LobbyType.MultiplayerGuest,
-            activeSlotIndex,
-            messages,
-            localUsername: meshSnapshot.self.name,
-            channels: [RECIPIENT_ALL],
-            chatHistory: chatHistory as any,
-            onSendMessage: submitChatMessage,
-            onStateChange: roomSnapshot.isHost ? onHostPregameChanged : undefined,
-            decoratePlayerSlot: (playerSlot: any, _slotInfo: any, slotIndex: number) => {
-                const assignment = roomSnapshot.roomState?.humanAssignments.find((candidate) => candidate.slotIndex === slotIndex);
-                if (!assignment) {
-                    return;
-                }
-                const member = roomSnapshot.members.find((candidate) => candidate.peerId === assignment.peerId);
-                playerSlot.status = member?.isHost
-                    ? PlayerStatus.Host
-                    : member?.ready
-                        ? PlayerStatus.Ready
-                        : PlayerStatus.NotReady;
-            },
-        });
-
-        if (!roomSnapshot.isHost && selfAssignment) {
-            const requestOwnSlotConfig = (updater: (slot: any) => { countryId: number; colorId: number; startPos: number; teamId: number }) => {
-                const slot = baseProps.playerSlots[selfAssignment.slotIndex];
-                const next = updater(slot);
-                void roomSession.requestSlotConfig(selfAssignment.slotIndex, next);
-            };
-            baseProps.onCountrySelect = (country: string) => {
-                requestOwnSlotConfig((slot) => ({
-                    countryId: pregameController.getCountryIdByName(country),
-                    colorId: pregameController.getColorIdByName(slot.color),
-                    startPos: slot.startPos,
-                    teamId: slot.team,
-                }));
-            };
-            baseProps.onColorSelect = (color: string) => {
-                requestOwnSlotConfig((slot) => ({
-                    countryId: pregameController.getCountryIdByName(slot.country),
-                    colorId: pregameController.getColorIdByName(color),
-                    startPos: slot.startPos,
-                    teamId: slot.team,
-                }));
-            };
-            baseProps.onStartPosSelect = (startPos: number) => {
-                requestOwnSlotConfig((slot) => ({
-                    countryId: pregameController.getCountryIdByName(slot.country),
-                    colorId: pregameController.getColorIdByName(slot.color),
-                    startPos,
-                    teamId: slot.team,
-                }));
-            };
-            baseProps.onTeamSelect = (teamId: number) => {
-                requestOwnSlotConfig((slot) => ({
-                    countryId: pregameController.getCountryIdByName(slot.country),
-                    colorId: pregameController.getColorIdByName(slot.color),
-                    startPos: slot.startPos,
-                    teamId,
-                }));
-            };
-        }
-
-        return baseProps;
-    }, [activeSlotIndex, chatHistory, meshSnapshot.self.id, meshSnapshot.self.name, messages, onHostPregameChanged, pregameController, roomSession, roomSnapshot, selfAssignment]);
+    const formProps = useMemo(() => room && createRoomFormProps(pregameController, {
+        strings,
+        room,
+        memberId: meshSnapshot.self.id,
+        send: (wish) => roomSession.send(wish),
+        messages,
+        channels: [RECIPIENT_ALL],
+        chatHistory,
+        onSendMessage: submitChatMessage,
+    }), [chatHistory, meshSnapshot.self.id, messages, pregameController, room, roomSession]);
 
     return (
         <div className="lobby-form lan-setup-form lan-room-form" data-lan-view={waitingMode ? 'waiting' : 'entry'}>
             {!supported ? (
-                <div className="lan-panel">
-                    <h3>环境不支持</h3>
-                    <p>当前浏览器没有可用的 WebRTC 实现，无法在这个页面里建立局域网连接。</p>
+                <div className="lan-panel lan-unsupported-panel">
+                    <div className="lan-panel-header">
+                        <h3>{strings.get('TS:LanUnsupported')}</h3>
+                    </div>
+                    <p>{strings.get('TS:LanUnsupportedDesc')}</p>
                 </div>
             ) : !waitingMode ? (
                 <div className="lan-entry-layout">
                     <div className="lan-panel lan-entry-panel lan-entry-profile-panel">
                         <div className="lan-panel-header">
-                            <h3>玩家信息</h3>
-                            <span>右侧菜单负责创建和加入，这里只保留你的局域网档案。</span>
+                            <h3>{strings.get('TS:LanProfile')}</h3>
                         </div>
                         <div className="lan-entry-profile-grid">
                             <div className="lan-entry-profile-editor">
                                 <label className="lan-input-label" htmlFor="lan-self-name">
-                                    玩家名称
+                                    {strings.get('TS:LanPlayerName')}
                                 </label>
                                 <input
                                     id="lan-self-name"
@@ -579,28 +472,26 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                     }}
                                 />
                                 <div className="lan-entry-field-hint">
-                                    房间成员列表、聊天和开局后的玩家槽位都会使用这个名字。
+                                    {strings.get('TS:LanPlayerNameHint')}
                                 </div>
                             </div>
 
                             <div className="lan-entry-profile-stats">
                                 <div className="lan-entry-stat">
-                                    <span>当前身份</span>
+                                    <span>{strings.get('TS:LanPlayingAs')}</span>
                                     <strong>{meshSnapshot.self.name}</strong>
                                 </div>
                                 <div className="lan-entry-stat">
-                                    <span>浏览器支持</span>
-                                    <strong className={supported ? 'tone-good' : 'tone-bad'}>
-                                        {supported ? 'WebRTC 可用' : '不可用'}
-                                    </strong>
+                                    <span>{strings.get('TS:LanConnection')}</span>
+                                    <strong className="tone-good">{strings.get('TS:LanAvailable')}</strong>
                                 </div>
                                 <div className="lan-entry-stat">
-                                    <span>最近房间</span>
+                                    <span>{strings.get('TS:LanLastRoom')}</span>
                                     <strong>{latestRecentSession?.roomId ?? '--'}</strong>
                                 </div>
                                 <div className="lan-entry-stat">
-                                    <span>最近模式</span>
-                                    <strong>{latestRecentSession?.modeLabel ?? '暂无记录'}</strong>
+                                    <span>{strings.get('TS:LanLastMode')}</span>
+                                    <strong>{latestRecentSession?.modeLabel ?? strings.get('TS:LanNone')}</strong>
                                 </div>
                             </div>
                         </div>
@@ -608,8 +499,8 @@ export const LanSetup: React.FC<LanSetupProps> = ({
 
                     <div className="lan-panel lan-entry-panel lan-entry-recent-panel">
                         <div className="lan-panel-header">
-                            <h3>最近参与</h3>
-                            <span>{recentSessions.length ? `本机保留最近 ${recentSessions.length} 次开局记录。` : '完成一次开局后会自动记录在这里。'}</span>
+                            <h3>{strings.get('TS:LanRecent')}</h3>
+                            {recentSessions.length ? <span>{strings.get('TS:LanRecentDesc', recentSessions.length)}</span> : null}
                         </div>
                         {recentSessions.length ? (
                             <List className="lan-entry-recent-list">
@@ -620,20 +511,25 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                             <span>{formatRecentTimestamp(record.timestamp)}</span>
                                         </div>
                                         <div className="lan-entry-recent-item-meta">
-                                            <span className="lan-entry-recent-chip">{describeRecentRole(record.role)}</span>
+                                            <span className={`lan-entry-recent-chip role-${record.role}`}>{describeRecentRole(strings, record.role)}</span>
                                             <span>{record.modeLabel}</span>
-                                            <span>房间 {record.roomId}</span>
-                                            <span>{record.mapOfficial ? '官方地图' : '自定义地图'}</span>
+                                            <span>{strings.get('TS:LanRoom', record.roomId)}</span>
+                                            <span>{strings.get(record.mapOfficial ? 'TS:LanOfficialMap' : 'TS:LanCustomMap')}</span>
                                         </div>
                                         <div className="lan-entry-recent-item-members">
-                                            {formatMemberSummary(record)}
+                                            {formatMemberSummary(strings, record)}
                                         </div>
                                     </ListItem>
                                 ))}
                             </List>
                         ) : (
                             <div className="lan-entry-empty-state">
-                                右侧可以直接创建房间或加入房间。完成一次联机开局后，最近参与记录会显示在这里。
+                                <p>{strings.get('TS:LanNoRecent')}</p>
+                                <ol className="lan-steps">
+                                    <li>{strings.get('TS:LanStepCreate')}</li>
+                                    <li>{strings.get('TS:LanStepScan')}</li>
+                                    <li>{strings.get('TS:LanStepReply')}</li>
+                                </ol>
                             </div>
                         )}
                     </div>
@@ -642,11 +538,13 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                 <div className="lan-waiting-main">
                     {formProps ? (
                         <div className="lan-room-form-shell lan-room-form-shell-compact">
-                            <LobbyForm {...formProps} beforeChatContent={waitingStatusStrip} />
+                            <SelectRevision.Provider value={refusals}>
+                                <LobbyForm {...formProps} beforeChatContent={waitingStatusStrip} />
+                            </SelectRevision.Provider>
                         </div>
                     ) : (
                         <div className="lan-panel lan-room-loading-panel lan-room-loading-panel-compact">
-                            正在接收房间配置...
+                            {strings.get('TS:LanReceiving')}
                         </div>
                     )}
                 </div>
@@ -654,69 +552,64 @@ export const LanSetup: React.FC<LanSetupProps> = ({
 
             {inviteDialogOpen ? (
                 <div className="lan-dialog-overlay" onClick={() => setInviteDialogOpen(false)}>
-                    <div className="lan-dialog" onClick={(event) => event.stopPropagation()}>
+                    <div className="lan-dialog" role="dialog" onClick={(event) => event.stopPropagation()}>
                         <div className="lan-dialog-header">
-                            <h3>邀请其他玩家</h3>
-                            <button type="button" className="lan-dialog-close" onClick={() => setInviteDialogOpen(false)}>
-                                ×
-                            </button>
+                            <h3>{strings.get('TS:LanInvite')}</h3>
+                            <button type="button" className="lan-dialog-close" aria-label={strings.get('TS:Close')} onClick={() => setInviteDialogOpen(false)}/>
                         </div>
-                            <div className="lan-dialog-body">
-                                <div className="lan-dialog-grid">
-                                    <div className="lan-panel">
-                                        <div className="lan-panel-header">
-                                            <h3>邀请二维码</h3>
-                                            <span>新玩家先扫这张码。</span>
-                                        </div>
-                                        <QrCodeCard
-                                            title={meshSnapshot.activeQrPayloadTitle ?? '邀请二维码'}
-                                            description={meshSnapshot.activeQrPayloadDescription ?? '等待生成二维码。'}
-                                            payloadText={meshSnapshot.activeQrPayloadText}
-                                        />
-                                        <textarea
-                                            className="lan-sdp-textarea"
-                                            readOnly={true}
-                                            value={meshSnapshot.activeQrPayloadText}
-                                            data-lan-output="active-payload"
-                                            placeholder="二维码原始内容。"
-                                        />
-                                        <div className="lan-actions">
-                                            <button
-                                                type="button"
-                                                className="dialog-button"
-                                                data-lan-action="create-or-invite"
-                                                disabled={busy}
-                                                onClick={() => {
-                                                    void handleCreateInvite();
-                                                }}
-                                            >
-                                                重新生成邀请二维码
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="dialog-button"
-                                                disabled={!meshSnapshot.activeQrPayloadText}
-                                                data-lan-action="copy-payload"
-                                                onClick={() => {
-                                                    void handleCopyPayload();
-                                                }}
-                                            >
-                                                复制二维码内容
-                                            </button>
-                                            {clipboardHint ? <span className="lan-hint">{clipboardHint}</span> : null}
-                                        </div>
+                        <div className="lan-dialog-body">
+                            <div className="lan-dialog-grid">
+                                <div className="lan-panel lan-code-panel">
+                                    <div className="lan-panel-header">
+                                        <h3><b className="lan-step">1</b>{strings.get('TS:LanInviteCode')}</h3>
+                                        <span>{strings.get('TS:LanInviteCodeDesc')}</span>
                                     </div>
-
-                                    <div className="lan-panel">
-                                        <div className="lan-panel-header">
-                                            <h3>接收加入响应</h3>
-                                            <span>新玩家扫完邀请后，把响应码扫回这里。</span>
-                                        </div>
-                                        <QrScannerPanel
-                                            onDetected={async (payloadText) => {
-                                                await handleImportPayload(payloadText);
+                                    <QrCodeCard strings={strings} title={strings.get('TS:LanInviteCode')} payloadText={meshSnapshot.activeQrPayloadText}/>
+                                    <textarea
+                                        className="lan-sdp-textarea"
+                                        readOnly={true}
+                                        value={meshSnapshot.activeQrPayloadText}
+                                        data-lan-output="active-payload"
+                                        placeholder={strings.get('TS:LanInviteCodeText')}
+                                    />
+                                    <div className="lan-actions">
+                                        <button
+                                            type="button"
+                                            className="dialog-button"
+                                            data-lan-action="create-or-invite"
+                                            disabled={busy}
+                                            onClick={() => {
+                                                void handleCreateInvite();
                                             }}
-                                        />
+                                        >
+                                            {strings.get('TS:LanNewCode')}
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="dialog-button"
+                                            disabled={!meshSnapshot.activeQrPayloadText}
+                                            data-lan-action="copy-payload"
+                                            onClick={() => {
+                                                void handleCopyPayload();
+                                            }}
+                                        >
+                                            {strings.get('TS:LanCopy')}
+                                        </button>
+                                        {clipboardHint ? <span className="lan-hint">{clipboardHint}</span> : null}
+                                    </div>
+                                </div>
+
+                                <div className="lan-dialog-side">
+                                    <QrScannerPanel
+                                        strings={strings}
+                                        step={2}
+                                        title={strings.get('TS:LanReply')}
+                                        description={strings.get('TS:LanReplyDesc')}
+                                        onDetected={async (payloadText) => {
+                                            await handleImportPayload(payloadText);
+                                        }}
+                                    />
+                                    <div className="lan-panel lan-text-panel">
                                         <div className="lan-actions">
                                             <button
                                                 type="button"
@@ -724,7 +617,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                                 data-lan-action="toggle-invite-manual"
                                                 onClick={() => setShowAdvancedInvite((current) => !current)}
                                             >
-                                                {showAdvancedInvite ? '隐藏高级方式' : '显示高级方式'}
+                                                {strings.get(showAdvancedInvite ? 'TS:LanTextHide' : 'TS:LanTextShow')}
                                             </button>
                                         </div>
                                         {showAdvancedInvite ? (
@@ -734,7 +627,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                                     value={manualResponsePayloadText}
                                                     data-lan-input="invite-response-payload"
                                                     onChange={(event) => setManualResponsePayloadText(event.target.value)}
-                                                    placeholder="把加入响应二维码内容粘贴到这里，然后点击导入。"
+                                                    placeholder={strings.get('TS:LanPasteReply')}
                                                 />
                                                 <div className="lan-actions">
                                                     <button
@@ -746,7 +639,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                                             void handleImportPayload(manualResponsePayloadText).catch(() => undefined);
                                                         }}
                                                     >
-                                                        导入加入响应
+                                                        {strings.get('TS:LanImport')}
                                                     </button>
                                                     <button
                                                         type="button"
@@ -756,14 +649,14 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                                             try {
                                                                 const text = await navigator.clipboard.readText();
                                                                 setManualResponsePayloadText(text);
-                                                                appendSystemMessage('已从剪贴板读取加入响应。');
+                                                                appendSystemMessage(strings.get('TS:LanPasted'));
                                                             }
                                                             catch {
-                                                                appendSystemMessage('浏览器不允许读取剪贴板，请手动粘贴。');
+                                                                appendSystemMessage(strings.get('TS:LanPasteFailed'));
                                                             }
                                                         }}
                                                     >
-                                                        从剪贴板粘贴
+                                                        {strings.get('TS:LanPaste')}
                                                     </button>
                                                     <button
                                                         type="button"
@@ -771,15 +664,17 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                                         disabled={!manualResponsePayloadText}
                                                         onClick={() => setManualResponsePayloadText('')}
                                                     >
-                                                        清空
+                                                        {strings.get('TS:LanClear')}
                                                     </button>
                                                 </div>
+                                                {importError ? <p className="lan-join-hint">{importError}</p> : null}
                                             </>
                                         ) : (
-                                            <p className="lan-join-hint">优先扫码，只有需要排障时再展开高级方式。</p>
+                                            <p className="lan-join-hint">{strings.get('TS:LanTextHint')}</p>
                                         )}
                                     </div>
                                 </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -787,114 +682,126 @@ export const LanSetup: React.FC<LanSetupProps> = ({
 
             {joinDialogOpen ? (
                 <div className="lan-dialog-overlay" onClick={() => setJoinDialogOpen(false)}>
-                    <div className="lan-dialog lan-dialog-wide" onClick={(event) => event.stopPropagation()}>
+                    <div className="lan-dialog lan-dialog-wide" role="dialog" onClick={(event) => event.stopPropagation()}>
                         <div className="lan-dialog-header">
-                            <h3>加入房间</h3>
-                            <button type="button" className="lan-dialog-close" onClick={() => setJoinDialogOpen(false)}>
-                                ×
-                            </button>
+                            <h3>{strings.get('TS:LanJoin')}</h3>
+                            <button type="button" className="lan-dialog-close" aria-label={strings.get('TS:Close')} onClick={() => setJoinDialogOpen(false)}/>
                         </div>
                         <div className="lan-dialog-body">
-                            {meshSnapshot.activeQrPayloadKind === 'join-response' ? (
-                                <div className="lan-panel">
-                                    <div className="lan-panel-header">
-                                        <h3>加入响应二维码</h3>
-                                        <span>把这张码给房主扫描即可。</span>
+                            <div className={`lan-dialog-grid${hasReplyCode ? '' : ' lan-dialog-grid-even'}`}>
+                                {hasReplyCode ? (
+                                    <div className="lan-panel lan-code-panel">
+                                        <div className="lan-panel-header">
+                                            <h3><b className="lan-step">2</b>{strings.get('TS:LanReplyCode')}</h3>
+                                            <span>{strings.get('TS:LanReplyCodeDesc')}</span>
+                                        </div>
+                                        <QrCodeCard strings={strings} title={strings.get('TS:LanReplyCode')} payloadText={meshSnapshot.activeQrPayloadText}/>
+                                        <textarea
+                                            className="lan-sdp-textarea"
+                                            readOnly={true}
+                                            value={meshSnapshot.activeQrPayloadText}
+                                            data-lan-output="active-payload"
+                                            placeholder={strings.get('TS:LanReplyCodeText')}
+                                        />
+                                        <div className="lan-actions">
+                                            <button
+                                                type="button"
+                                                className="dialog-button"
+                                                disabled={!meshSnapshot.activeQrPayloadText}
+                                                onClick={() => {
+                                                    void handleCopyPayload();
+                                                }}
+                                            >
+                                                {strings.get('TS:LanCopy')}
+                                            </button>
+                                            {clipboardHint ? <span className="lan-hint">{clipboardHint}</span> : null}
+                                        </div>
                                     </div>
-                                    <QrCodeCard
-                                        title={meshSnapshot.activeQrPayloadTitle ?? '加入响应二维码'}
-                                        description={meshSnapshot.activeQrPayloadDescription ?? '等待房主扫描这张二维码。'}
-                                        payloadText={meshSnapshot.activeQrPayloadText}
-                                    />
-                                    <textarea
-                                        className="lan-sdp-textarea"
-                                        readOnly={true}
-                                        value={meshSnapshot.activeQrPayloadText}
-                                        data-lan-output="active-payload"
-                                        placeholder="响应二维码原始内容。"
-                                    />
-                                    <div className="lan-actions">
-                                        <button
-                                            type="button"
-                                            className="dialog-button"
-                                            disabled={!meshSnapshot.activeQrPayloadText}
-                                            onClick={() => {
-                                                void handleCopyPayload();
-                                            }}
-                                        >
-                                            复制响应内容
-                                        </button>
-                                        {clipboardHint ? <span className="lan-hint">{clipboardHint}</span> : null}
-                                    </div>
-                                </div>
-                            ) : null}
+                                ) : null}
 
-                            <div className="lan-dialog-grid">
-                                <QrScannerPanel
-                                    onDetected={async (payloadText) => {
-                                        await handleImportPayload(payloadText);
-                                    }}
-                                />
+                                <div className="lan-dialog-side">
+                                    <QrScannerPanel
+                                        strings={strings}
+                                        step={1}
+                                        title={strings.get('TS:LanScan')}
+                                        description={strings.get('TS:LanScanDesc')}
+                                        onDetected={async (payloadText) => {
+                                            await handleImportPayload(payloadText);
+                                        }}
+                                    />
 
-                                <div className="lan-panel">
-                                    <div className="lan-panel-header">
-                                        <h3>回退方式</h3>
-                                        <span>无法扫码时改为粘贴文本。</span>
-                                    </div>
-                                    <div className="lan-actions">
-                                        <button
-                                            type="button"
-                                            className="dialog-button"
-                                            data-lan-action="toggle-manual"
-                                            onClick={() => setShowAdvancedJoin((current) => !current)}
-                                        >
-                                            {showAdvancedJoin ? '隐藏高级方式' : '显示高级方式'}
-                                        </button>
-                                    </div>
-                                    {showAdvancedJoin ? (
-                                        <>
-                                            <textarea
-                                                className="lan-sdp-textarea"
-                                                value={manualPayloadText}
-                                                data-lan-input="manual-payload"
-                                                onChange={(event) => setManualPayloadText(event.target.value)}
-                                                placeholder="把二维码内容粘贴到这里，然后点击导入。"
-                                            />
-                                            <div className="lan-actions">
-                                                <button
-                                                    type="button"
-                                                    className="dialog-button"
-                                                    data-lan-action="import-payload"
-                                                    disabled={busy}
-                                                    onClick={() => {
-                                                        void handleImportPayload().catch(() => undefined);
-                                                    }}
-                                                >
-                                                    导入二维码内容
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="dialog-button"
-                                                    disabled={busy}
-                                                    onClick={() => {
-                                                        void handlePastePayload();
-                                                    }}
-                                                >
-                                                    从剪贴板粘贴
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="dialog-button"
-                                                    disabled={!manualPayloadText}
-                                                    onClick={() => setManualPayloadText('')}
-                                                >
-                                                    清空
-                                                </button>
+                                    {hasReplyCode ? null : (
+                                        <div className="lan-panel">
+                                            <div className="lan-panel-header">
+                                                <h3>{strings.get('TS:LanHowToJoin')}</h3>
                                             </div>
-                                        </>
-                                    ) : (
-                                        <p className="lan-join-hint">默认扫码即可，高级方式只作兜底。</p>
+                                            <ol className="lan-steps">
+                                                <li>{strings.get('TS:LanJoinStepScan')}</li>
+                                                <li>{strings.get('TS:LanJoinStepReply')}</li>
+                                                <li>{strings.get('TS:LanJoinStepDone')}</li>
+                                            </ol>
+                                        </div>
                                     )}
+
+                                    <div className="lan-panel lan-text-panel">
+                                        <div className="lan-panel-header">
+                                            <h3>{strings.get('TS:LanFallback')}</h3>
+                                            <span>{strings.get('TS:LanFallbackDesc')}</span>
+                                        </div>
+                                        <div className="lan-actions">
+                                            <button
+                                                type="button"
+                                                className="dialog-button"
+                                                data-lan-action="toggle-manual"
+                                                onClick={() => setShowAdvancedJoin((current) => !current)}
+                                            >
+                                                {strings.get(showAdvancedJoin ? 'TS:LanTextHide' : 'TS:LanTextShow')}
+                                            </button>
+                                        </div>
+                                        {showAdvancedJoin ? (
+                                            <>
+                                                <textarea
+                                                    className="lan-sdp-textarea"
+                                                    value={manualPayloadText}
+                                                    data-lan-input="manual-payload"
+                                                    onChange={(event) => setManualPayloadText(event.target.value)}
+                                                    placeholder={strings.get('TS:LanPasteInvite')}
+                                                />
+                                                <div className="lan-actions">
+                                                    <button
+                                                        type="button"
+                                                        className="dialog-button"
+                                                        data-lan-action="import-payload"
+                                                        disabled={busy}
+                                                        onClick={() => {
+                                                            void handleImportPayload().catch(() => undefined);
+                                                        }}
+                                                    >
+                                                        {strings.get('TS:LanImport')}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="dialog-button"
+                                                        disabled={busy}
+                                                        onClick={() => {
+                                                            void handlePastePayload();
+                                                        }}
+                                                    >
+                                                        {strings.get('TS:LanPaste')}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="dialog-button"
+                                                        disabled={!manualPayloadText}
+                                                        onClick={() => setManualPayloadText('')}
+                                                    >
+                                                        {strings.get('TS:LanClear')}
+                                                    </button>
+                                                </div>
+                                                {importError ? <p className="lan-join-hint">{importError}</p> : null}
+                                            </>
+                                        ) : null}
+                                    </div>
                                 </div>
                             </div>
                         </div>

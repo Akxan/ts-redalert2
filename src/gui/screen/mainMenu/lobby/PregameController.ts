@@ -27,7 +27,7 @@ import { BotRegistry } from '@/game/ai/thirdpartbot/BotRegistry';
 
 interface Rules {
     getMultiplayerCountries(): any[];
-    getMultiplayerColors(): Map<number, any>;
+    getMultiplayerColors(): Map<any, any>;
     mpDialogSettings: any;
     general?: any;
 }
@@ -128,6 +128,10 @@ function cloneGameOpts(gameOpts: GameOpts): GameOpts {
         destroyableBridges: gameOpts.destroyableBridges,
         multiEngineer: gameOpts.multiEngineer,
         noDogEngiKills: gameOpts.noDogEngiKills,
+        burningTrees: gameOpts.burningTrees,
+        instantCapture: gameOpts.instantCapture,
+        delayedOils: gameOpts.delayedOils,
+        balanceChanges: gameOpts.balanceChanges,
         mapName: gameOpts.mapName,
         mapTitle: gameOpts.mapTitle,
         mapDigest: gameOpts.mapDigest,
@@ -174,24 +178,11 @@ export class PregameController {
         return Boolean(this.gameOpts && this.slotsInfo);
     }
 
-    private mergeDefinedSettings(...sources: any[]): any {
-        const merged: Record<string, any> = {};
-        for (const source of sources) {
-            if (!source) {
-                continue;
-            }
-            for (const key in source) {
-                if (!Object.prototype.hasOwnProperty.call(source, key) || source[key] === undefined) {
-                    continue;
-                }
-                merged[key] = source[key];
-            }
-        }
-        return merged;
-    }
-
+    /** A mode file only holds what differs from the rules, everything else in it reads as 0 or false. */
     private getEffectiveMpDialogSettings(gameModeId: number): any {
-        return this.mergeDefinedSettings(this.rules.mpDialogSettings, this.gameModes.getById(gameModeId).mpDialogSettings);
+        const { alliesAllowed, allyChangeAllowed, mustAlly, mcvRedeploys } = this.gameModes.getById(gameModeId).mpDialogSettings;
+        // Construction yards stay put by default: the built-in opponents pack theirs up again and again.
+        return { ...this.rules.mpDialogSettings, alliesAllowed, allyChangeAllowed, mustAlly, mcvRedeploys };
     }
 
     getSnapshot(): PregameSnapshot {
@@ -259,16 +250,17 @@ export class PregameController {
         }
     }
 
-    applyMapSelection(params: PregameMapSelectionResult): void {
-        const gameOpts = this.requireGameOpts();
-        const slotsInfo = this.requireSlotsInfo();
-        const modeChanged = params.gameMode.id !== gameOpts.gameMode;
-        gameOpts.gameMode = params.gameMode.id;
+    /** Without a new file the map stays the one it was, and a lobby of guests has not loaded that one yet. */
+    async applyMapSelection(params: PregameMapSelectionResult): Promise<void> {
         const mapEntry = this.mapList.getByName(params.mapName);
         if (!mapEntry) {
             throw new Error(`Map ${params.mapName} not found`);
         }
-        const mapFile = params.changedMapFile ?? this.currentMapFile;
+        const mapFile = params.changedMapFile ?? this.currentMapFile ?? await this.mapFileLoader.load(mapEntry.fileName);
+        const gameOpts = this.requireGameOpts();
+        const slotsInfo = this.requireSlotsInfo();
+        const modeChanged = params.gameMode.id !== gameOpts.gameMode;
+        gameOpts.gameMode = params.gameMode.id;
         this.currentMapFile = mapFile;
         const lastUsedSlotIndex = findIndexReverse(slotsInfo, (slot) => slot.type === NetSlotType.Ai ||
             slot.type === NetSlotType.Player ||
@@ -363,6 +355,7 @@ export class PregameController {
             multiEngineerCount: Math.ceil((1 - ((this.rules as any).general?.engineerCaptureLevel || 0.5)) /
                 ((this.rules as any).general?.engineerDamage || 0.25)) + 1,
             noDogEngiKills: gameOpts.noDogEngiKills,
+            burningTrees: gameOpts.burningTrees ?? false,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
             unitCount: gameOpts.unitCount,
@@ -425,6 +418,10 @@ export class PregameController {
             },
             onToggleNoDogEngiKills: (value: boolean) => {
                 this.applyGameOption((opts) => (opts.noDogEngiKills = value));
+                onStateChange();
+            },
+            onToggleBurningTrees: (value: boolean) => {
+                this.applyGameOption((opts) => (opts.burningTrees = value));
                 onStateChange();
             },
             onChangeGameSpeed: (value: number) => {
@@ -493,7 +490,6 @@ export class PregameController {
 
     private async initOptions(): Promise<void> {
         const savedOpts = this.localPrefs.getItem(StorageKey.PreferredGameOpts);
-        const savedCountry = this.localPrefs.getItem(StorageKey.LastPlayerCountry);
         const savedColor = this.localPrefs.getItem(StorageKey.LastPlayerColor);
         const savedStartPos = this.localPrefs.getItem(StorageKey.LastPlayerStartPos);
         const savedTeam = this.localPrefs.getItem(StorageKey.LastPlayerTeam);
@@ -524,6 +520,13 @@ export class PregameController {
         const mpDialogSettings = this.getEffectiveMpDialogSettings(selectedModeId);
         if (savedOpts) {
             preferredOpts.unserialize(savedOpts);
+            // Older versions saved 0 for both.
+            if (preferredOpts.credits < mpDialogSettings.minMoney) {
+                preferredOpts.credits = mpDialogSettings.money;
+            }
+            if (preferredOpts.unitCount < mpDialogSettings.minUnitCount) {
+                preferredOpts.unitCount = mpDialogSettings.unitCount;
+            }
         }
         else {
             preferredOpts.applyMpDialogSettings(mpDialogSettings);
@@ -531,11 +534,8 @@ export class PregameController {
 
         const lastBots = savedBots ? this.parseSavedBots(savedBots) : undefined;
         const defaultAiDifficulty = AiDifficulty.Easy;
-        const humanCountryId = savedCountry !== undefined &&
-            Number(savedCountry) < this.getAvailablePlayerCountries().length
-            ? Number(savedCountry)
-            : RANDOM_COUNTRY_ID;
-        const humanIsObserver = humanCountryId === OBS_COUNTRY_ID;
+        const humanLook = this.loadPlayerLook();
+        const humanIsObserver = humanLook.countryId === OBS_COUNTRY_ID;
         const effectiveMaxSlots = humanIsObserver ? selectedMap.maxSlots + 1 : selectedMap.maxSlots;
 
         if (lastBots) {
@@ -556,14 +556,11 @@ export class PregameController {
             destroyableBridges: preferredOpts.destroyableBridges,
             multiEngineer: preferredOpts.multiEngineer,
             noDogEngiKills: preferredOpts.noDogEngiKills,
+            burningTrees: preferredOpts.burningTrees,
             humanPlayers: [
                 {
                     name: this.playerName,
-                    countryId: humanCountryId,
-                    colorId: savedColor !== undefined &&
-                        Number(savedColor) < this.getAvailablePlayerColors().length
-                        ? Number(savedColor)
-                        : RANDOM_COLOR_ID,
+                    ...humanLook,
                     startPos: savedStartPos !== undefined &&
                         Number(savedStartPos) < this.getAvailableStartPositionsForMax(selectedMap.maxSlots).length
                         ? Number(savedStartPos)
@@ -804,18 +801,7 @@ export class PregameController {
             human.colorId = colorId;
             human.startPos = startPos;
             human.teamId = teamId;
-            if (countryId !== RANDOM_COUNTRY_ID) {
-                this.localPrefs.setItem(StorageKey.LastPlayerCountry, String(countryId));
-            }
-            else {
-                this.localPrefs.removeItem(StorageKey.LastPlayerCountry);
-            }
-            if (colorId !== RANDOM_COLOR_ID) {
-                this.localPrefs.setItem(StorageKey.LastPlayerColor, String(colorId));
-            }
-            else {
-                this.localPrefs.removeItem(StorageKey.LastPlayerColor);
-            }
+            this.savePlayerLook(countryId, colorId);
             if (startPos !== RANDOM_START_POS) {
                 this.localPrefs.setItem(StorageKey.LastPlayerStartPos, String(startPos));
             }
@@ -834,12 +820,42 @@ export class PregameController {
         throw new Error(`Unexpected slot type ${slot.type}`);
     }
 
+    /** Country and colour this player chose the last time. */
+    loadPlayerLook(): { countryId: number; colorId: number } {
+        const savedCountry = this.localPrefs.getItem(StorageKey.LastPlayerCountry);
+        const savedColor = this.localPrefs.getItem(StorageKey.LastPlayerColor);
+        return {
+            countryId: savedCountry !== undefined && Number(savedCountry) < this.getAvailablePlayerCountries().length
+                ? Number(savedCountry)
+                : RANDOM_COUNTRY_ID,
+            colorId: savedColor !== undefined && Number(savedColor) < this.getAvailablePlayerColors().length
+                ? Number(savedColor)
+                : RANDOM_COLOR_ID,
+        };
+    }
+
+    savePlayerLook(countryId: number, colorId: number): void {
+        if (countryId !== RANDOM_COUNTRY_ID) {
+            this.localPrefs.setItem(StorageKey.LastPlayerCountry, String(countryId));
+        }
+        else {
+            this.localPrefs.removeItem(StorageKey.LastPlayerCountry);
+        }
+        if (colorId !== RANDOM_COLOR_ID) {
+            this.localPrefs.setItem(StorageKey.LastPlayerColor, String(colorId));
+        }
+        else {
+            this.localPrefs.removeItem(StorageKey.LastPlayerColor);
+        }
+    }
+
     private buildPlayerSlots(decoratePlayerSlot?: (playerSlot: any, slotInfo: SlotInfo | undefined, slotIndex: number) => void): any[] {
         const gameOpts = this.requireGameOpts();
         const slotsInfo = this.requireSlotsInfo();
         const observerActive = this.isHumanObserver();
         const playerSlots = new Array(8).fill(undefined);
-        let remaining = observerActive ? gameOpts.maxSlots + 1 : gameOpts.maxSlots;
+        const lastUsableSlot = findIndexReverse(slotsInfo, (slot) => slot.type !== NetSlotType.Closed);
+        let remaining = Math.max(observerActive ? gameOpts.maxSlots + 1 : gameOpts.maxSlots, lastUsableSlot + 1);
 
         slotsInfo.forEach((_, slotIndex) => {
             if (remaining) {

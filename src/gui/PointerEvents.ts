@@ -2,6 +2,7 @@ import { CompositeDisposable } from '../util/disposable/CompositeDisposable';
 import { equals } from '../util/array';
 import { clamp } from '../util/math';
 import { getMobileTouchButton } from './MobileTouchControls';
+import { getGraphicsHealth } from '@/engine/gfx/recovery/GraphicsHealth';
 import * as THREE from 'three';
 interface PointerPosition {
     x: number;
@@ -77,6 +78,11 @@ interface EventContext {
 }
 function isVisibleInScene(obj: THREE.Object3D, sceneRoot: THREE.Object3D): boolean {
     return !!obj.visible && (obj === sceneRoot || (!!obj.parent && isVisibleInScene(obj.parent, sceneRoot)));
+}
+/** Pixels per line and per page, the units some browsers count the wheel in. */
+const WHEEL_UNITS = [1, 33, 100];
+function getWheelPixels({ deltaY = 0, deltaMode = 0 }: Partial<WheelEvent>): number {
+    return deltaY * (WHEEL_UNITS[deltaMode] ?? 1);
 }
 export class PointerEvents {
     private renderer: Renderer;
@@ -314,6 +320,10 @@ export class PointerEvents {
         return position;
     }
     private onMouseEvent(eventType: string, event: MouseEvent | WheelEvent): void {
+        if (getGraphicsHealth().isBroken && !(eventType === 'mouseup' && this.clickPaths.has(event.button))) {
+            // A locked mouse gets here through everything that lies over the canvas, but nobody can see what it would do.
+            return;
+        }
         const pointerPos = this.getPointerPosition(event);
         const intersection = this.findObjectUnderPointer(pointerPos);
         if (intersection) {
@@ -444,7 +454,7 @@ export class PointerEvents {
                 metaKey: (originalEvent as KeyboardEvent).metaKey || false,
                 shiftKey: (originalEvent as KeyboardEvent).shiftKey || false,
                 timeStamp: originalEvent.timeStamp,
-                wheelDeltaY: (originalEvent as WheelEvent).deltaY ?? 0,
+                wheelDeltaY: getWheelPixels(originalEvent as WheelEvent),
                 stopPropagation: () => {
                     shouldContinueBubbling = false;
                 },

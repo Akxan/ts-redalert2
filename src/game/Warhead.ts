@@ -21,6 +21,7 @@ import { ProjectileRules } from "@/game/rules/ProjectileRules";
 import { AnimTerrainEffect } from "@/game/gameobject/common/AnimTerrainEffect";
 import { ObjectAttackedEvent } from "@/game/event/ObjectAttackedEvent";
 import { SpecialWarheadType } from "@/game/SpecialWarheadType";
+import type { TreeFireTrait } from "@/game/trait/TreeFireTrait";
 interface GameObject {
     isSpawned: boolean;
     isDisposed: boolean;
@@ -97,6 +98,7 @@ interface WarheadRules {
     wallAbsoluteDestroyer: boolean;
     wall: boolean;
     wood: boolean;
+    bullets: boolean;
     infDeath: DeathType;
     affectsAllies: boolean;
     causesDelayKill: boolean;
@@ -131,6 +133,7 @@ interface GameWorld {
     rules: GameRules;
     gameOpts: GameOptions;
     mapRadiationTrait: MapRadiationTrait;
+    treeFireTrait?: TreeFireTrait;
     destroyObject(obj: GameObject, source?: WeaponInfo, cause?: any, isDirectHit?: boolean): void;
     generateRandomInt(min: number, max: number): number;
 }
@@ -226,6 +229,9 @@ interface Tile {
 }
 interface TileOccupation {
 }
+/** Share of its damage that a shot at a tree does at least. What was made against soldiers or armour hardly scratches a wooden house, but it splinters a trunk. */
+const MIN_TREE_DAMAGE_BULLET = 0.25;
+const MIN_TREE_DAMAGE_SHELL = 0.5;
 export class Warhead {
     static readonly SPECIAL_WARHEAD_NAME = "Special";
     static readonly HE_WARHEAD_NAME = "HE";
@@ -361,6 +367,9 @@ export class Warhead {
             }
             return true;
         }
+        if (target.isTerrain()) {
+            gameWorld.treeFireTrait?.onHit(target as any, damage, this.rules as any, gameWorld as any);
+        }
         return false;
     }
     private supressOrScatterTarget(target: TechnoObject, gameWorld: GameWorld): void {
@@ -416,6 +425,10 @@ export class Warhead {
         const sourcePlayer = weaponInfo?.player;
         const isShrapnel = specialWarheadType === SpecialWarheadType.Shrapnel;
         const isLightningStrike = specialWarheadType === SpecialWarheadType.LightningStrike;
+        // Somebody had the weapon fire at the ground or at what stands there, not at a soldier beside the tree. Belongs
+        // to the option for burning trees, because recordings of older matches must go on as they were.
+        const isAimedAtTree = !!gameWorld.treeFireTrait && !!weaponInfo?.weapon && specialWarheadType === SpecialWarheadType.None &&
+            baseDamage > 0 && !this.rules.temporal && !target.obj && !target.getBridge();
         const cellSpread = customSpread ? customSpread / Coords.LEPTONS_PER_TILE : this.rules.cellSpread;
         const percentAtMax = this.rules.percentAtMax;
         const processedObjects = new Set<GameObject>();
@@ -472,7 +485,7 @@ export class Warhead {
                 }
                 if (!cellSpread) {
                     if (obj.isTerrain()) {
-                        if (currentTile !== centerTile || !this.rules.wall)
+                        if (currentTile !== centerTile || !(this.rules.wall || isAimedAtTree))
                             continue;
                     }
                     else if (!isShrapnel && (currentTile !== centerTile || (!obj.isBuilding() && obj !== (target.obj || target.getBridge())))) {
@@ -492,6 +505,10 @@ export class Warhead {
             if (obj.isDestroyed || obj.isCrashing)
                 continue;
             let damage = this.computeDamage(baseDamage, obj, gameWorld, isLightningStrike);
+            if (isAimedAtTree && obj.isTerrain() && (this.rules.bullets || this.rules.conventional)) {
+                const share = this.rules.bullets ? MIN_TREE_DAMAGE_BULLET : MIN_TREE_DAMAGE_SHELL;
+                damage = Math.max(damage, Math.floor(baseDamage * share));
+            }
             if (baseDamage > 0 && !this.rules.affectsAllies && obj.isTechno() && sourcePlayer) {
                 if (gameWorld.alliances.areAllied(obj.owner, sourcePlayer) || obj.owner === sourcePlayer) {
                     damage = 0;

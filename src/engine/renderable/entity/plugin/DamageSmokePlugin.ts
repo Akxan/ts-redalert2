@@ -1,4 +1,6 @@
 import { DamageSmokeFx } from "@/engine/renderable/fx/DamageSmokeFx";
+import { getVisualQuality } from "@/performance/quality/QualityManager";
+import { EffectsQuality } from "@/performance/quality/VisualQuality";
 export class DamageSmokePlugin {
     private gameObject: any;
     private art: any;
@@ -22,7 +24,8 @@ export class DamageSmokePlugin {
     update(time: number): void {
         if (!this.renderableManager)
             return;
-        const isDamaged = this.gameObject.healthTrait.health < 50;
+        // The effects have smoke of their own, which follows the degree of the damage.
+        const isDamaged = this.gameObject.healthTrait.health < 50 && getVisualQuality().profile.value.tier <= EffectsQuality.Minimal;
         const isDamagedChanged = isDamaged !== this.lastDamaged;
         const isDestroyed = this.gameObject.isDestroyed;
         if (isDamagedChanged || isDestroyed) {

@@ -1,13 +1,24 @@
-import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
+import React, { useEffect, useRef, useState } from 'react';
 
 interface QrCodeCardProps {
+    strings: {
+        get(key: string, ...args: any[]): string;
+    };
     title: string;
-    description?: string;
     payloadText: string;
 }
 
-export const QrCodeCard: React.FC<QrCodeCardProps> = ({ title, description, payloadText }) => {
+const QUIET_MODULES = 2;
+const MIN_ROOM = 240;
+const ROOM_AROUND_CODE = 188;
+
+/** Whole pixels per module: uneven modules are what cameras struggle with. */
+function fitModule(moduleCount: number, room: number): number {
+    return Math.max(2, Math.floor(room / (moduleCount + 2 * QUIET_MODULES)));
+}
+
+export const QrCodeCard: React.FC<QrCodeCardProps> = ({ strings, title, payloadText }) => {
+    const artworkRef = useRef<HTMLDivElement>(null);
     const [dataUrl, setDataUrl] = useState<string>();
     const [errorText, setErrorText] = useState<string>();
 
@@ -20,15 +31,24 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({ title, description, payl
             return;
         }
 
-        QRCode.toDataURL(payloadText, {
-            errorCorrectionLevel: 'M',
-            margin: 1,
-            width: 280,
-            color: {
-                dark: '#ffffff',
-                light: '#000000',
-            },
-        })
+        const renderCode = async (): Promise<string> => {
+            const { default: QRCode } = await import('qrcode');
+            const artwork = artworkRef.current;
+            const rootHeight = document.getElementById('ra2web-root')?.clientHeight || window.innerHeight;
+            const room = Math.max(MIN_ROOM, Math.min(artwork?.clientWidth ?? MIN_ROOM, rootHeight - ROOM_AROUND_CODE));
+            const moduleCount = QRCode.create(payloadText, { errorCorrectionLevel: 'L' }).modules.size;
+            return QRCode.toDataURL(payloadText, {
+                errorCorrectionLevel: 'L',
+                margin: QUIET_MODULES,
+                scale: fitModule(moduleCount, room),
+                color: {
+                    dark: '#050608',
+                    light: '#e8efe9',
+                },
+            });
+        };
+
+        renderCode()
             .then((nextDataUrl) => {
                 if (!cancelled) {
                     setDataUrl(nextDataUrl);
@@ -49,20 +69,15 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({ title, description, payl
 
     return (
         <div className="lan-qr-card" data-lan-card="qr">
-            <div className="lan-panel-header">
-                <h3>{title}</h3>
-                {description ? <span>{description}</span> : null}
-            </div>
-            {dataUrl ? (
-                <div className="lan-qr-artwork">
+            <div className={dataUrl ? 'lan-qr-artwork lan-qr-ready' : 'lan-qr-artwork'} ref={artworkRef}>
+                {dataUrl ? (
                     <img src={dataUrl} alt={title} />
-                </div>
-            ) : (
-                <div className="lan-qr-placeholder">
-                    {errorText ?? '当前还没有可展示的二维码内容。'}
-                </div>
-            )}
+                ) : (
+                    <div className="lan-qr-placeholder">
+                        {errorText ?? strings.get('TS:LanNoCode')}
+                    </div>
+                )}
+            </div>
         </div>
     );
 };
-

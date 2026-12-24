@@ -290,6 +290,8 @@ export class CustomGameScreen extends MainMenuScreen {
     }
     private initView(cancellationToken: CancellationToken) {
         const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+            width: '100%',
+            height: '100%',
             innerRef: (ref: any) => (this.gameBrowser = ref),
             component: GameBrowser,
             props: {

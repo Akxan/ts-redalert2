@@ -30,6 +30,20 @@ export class DirectionalShadowFitter {
         this.dirty = true;
     }
 
+    /** True while everything the camera sees lies inside the last fit, thanks to its padding. */
+    covers(camera: THREE.OrthographicCamera, light: THREE.DirectionalLight, viewport: { width: number; height: number }): boolean {
+        if (this.dirty || this.lastResolution !== light.shadow.mapSize.x || this.lastWidth !== viewport.width ||
+            this.lastHeight !== viewport.height || !this.projectionMatrix.equals(camera.projectionMatrix)) return false;
+        const now = camera.matrixWorld.elements, fitted = this.cameraMatrix.elements;
+        for (let i = 0; i < 12; i++) {
+            if (now[i] !== fitted[i]) return false;
+        }
+        const x = now[12] - fitted[12], y = now[13] - fitted[13], z = now[14] - fitted[14];
+        const pixelsX = (x * now[0] + y * now[1] + z * now[2]) * camera.zoom * viewport.width / (camera.right - camera.left);
+        const pixelsY = (x * now[4] + y * now[5] + z * now[6]) * camera.zoom * viewport.height / (camera.top - camera.bottom);
+        return Math.max(Math.abs(pixelsX), Math.abs(pixelsY)) <= this.paddingPixels;
+    }
+
     fit(camera: THREE.OrthographicCamera, light: THREE.DirectionalLight,
         viewport: { width: number; height: number }): boolean {
         if (viewport.width <= 0 || viewport.height <= 0) return false;

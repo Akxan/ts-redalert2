@@ -1,0 +1,303 @@
+/* 8-bit field console: loading screen
+ *
+ * A picture that fills the window, with the texts on its darkest tone. LoadingScreen.tsx sets the colours of the picture
+ * (--ink, --accent, --bright, --text), the size of one pixel of the picture (--unit) and the text size, from which all
+ * other measures follow. Loaded after pixel-theme.css.
+ */
+
+#ra2web-root .loading-screen {
+    position: absolute;
+    overflow: hidden;
+    container: loading / inline-size;
+    line-height: 1.45;
+    color: var(--text);
+    background: var(--ink);
+    font-family: var(--fc-font-body, sans-serif);
+}
+
+/* ---------------------------------------------------------------- Picture */
+
+#ra2web-root .loading-picture {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 320ms linear;
+}
+
+#ra2web-root .loading-picture.shown {
+    opacity: 1;
+}
+
+#ra2web-root .loading-picture div {
+    position: absolute;
+    inset: 0;
+    will-change: transform;
+}
+
+#ra2web-root .loading-screen canvas {
+    display: block;
+    image-rendering: crisp-edges;
+    image-rendering: pixelated;
+}
+
+#ra2web-root .loading-picture canvas,
+#ra2web-root .loading-gauge canvas {
+    position: absolute;
+}
+
+/* ------------------------------------------------------------------ Texts */
+
+#ra2web-root .loading-panel {
+    position: absolute;
+    inset: auto 3.4em 1.5em;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 3em;
+    align-items: end;
+}
+
+#ra2web-root .loading-country {
+    display: flex;
+    align-items: center;
+    gap: 1.2em;
+    min-width: 0;
+}
+
+#ra2web-root .loading-crest {
+    flex: none;
+}
+
+#ra2web-root .loading-screen .country-name {
+    margin: 0 0 .2em calc(var(--unit) * -1);
+}
+
+#ra2web-root .loading-weapon {
+    display: flex;
+    align-items: baseline;
+    gap: .8em;
+    max-width: 52em;
+    text-shadow: 0 1px 2px var(--ink);
+}
+
+#ra2web-root .loading-screen .special-unit-name {
+    flex: none;
+    font-size: 1.12em;
+    font-weight: 700;
+    color: var(--accent);
+}
+
+#ra2web-root .loading-screen .briefing-text {
+    text-wrap: pretty;
+}
+
+#ra2web-root .loading-match {
+    justify-self: end;
+    min-width: 0;
+    text-shadow: 0 1px 2px var(--ink);
+}
+
+/* A room of players stands on a plate with a frame one pixel of the picture wide and open corners. */
+#ra2web-root .loading-match.room {
+    position: relative;
+    padding: .5em 1em .55em;
+    background: color-mix(in srgb, var(--ink) 84%, transparent);
+    text-shadow: none;
+}
+
+#ra2web-root .loading-match.room::before {
+    content: "";
+    position: absolute;
+    inset: calc(var(--unit) * -1);
+    border: var(--unit) solid color-mix(in srgb, var(--text) 38%, var(--ink));
+    clip-path: polygon(var(--unit) 0, calc(100% - var(--unit)) 0, calc(100% - var(--unit)) var(--unit), 100% var(--unit), 100% calc(100% - var(--unit)), calc(100% - var(--unit)) calc(100% - var(--unit)), calc(100% - var(--unit)) 100%, var(--unit) 100%, var(--unit) calc(100% - var(--unit)), 0 calc(100% - var(--unit)), 0 var(--unit), var(--unit) var(--unit));
+    pointer-events: none;
+}
+
+#ra2web-root .loading-head {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 1.4em;
+    margin-bottom: .35em;
+}
+
+#ra2web-root .room .loading-head {
+    justify-content: space-between;
+}
+
+/* Brackets of Chinese names end with half a sign of air, which would look like a crooked edge. */
+#ra2web-root .loading-screen .map-name {
+    font-size: 1.12em;
+    font-weight: 700;
+    font-feature-settings: "halt";
+    color: var(--bright);
+}
+
+#ra2web-root .loading-ready {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+
+#ra2web-root .loading-screen .player-status {
+    display: flex;
+    align-items: center;
+    gap: .6em;
+    height: 1.9em;
+}
+
+#ra2web-root .loading-screen .player-status.single {
+    justify-content: flex-end;
+}
+
+#ra2web-root .loading-screen .player-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+    color: var(--bright);
+}
+
+#ra2web-root .loading-screen .player-flag {
+    flex: none;
+}
+
+/* The colour of the player on the battlefield. */
+#ra2web-root .loading-screen .player-status::after {
+    content: "";
+    order: -1;
+    flex: none;
+    width: .3em;
+    height: 1.15em;
+    background: var(--player);
+    box-shadow: 0 0 0 1px var(--ink);
+}
+
+#ra2web-root .room .player-name {
+    width: 9em;
+}
+
+/* Long names are cut, so that the text of the country keeps its place. */
+#ra2web-root .many .player-name {
+    width: 7.5em;
+}
+
+#ra2web-root .loading-players.many {
+    display: grid;
+    grid: repeat(var(--rows), auto) / auto-flow auto;
+    gap: 0 2.2em;
+}
+
+#ra2web-root .loading-screen .player-team {
+    flex: none;
+    width: 3.4em;
+}
+
+#ra2web-root .player-bar {
+    flex: none;
+    width: 7em;
+    height: .36em;
+    background: color-mix(in srgb, var(--text) 24%, var(--ink));
+}
+
+#ra2web-root .many .player-bar {
+    width: 5.5em;
+}
+
+#ra2web-root .player-bar i {
+    display: block;
+    height: 100%;
+    background: var(--player);
+    transform-origin: 0 50%;
+    transition: transform 900ms cubic-bezier(.2, .6, .3, 1);
+}
+
+#ra2web-root .player-load {
+    flex: none;
+    width: 4em;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+#ra2web-root .player-status.ready .player-load {
+    color: var(--fc-green4, #7ee06a);
+}
+
+#ra2web-root .player-status.trouble .player-load {
+    color: var(--fc-amber3, #ffb42a);
+}
+
+#ra2web-root .player-status.lost .player-load {
+    color: var(--fc-red5, #ff8f62);
+}
+
+#ra2web-root .player-status.lost :is(.player-bar, .player-flag, .player-country-icon, .player-name) {
+    opacity: .5;
+}
+
+/* Two columns of players and the text of the country need more width than a square window has. */
+@container loading (max-width: 88em) {
+    #ra2web-root .loading-panel:has(.many) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #ra2web-root .loading-match.room:has(.many) {
+        grid-row: 1;
+        justify-self: stretch;
+        margin-bottom: .9em;
+    }
+
+    #ra2web-root .loading-players.many {
+        justify-content: space-between;
+    }
+}
+
+/* ------------------------------------------------------------------ Gauge */
+
+/* The canvas is as high as what travels along it; the line itself lies in its lower part. */
+#ra2web-root .loading-gauge {
+    grid-column: 1 / -1;
+    position: relative;
+    height: calc(var(--unit) * 36);
+    margin-top: .2em;
+}
+
+/* Five tips share one place and take turns, eight seconds each. LoadingTips shifts their starts. */
+#ra2web-root .loading-tips {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: .9em;
+}
+
+#ra2web-root .loading-tips-title {
+    flex: none;
+    color: var(--accent);
+}
+
+#ra2web-root .loading-tips-list {
+    flex: 1 1 0;
+    display: grid;
+}
+
+#ra2web-root .loading-tips-list p {
+    grid-area: 1 / 1;
+    margin: 0;
+    opacity: 0;
+    animation: loading-tip 40s infinite;
+}
+
+@keyframes loading-tip {
+    0% {
+        opacity: 0;
+        transform: translateX(.5em);
+    }
+    .9%, 19.4% {
+        opacity: 1;
+        transform: none;
+    }
+    20%, 100% {
+        opacity: 0;
+        transform: none;
+    }
+}

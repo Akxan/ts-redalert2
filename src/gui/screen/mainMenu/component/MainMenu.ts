@@ -1,16 +1,17 @@
 import { jsx } from "../../../jsx/jsx";
 import { UiObject } from "../../../UiObject";
 import { HtmlContainer } from "../../../HtmlContainer";
-import { MenuVideo } from "./MenuVideo";
-import { MenuButton } from "../../../component/MenuButton";
+import { MenuBackdrop, type BackdropAudio, type BackdropOptions, type BackdropPrefs, type MenuBackdropProps } from "../backdrop/MenuBackdrop";
+import { SidebarButton } from "./SidebarButton";
 import { EventDispatcher } from "../../../../util/event";
 import { MenuSlotAnimationRunner, MenuButtonState } from "./MenuSlotAnimationRunner";
 import { HtmlView } from "../../../jsx/HtmlView";
 import { MenuMpSlotAnimRunner } from "./MenuMpSlotAnimRunner";
 import { MenuMpSlotText } from "./MenuMpSlotText";
-import { SidebarPreview } from "./SidebarPreview";
+import { SidebarPreview, type PanelSound } from "./SidebarPreview";
 import { MenuTooltip } from "./MenuTooltip";
 import { VersionString } from "./VersionString";
+import type { OriginalSounds } from "@/engine/sound/OriginalSounds";
 import * as THREE from 'three';
 export interface Viewport {
     x: number;
@@ -33,6 +34,14 @@ export interface SidebarMpContent {
 export interface ImageMap {
     get(name: string): any;
 }
+/** Optional helpers of the menu picture. Without them it still works, only with its defaults. */
+export interface MainMenuContext {
+    strings?: { get(key: string): string };
+    prefs?: BackdropPrefs;
+    graphics?: BackdropOptions;
+    audio?: BackdropAudio;
+    sound?: PanelSound & { readonly originals?: OriginalSounds };
+}
 export interface JsxRenderer {
     render(jsx: any): UiObject[];
 }
@@ -40,7 +49,8 @@ export class MainMenu extends UiObject {
     private viewport: Viewport;
     private images: ImageMap;
     private jsxRenderer: JsxRenderer;
-    private videoSrc: string;
+    private videoSrc?: string | File;
+    private context: MainMenuContext;
     private rootObjects: UiObject[] = [];
     private sidebarObjects: UiObject[] = [];
     private sidebarSlots: any[] = [];
@@ -61,14 +71,15 @@ export class MainMenu extends UiObject {
     private sidebarMpSlot!: any;
     private sidebarMpSlotContentEl!: any;
     private sidebarPreview!: SidebarPreview;
-    private menuVideo!: HtmlView;
+    private backdrop!: HtmlView;
     private version!: HtmlView;
-    constructor(viewport: Viewport, images: ImageMap, jsxRenderer: JsxRenderer, videoSrc: string) {
+    constructor(viewport: Viewport, images: ImageMap, jsxRenderer: JsxRenderer, videoSrc?: string | File, context: MainMenuContext = {}) {
         super(new THREE.Object3D(), new HtmlContainer());
         this.viewport = viewport;
         this.images = images;
         this.jsxRenderer = jsxRenderer;
         this.videoSrc = videoSrc;
+        this.context = context;
         this.create3DObject();
     }
     get onSidebarToggle() {
@@ -125,13 +136,11 @@ export class MainMenu extends UiObject {
         });
     }
     setButtons(buttons: ButtonConfig[], mpSlotEnabled: boolean = false): void {
-        console.log('[MainMenu] setButtons called, sidebarButtons.length:', this.sidebarButtons.length);
         this.sidebarButtonsRawConfigs = buttons;
         this.sidebarMpSlotEnabled = mpSlotEnabled;
         this.updateButtons(buttons);
     }
     updateButtons(buttons: ButtonConfig[]): void {
-        console.log('[MainMenu] updateButtons called, sidebarButtons.length:', this.sidebarButtons.length);
         let mpSlotEnabled = this.sidebarMpSlotEnabled;
         const hasBottomButton = !!buttons.find((btn) => !!btn.isBottom);
         this.setSlots(buttons.length - (hasBottomButton ? 1 : 0), hasBottomButton, mpSlotEnabled);
@@ -143,7 +152,6 @@ export class MainMenu extends UiObject {
                 : mpSlotEnabled
                     ? index + 1
                     : index;
-            console.log('[MainMenu] Setting button config for slotIndex:', slotIndex, 'buttonConfig:', buttonConfig);
             this.sidebarButtonConfigs[slotIndex] = buttonConfig;
             if (this.sidebarButtons[slotIndex]) {
                 this.sidebarButtons[slotIndex].applyOptions((options: any) => (options.buttonConfig = {
@@ -151,9 +159,6 @@ export class MainMenu extends UiObject {
                     tooltip: buttonConfig.tooltip,
                     disabled: !!buttonConfig.disabled,
                 }));
-            }
-            else {
-                console.warn('[MainMenu] sidebarButtons[' + slotIndex + '] is undefined');
             }
         });
         this.sidebarNeedsRefresh = true;
@@ -179,6 +184,10 @@ export class MainMenu extends UiObject {
             let animRunner = slot.getAnimationRunner();
             animRunner.slideOut();
         });
+        if (document.hidden) {
+            // Nobody sees them slide out, and the next pictures of a hidden page may take minutes. A match must not wait for them.
+            this._onSidebarToggle.dispatch(this, false);
+        }
     }
     setSidebarTitle(title: string): void {
         this.sidebarPreview.setTitle(title);
@@ -199,19 +208,17 @@ export class MainMenu extends UiObject {
     } {
         return this.sidebarPreview.getPreviewSize();
     }
+    /** Shows or hides the animated picture behind the home screens. */
     toggleVideo(visible: boolean): void {
-        console.log('[MainMenu] toggleVideo called, visible:', visible, 'menuVideo exists:', !!this.menuVideo);
-        if (!this.menuVideo) {
+        if (!this.backdrop) {
             throw new Error("Cannot call toggleVideo prior to render");
         }
-        this.menuVideo.getUiObject().setVisible(visible);
-        console.log('[MainMenu] Video visibility set to:', visible);
+        this.backdrop.getUiObject().setVisible(visible);
+        this.backdrop.getElement()?.applyOptions((props: MenuBackdropProps) => (props.active = visible));
     }
     showVersion(version: string): void {
-        console.log('[MainMenu] showVersion called, version:', version, 'version element exists:', !!this.version);
         this.version.getUiObject().setVisible(true);
-        this.version.getElement().applyOptions((options: any) => (options.value = version));
-        console.log('[MainMenu] Version shown:', version);
+        this.version.getElement()?.applyOptions((options: any) => (options.value = version));
     }
     hideVersion(): void {
         this.version.getUiObject().setVisible(false);
@@ -237,34 +244,34 @@ export class MainMenu extends UiObject {
         return image;
     }
     create3DObject(): void {
-        console.log('[MainMenu] Creating 3D object');
         super.create3DObject();
         if (!this.rootObjects.length) {
-            console.log('[MainMenu] Creating root objects');
             this.setPosition(this.viewport.x, this.viewport.y);
             const mainImage = this.getImage("mnscrnl.shp");
             const statusBarImage = this.getImage("lwscrnl.shp");
             const sidebarImage = this.getImage("sdtp.shp");
             const sidebarAnimImage = this.getImage("sdwrnanm.shp");
             const sidebarViewport = this.computeSidebarViewport(sidebarImage);
-            console.log('[MainMenu] Image sizes:');
-            console.log('  mainImage:', mainImage.width, 'x', mainImage.height);
-            console.log('  statusBarImage:', statusBarImage.width, 'x', statusBarImage.height);
-            console.log('  sidebarImage:', sidebarImage.width, 'x', sidebarImage.height);
-            console.log('[MainMenu] Viewport:', this.viewport);
-            console.log('[MainMenu] Status bar position will be:', 0, this.viewport.height - statusBarImage.height);
             const statusBarY = this.viewport.height - statusBarImage.height;
-            console.log('[MainMenu] Status bar position:', 0, statusBarY);
-            console.log('[MainMenu] Camera is inverted, so Y coordinates might need adjustment');
             this.rootObjects = this.jsxRenderer.render(jsx("fragment", null, jsx("container", {
                 width: mainImage.width,
                 height: mainImage.height,
                 ref: (ref: UiObject) => (this.mainContainer = ref),
             }, jsx("sprite", { image: mainImage, palette: "shell.pal" }), jsx(HtmlView, {
-                component: MenuVideo,
-                props: { src: this.videoSrc },
+                component: MenuBackdrop,
+                props: {
+                    width: mainImage.width,
+                    height: mainImage.height,
+                    active: false,
+                    videoSrc: this.videoSrc,
+                    strings: this.context.strings,
+                    prefs: this.context.prefs,
+                    options: this.context.graphics,
+                    audio: this.context.audio,
+                    originals: this.context.sound?.originals,
+                } satisfies MenuBackdropProps,
                 hidden: true,
-                ref: (ref: HtmlView) => (this.menuVideo = ref),
+                ref: (ref: HtmlView) => (this.backdrop = ref),
             })), jsx("container", {
                 x: 0,
                 y: statusBarY,
@@ -282,6 +289,7 @@ export class MainMenu extends UiObject {
                 sdtpImg: sidebarImage,
                 sdtpAnimImg: sidebarAnimImage,
                 closed: true,
+                sound: this.context.sound,
                 ref: (ref: SidebarPreview) => (this.sidebarPreview = ref),
             }), jsx(HtmlView, {
                 component: VersionString,
@@ -291,8 +299,6 @@ export class MainMenu extends UiObject {
                 ref: (ref: HtmlView) => (this.version = ref),
                 hidden: true,
             }))));
-            console.log('[MainMenu] JSX rendered, rootObjects count:', this.rootObjects.length);
-            console.log('[MainMenu] Root objects:', this.rootObjects);
             this.add(...this.rootObjects);
             this.createSidebarButtons(this.computeSidebarButtonsViewport(sidebarImage));
         }
@@ -342,7 +348,7 @@ export class MainMenu extends UiObject {
                 x: 12,
                 hidden: true,
                 innerRef: (ref: any) => this.sidebarButtons.push(ref),
-                component: MenuButton,
+                component: SidebarButton,
                 props: {
                     box: { x: 0, y: 0, width: 146, height: buttonAnimImage.height },
                     buttonConfig: null,

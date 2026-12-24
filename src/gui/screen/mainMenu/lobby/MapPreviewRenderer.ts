@@ -1,4 +1,5 @@
 import { CanvasUtils } from "@/engine/gfx/CanvasUtils";
+import { onCanvasEmptied } from "@/engine/gfx/recovery/onCanvasEmptied";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { UiObject } from "@/gui/UiObject";
 import { LobbyType } from "@/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
@@ -64,6 +65,7 @@ export class MapPreviewRenderer {
                 canvas = scaledCanvas;
             }
             this.drawStartLocations(canvas, mapFile, containerSize, scale);
+            this.keep(canvas);
             const container = new HtmlContainer();
             const uiObject = new UiObject(new THREE.Object3D(), container);
             container.setSize("100%", "100%");
@@ -76,6 +78,13 @@ export class MapPreviewRenderer {
             return uiObject;
         }
         return undefined;
+    }
+    /** Puts the finished picture back whenever the browser has emptied the canvas. */
+    private keep(canvas: HTMLCanvasElement): void {
+        const ctx = canvas.getContext("2d"), pixels = ctx?.getImageData(0, 0, canvas.width, canvas.height);
+        if (pixels) {
+            onCanvasEmptied(canvas, () => ctx!.putImageData(pixels, 0, 0));
+        }
     }
     private drawStartLocations(canvas: HTMLCanvasElement, mapFile: MapFile, containerSize: Size, scale: number): void {
         const ctx = canvas.getContext("2d");

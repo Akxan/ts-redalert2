@@ -1,0 +1,201 @@
+import { EventType } from "@/game/event/EventType";
+import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { Timeline } from "../combat/Timeline";
+import { BodyHits } from "./body/BodyHits";
+import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import type { MotionModule } from "../motion/MotionModule";
+import { HitState, type HitLimits, type TargetState } from "./HitState";
+import type { HitSurfaces } from "./HitSurfaces";
+import type { HitTools, Reactions } from "./HitTools";
+import { HitParticles } from "./HitParticles";
+import type { HitTarget } from "./matchTypes";
+import { HullHits } from "./hull/HullHits";
+import { MarkLayer } from "./MarkLayer";
+import { MatchBlows, type Arrival, type Blow } from "./MatchBlows";
+import { MarkPicture } from "./model/MarkPicture";
+import { ModelMarks } from "./model/ModelMarks";
+import { WoundCoats } from "./model/WoundCoats";
+import { SceneryHits } from "./SceneryHits";
+import { WallHits } from "./wall/WallHits";
+const MAX_PLANNED = 300;
+/** World units beyond the edge of the screen. */
+const MARGIN = 160;
+/** Percent of health behind one mark of a hit that nobody has seen. Buildings with more cells than usual take more hits for it. */
+const WEAR_PER_MARK = 9;
+const USUAL_CELLS = 4;
+const LIMITS: Record<EffectsQuality, HitLimits> = {
+    [EffectsQuality.Auto]: { marksPerTarget: 0, marksInTotal: 0 },
+    [EffectsQuality.Minimal]: { marksPerTarget: 0, marksInTotal: 0 },
+    [EffectsQuality.Low]: { marksPerTarget: 5, marksInTotal: 60 },
+    [EffectsQuality.Medium]: { marksPerTarget: 12, marksInTotal: 240 },
+    [EffectsQuality.High]: { marksPerTarget: 22, marksInTotal: 600 },
+    [EffectsQuality.Ultra]: { marksPerTarget: 32, marksInTotal: 1200 },
+};
+/** Every hit on a vehicle, a building or a soldier shows: at its place, as hard as it was, by what has hit whom. */
+export class HitsModule implements VfxModule {
+    readonly name = "hits";
+    /** What hits have done to every target, for everybody who draws them. */
+    readonly state = new HitState(LIMITS[EffectsQuality.Minimal]);
+    private ctx!: VfxContext;
+    private layer!: MarkLayer;
+    private picture!: MarkPicture;
+    private coats!: ModelMarks;
+    private wounds!: WoundCoats;
+    private hulls!: HullHits;
+    private walls!: WallHits;
+    private bodies!: BodyHits;
+    private scenery!: SceneryHits;
+    private timeline = new Timeline(MAX_PLANNED);
+    private world?: VfxWorld;
+    private blows?: MatchBlows;
+    /**
+     * Comes after the module for wrecks, whose colours for dust it uses.
+     * @param surfaces Shared with the module that shows the impacts
+     * @param motion Moves whoever is hit
+     */
+    constructor(private surfaces: HitSurfaces, private motion: MotionModule) { }
+    init(ctx: VfxContext): void {
+        this.ctx = ctx;
+        this.layer = new MarkLayer(ctx);
+        this.picture = new MarkPicture();
+        this.coats = new ModelMarks(ctx.models, this.picture);
+        this.wounds = new WoundCoats(ctx.models, this.picture);
+        const tools: HitTools = {
+            ctx, types: new HitParticles(ctx), hits: this.state, surfaces: this.surfaces, motion: this.motion, timeline: this.timeline, layer: this.layer,
+            coats: this.coats, wounds: this.wounds,
+        };
+        this.hulls = new HullHits(tools);
+        this.walls = new WallHits(tools);
+        this.bodies = new BodyHits(tools);
+        this.scenery = new SceneryHits(tools);
+        this.onQualityChange(ctx.quality);
+        ctx.source.settings.gore.onChange.subscribe(this.handleSwitch);
+    }
+    connect(world: VfxWorld): void {
+        this.world = world;
+        this.surfaces.connect(world, this.ctx.models);
+        this.blows = new MatchBlows(world, this.ctx.ground, this.surfaces, this);
+        const forget = ({ target }: { target: object }) => {
+            this.state.forget(target);
+            this.coats.forget(target);
+        };
+        world.on(EventType.ObjectDestroy, forget);
+        world.on(EventType.ObjectUnspawn, forget);
+    }
+    onQualityChange(profile: QualityProfile): void {
+        this.state.setLimits(LIMITS[profile.tier]);
+        this.layer.applyQuality(profile);
+        this.coats.applyQuality(profile);
+    }
+    update(frame: VfxFrame): void {
+        this.blows?.update();
+        this.timeline.update(frame.dt);
+        this.state.update(frame.dt);
+        this.surfaces.update(frame.realDt);
+        this.layer.begin();
+        this.coats.begin();
+        this.wounds.begin();
+        if (this.ctx.models.isShown && this.ctx.quality.tier > EffectsQuality.Minimal) {
+            // Long before the first hit, so that nobody waits for its mark.
+            this.picture.prepare();
+        }
+        const { scan } = this.world ?? {};
+        for (const list of scan ? [scan.vehicles, scan.aircraft, scan.buildings, scan.infantry] : []) {
+            for (const target of list as HitTarget[]) {
+                const state = this.follow(target, target.healthTrait?.health ?? 100);
+                if (state && this.surfaces.isShown(target)) {
+                    this.adapt(target, state);
+                    this.choose(target).update(target, state, frame);
+                }
+            }
+        }
+        this.layer.end();
+    }
+    /** Something was hit. */
+    strike(blow: Blow): void {
+        const { target, before, health } = blow;
+        if (this.ctx.quality.tier <= EffectsQuality.Minimal || !this.isSeen(target)) {
+            return;
+        }
+        if (target.isOverlay()) {
+            this.scenery.strike(blow);
+            return;
+        }
+        if (target.isInfantry()) {
+            this.bodies.bleed(blow, this.world!.scan);
+        }
+        const state = this.follow(target, before) ?? this.state.open(target);
+        state.health = health;
+        if (health > 0) {
+            this.choose(target).strike(blow, state);
+        }
+    }
+    /** A shot came down somewhere. */
+    arrive(arrival: Arrival): void {
+        const { x, z } = arrival;
+        if (this.ctx.quality.tier > EffectsQuality.Minimal && this.world!.isRevealed(x, z)) {
+            this.bodies.arrive(arrival, this.world!.scan.infantry);
+        }
+    }
+    smear(vehicle: HitTarget): void {
+        if (this.ctx.quality.tier > EffectsQuality.Minimal && this.isSeen(vehicle)) {
+            this.bodies.smear(vehicle);
+        }
+    }
+    dispose(): void {
+        this.ctx?.source.settings.gore.onChange.unsubscribe(this.handleSwitch);
+        this.timeline.clear();
+        this.state.clear();
+        this.layer?.dispose();
+        this.wounds?.dispose();
+        this.coats?.dispose();
+        this.picture?.dispose();
+    }
+    /** When the view changes, the marks are made anew on what shows the target now: a model is larger than the picture. */
+    private adapt(target: HitTarget, state: TargetState): void {
+        const isOnModel = !!this.surfaces.getFigure(target);
+        if (state.isOnModel === !isOnModel && !target.isInfantry()) {
+            this.choose(target).wear(target, this.state.clean(target));
+        }
+        state.isOnModel = isOnModel;
+    }
+    /**
+     * Catches up with what happened to the health of a target where no hit was seen: repairs, and damage out of sight.
+     * @param health Percent, right now or just before a hit
+     */
+    private follow(target: HitTarget, health: number): TargetState | undefined {
+        const known = this.state.find(target);
+        const before = known?.health ?? 100;
+        if (!target.isSpawned || health === before) {
+            return known;
+        }
+        if (health > before) {
+            const mended = this.state.mend(target, health);
+            this.choose(target).mend?.(target, mended);
+            return known;
+        }
+        const state = this.state.open(target);
+        state.health = health;
+        const { width, height } = target.art?.foundation ?? { width: 1, height: 1 };
+        this.choose(target).wear(target, Math.floor(((before - health) / WEAR_PER_MARK) * Math.max(1, (width * height) / USUAL_CELLS)));
+        return state;
+    }
+    private handleSwitch = (isGory: boolean) => {
+        if (!isGory) {
+            this.state.wash(0);
+        }
+    };
+    private choose(target: HitTarget): Reactions {
+        return target.isBuilding() ? this.walls : target.isInfantry() ? this.bodies : this.hulls;
+    }
+    /** Hits must not give away what is cloaked, submerged, in the shroud or poses as a tree. */
+    private isSeen(target: HitTarget): boolean {
+        if (target.isOverlay()) {
+            const { x, y, z } = target.position.worldPosition;
+            return this.ctx.view.contains(x, y, z, MARGIN) && this.world!.isRevealed(x, z);
+        }
+        const { vehicles, aircraft, buildings, infantry } = this.world!.scan;
+        const list = target.isBuilding() ? buildings : target.isVehicle() ? vehicles : target.isAircraft() ? aircraft : infantry;
+        return list.includes(target) && (target.isBuilding() || this.surfaces.isShown(target));
+    }
+}

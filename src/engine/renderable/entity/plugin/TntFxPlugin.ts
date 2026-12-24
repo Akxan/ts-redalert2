@@ -57,6 +57,7 @@ export class TntFxPlugin {
             if (hasCharge) {
                 if (chargeChanged) {
                     this.soundHandle?.stop();
+                    this.worldSound?.playEffect(SoundKey.BombAttachSound, this.gameObject);
                     this.soundHandle = this.worldSound?.playEffect(SoundKey.BombTickingSound, this.gameObject);
                 }
                 this.disposeBombAnim();

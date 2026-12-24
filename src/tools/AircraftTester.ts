@@ -43,6 +43,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { LightingDirector } from "@/engine/gfx/lighting/LightingDirector";
 import { ResourceType } from "@/engine/resourceConfigs";
 import { TestToolSupport, type TestToolRuntimeContext } from "@/tools/TestToolSupport";
+import { ToolList, ToolPanel } from "@/tools/ToolPanel";
 declare const THREE: any;
 export class AircraftTester {
     private static disposables = new CompositeDisposable();
@@ -58,7 +59,7 @@ export class AircraftTester {
     private static world: World;
     private static currentRenderable: any;
     private static currentAircraft: any;
-    private static listEl: HTMLDivElement;
+    private static list?: ToolList;
     private static controlsEl: HTMLDivElement | undefined;
     private static hostElement?: HTMLElement;
     private static vxlGeometryPool: VxlGeometryPool;
@@ -70,10 +71,10 @@ export class AircraftTester {
         renderer.init(hostElement);
         TestToolSupport.placeRendererCanvas(renderer, 212, 0);
         renderer.initStats(document.body);
-        this.buildHomeButton();
+        TestToolSupport.addToolBar(context, "TS:TestAircraft", this.disposables);
         const worldScene = WorldScene.factory({ x: 0, y: 0, width: 800, height: 600 }, new BoxedVar(true), new BoxedVar(ShadowQuality.High));
         this.disposables.add(worldScene);
-        (worldScene.scene.background as any) = new THREE.Color(12632256);
+        (worldScene.scene.background as any) = new THREE.Color(TestToolSupport.stageColor);
         IsoCoords.init({ x: 0, y: 0 });
         this.theater = await Engine.loadTheater(TheaterType.Temperate);
         const rules = new Rules(Engine.getRules());
@@ -143,6 +144,7 @@ export class AircraftTester {
         const bridges = new Bridges(this.theater.tileSets, tileCollection, tileOccupation, mapBounds, this.rules);
         const aircraft = (this.currentAircraft = new ObjectFactory(tileCollection, tileOccupation, bridges, new BoxedVar(0)).create(ObjectType.Aircraft, aircraftType, this.rules as any, this.art as any));
         this.currentAircraftType = aircraftType;
+        this.list?.mark(aircraftType);
         aircraft.owner = player;
         aircraft.position.tile = { rx: 1, ry: 1, z: 0, rampType: 0 };
         const world = (this.world = new World());
@@ -157,154 +159,72 @@ export class AircraftTester {
         this.syncState();
     }
     static buildControls(): void {
-        if (this.controlsEl) {
-            this.controlsEl.remove();
-        }
-        const controls = (this.controlsEl = document.createElement("div"));
-        controls.dataset.testid = "aircraft-controls";
-        controls.style.position = "absolute";
-        controls.style.left = "0";
-        controls.style.top = "0";
-        controls.style.width = "200px";
-        controls.style.padding = "5px";
-        controls.style.background = "rgba(255, 255, 255, 0.5)";
-        controls.style.border = "1px black solid";
-        controls.appendChild(document.createTextNode("Remap color:"));
-        const colorMap = new Map(this.rules.getMultiplayerColors());
-        const colorSelect = document.createElement("select");
-        colorSelect.dataset.testid = "aircraft-color";
-        colorSelect.style.display = "block";
-        colorSelect.addEventListener("change", () => {
-            this.currentAircraft.owner.color = colorMap.get(colorSelect.value);
+        this.controlsEl?.remove();
+        const aircraft = this.currentAircraft;
+        const colors = new Map(this.rules.getMultiplayerColors());
+        const currentColor = [...colors].find(([, color]) => color.asHex() === aircraft.owner.color.asHex())?.[0];
+        const panel = new ToolPanel("TS:ToolControls", "aircraft-controls");
+        this.controlsEl = panel.element;
+        panel.addSelect("TS:ToolColor", "aircraft-color", [...colors.keys()].map((value) => ({ value })), currentColor, (name) => {
+            aircraft.owner.color = colors.get(name);
             this.syncState();
         });
-        controls.appendChild(colorSelect);
-        colorMap.forEach((color, name) => {
-            const option = document.createElement("option");
-            option.innerHTML = name;
-            option.value = name;
-            option.selected = color.asHex() === this.currentAircraft.owner.color.asHex();
-            colorSelect.appendChild(option);
+        panel.addChoice("TS:ToolSelection", [
+            { value: SelectionLevel.None, label: "TS:ToolNone", testId: "aircraft-selection-none" },
+            { value: SelectionLevel.Hover, label: "TS:ToolHover", testId: "aircraft-selection-hover" },
+            { value: SelectionLevel.Selected, label: "TS:ToolSelected", testId: "aircraft-selection-selected", disabled: !aircraft.rules.selectable },
+        ], this.currentRenderable.selectionModel.getSelectionLevel(), (level) => {
+            this.currentRenderable.selectionModel.setSelectionLevel(level);
+            this.syncState();
         });
-        controls.appendChild(document.createTextNode("Selection level:"));
-        const selDiv = document.createElement("div");
-        controls.appendChild(selDiv);
-        [SelectionLevel.None, SelectionLevel.Hover, SelectionLevel.Selected].forEach((level) => {
-            const btn = document.createElement("button");
-            btn.innerHTML = SelectionLevel[level];
-            btn.disabled = !this.currentAircraft.rules.selectable && level === SelectionLevel.Selected;
-            btn.dataset.testid = `aircraft-selection-${SelectionLevel[level].toLowerCase()}`;
-            btn.addEventListener("click", () => {
-                this.currentRenderable.selectionModel.setSelectionLevel(level);
+        if (aircraft.veteranTrait) {
+            panel.addChoice("TS:ToolRank", [
+                { value: VeteranLevel.None, label: "TS:ToolNone", testId: "aircraft-veteran-none" },
+                { value: VeteranLevel.Veteran, label: "TS:ToolVeteran", testId: "aircraft-veteran-veteran" },
+                { value: VeteranLevel.Elite, label: "TS:ToolElite", testId: "aircraft-veteran-elite" },
+            ], aircraft.veteranTrait.veteranLevel, (level) => {
+                aircraft.veteranTrait.veteranLevel = level;
                 this.syncState();
             });
-            selDiv.appendChild(btn);
-        });
-        controls.appendChild(document.createTextNode("Veteran level:"));
-        const vetDiv = document.createElement("div");
-        controls.appendChild(vetDiv);
-        if (this.currentAircraft.veteranTrait) {
-            [VeteranLevel.None, VeteranLevel.Veteran, VeteranLevel.Elite].forEach((lvl) => {
-                const btn = document.createElement("button");
-                btn.innerHTML = VeteranLevel[lvl];
-                btn.dataset.testid = `aircraft-veteran-${VeteranLevel[lvl].toLowerCase()}`;
-                btn.addEventListener("click", () => {
-                    this.currentAircraft.veteranTrait.veteranLevel = lvl;
-                    this.syncState();
-                });
-                vetDiv.appendChild(btn);
-            });
         }
-        controls.appendChild(document.createTextNode("Rudder:"));
-        const yaw = document.createElement("input");
-        yaw.dataset.testid = "aircraft-yaw";
-        yaw.style.display = "block";
-        yaw.type = "range";
-        yaw.min = "-180";
-        yaw.max = "180";
-        yaw.value = "0";
-        yaw.addEventListener("input", () => {
-            this.currentAircraft.yaw = Number(yaw.value);
+        const turn = { min: -180, max: 180 };
+        panel.addRange("TS:ToolYaw", "aircraft-yaw", turn, (value) => {
+            aircraft.yaw = value;
             this.syncState();
         });
-        controls.appendChild(yaw);
-        const pitch = document.createElement("input");
-        pitch.dataset.testid = "aircraft-pitch";
-        pitch.style.display = "block";
-        pitch.type = "range";
-        pitch.min = "-180";
-        pitch.max = "180";
-        pitch.value = "0";
-        pitch.addEventListener("input", () => {
-            this.currentAircraft.pitch = Number(pitch.value);
+        panel.addRange("TS:ToolPitch", "aircraft-pitch", turn, (value) => {
+            aircraft.pitch = value;
             this.syncState();
         });
-        controls.appendChild(pitch);
-        const roll = document.createElement("input");
-        roll.dataset.testid = "aircraft-roll";
-        roll.style.display = "block";
-        roll.type = "range";
-        roll.min = "-180";
-        roll.max = "180";
-        roll.value = "0";
-        roll.addEventListener("input", () => {
-            this.currentAircraft.roll = Number(roll.value);
+        panel.addRange("TS:ToolRoll", "aircraft-roll", turn, (value) => {
+            aircraft.roll = value;
             this.syncState();
         });
-        controls.appendChild(roll);
-        controls.appendChild(document.createTextNode("Height:"));
-        const height = document.createElement("input");
-        height.dataset.testid = "aircraft-height";
-        height.type = "range";
-        height.min = "0";
-        height.max = "2560";
-        height.value = "0";
-        height.style.display = "block";
-        height.addEventListener("input", () => {
-            this.currentAircraft.position.tileElevation = Coords.worldToTileHeight(Number(height.value));
+        panel.addRange("TS:ToolHeight", "aircraft-height", { min: 0, max: 2560 }, (value) => {
+            aircraft.position.tileElevation = Coords.worldToTileHeight(value);
             this.syncState();
         });
-        controls.appendChild(height);
-        controls.appendChild(document.createTextNode("isMoving:"));
-        const moving = document.createElement("input");
-        moving.dataset.testid = "aircraft-moving";
-        moving.type = "checkbox";
-        moving.style.display = "block";
-        moving.addEventListener("change", (e) => {
-            const checked = (e.target as HTMLInputElement).checked;
-            this.currentAircraft.moveTrait.moveState = checked ? MoveState.Moving : MoveState.Idle;
-            this.currentAircraft.zone = checked ? ZoneType.Air : ZoneType.Ground;
+        panel.addCheck("TS:ToolMoving", "aircraft-moving", (checked) => {
+            aircraft.moveTrait.moveState = checked ? MoveState.Moving : MoveState.Idle;
+            aircraft.zone = checked ? ZoneType.Air : ZoneType.Ground;
             this.syncState();
         });
-        controls.appendChild(moving);
-        controls.appendChild(document.createTextNode("Warped out:"));
-        const warped = document.createElement("input");
-        warped.dataset.testid = "aircraft-warped";
-        warped.type = "checkbox";
-        warped.style.display = "block";
-        warped.addEventListener("change", (e) => {
-            this.currentAircraft.warpedOutTrait.debugSetActive((e.target as HTMLInputElement).checked);
+        panel.addCheck("TS:ToolWarped", "aircraft-warped", (checked) => {
+            aircraft.warpedOutTrait.debugSetActive(checked);
             this.syncState();
         });
-        controls.appendChild(warped);
-        const destroy = document.createElement("button");
-        destroy.dataset.testid = "aircraft-destroy";
-        destroy.style.display = "block";
-        destroy.style.color = "red";
-        destroy.innerHTML = "DESTROY";
-        destroy.addEventListener("click", async () => {
-            this.currentAircraft.isDestroyed = true;
-            this.world.removeObject(this.currentAircraft);
-            this.currentAircraft.dispose();
+        panel.addButton("TS:ToolDestroy", "aircraft-destroy", () => {
+            aircraft.isDestroyed = true;
+            this.world.removeObject(aircraft);
+            aircraft.dispose();
             this.currentAircraft = undefined;
             this.currentAircraftType = undefined;
+            this.list?.mark(undefined);
             this.controlsEl?.remove();
             this.controlsEl = undefined;
             this.syncState();
-        });
-        controls.appendChild(destroy);
-        this.hostElement?.appendChild(controls);
-        TestToolSupport.applyPanelTheme(controls);
+        }, true);
+        this.hostElement?.appendChild(panel.element);
         this.syncState();
     }
     private static syncState(): void {
@@ -314,7 +234,7 @@ export class AircraftTester {
         const veteranLevel = aircraft?.veteranTrait?.veteranLevel ?? aircraft?.veteranLevel ?? VeteranLevel.None;
         const vxlExtraLightScalar = renderable?.extraLight?.x ?? null;
         TestToolSupport.setState('aircraft', {
-            availableAircraft: this.listEl?.querySelectorAll('a').length ?? 0,
+            availableAircraft: this.list?.element.querySelectorAll('a').length ?? 0,
             selectedAircraft: this.currentAircraftType ?? null,
             rendered: Boolean(renderable?.get3DObject?.() ?? renderable),
             selectionLevelValue: selectionLevel ?? null,
@@ -337,82 +257,22 @@ export class AircraftTester {
         });
     }
     static buildBrowser(aircraftRules: Map<string, any>): void {
-        const list = (this.listEl = document.createElement("div"));
-        list.style.position = "absolute";
-        list.style.right = "0";
-        list.style.top = "0";
-        list.style.height = "600px";
-        list.style.width = "200px";
-        list.style.overflowY = "auto";
-        list.style.padding = "5px";
-        list.style.background = "rgba(255, 255, 255, 0.5)";
-        list.style.border = "1px black solid";
-        list.appendChild(document.createTextNode("Aircraft types:"));
         const types = [...aircraftRules.keys()]
             .filter((name) => this.art.hasObject(name, ObjectType.Aircraft))
             .sort();
-        types.forEach((name) => {
-            const link = document.createElement("a");
-            link.dataset.aircraftType = name;
-            link.style.display = "block";
-            link.textContent = name;
-            link.setAttribute("href", "javascript:;");
-            link.addEventListener("click", () => {
-                console.log("Selected aircraft", name);
-                this.selectAircraft(name);
-            });
-            list.appendChild(link);
-        });
-        this.hostElement?.appendChild(list);
-        TestToolSupport.applyPanelTheme(list);
+        this.list = new ToolList("TS:ToolTypes", types, "aircraftType", (name) => this.selectAircraft(name));
+        this.hostElement?.appendChild(this.list.element);
         this.syncState();
         setTimeout(() => {
             if (types.length)
                 this.selectAircraft(types[0]);
         }, 50);
     }
-    private static buildHomeButton(): void {
-        const homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(homeButton);
-        this.disposables.add(() => homeButton.remove());
-    }
     static destroy(): void {
         this.renderer.dispose();
         this.uiAnimationLoop.destroy();
-        this.listEl?.remove();
+        this.list?.element.remove();
+        this.list = undefined;
         if (this.controlsEl) {
             this.controlsEl.remove();
             this.controlsEl = undefined;

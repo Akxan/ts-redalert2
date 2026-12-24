@@ -10,6 +10,7 @@ import { WorldSound } from '@/engine/sound/WorldSound';
 import { SoundControl, SoundType } from '@/engine/sound/SoundSpecs';
 import { TestToolSupport, type TestToolRuntimeContext } from '@/tools/TestToolSupport';
 import { type PerformanceOptionKey, performanceOptionKeys } from '@/performance/PerformanceOptions';
+import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { attachPerformanceOptions, measurePerformanceMetric, resetPerformanceTelemetry, snapshotPerformanceConfig, snapshotPerformanceTelemetry } from '@/performance/PerformanceRuntime';
 
 type Strings = {
@@ -50,12 +51,28 @@ type BenchmarkPhaseResult = {
     passed: boolean;
 };
 
+type BenchmarkResult = {
+    phases: Record<string, BenchmarkPhaseResult>;
+    thresholdPct: number;
+    passed: boolean;
+    generatedAt: string;
+};
+
+const SAMPLES_PER_PROFILE = 3;
+
 const metricNamesByPhase = {
     entityIntersect: 'phase.entityIntersect',
     mapTileHit: 'phase.mapTileHit',
     worldViewport: 'phase.worldViewport',
     worldSound: 'phase.worldSound',
 } as const;
+
+const phaseLabels: Record<keyof typeof metricNamesByPhase, string> = {
+    entityIntersect: 'TS:PerfUnitPicking',
+    mapTileHit: 'TS:PerfTilePicking',
+    worldViewport: 'TS:PerfViewportCache',
+    worldSound: 'TS:PerfSoundCache',
+};
 
 const performanceFeatureRuntimeMap = {
     raycastHelperReuse: 'perfRaycastHelperReuse',
@@ -69,13 +86,16 @@ const performanceFeatureRuntimeMap = {
 export class PerformanceTester {
     private static host?: HTMLDivElement;
     private static summaryBlock?: HTMLPreElement;
-    private static homeButton?: HTMLButtonElement;
+    private static progress?: HTMLProgressElement;
+    private static verdict?: HTMLElement;
+    private static table?: HTMLTableElement;
+    private static readonly disposables = new CompositeDisposable();
     private static currentOptions?: GeneralOptions['performance'];
 
-    static async main(parentElement: HTMLElement, strings: Strings, runtimeVars: RuntimeVars, generalOptions: GeneralOptions, context: TestToolRuntimeContext = {}): Promise<void> {
+    static async main(_parentElement: HTMLElement, _strings: Strings, runtimeVars: RuntimeVars, generalOptions: GeneralOptions, context: TestToolRuntimeContext = {}): Promise<void> {
         this.currentOptions = generalOptions.performance;
         attachPerformanceOptions(generalOptions.performance as any);
-        this.buildLayout(parentElement, strings);
+        this.buildLayout(context);
         TestToolSupport.setState('performance', {
             status: 'running',
             completed: false,
@@ -99,7 +119,7 @@ export class PerformanceTester {
                 featureFlags: snapshotPerformanceConfig(),
                 performance: benchmarkResult,
             };
-            this.summaryBlock!.textContent = JSON.stringify(payload.performance, null, 2);
+            this.showResults(benchmarkResult);
             TestToolSupport.setState('performance', payload);
         }
         finally {
@@ -115,63 +135,60 @@ export class PerformanceTester {
         }
     }
 
-    private static buildLayout(parentElement: HTMLElement, strings: Strings): void {
-        parentElement.replaceChildren();
-        const host = document.createElement('div');
-        host.style.cssText = `
-            width: min(960px, 100%);
-            margin: 0 auto;
-            padding: 24px;
-            box-sizing: border-box;
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-            min-height: 100%;
-        `;
-        const title = document.createElement('h2');
-        title.textContent = strings.get?.('GUI:Options') ? 'Performance Benchmark' : 'Performance Benchmark';
-        title.style.margin = '0';
-        title.style.color = '#ffd84a';
-        const summary = document.createElement('pre');
-        summary.style.cssText = `
-            margin: 0;
-            padding: 16px;
-            white-space: pre-wrap;
-            word-break: break-word;
-            font-size: 12px;
-            line-height: 1.5;
-            min-height: 240px;
-            overflow: auto;
-        `;
-        summary.textContent = 'Running performance benchmark...';
-        TestToolSupport.applyPanelTheme(host);
-        host.append(title, summary);
-        parentElement.appendChild(host);
+    private static buildLayout(context: TestToolRuntimeContext): void {
+        const hostElement = TestToolSupport.prepareHost(context, 800, 720);
+        TestToolSupport.addToolBar(context, 'TS:TestSpeed', this.disposables);
+        const create = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string, textKey: string = ''): HTMLElementTagNameMap[K] => {
+            const element = document.createElement(tag);
+            element.className = className;
+            element.textContent = TestToolSupport.text(textKey);
+            return element;
+        };
+        const phaseCount = Object.keys(metricNamesByPhase).length;
+        const host = create('div', 'fc-plate tool-report');
+        const status = create('div', 'tool-report-status');
+        const progress = create('progress', '');
+        progress.max = phaseCount + phaseCount * 2 * SAMPLES_PER_PROFILE;
+        progress.value = 0;
+        const verdict = create('strong', '', 'TS:ToolRunning');
+        status.append(verdict, progress);
+        const table = create('table', 'tool-report-table');
+        const head = table.createTHead().insertRow();
+        ['TS:ToolPhase', 'TS:ToolBefore', 'TS:ToolAfter', 'TS:ToolChange'].forEach((key) => head.append(create('th', '', key)));
+        const summary = create('pre', 'fc-well tool-report-raw');
+        host.append(create('div', 'fc-titlebar', 'TS:TestSpeed'), status, table, create('div', 'list-title', 'TS:ToolRawData'), summary);
+        hostElement.appendChild(host);
         this.host = host;
         this.summaryBlock = summary;
-        this.buildHomeButton();
+        this.progress = progress;
+        this.verdict = verdict;
+        this.table = table;
     }
 
-    private static buildHomeButton(): void {
-        if (this.homeButton) {
-            this.homeButton.remove();
+    /** Bars show the time of a check relative to the slower of its two runs. */
+    private static showResults(result: BenchmarkResult): void {
+        if (!this.table) {
+            return;
         }
-        const button = document.createElement('button');
-        button.innerHTML = '点此返回主页';
-        button.style.cssText = `
-            position: fixed;
-            left: 50%;
-            top: 10px;
-            transform: translateX(-50%);
-            padding: 10px 20px;
-            z-index: 1000;
-        `;
-        TestToolSupport.applyHomeButtonTheme(button);
-        button.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(button);
-        this.homeButton = button;
+        const body = this.table.createTBody();
+        Object.entries(result.phases).forEach(([phase, { baselineMedian, candidateMedian, regressionPct, passed }]) => {
+            const row = body.insertRow();
+            row.insertCell().textContent = TestToolSupport.text(phaseLabels[phase as keyof typeof phaseLabels]);
+            const slowest = Math.max(baselineMedian.totalMsMedian, candidateMedian.totalMsMedian) || 1;
+            [baselineMedian.totalMsMedian, candidateMedian.totalMsMedian].forEach((time) => {
+                const cell = row.insertCell();
+                const bar = document.createElement('i');
+                bar.style.width = `${Math.max(2, Math.round((time / slowest) * 30) * 2)}px`;
+                cell.append(bar, `${time.toFixed(2)} ms`);
+            });
+            const change = row.insertCell();
+            change.className = passed ? 'passed' : 'failed';
+            change.textContent = `${regressionPct.totalMsMedian > 0 ? '+' : ''}${Math.round(regressionPct.totalMsMedian)}%`;
+        });
+        this.verdict!.textContent = TestToolSupport.text(result.passed ? 'TS:ToolPassed' : 'TS:ToolFailed');
+        this.verdict!.className = result.passed ? 'passed' : 'failed';
+        this.progress!.remove();
+        this.summaryBlock!.textContent = JSON.stringify(result, null, 2);
     }
 
     private static captureOptionValues(options: GeneralOptions['performance']): Record<PerformanceOptionKey, boolean> {
@@ -210,7 +227,7 @@ export class PerformanceTester {
         });
     }
 
-    private static async runBenchmarks(): Promise<Record<string, any>> {
+    private static async runBenchmarks(): Promise<BenchmarkResult> {
         const viewport = { x: 0, y: 0, width: 800, height: 600 };
         const pan = { x: 0, y: 0 };
         const seed = 1337;
@@ -263,7 +280,7 @@ export class PerformanceTester {
         this.setFeatureProfile(enabled);
         const phaseMap = Object.assign({}, ...phaseGroups) as Record<string, () => void>;
         const phaseNames = Object.keys(phaseMap);
-        const sampleCount = profile === 'warmup' ? phaseNames.length : 3;
+        const sampleCount = profile === 'warmup' ? phaseNames.length : SAMPLES_PER_PROFILE;
         const samples: BenchmarkSample[] = [];
         for (let index = 0; index < sampleCount; index += 1) {
             const phaseName = phaseNames[index % phaseNames.length]!;
@@ -294,6 +311,9 @@ export class PerformanceTester {
         TestToolSupport.setState('performance', state);
         if (this.summaryBlock) {
             this.summaryBlock.textContent = JSON.stringify(state, null, 2);
+        }
+        if (this.progress) {
+            this.progress.value += 1;
         }
     }
 
@@ -590,8 +610,10 @@ export class PerformanceTester {
         this.host?.remove();
         this.summaryBlock = undefined;
         this.host = undefined;
-        this.homeButton?.remove();
-        this.homeButton = undefined;
+        this.progress = undefined;
+        this.verdict = undefined;
+        this.table = undefined;
+        this.disposables.dispose();
         this.currentOptions = undefined;
     }
 }

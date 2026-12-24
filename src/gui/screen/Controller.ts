@@ -35,6 +35,10 @@ export abstract class Controller {
         }
         await this.pushScreen(resolvedScreenType, params);
     }
+    /** Is there a screen to go back to? */
+    get hasPreviousScreen(): boolean {
+        return this.screenStack.length > 0;
+    }
     async leaveCurrentScreen(): Promise<void> {
         await this.popScreen();
     }

@@ -5,7 +5,8 @@ export class KeyboardHandler {
     private keyBinds: any;
     private devMode: boolean;
     private commands: Map<string, any>;
-    private isPaused: boolean;
+    /** While the player types a message. */
+    isPaused: boolean;
     constructor(keyBinds: any, devMode: boolean) {
         this.keyBinds = keyBinds;
         this.devMode = devMode;

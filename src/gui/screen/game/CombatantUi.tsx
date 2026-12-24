@@ -1,10 +1,10 @@
-import React from 'react';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { ActionType } from '@/game/action/ActionType';
 import { OrderType } from '@/game/order/OrderType';
 import { OrderUnitsAction } from '@/game/action/OrderUnitsAction';
+import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
 import { KeyCommandType } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommandType';
 import { MapPanningHelper } from '@/engine/util/MapPanningHelper';
 import { SelectGroupCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectGroupCmd';
@@ -29,11 +29,14 @@ import { FollowUnitCmd } from '@/gui/screen/game/worldInteraction/keyboard/comma
 import { PendingPlacementHandler } from '@/gui/screen/game/worldInteraction/PendingPlacementHandler';
 import { CommandBarButtonType } from '@/gui/screen/game/component/hud/commandBar/CommandBarButtonType';
 import { BeaconMode } from '@/gui/screen/game/worldInteraction/BeaconMode';
-import { ReportBug } from '@/gui/screen/mainMenu/main/ReportBug';
 import { CenterBaseCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterBaseCmd';
 import { SelectByTypeCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectTypeByCmd';
 import { PlacementMode } from '@/gui/screen/game/worldInteraction/PlacementMode';
 import { ObjectType } from '@/engine/type/ObjectType';
+import { RosterCamera } from '@/gui/screen/game/component/hud/roster/RosterCamera';
+import { RosterClicks } from '@/gui/screen/game/component/hud/roster/RosterClicks';
+import { UnitRoster } from '@/gui/screen/game/component/hud/roster/UnitRoster';
+import type { RosterClickEvent } from '@/gui/screen/game/component/hud/UnitRosterBar';
 export class CombatantUi {
     private readonly disposables = new CompositeDisposable();
     private hudDisposables = new CompositeDisposable();
@@ -45,8 +48,10 @@ export class CombatantUi {
     private beaconMode?: BeaconMode;
     private planningMode?: PlanningMode;
     private specialMode?: SpecialActionMode;
+    private unitRoster?: UnitRoster;
+    private rosterClicks?: RosterClicks;
     public worldInteraction?: any;
-    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: any, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any, private discordUrl?: string) { }
+    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: any, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any) { }
     init(hud: any): void {
         const unitSelection = this.game.getUnitSelection();
         const placementMode = PlacementMode.factory(this.game, this.player, this.renderer, this.worldScene, this.eva);
@@ -95,6 +100,7 @@ export class CombatantUi {
         this.initKeyboardCommands(worldInteraction);
         this.initGameEventListeners();
         this.initGameMenuListeners();
+        this.initUnitRoster(worldInteraction);
         this.initHudEventListeners(hud, sellMode, repairMode, beaconMode, worldInteraction);
         this.lastSelectionHash = unitSelection.getHash();
         worldInteraction.unitSelectionHandler.onUserSelectionChange.subscribe((event: any) => {
@@ -139,7 +145,7 @@ export class CombatantUi {
                     (gameObject.isVehicle?.() && gameObject.transportTrait) ||
                     this.game.rules.general.padAircraft.includes(gameObject.name))) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
-                this.soundHandler.handleAvailableObjectsUpdate?.(this.player.production.getAvailableObjects());
+                this.soundHandler.handleAvailableObjectsUpdate(this.player.production.getAvailableObjects());
             }
         };
         const world = this.game.getWorld();
@@ -150,12 +156,13 @@ export class CombatantUi {
         this.disposables.add(this.game.events.subscribe(EventType.BuildingInfiltration, (event: any) => {
             if (event.source.owner === this.player) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
+                this.soundHandler.handleAvailableObjectsUpdate(this.player.production.getAvailableObjects());
             }
         }), this.game.events.subscribe(EventType.ObjectOwnerChange, (event: any) => {
             if (event.target.isBuilding?.() &&
                 (event.prevOwner === this.player || event.target.owner === this.player)) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
-                this.soundHandler.handleAvailableObjectsUpdate?.(this.player.production.getAvailableObjects());
+                this.soundHandler.handleAvailableObjectsUpdate(this.player.production.getAvailableObjects());
             }
         }));
         this.player.production.onQueueUpdate.subscribe((queue: any) => {
@@ -165,7 +172,7 @@ export class CombatantUi {
                 !this.player.production.getQueueForObject(currentBuilding).find(currentBuilding).length) {
                 this.worldInteraction?.setMode(undefined);
             }
-            this.soundHandler.handleProductionQueueUpdate?.(queue);
+            this.soundHandler.handleProductionQueueUpdate(queue);
         });
         const updateSuperWeapons = (): void => {
             this.sidebarModel.updateSuperWeapons();
@@ -197,6 +204,14 @@ export class CombatantUi {
         };
         this.gameMenu.onToggleAlliance.subscribe(handleToggleAlliance);
         this.disposables.add(() => this.gameMenu.onToggleAlliance.unsubscribe(handleToggleAlliance));
+    }
+    private initUnitRoster(worldInteraction: any): void {
+        const unitRoster = new UnitRoster(this.game, this.player);
+        this.unitRoster = unitRoster;
+        unitRoster.init();
+        this.disposables.add(unitRoster);
+        const camera = new RosterCamera(this.worldScene, this.game.map, (point) => worldInteraction.isCovered(point));
+        this.rosterClicks = new RosterClicks(worldInteraction.unitSelectionHandler, camera);
     }
     private initHudEventListeners(hud: any, sellMode: SellMode, repairMode: RepairMode, beaconMode: BeaconMode, worldInteraction: any): void {
         this.hudDisposables.dispose();
@@ -236,13 +251,6 @@ export class CombatantUi {
         const unitSelectionHandler = worldInteraction.unitSelectionHandler;
         const onCommandBarButtonClick = (buttonType: CommandBarButtonType) => {
             switch (buttonType) {
-                case CommandBarButtonType.BugReport:
-                    if (!this.discordUrl) {
-                        break;
-                    }
-                    this.gameMenu.open();
-                    this.messageBoxApi.show(React.createElement(ReportBug, { discordUrl: this.discordUrl, strings: this.strings }), this.strings.get('GUI:OK'));
-                    break;
                 case CommandBarButtonType.Beacon:
                     if (worldInteraction.getMode() !== beaconMode) {
                         worldInteraction.setMode(beaconMode);
@@ -300,6 +308,22 @@ export class CombatantUi {
         };
         hud.onCommandBarButtonClick.subscribe(onCommandBarButtonClick);
         this.hudDisposables.add(() => hud.onCommandBarButtonClick.unsubscribe(onCommandBarButtonClick));
+        const onUnitRosterClick = (event: RosterClickEvent) => this.handleUnitRosterClick(event);
+        hud.setUnitRoster(this.unitRoster, this.rosterClicks);
+        hud.onUnitRosterClick.subscribe(onUnitRosterClick);
+        worldInteraction.isCovered = (point: { x: number; y: number }) => hud.coversBattlefield(point);
+        this.hudDisposables.add(() => hud.onUnitRosterClick.unsubscribe(onUnitRosterClick), () => (worldInteraction.isCovered = () => false));
+    }
+    private handleUnitRosterClick({ kind, isAdding }: RosterClickEvent): void {
+        if (!this.worldInteraction?.isEnabled()) {
+            return;
+        }
+        const now = performance.now();
+        controlLessons.learn(Lesson.Roster);
+        this.unitRoster!.count(now);
+        if (!this.rosterClicks!.click(kind, isAdding, now)) {
+            this.sound.play(SoundKey.ScoldSound, ChannelType.Ui);
+        }
     }
     private handleSidebarSlotClick(rawEvent: any): void {
         if (!this.worldInteraction?.isEnabled()) {
@@ -472,6 +496,7 @@ export class CombatantUi {
         worldInteraction
             .registerKeyCommand(KeyCommandType.Options, () => this.gameMenu.open())
             .registerKeyCommand(KeyCommandType.Scoreboard, () => this.gameMenu.openDiplo())
+            .registerKeyCommand(KeyCommandType.ToggleControlHints, () => controlLessons.toggle())
             .registerKeyCommand(KeyCommandType.DeployObject, () => this.handleDeploy())
             .registerKeyCommand(KeyCommandType.StopObject, () => this.handleStop())
             .registerKeyCommand(KeyCommandType.GuardObject, () => this.handleGuard())
@@ -584,7 +609,7 @@ export class CombatantUi {
         this.runtimeVars.cheatsEnabled.onChange.subscribe(syncCheatCommands);
         this.disposables.add(() => this.runtimeVars.cheatsEnabled.onChange.unsubscribe(syncCheatCommands));
         worldInteraction.registerKeyCommand(KeyCommandType.ToggleFps, () => {
-            this.runtimeVars.fps.value = !this.runtimeVars.fps.value;
+            this.runtimeVars.perfTelemetry.value = !this.runtimeVars.perfTelemetry.value;
         });
         worldInteraction.registerKeyCommand(KeyCommandType.ToggleAlliance, () => {
             const settings = this.game.rules.mpDialogSettings;

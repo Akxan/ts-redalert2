@@ -55,8 +55,9 @@ const StorageExplorer: React.FC<StorageExplorerProps> = ({ strings, messageBoxAp
     };
 
     return (
-        <div className="storage-explorer" style={{ height: '100%' }}>
+        <div className="storage-explorer">
             <StorageFileExplorer
+                strings={strings}
                 rootHandle={storageDirHandle}
                 rootLabel="/"
                 startIn={startIn}
@@ -70,13 +71,13 @@ const StorageExplorer: React.FC<StorageExplorerProps> = ({ strings, messageBoxAp
                 }}
                 validateNewFolderName={(name) => {
                     if (!modIdRegex.test(name)) {
-                        return '文件夹名称只允许字母、数字、- 和 _。';
+                        return strings.get('TS:FileFolderNameRule');
                     }
                     return undefined;
                 }}
-                promptForText={async (promptText) => messageBoxApi.prompt(
+                promptForText={async (promptText, submitLabel) => messageBoxApi.prompt(
                     promptText,
-                    strings.get('GUI:Create') || 'Create',
+                    submitLabel || strings.get('GUI:Ok'),
                     strings.get('GUI:Cancel') || 'Cancel',
                 )}
                 confirmAction={async (message, confirmLabel, cancelLabel) => messageBoxApi.confirm(

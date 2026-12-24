@@ -3,6 +3,7 @@ import { ShpBuilder } from "@/engine/renderable/builder/ShpBuilder";
 import { Coords } from "@/game/Coords";
 import { IsoCoords } from "@/engine/IsoCoords";
 import { MAGIC_OFFSET } from "@/engine/renderable/entity/map/MapSurface";
+import type { PaletteBasicMaterial } from "@/engine/gfx/material/PaletteBasicMaterial";
 import * as THREE from "three";
 export class ShadowRenderable {
     private static shadowPalette: Palette;
@@ -19,6 +20,8 @@ export class ShadowRenderable {
     };
     private builder?: ShpBuilder;
     private object3d?: THREE.Object3D;
+    /** Height above the feet where the game draws it. */
+    private restY: number = 0;
     private shpSize?: number;
     static getOrCreateShadowPalette(): Palette {
         let palette = ShadowRenderable.shadowPalette;
@@ -93,6 +96,7 @@ export class ShadowRenderable {
             builder.setOffset(this.drawOffset);
             builder.setOpacity(0.5);
             const object = builder.build();
+            (object.material as PaletteBasicMaterial).showShade();
             if (this.shadowHeightTileAdjust) {
                 object.position.y += Coords.tileHeightToWorld(-this.shadowHeightTileAdjust);
                 object.updateMatrix();
@@ -100,6 +104,7 @@ export class ShadowRenderable {
             object.visible = this.visible && this.frameHasShadowData(shadowFrameNo);
             object.position.y += MAGIC_OFFSET / 5;
             object.updateMatrix();
+            this.restY = object.position.y;
             this.builder = builder;
             this.object3d = object;
         }
@@ -109,6 +114,14 @@ export class ShadowRenderable {
     }
     get3DObject(): THREE.Object3D | undefined {
         return this.object3d;
+    }
+    /** Lifts it by some world units on the screen, onto the water that somebody stands in. */
+    setRise(rise: number): void {
+        const { object3d } = this, y = this.restY + rise / Math.cos(this.camera.rotation.x);
+        if (object3d && object3d.position.y !== y) {
+            object3d.position.y = y;
+            object3d.updateMatrix();
+        }
     }
     update(delta: number): void { }
     dispose(): void {

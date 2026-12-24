@@ -13,7 +13,7 @@ Support for **Command & Conquer: Yuri's Revenge (YR)** is in development. The de
 Use Git, Bun 1.3+, Node.js 22.12+ and a desktop browser with WebGL 2, Web Audio and file system access, such as Chrome or Edge.
 
 ```bash
-git clone https://github.com/huangkaoya/ts-redalert2.git
+git clone <repository address>
 cd ts-redalert2
 bun install --frozen-lockfile
 bun run dev --host 127.0.0.1
@@ -29,7 +29,7 @@ Open the HTTPS address printed by Vite (port `4000` by default). When prompted, 
 - **Effects you can change independently.** Follow the [smoke example](guides/effects.md) or explore [spark emitters](src/engine/renderable/fx/SparkFx.ts), [motion trails](src/engine/renderable/fx/LineTrailFx.ts) and [palette materials](src/engine/gfx/material/). The effects live separately from the [simulation rules](src/game/rules/).
 - **Large maps and dense scenes.** [Terrain rendering](src/engine/renderable/entity/map/MapTileLayer.ts) packs tiles into a texture atlas and merges geometry. The [mesh batcher](src/engine/gfx/batch/MeshBatchManager.ts) groups compatible objects and culls distant instances while retaining relevant shadow casters.
 
-The maintainers report smooth play in large-map and 10,000+ unit scenarios. To measure one part of that workload, the [reproducible WebGL test](guides/performance.md) submits **12,288 moving meshes in 12 draw calls** at full view. Three runs on an Apple M5 Max with Chrome 159 averaged about 120 FPS each at 1280 × 720. The test excludes game AI, pathfinding, unit art and terrain. Full-match performance depends on the machine, map and orders.
+To measure one part of that workload, the [reproducible WebGL test](guides/performance.md) submits **12,288 moving meshes in 12 draw calls** at full view. Three runs on an Apple M5 Max with Chrome 159 averaged about 120 FPS each at 1280 × 720. The test excludes game AI, pathfinding, unit art and terrain. Full-match performance depends on the machine, map and orders.
 
 ## Find the implementation
 
@@ -42,6 +42,6 @@ The maintainers report smooth play in large-map and 10,000+ unit scenarios. To m
 
 Run `bun run test:sim` for game logic, `bun run test:rendering` for the graphics tests and `bun run typecheck:entry` to check the app entry point. Run `bun run build` to produce `dist/`, then `bun run preview` after stopping the dev server.
 
-## Project background
+## License
 
-This community project is independent of the build hosted at RA2WEB. The repository documents its RA2WEB background, contributions from the OpenRA and XCC ecosystems, and terms for contributions in the [project statement](README.md#disclaimer). See the [license](LICENSE), [project notices](README.md#许可证) and [credits](README.md#致谢-special-thanks). Use game assets from a copy you own.
+GNU General Public License v3.0, see [LICENSE](LICENSE). The origins of third-party code are listed in [NOTICE](NOTICE). Use game assets from a copy you own.

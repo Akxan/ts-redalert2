@@ -1,87 +1,134 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import classnames from "classnames";
 import { aiUiNames } from "@/game/gameopts/constants";
 import { CountryIcon } from "@/gui/component/CountryIcon";
 import { RankIndicator } from "@/gui/screen/mainMenu/lobby/component/RankIndicator";
-import { WolGameReportResult } from "@/network/WolGameReport";
+import { WolGameReport, WolGameReportResult } from "@/network/WolGameReport";
 import { formatTimeDuration } from "@/util/format";
-interface ScoreTableProps {
-    game: any;
-    singlePlayer: boolean;
+import { alliedEmblem, silhouette, sovietEmblem, tarnish } from "../component/emblems";
+import { motionAllowed } from "../component/motion";
+import { PixelArt } from "../component/PixelArt";
+import { SegmentBar } from "../component/SegmentBar";
+import { defeatedSkull, winnerStar } from "./scoreArt";
+import { countShare, countSteps, ScoreGame, ScorePlayer, ScoreRow, summarizeScore } from "./scoreSummary";
+export interface ScoreTableProps {
+    game: ScoreGame;
+    localPlayer: ScorePlayer;
+    side: keyof typeof emblems;
     tournament: boolean;
-    localPlayer: any;
-    gameReport?: any;
-    strings: any;
+    /** The server sends a report that decides the result. */
+    awaitsReport: boolean;
+    gameReport?: WolGameReport;
+    /** Counts the values up instead of showing them at once. */
+    animate: boolean;
+    strings: {
+        get(key: string, ...args: any[]): string;
+    };
 }
-export const ScoreTable: React.FC<ScoreTableProps> = ({ game, singlePlayer, tournament, localPlayer, gameReport, strings, }) => {
-    const players = game
-        .getNonNeutralPlayers()
-        .filter((player: any) => !player.isObserver || player.defeated)
-        .sort((a: any, b: any) => b.score - a.score);
-    const showReport = tournament && gameReport;
-    const localPlayerReport = gameReport?.players.find((player: any) => player.name.toLowerCase() === localPlayer.name.toLowerCase());
-    let resultType = localPlayerReport?.resultType;
-    if (resultType === undefined) {
-        if (game.stalemateDetectTrait?.isStale() &&
-            game.stalemateDetectTrait.getCountdownTicks() === 0) {
-            resultType = WolGameReportResult.Draw;
+const STEP_MS = 50;
+/** Way of the sparks around the emblem when the player has won, in CSS pixels. */
+const sparks = Array.from({ length: 12 }, (_, i) => {
+    const angle = i / 12 * Math.PI * 2;
+    return { "--x": `${Math.round(Math.cos(angle) * 42) * 2}px`, "--y": `${Math.round(Math.sin(angle) * 42) * 2}px` } as React.CSSProperties;
+});
+const emblems = {
+    allied: { plain: alliedEmblem, dull: tarnish(alliedEmblem), flash: silhouette(alliedEmblem) },
+    soviet: { plain: sovietEmblem, dull: tarnish(sovietEmblem), flash: silhouette(sovietEmblem) },
+};
+const results = new Map<WolGameReportResult | undefined, {
+    text: string;
+    className: string;
+}>()
+    .set(WolGameReportResult.Win, { text: "GUI:GameResultVictory", className: "victory" })
+    .set(WolGameReportResult.Loss, { text: "GUI:GameResultDefeat", className: "defeat" })
+    .set(WolGameReportResult.Draw, { text: "GUI:GameResultDraw", className: "draw" })
+    .set(undefined, { text: "TS:ScoreFinished", className: "finished" });
+const columns = [
+    { label: "GUI:Score", className: "score-col", segments: 14 },
+    { label: "GUI:Kills", className: "units-col", segments: 10 },
+    { label: "GUI:Losses", className: "buildings-col", segments: 10 },
+];
+/** Steps of the count-up that have passed, and a way to skip the rest. */
+function useCount(total: number, animate: boolean): [number, () => void] {
+    const [step, setStep] = useState(() => animate && motionAllowed() ? 0 : total);
+    useEffect(() => {
+        if (step < total) {
+            const timer = window.setTimeout(() => setStep(step + 1), STEP_MS);
+            return () => window.clearTimeout(timer);
         }
-        else if (localPlayer.defeated) {
-            if (!game.alliances
-                .getAllies(localPlayer)
-                .filter((ally: any) => !ally.isAi && !ally.defeated).length) {
-                resultType = WolGameReportResult.Loss;
-            }
-        }
-        else if (!localPlayer.isObserver) {
-            resultType = WolGameReportResult.Win;
-        }
-    }
-    return React.createElement("div", { className: "score-wrapper" }, (resultType || !singlePlayer) &&
-        React.createElement("div", { className: "score-title" }, React.createElement("div", { className: "game-result" }, resultType === WolGameReportResult.Win
-            ? strings.get("gui:gameresultvictory")
-            : resultType === WolGameReportResult.Draw
-                ? strings.get("gui:gameresultdraw")
-                : resultType === WolGameReportResult.Loss
-                    ? strings.get("gui:gameresultdefeat")
-                    : ""), !gameReport &&
-            !singlePlayer &&
-            (tournament || resultType === undefined) &&
-            React.createElement("div", { className: "pending-results" }, strings.get("gui:gameresultwaiting")), localPlayerReport?.points &&
-            React.createElement("div", { className: "points-gain" }, (localPlayerReport.points > 0 ? "+" : "") + localPlayerReport.points)),
-        React.createElement("div", { className: "score-header" },
-            React.createElement("span", null, strings.get("GUI:Map") + ": " + (game.gameOpts?.mapTitle ?? "")),
-            React.createElement("span", null, strings.get("GUI:Time") + ": " + formatTimeDuration(Math.floor(game.currentTime / 1000 / (game.speed?.value ?? 1))))),
-        React.createElement("div", { className: "score-table-wrapper" }, React.createElement("table", { className: "score-table" }, React.createElement("thead", null, React.createElement("tr", null, React.createElement("th", { className: "player-col" }, strings.get("GUI:Player")), React.createElement("th", { className: "country-col" }, strings.get("GUI:Country")), React.createElement("th", { className: "color-col" }, strings.get("GUI:Color")), React.createElement("th", { className: "score-col" }, strings.get("GUI:Score")), React.createElement("th", { className: "units-col" }, strings.get("GUI:Kills")), React.createElement("th", { className: "buildings-col" }, strings.get("GUI:Losses")), showReport && React.createElement("th", { className: "rank-col" }, "Rank"))), React.createElement("tbody", null, players.map((player: any) => {
-        const isLocalPlayer = player === localPlayer;
-        const playerReport = gameReport?.players.find((p: any) => p.name.toLowerCase() === player.name.toLowerCase());
-        const rowColor = (typeof player.color === "string" ? player.color : player.color?.asHexString?.());
-        return React.createElement("tr", {
-            key: player.name,
-            className: classnames({
-                "local-player": isLocalPlayer,
-                defeated: player.defeated,
-            }),
-            style: { color: rowColor },
-        }, React.createElement("td", { className: "player-col" }, player.isAi
-            ? strings.get(aiUiNames.get(player.aiDifficulty) || "GUI:AIDummy")
-            : player.name), React.createElement("td", { className: "country-col" }, React.createElement(CountryIcon, { country: player.country })), React.createElement("td", { className: "color-col" }, React.createElement("div", {
-            className: "color-indicator",
-            style: {
-                backgroundColor: (typeof player.color === "string" ? player.color : player.color?.asHexString?.()),
-                width: 14,
-                height: 14,
-                border: "1px solid #000",
-                borderRadius: 2,
-            },
-        })), React.createElement("td", { className: "score-col" }, player.score), React.createElement("td", { className: "units-col" }, player.getUnitsKilled ? player.getUnitsKilled() : player.unitsKilled), React.createElement("td", { className: "buildings-col" }, player.getUnitsLost ? player.getUnitsLost() : (player.unitsLost ?? player.buildingsKilled)), showReport &&
-            React.createElement("td", { className: "rank-col" }, playerReport &&
-                React.createElement(RankIndicator, {
-                    playerProfile: {
-                        name: player.name,
-                        rankType: playerReport.rank,
-                    },
-                    strings: strings,
-                })));
-    })))));
+        return undefined;
+    }, [step, total]);
+    return [step, () => setStep(total)];
+}
+/** Result, map and time, and a table that counts up from the last place to the first. */
+export const ScoreTable: React.FC<ScoreTableProps> = ({ game, localPlayer, side, tournament, awaitsReport, gameReport, animate, strings }) => {
+    const { result, points, seconds, rows } = summarizeScore(game, localPlayer, gameReport);
+    const [step, finish] = useCount(countSteps(rows.length), animate);
+    const [lively] = useState(() => animate && motionAllowed());
+    const { text, className } = results.get(result)!;
+    const waiting = awaitsReport && !gameReport && (tournament || result === undefined);
+    const showRank = tournament && !!gameReport;
+    const won = result === WolGameReportResult.Win;
+    const emblem = emblems[side];
+    const renderRow = ({ player, color, values, shares, winner, report }: ScoreRow, index: number) => {
+        const share = countShare(step, index, rows.length);
+        return (<tr key={player.name} className={classnames({ "local-player": player === localPlayer, defeated: player.defeated, winner })} style={{ "--player": color } as React.CSSProperties}>
+          <td className="player-col">
+            <div className="score-name">
+              <i className="color-indicator"/>
+              <span>{player.isAi ? strings.get(aiUiNames.get(player.aiDifficulty!) || "GUI:AIDummy") : player.name}</span>
+              {(winner || player.defeated) && (<span className="score-mark" data-r-tooltip={strings.get(winner ? "TS:ScoreWinner" : "TS:ScoreDefeated")}>
+                  <PixelArt picture={winner ? winnerStar : defeatedSkull}/>
+                </span>)}
+            </div>
+          </td>
+          <td className="country-col">
+            <CountryIcon country={player.country}/>
+          </td>
+          {columns.map((column, i) => (<td key={column.className} className={column.className}>
+              <span className="score-number">{share < 1 ? Math.floor(values[i] * share) : values[i]}</span>
+              <SegmentBar value={shares[i] * share} segments={column.segments} pitch={6} color={color}/>
+            </td>))}
+          {showRank && (<td className="rank-col">
+              {report && <RankIndicator playerProfile={{ name: player.name, rankType: report.rank }} strings={strings}/>}
+            </td>)}
+        </tr>);
+    };
+    return (<div className="score-wrapper" data-ui-side={side} onPointerDown={finish}>
+      <div className={classnames("score-banner", className)}>
+        <div className="score-emblem">
+          {won && lively && sparks.map((way, i) => (<i key={i} className="score-spark" style={way}/>))}
+          <PixelArt picture={result === WolGameReportResult.Loss ? emblem.dull : emblem.plain}/>
+          {won && lively && (<div className="score-flash">
+              <PixelArt picture={emblem.flash}/>
+            </div>)}
+        </div>
+        <div className="score-title">
+          <div className="game-result">{strings.get(text)}</div>
+          <div className="score-header">
+            <span>{strings.get("GUI:Map")}: {game.gameOpts?.mapTitle ?? ""}</span>
+            <span>{strings.get("GUI:Time")}: {formatTimeDuration(seconds)}</span>
+          </div>
+          {waiting && <div className="pending-results">{strings.get("GUI:GameResultWaiting")}</div>}
+        </div>
+        {points !== 0 && (<div className={classnames("points-gain", { positive: points > 0 })}>
+            {(points > 0 ? "+" : "") + points}
+          </div>)}
+      </div>
+      <div className={classnames("score-table-wrapper", { roomy: rows.length <= 4 })}>
+        <table className="score-table">
+          <thead>
+            <tr>
+              <th className="player-col">{strings.get("GUI:Player")}</th>
+              <th className="country-col">{strings.get("GUI:Country")}</th>
+              {columns.map(({ label, className }) => (<th key={className} className={className}>{strings.get(label)}</th>))}
+              {showRank && <th className="rank-col">{strings.get("TS:ScoreRank")}</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(renderRow)}
+          </tbody>
+        </table>
+      </div>
+    </div>);
 };

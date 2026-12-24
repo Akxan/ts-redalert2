@@ -1,0 +1,132 @@
+import { PACE } from "@/engine/view3d/things/proportions";
+import type { ObjectLook, OwnerColor } from "../art/ArtSource";
+import { fillBoxes } from "../art/boxes";
+import type { Footprint } from "../art/footprint";
+import { cutSolid, shatterMassive, shatterSolid } from "../solid/carve";
+import { fromDirection, turnVector } from "../solid/rotation";
+import type { Part } from "../solid/Solid";
+import { VOXEL } from "../units";
+import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
+import type { Cause } from "./blow";
+import { getDustRow, getFabricTypes, getMaterial, type SmallFabric } from "./fabric";
+export interface SmallDeath extends Footprint {
+    look?: ObjectLook;
+    color?: OwnerColor;
+    fabric: SmallFabric;
+    /** Of a wall: number of the neighbours it is connected to, as in `wallTypes`. */
+    links?: number;
+    /** "crush" = something drove over it. */
+    cause?: Cause | "crush";
+}
+/** How the pieces leave their place: world units per second along the ground and up, radians per second. The numbers are meant as `PACE` says. */
+interface Kick {
+    speed: number;
+    up: number;
+    turn: number;
+    /** Heat of the broken edges, 0 to 1. */
+    heat?: number;
+}
+const KICKS: Record<Cause | "crush", Kick> = {
+    shell: { speed: 420, up: 330, turn: 9 },
+    bomb: { speed: 640, up: 560, turn: 13 },
+    nuke: { speed: 1100, up: 260, turn: 16, heat: 0.7 },
+    bullets: { speed: 130, up: 70, turn: 3.5 },
+    laser: { speed: 100, up: 130, turn: 3, heat: 1 },
+    tesla: { speed: 260, up: 340, turn: 8, heat: 0.8 },
+    fire: { speed: 50, up: 10, turn: 2.5, heat: 0.7 },
+    toxic: { speed: 60, up: 20, turn: 2.5 },
+    sonic: { speed: 340, up: 60, turn: 5 },
+    claws: { speed: 170, up: 60, turn: 4 },
+    crush: { speed: 190, up: 30, turn: 5 },
+};
+/** Pieces of a wall across one tile, and voxels that each of them has at least. */
+const PIECES: Record<SmallFabric, number> = { concrete: 6, steel: 5, wood: 7, sand: 9 };
+const PIECE_VOXELS = 90;
+/** Share of the height at which a pole breaks. */
+const STUMP = 0.16;
+/** So many times higher than wide is a pole. */
+const SLENDER = 1.6;
+/** Walls, fences and lamps: they break where they stand, without a fire or a collapse. */
+export class SmallBreak {
+    constructor(private tools: WreckTools) { }
+    /** `dirX, dirZ` is the way it was pushed over. */
+    crumble(death: SmallDeath, dirX: number, dirZ: number): void {
+        const { ctx, art, debris } = this.tools;
+        const { random, bodies, kit, weather, ground, signals, palette } = ctx;
+        const { y, look, fabric } = death;
+        const x = death.x + death.width / 2;
+        const z = death.z + death.depth / 2;
+        if (!ctx.view.contains(x, y, z, SEEN_MARGIN)) {
+            return;
+        }
+        const isInPieces = this.breakUp(death, dirX, dirZ);
+        const pictures = look && art.getBuilding(look, true);
+        const row = look && art.getRow(look, death.color);
+        const height = Math.min(260, Math.max(30, death.levels * 60));
+        const types = fabric === "sand" ? [] : getFabricTypes(debris, fabric);
+        for (let n = ctx.amount(isInPieces ? 4 : 8); n > 0; n--) {
+            const ofImage = pictures?.fragments && row !== undefined && (n > 3 || !types.length);
+            const type = ofImage ? pictures.fragments : types.length ? random.pick(types) : undefined;
+            if (type) {
+                bodies.spawn(type, x + random.spread(80), y + random.range(10, height), z + random.spread(80),
+                    dirX * random.range(35, 175) + random.spread(75), random.range(60, 245), dirZ * random.range(35, 175) + random.spread(75),
+                    -1, ofImage ? row : -1);
+            }
+        }
+        const dust = getDustRow(palette, fabric);
+        const dry = 1 - 0.8 * weather.wetness;
+        kit.burst(kit.dust, ctx.amount((fabric === "sand" ? 8 : 5) * dry), x, y + 16, z, 190, 90, 1, dust);
+        if (fabric === "sand") {
+            kit.burst(kit.chip, ctx.amount(9), x, y + 20, z, 220, 340, 1, dust);
+        }
+        signals.clatter.emit({ x, y, z, speed: 500, material: getMaterial(fabric), surface: ground.surfaceAt(x, z, y) });
+    }
+    /** Takes the thing itself to pieces. The lower ones stay where they are. False without a picture or on slow devices. */
+    private breakUp(death: SmallDeath, dirX: number, dirZ: number): boolean {
+        const { solids, art, ctx: { random } } = this.tools;
+        const { look, color, fabric, links, cause = "shell" } = death;
+        if (!look || !solids.canShowBuildings) {
+            return false;
+        }
+        const { figure } = look;
+        const wall = figure || links !== undefined ? art.getWall(look, links ?? 0, fabric) : undefined;
+        const shell = wall || fabric === "sand" ? undefined : art.getShell(look, death, fabric);
+        const { whole, paints, height } = wall ?? shell ?? {};
+        const row = paints && art.takeRow(solids.palette, look, paints, color);
+        if (!whole || !height || row === undefined) {
+            return false;
+        }
+        const { speed, up, turn, heat = 0 } = KICKS[cause];
+        const wanted = Math.max(2, Math.min(PIECES[fabric], Math.round(whole.solid.size / PIECE_VOXELS)));
+        const stumpAt = STUMP * height - whole.center.z;
+        const glow = heat * 230;
+        const { half } = whole.solid;
+        const isPole = figure ? half[2] > SLENDER * Math.max(half[0], half[1]) : shell?.isTower;
+        const parts = isPole ? cutSolid(whole.solid, { x: 0, y: 0, z: 1, distance: stumpAt, ragged: 1.5, glow }, random).filter((part): part is Part => !!part)
+            : wall ? shatterMassive(whole.solid, fillBoxes(wall.boxes, wall.middle, whole), wall.inside, wanted, random, glow)
+            : shatterSolid(whole.solid, wanted, random, glow);
+        const rotation = fromDirection(0);
+        // The model stands where the 3D view has it, a picture in the middle of its footprint.
+        const foot = figure?.place ?? { x: death.x + death.width / 2, y: death.y, z: death.z + death.depth / 2 };
+        const isWood = fabric === "wood";
+        const aside = PACE * speed * 0.25, sway = PACE * turn * 0.2;
+        solids.makeRoom(parts.length);
+        for (const { solid, center } of parts) {
+            const place = turnVector(rotation, whole.center.x + center.x, whole.center.y + center.y, whole.center.z + center.z);
+            const top = Math.min(1, place.y / height);
+            // Whatever is higher finds less that holds it.
+            const kick = PACE * (0.1 + 0.9 * top * top) * random.range(0.6, 1.25);
+            solids.palette.share(row);
+            solids.add({
+                members: [{ solid, x: 0, y: 0, z: 0 }], row, rotation: rotation.slice(), material: getMaterial(fabric),
+                x: foot.x + place.x * VOXEL, y: foot.y + place.y * VOXEL, z: foot.z + place.z * VOXEL,
+                vx: dirX * speed * kick + random.spread(aside), vy: up * kick, vz: dirZ * speed * kick + random.spread(aside),
+                wx: dirZ * turn * kick + random.spread(sway), wy: random.spread(sway), wz: -dirX * turn * kick + random.spread(sway),
+                friction: 0.7, bounce: isWood ? 0.3 : 0.15, heat, soot: Math.min(1, heat * 0.3 + (figure?.soot ?? 0)), rust: figure?.rust, mud: figure?.mud, cover: figure,
+                burn: isWood && heat ? random.range(1.5, 4) : 0, keep: figure ? random.range(40, 75) : random.range(10, 17),
+            });
+        }
+        solids.palette.release(row);
+        return true;
+    }
+}

@@ -8,6 +8,7 @@ import { MapSpriteTranslation } from "@/engine/renderable/MapSpriteTranslation";
 import { SimpleRunner } from "@/engine/animation/SimpleRunner";
 import { MathUtils } from "@/engine/gfx/MathUtils";
 import { Coords } from "@/game/Coords";
+import { faceViewer } from "@/engine/gfx/facing";
 import * as THREE from 'three';
 interface ObjectArt {
     paletteType: string;
@@ -33,7 +34,7 @@ interface DebugFrame {
     value: boolean;
 }
 interface WorldSound {
-    playEffect(sound: string, position: THREE.Vector3, param3?: any, param4?: number, param5?: number): SoundHandle;
+    playEffect(sound: string, position: THREE.Vector3): SoundHandle;
 }
 interface SoundHandle {
     isLoop: boolean;
@@ -61,6 +62,10 @@ export class Anim {
     public name: string;
     public palette: Palette;
     public withPosition: WithPosition;
+    /** Stands in the world by itself and turns with the view. What belongs to a thing turns with that. */
+    public facesViewer = false;
+    /** Its sound is all that is left of it. */
+    public isOnlyHeard = false;
     private target?: THREE.Object3D;
     private mainObj?: ShpRenderable;
     private animation?: Animation;
@@ -111,16 +116,19 @@ export class Anim {
         return this.withPosition.getPosition();
     }
     update(deltaTime: number): void {
+        if (this.facesViewer && this.target && !this.objectArt.flat) {
+            faceViewer(this.target);
+        }
         if (this.animationRunner && this.animation && this.mainObj) {
             const sound = this.objectArt.startSound ?? this.objectArt.report;
             if (sound && !this.soundHandle &&
                 this.animation.getState() === AnimationState.NOT_STARTED) {
-                this.soundHandle = this.worldSound?.playEffect(sound, this.withPosition.getPosition(), undefined, 1, 0.25);
+                this.soundHandle = this.worldSound?.playEffect(sound, this.withPosition.getPosition());
             }
             this.animationRunner.tick(deltaTime);
             const obj = this.mainObj.get3DObject();
             if (obj) {
-                obj.visible = this.animation.getState() !== AnimationState.DELAYED;
+                obj.visible = !this.isOnlyHeard && this.animation.getState() !== AnimationState.DELAYED;
             }
             this.mainObj.setFrame(this.animationRunner.getCurrentFrame());
             const isTranslucent = this.objectArt.translucent;
@@ -247,9 +255,6 @@ export class Anim {
     }
     isAnimFinished(): boolean {
         return this.animation?.getState() === AnimationState.STOPPED;
-    }
-    isAnimNotStarted(): boolean {
-        return this.animation?.getState() === AnimationState.NOT_STARTED;
     }
     endAnimationLoop(): void {
         this.animation?.endLoopAndPlayToEnd();

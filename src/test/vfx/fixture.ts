@@ -1,0 +1,93 @@
+import * as THREE from 'three';
+import { TerrainType } from '@/engine/type/TerrainType';
+import { TheaterType } from '@/engine/TheaterType';
+import { getLandType } from '@/game/type/LandType';
+import { GroundModel, type GroundMap, type GroundObject, type GroundTile } from '@/engine/vfx/core/GroundModel';
+import { LightGrid } from '@/engine/vfx/core/LightGrid';
+import { BatchMode, SpriteBatch } from '@/engine/vfx/core/SpriteBatch';
+import { BodyPool } from '@/engine/vfx/core/BodyPool';
+import { DecalPool } from '@/engine/vfx/core/DecalPool';
+import { ParticlePool } from '@/engine/vfx/core/ParticlePool';
+import { SpriteBank } from '@/engine/vfx/core/SpriteBank';
+import { VfxPalette } from '@/engine/vfx/core/VfxPalette';
+import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
+import { ViewWindow } from '@/engine/vfx/core/ViewWindow';
+
+export interface TileSpec {
+    z?: number;
+    rampType?: number;
+    terrainType?: TerrainType;
+}
+type Change = { tiles: GroundTile[]; object: GroundObject };
+
+/** Flat square map, single tiles can be changed by `spec`. */
+export function createMap(size: number, spec: (rx: number, ry: number) => TileSpec = () => ({})) {
+    const tiles: GroundTile[] = [];
+    for (let ry = 0; ry < size; ry++) {
+        for (let rx = 0; rx < size; rx++) {
+            const { z = 0, rampType = 0, terrainType = TerrainType.Clear } = spec(rx, ry);
+            tiles.push({ rx, ry, z, rampType, terrainType, landType: getLandType(terrainType) });
+        }
+    }
+    const occupants = new Map<GroundTile, Set<GroundObject>>();
+    const listeners = new Set<(change: Change) => void>();
+    const getTile = (rx: number, ry: number) =>
+        rx >= 0 && ry >= 0 && rx < size && ry < size ? tiles[rx + ry * size] : undefined;
+    const map: GroundMap = {
+        tiles: { getAll: () => tiles, getByMapCoords: getTile },
+        tileOccupation: {
+            getObjectsOnTile: (tile) => [...(occupants.get(tile) ?? [])],
+            onChange: {
+                subscribe: (listener) => void listeners.add(listener),
+                unsubscribe: (listener) => void listeners.delete(listener),
+            },
+        },
+    };
+    const place = (object: GroundObject, coords: [number, number][], add: boolean) => {
+        const covered = coords.map(([rx, ry]) => getTile(rx, ry)!);
+        for (const tile of covered) {
+            const set = occupants.get(tile) ?? new Set();
+            occupants.set(tile, set);
+            add ? set.add(object) : set.delete(object);
+        }
+        listeners.forEach((listener) => listener({ tiles: covered, object }));
+    };
+    return { map, listeners, getTile, place };
+}
+export function createBuilding(height: number): GroundObject {
+    return { isBuilding: () => true, isOverlay: () => false, rules: {}, art: { height } };
+}
+export function createLighting() {
+    const listeners = new Set<() => void>();
+    const color = { x: 1, y: 1, z: 1 };
+    return {
+        color, listeners,
+        source: {
+            compute: () => ({ ...color }),
+            onChange: {
+                subscribe: (listener: () => void) => void listeners.add(listener),
+                unsubscribe: (listener: () => void) => void listeners.delete(listener),
+            },
+        },
+    };
+}
+export function createScene(width = 800, height = 600) {
+    return { camera: new THREE.OrthographicCamera(), viewport: { x: 0, y: 0, width, height } };
+}
+/** All pools on top of a map, without a renderer. */
+export function createPools(size: number, spec?: (rx: number, ry: number) => TileSpec, capacity = 64) {
+    const world = createMap(size, spec);
+    const lighting = createLighting();
+    const random = new VfxRandom(1234);
+    const bank = new SpriteBank();
+    const palette = new VfxPalette();
+    const ground = new GroundModel(world.map, TheaterType.Temperate);
+    const light = new LightGrid(size, size, world.map.tiles, lighting.source);
+    const view = new ViewWindow(createScene());
+    const batch = new SpriteBatch(capacity * 4, bank, palette, BatchMode.Solid, 0);
+    const particles = new ParticlePool(capacity, ground, light, view, { x: 0, z: 0 }, random);
+    const decals = new DecalPool(new SpriteBatch(capacity, bank, palette, BatchMode.Solid, 0), light, ground);
+    const sprite = bank.define('test', { width: 6, height: 4, frames: 3, variants: 2 }, (canvas) => canvas.rect(0, 0, 6, 4, 1));
+    const bodies = new BodyPool(capacity, ground, light, view, particles, decals, random, sprite, 0);
+    return { ...world, lighting, random, bank, palette, ground, light, view, batch, particles, decals, bodies, sprite };
+}

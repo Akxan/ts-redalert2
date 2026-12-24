@@ -1,0 +1,317 @@
+import * as THREE from "three";
+import { getVisualQuality } from "@/performance/quality/QualityManager";
+import { EffectsQuality, getQualityProfile, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { ShroudType } from "@/game/map/MapShroud";
+import { BodyPool } from "./BodyPool";
+import { DecalPool } from "./DecalPool";
+import { GroundModel } from "./GroundModel";
+import type { LampBatches } from "./LampLight";
+import { LightGrid } from "./LightGrid";
+import { ModelPlaces } from "./ModelPlaces";
+import { OpenWater } from "./OpenWater";
+import { ParticlePool } from "./ParticlePool";
+import { PieceMaker } from "./pieces/PieceMaker";
+import { SceneScan } from "./SceneScan";
+import { SpriteBank } from "./SpriteBank";
+import { BatchMode, SpriteBatch } from "./SpriteBatch";
+import { Terrain } from "./Terrain";
+import type { VfxContext, VfxFrame, VfxModule, VfxSource, VfxWorld } from "./VfxContext";
+import { VfxKit } from "./VfxKit";
+import { VfxPalette } from "./VfxPalette";
+import { VfxRandom } from "./VfxRandom";
+import { VfxSignals } from "./VfxSignals";
+import { viewFrame } from "./ViewFrame";
+import { ViewWindow } from "./ViewWindow";
+import { WeatherKind } from "../WeatherInfo";
+const USUAL_SPEED = 2;
+const MAX_STEP = 0.05;
+const GLOW_CAPACITY = 1500;
+/** Times as many lights in the 3D view, where each of them is a small lamp and not a picture that covers half the screen. */
+const SOLID_LAMPS = 3;
+/** Blood in the water of a crater from which on it splashes red. */
+const BLOODY = 0.5;
+interface Slot {
+    module: VfxModule;
+    failed: boolean;
+    cleanups: (() => void)[];
+}
+export type MatchView = Omit<VfxWorld, "on" | "guard" | "onDispose" | "isRevealed" | "scan">;
+/**
+ * Runs all effects of the battlefield. It only ever reads from the match, and an
+ * error in a module switches that module off instead of ending the match.
+ */
+export class VfxSystem {
+    readonly ctx: VfxContext;
+    private root = new THREE.Object3D();
+    private slots: Slot[] = [];
+    private solid: SpriteBatch;
+    private glow: SpriteBatch;
+    private lights: SpriteBatch;
+    private marks: SpriteBatch;
+    private bank = new SpriteBank();
+    private palette = new VfxPalette();
+    private ground: GroundModel;
+    private light: LightGrid;
+    private view: ViewWindow;
+    private particles: ParticlePool;
+    private bodies: BodyPool;
+    private decals: DecalPool;
+    private quality = getVisualQuality();
+    private lastTime?: number;
+    /** Time of a frame whose camera still has to move. */
+    private due?: number;
+    /** The clock of the match: `time` and `dt` in seconds stand still while it is paused, `realDt` goes on. */
+    readonly frame = { dt: 0, time: 0, realDt: 0 };
+    private failed = false;
+    private world?: MatchView;
+    private scan?: SceneScan;
+    private signals = new VfxSignals();
+    private canvas?: HTMLCanvasElement;
+    constructor(private source: VfxSource) {
+        const random = new VfxRandom();
+        const { bank, palette } = this;
+        this.root.name = "vfx";
+        this.root.matrixAutoUpdate = false;
+        // Sized for a good device, so that the level can go up during a match.
+        const room = getQualityProfile(this.quality.profile.value.tier === EffectsQuality.Ultra
+            ? EffectsQuality.Ultra : EffectsQuality.High);
+        this.solid = new SpriteBatch(room.maxParticles * 2 + room.maxBodies * 2, bank, palette, BatchMode.Solid, 3);
+        this.glow = new SpriteBatch(GLOW_CAPACITY, bank, palette, BatchMode.Glow, 8);
+        const lamps: LampBatches = new Set();
+        this.lights = new SpriteBatch(room.groundLights * SOLID_LAMPS, bank, palette, BatchMode.Light, 6, { depthTest: false, lamps });
+        this.marks = new SpriteBatch(room.maxDecals, bank, palette, BatchMode.Solid, -0.5, { depthWrite: false });
+        for (const batch of [this.solid, this.glow, this.lights, this.marks]) {
+            this.root.add(batch.mesh);
+        }
+        this.ground = new GroundModel(source.map, source.theater);
+        this.light = new LightGrid(this.ground.width, this.ground.height, source.map.tiles, source.lighting);
+        this.view = new ViewWindow(source.scene);
+        const wind = { x: 0, z: 0 };
+        this.particles = new ParticlePool(room.maxParticles, this.ground, this.light, this.view, wind, random, this.palette);
+        const models = new ModelPlaces(), terrain = new Terrain(), maker = new PieceMaker(models, palette, random);
+        this.decals = new DecalPool(this.marks, this.light, this.ground, maker, terrain);
+        const kit = new VfxKit(bank, palette, this.particles, random);
+        this.bodies = new BodyPool(room.maxBodies, this.ground, this.light, this.view, this.particles, this.decals, random,
+            kit.shadow, palette.row("master"), maker, terrain);
+        this.bodies.onSplash = (x, y, z, speed, radius) => {
+            const size = Math.min(3, (speed * radius) / 6000 + 0.5);
+            const { terrain } = this.ctx;
+            // The water in a crater has earth in it, or blood.
+            const isBloody = source.settings.gore.value && terrain.bloodAt(x, z) > BLOODY;
+            kit.splash(x, y, z, size, terrain.waterAt(x, z) > 0 ? palette.row(isBloody ? "blood" : "murky") : -1);
+            this.signals.splash.emit({ x, y, z, size });
+        };
+        const quality = this.quality;
+        this.ctx = {
+            source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,
+            view: this.view, wind,
+            particles: this.particles, bodies: this.bodies, decals: this.decals, kit, root: this.root,
+            models, pieces: maker, traction: new Map(), signals: this.signals,
+            weather: { kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0 },
+            weatherPoses: new Map(),
+            get quality() {
+                return quality.profile.value;
+            },
+            amount: (count) => random.round(count * getDetail(quality.profile.value) * quality.load),
+        };
+        this.applyQuality(this.quality.profile.value);
+        this.quality.profile.onChange.subscribe(this.applyQuality);
+        source.scene.onCameraUpdate?.subscribe(this.handleCamera);
+    }
+    add(module: VfxModule): void {
+        const slot: Slot = { module, failed: false, cleanups: [] };
+        this.slots.push(slot);
+        this.run(slot, () => module.init(this.ctx));
+    }
+    /** Hands the match to all modules added so far. */
+    connect(match: MatchView): void {
+        this.world = match;
+        this.canvas = match.renderer?.getCanvas?.();
+        this.canvas?.addEventListener("webglcontextrestored", this.handleContextRestored);
+        const getLocalPlayer = () => this.world?.localPlayer;
+        const allObjects = match.game.getWorld();
+        const scan = (this.scan = new SceneScan(() => allObjects.getAllObjects(), this.view, this.isRevealed));
+        for (const slot of this.slots) {
+            const guard = <T extends unknown[], R>(handler: (...args: T) => R) => (...args: T) =>
+                this.run(slot, () => handler(...args));
+            const world: VfxWorld = {
+                ...match,
+                get localPlayer() {
+                    return getLocalPlayer();
+                },
+                scan,
+                on: (type, handler) => {
+                    slot.cleanups.push(match.game.events.subscribe(type, guard(handler)));
+                },
+                guard,
+                onDispose: (cleanup) => slot.cleanups.push(cleanup),
+                isRevealed: this.isRevealed,
+            };
+            this.run(slot, () => slot.module.connect?.(world));
+        }
+    }
+    /** A module that runs, by its name. */
+    find(name: string): VfxModule | undefined {
+        return this.slots.find((slot) => !slot.failed && slot.module.name === name)?.module;
+    }
+    changeLocalPlayer(player: any): void {
+        if (this.world) {
+            this.world = { ...this.world, localPlayer: player };
+        }
+    }
+    create3DObject(): void { }
+    get3DObject(): THREE.Object3D {
+        return this.root;
+    }
+    /**
+     * The scene updates everything in it before it moves its camera. The effects have to wait for the camera: with the
+     * place and the direction of the last frame all of them would slide over the ground while the view moves or turns.
+     */
+    update(time: number): void {
+        if (this.source.scene.onCameraUpdate) {
+            this.due = time;
+        }
+        else {
+            this.advance(time);
+        }
+    }
+    private readonly handleCamera = (): void => {
+        const { due } = this;
+        if (due !== undefined) {
+            this.due = undefined;
+            this.advance(due);
+        }
+    };
+    private advance(time: number): void {
+        if (this.failed) {
+            return;
+        }
+        try {
+            this.step(time);
+        }
+        catch (error) {
+            this.failed = true;
+            this.root.visible = false;
+            console.error("Battlefield effects were switched off after an error", error);
+            // Sounds end and the original effects come back.
+            this.closeAll();
+        }
+    }
+    dispose(): void {
+        this.source.scene.onCameraUpdate?.unsubscribe(this.handleCamera);
+        this.quality.profile.onChange.unsubscribe(this.applyQuality);
+        this.canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
+        this.closeAll();
+        this.signals.clear();
+        for (const batch of [this.solid, this.glow, this.lights, this.marks]) {
+            batch.dispose();
+        }
+        this.ground.dispose();
+        this.light.dispose();
+        this.bank.dispose();
+        this.palette.dispose();
+    }
+    private step(time: number): void {
+        const realDt = this.lastTime === undefined ? 0 : Math.min(0.25, Math.max(0, (time - this.lastTime) / 1000));
+        this.lastTime = time;
+        const { frame } = this;
+        frame.realDt = realDt;
+        frame.dt = Math.min(MAX_STEP, realDt) * getEffectRate(this.source.speed.value);
+        frame.time += frame.dt;
+        this.view.update();
+        this.scan?.update(realDt);
+        for (const slot of this.slots) {
+            if (!slot.failed && slot.module.update) {
+                this.run(slot, () => slot.module.update!(frame as VfxFrame));
+            }
+        }
+        if (frame.dt > 0) {
+            const { weather } = this.ctx;
+            this.decals.weather.snowfall = weather.snowfall;
+            this.decals.weather.snow = this.ground.isSnowy ? 1 : weather.snow;
+            this.bodies.update(frame.dt);
+            this.particles.update(frame.dt);
+            this.decals.update(frame.dt);
+        }
+        this.solid.begin();
+        this.glow.begin();
+        this.lights.begin();
+        this.lights.limit = this.quality.profile.value.groundLights * (viewFrame.isSolid ? SOLID_LAMPS : 1);
+        this.bodies.draw(this.solid);
+        this.particles.draw(this.solid, this.glow, this.lights);
+        this.solid.end();
+        this.glow.end();
+        this.lights.end();
+    }
+    private run<R>(slot: Slot, action: () => R): R | undefined {
+        if (slot.failed) {
+            return undefined;
+        }
+        try {
+            return action();
+        }
+        catch (error) {
+            slot.failed = true;
+            console.error(`The effect module "${slot.module.name}" was switched off after an error`, error);
+            this.close(slot);
+            return undefined;
+        }
+    }
+    private closeAll(): void {
+        for (const slot of this.slots.splice(0)) {
+            if (!slot.failed) {
+                slot.failed = true;
+                this.close(slot);
+            }
+        }
+    }
+    private close(slot: Slot): void {
+        for (const cleanup of slot.cleanups.splice(0)) {
+            try {
+                cleanup();
+            }
+            catch (error) {
+                console.error(error);
+            }
+        }
+        try {
+            slot.module.dispose?.();
+        }
+        catch (error) {
+            console.error(error);
+        }
+    }
+    private applyQuality = (profile: QualityProfile): void => {
+        this.particles.setLimit(profile.maxParticles);
+        this.bodies.setLimit(profile.maxBodies);
+        this.bodies.collisions = profile.tier >= EffectsQuality.Medium;
+        this.decals.setLimit(profile.maxDecals);
+        for (const slot of this.slots) {
+            this.run(slot, () => slot.module.onQualityChange?.(profile));
+        }
+    };
+    private handleContextRestored = (): void => {
+        this.bank.invalidate();
+        this.palette.texture.needsUpdate = true;
+        for (const slot of this.slots) {
+            this.run(slot, () => slot.module.onContextRestored?.());
+        }
+    };
+    private isRevealed = (x: number, z: number): boolean => {
+        const player = this.world?.localPlayer;
+        if (!player || player.isObserver) {
+            return true;
+        }
+        const shroud = this.world!.game.mapShroudTrait.getPlayerShroud(player);
+        const tile = this.world!.game.map.tiles.getByMapCoords(Math.floor(x / 256), Math.floor(z / 256));
+        return !shroud || !tile || shroud.getShroudType(tile) !== ShroudType.Unexplored;
+    };
+}
+/** Share of the full amount of particles that suits a quality level. */
+function getDetail(profile: QualityProfile): number {
+    return Math.min(1.5, Math.max(0.15, Math.sqrt(profile.maxParticles / 5000)));
+}
+/** Effects follow the match speed, but less than in proportion, so that fast matches stay readable. */
+function getEffectRate(speed: number): number {
+    return speed < 0.01 ? 0 : Math.min(1.8, Math.max(0.5, Math.pow(speed / USUAL_SPEED, 0.6)));
+}

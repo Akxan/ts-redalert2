@@ -1,12 +1,14 @@
 import * as THREE from "three";
-import { jsx } from "@/gui/jsx/jsx";
 import { UiObject } from "@/gui/UiObject";
-import { UiComponent, UiComponentProps } from "@/gui/jsx/UiComponent";
+import type { UiComponentProps } from "@/gui/jsx/UiComponent";
+import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { HtmlContainer } from "@/gui/HtmlContainer";
-import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
-import { CanvasUtils } from "@/engine/gfx/CanvasUtils";
 import { GameSpeed } from "@/game/GameSpeed";
-import { formatTimeDuration } from "@/util/format";
+import { SuperWeaponStatus } from "@/game/SuperWeapon";
+import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
+import { toReadableColor } from "@/engine/gfx/pixel/readableColor";
+import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
+import { TIMER_HEIGHT, TIMER_WIDTH, TimerPanel, type TimerEntry } from "@/gui/screen/game/component/hud/TimerPanel";
 type Player = {
     defeated: boolean;
     color: {
@@ -15,6 +17,8 @@ type Player = {
     superWeaponsTrait?: {
         getAll: () => Array<{
             getTimerSeconds: () => number;
+            getChargeProgress: () => number;
+            status: SuperWeaponStatus;
             rules: {
                 showTimer: boolean;
                 uiName: string;
@@ -48,145 +52,127 @@ type SuperWeaponTimersProps = UiComponentProps & {
         get: (key: string) => string;
     };
 };
-type TimerLine = {
-    text: string;
-    color: string;
-    flash: boolean;
+type TimerRow = {
+    panel: TimerPanel;
+    object: UiObject;
+    shownAt?: number;
 };
-export class SuperWeaponTimers extends UiComponent<SuperWeaponTimersProps> {
-    declare ctx: CanvasRenderingContext2D;
-    declare texture: THREE.Texture;
-    declare mesh: THREE.Mesh;
-    lastUpdate?: number;
-    lastHasTimers?: boolean;
+const UPDATE_INTERVAL = 125;
+const BLINK_INTERVAL = 250;
+const ROW_SPACING = 2;
+const BOTTOM_MARGIN = 6;
+const REVEAL_STEPS = 4;
+const REVEAL_INTERVAL = 45;
+export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
+    private readonly rows: TimerRow[] = [];
+    private readonly entry: TimerEntry = { label: "", seconds: 0, color: "", friendly: false };
+    private lastUpdate?: number;
+    private shownRows = 0;
+    private lit = false;
     createUiObject() {
         const obj = new UiObject(new THREE.Object3D(), new HtmlContainer());
         obj.setPosition(this.props.x || 0, this.props.y || 0);
-        const { width, height } = this.props;
-        const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
-        this.ctx = canvas.getContext("2d", { alpha: true })!;
-        this.texture = this.createTexture(canvas);
-        this.mesh = this.createMesh(width, height);
         return obj;
     }
-    createTexture(canvas: HTMLCanvasElement) {
-        const texture = new THREE.Texture(canvas);
-        texture.needsUpdate = true;
-        texture.flipY = false;
-        texture.minFilter = THREE.NearestFilter;
-        texture.magFilter = THREE.NearestFilter;
-        return texture;
-    }
-    createMesh(width: number, height: number) {
-        const geometry = SpriteUtils.createRectGeometry(width, height);
-        SpriteUtils.addRectUvs(geometry, { x: 0, y: 0, width, height }, { width, height });
-        geometry.translate(width / 2, height / 2, 0);
-        const material = new THREE.MeshBasicMaterial({
-            map: this.texture,
-            side: THREE.DoubleSide,
-            transparent: true,
-        });
-        const mesh = new THREE.Mesh(geometry, material);
-        mesh.frustumCulled = false;
-        return mesh;
-    }
     defineChildren() {
-        return jsx("mesh", { zIndex: this.props.zIndex }, this.mesh);
+        return [];
     }
-    onFrame(now: number) {
-        if (!this.lastUpdate || now - this.lastUpdate >= 100) {
-            this.lastUpdate = now;
-            const lines: TimerLine[] = [];
-            if (this.props.stalemateDetectTrait?.isStale()) {
-                let seconds = Math.floor(this.props.stalemateDetectTrait.getCountdownTicks() /
-                    GameSpeed.BASE_TICKS_PER_SECOND);
-                const text = this.props.strings.get("TS:StalemateTimer") +
-                    "   " +
-                    formatTimeDuration(seconds, true);
-                lines.push({ text, color: "red", flash: true });
-            }
-            const countdown = this.props.countdownTimer;
-            if (countdown.isRunning()) {
-                let seconds = countdown.getSeconds();
-                const text = (countdown.text !== undefined
-                    ? this.props.strings.get(countdown.text) + "   "
-                    : "") + formatTimeDuration(seconds, true);
-                lines.push({
-                    text,
-                    color: this.props.localPlayer?.color.asHexString() ?? "white",
-                    flash: false,
-                });
-            }
-            for (const player of this.props.players) {
-                if (!player.defeated) {
-                    const superWeapons = player.superWeaponsTrait?.getAll();
-                    const blackoutSeconds = (player.powerTrait?.getBlackoutDuration() ?? 0) /
-                        GameSpeed.BASE_TICKS_PER_SECOND;
-                    if ((superWeapons && superWeapons.length) || blackoutSeconds) {
-                        const color = player.color.asHexString();
-                        const timers: {
-                            seconds: number;
-                            label: string;
-                        }[] = [];
-                        if (superWeapons) {
-                            for (const sw of superWeapons) {
-                                if (sw.rules.showTimer) {
-                                    timers.push({
-                                        seconds: sw.getTimerSeconds(),
-                                        label: this.props.strings.get(sw.rules.uiName),
-                                    });
-                                }
-                            }
-                        }
-                        if (blackoutSeconds) {
-                            timers.push({
-                                seconds: blackoutSeconds,
-                                label: this.props.strings.get("MSG:BlackoutTimer"),
-                            });
-                        }
-                        for (const { seconds, label } of timers) {
-                            const sec = Math.floor(seconds);
-                            const text = label + "   " + formatTimeDuration(sec, true);
-                            lines.push({ text, color, flash: sec === 0 });
-                        }
-                    }
-                }
-            }
-            const hasTimers = !!lines.length;
-            if (hasTimers !== this.lastHasTimers || hasTimers) {
-                this.lastHasTimers = hasTimers;
-                this.ctx.clearRect(0, 0, this.props.width, this.props.height);
-                let y = this.props.height - 20;
-                for (const { text, color, flash } of lines) {
-                    let drawColor = color;
-                    if (flash) {
-                        drawColor = Math.floor(now / 1000) % 2 ? color : "orange";
-                    }
-                    y -= this.drawLine(text, drawColor, y);
-                }
-                this.texture.needsUpdate = true;
+    protected animate(now: number): void {
+        this.revealRows(now);
+        if (this.lastUpdate !== undefined && now - this.lastUpdate < UPDATE_INTERVAL) {
+            return;
+        }
+        this.lastUpdate = now;
+        this.lit = !isUiMotionOn() || Math.floor(now / BLINK_INTERVAL) % 2 === 0;
+        const { players, localPlayer, countdownTimer, stalemateDetectTrait, strings } = this.props;
+        this.shownRows = 0;
+        if (stalemateDetectTrait?.isStale()) {
+            this.fillEntry(strings.get("TS:StalemateTimer"), stalemateDetectTrait.getCountdownTicks() / GameSpeed.BASE_TICKS_PER_SECOND, PixelRamps.red[5]);
+            this.showEntry();
+        }
+        if (countdownTimer.isRunning()) {
+            this.fillEntry(countdownTimer.text === undefined ? "" : strings.get(countdownTimer.text), countdownTimer.getSeconds(), toReadableColor(localPlayer?.color.asHexString() ?? "white"));
+            this.showEntry();
+        }
+        for (const player of players) {
+            if (!player.defeated) {
+                this.showPlayer(player);
             }
         }
+        for (let i = this.shownRows; i < this.rows.length; i++) {
+            this.rows[i].object.setVisible(false);
+            this.rows[i].shownAt = undefined;
+        }
     }
-    drawLine(text: string, color: string, y: number): number {
-        return CanvasUtils.drawText(this.ctx, text, 0, y, {
-            color,
-            fontFamily: "'Fira Sans Condensed', Arial, sans-serif",
-            fontSize: 12,
-            fontWeight: "500",
-            paddingTop: 6,
-            height: 20,
-            backgroundColor: "rgba(0, 0, 0, .75)",
-            textAlign: "right",
-            paddingLeft: 4,
-            paddingRight: 4,
-        }).height;
+    private showPlayer(player: Player): void {
+        const { localPlayer, strings } = this.props;
+        const blackoutSeconds = (player.powerTrait?.getBlackoutDuration() ?? 0) / GameSpeed.BASE_TICKS_PER_SECOND;
+        const superWeapons = player.superWeaponsTrait?.getAll();
+        if (!superWeapons?.length && !blackoutSeconds) {
+            return;
+        }
+        const color = toReadableColor(player.color.asHexString());
+        for (const superWeapon of superWeapons ?? []) {
+            if (superWeapon.rules.showTimer) {
+                this.fillEntry(strings.get(superWeapon.rules.uiName), superWeapon.getTimerSeconds(), color);
+                this.entry.progress = superWeapon.getChargeProgress();
+                this.entry.friendly = player === localPlayer;
+                this.entry.paused = superWeapon.status === SuperWeaponStatus.Paused;
+                this.entry.dueText = strings.get("TXT_READY");
+                this.showEntry();
+            }
+        }
+        if (blackoutSeconds) {
+            this.fillEntry(strings.get("MSG:BlackoutTimer"), blackoutSeconds, color);
+            this.showEntry();
+        }
+    }
+    private fillEntry(label: string, seconds: number, color: string): void {
+        const { entry } = this;
+        entry.label = label;
+        entry.seconds = seconds;
+        entry.color = color;
+        entry.progress = undefined;
+        entry.friendly = false;
+        entry.paused = false;
+        entry.dueText = undefined;
+    }
+    /** Rows are stacked upwards and reused, `entry` only carries the values into the panel. */
+    private showEntry(): void {
+        const index = this.shownRows;
+        if ((index + 1) * (TIMER_HEIGHT + ROW_SPACING) + BOTTOM_MARGIN > this.props.height) {
+            return;
+        }
+        this.shownRows++;
+        const row = this.rows[index] ?? this.createRow(index);
+        row.panel.update(this.entry, this.lit);
+        if (!row.object.isVisible()) {
+            row.object.setVisible(true);
+        }
+    }
+    private createRow(index: number): TimerRow {
+        const { width, height, zIndex = 0 } = this.props;
+        const panel = new TimerPanel();
+        const object = new UiObject(panel.layer.mesh);
+        object.setPosition(width - TIMER_WIDTH, height - BOTTOM_MARGIN - (index + 1) * (TIMER_HEIGHT + ROW_SPACING));
+        object.setZIndex(zIndex);
+        object.setVisible(false);
+        const row: TimerRow = { panel, object };
+        this.rows.push(row);
+        this.getUiObject().add(object);
+        return row;
+    }
+    private revealRows(now: number): void {
+        for (let i = 0; i < this.shownRows; i++) {
+            const row = this.rows[i];
+            if (row.shownAt === undefined) {
+                row.shownAt = isUiMotionOn() ? now : -Infinity;
+            }
+            const step = Math.min(REVEAL_STEPS, 1 + Math.floor((now - row.shownAt) / REVEAL_INTERVAL));
+            row.panel.layer.setRevealedWidth((TIMER_WIDTH * step) / REVEAL_STEPS);
+        }
     }
     onDispose() {
-        this.mesh.geometry.dispose();
-        (this.mesh.material as THREE.Material).dispose();
-        this.texture.dispose();
+        this.rows.forEach((row) => row.panel.dispose());
     }
 }

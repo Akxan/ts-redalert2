@@ -32,7 +32,7 @@ export class PlacementMode {
             rangeIndicator: undefined,
             rangeIndicatorColor: undefined,
         };
-        const placementGrid = new PlacementGrid(placementGridModel, worldScene.camera, game.map.tiles);
+        const placementGrid = new PlacementGrid(placementGridModel, game.map.tiles);
         const placementMode = new PlacementMode(game, player, constructionWorker, renderer, eva, placementGrid, worldScene);
         placementMode.placementGridModel = placementGridModel;
         return placementMode;

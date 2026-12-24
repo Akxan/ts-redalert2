@@ -88,6 +88,13 @@ export class CanvasUtils {
         ctx.putImageData(imageData, 0, 0);
         return canvas;
     }
+    /**
+     * The content in the main memory, for pictures that are painted once and shown for long. What is on a canvas is gone
+     * as soon as the browser loses its graphics process.
+     */
+    static readPixels(ctx: CanvasRenderingContext2D): ImageData {
+        return ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+    }
     static async canvasToBlob(canvas: HTMLCanvasElement, mimeType: string = "image/png"): Promise<Blob> {
         let blob = await new Promise<Blob | null>((resolve) => {
             try {

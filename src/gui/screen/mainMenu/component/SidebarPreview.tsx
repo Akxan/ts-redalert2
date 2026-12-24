@@ -9,16 +9,26 @@ import { AnimProps } from '../../../../engine/AnimProps';
 import { Animation } from '../../../../engine/Animation';
 import { SimpleRunner } from '../../../../engine/animation/SimpleRunner';
 import { HtmlView } from '../../../jsx/HtmlView';
+import { PreviewFrame } from './PreviewFrame';
 import { SidebarTitle } from './SidebarTitle';
 import { Engine } from '../../../../engine/Engine';
 import { BoxedVar } from '../../../../util/BoxedVar';
 import { ShpFile } from '../../../../data/ShpFile';
+import type { UiSounds } from '../../../../engine/sound/UiSounds';
+/** The scanner of the globe is heard once in so many turns, and from the side it is on. */
+const TURNS_PER_PING = 2;
+const GLOBE_SIDE = 0.35;
+/** Our own sounds of the menus come later than the menu itself, and maybe never. */
+export interface PanelSound {
+    readonly uiSounds?: Pick<UiSounds, 'play'>;
+}
 interface SidebarPreviewProps {
     closed: boolean;
     preview?: any;
     title?: string;
     sdtpImg: string;
     sdtpAnimImg: ShpFile;
+    sound?: PanelSound;
 }
 export class SidebarPreview extends UiComponent {
     private sidebarPreviewNeedsRefresh: boolean = false;
@@ -30,6 +40,9 @@ export class SidebarPreview extends UiComponent {
     private sidebarTopPreviewAnim?: any;
     private sidebarTopClosedAnim?: any;
     private previewContainer?: any;
+    declare private previewFrame?: any;
+    private globeFrame: number = 0;
+    private turns: number = 0;
     constructor(props: SidebarPreviewProps) {
         super(props);
         this.props = props;
@@ -39,7 +52,10 @@ export class SidebarPreview extends UiComponent {
     }
     createUiObject(): UiObject {
         let uiObject = new UiObject(new THREE.Object3D(), new HtmlContainer());
-        uiObject.onFrame.subscribe((frameData) => this.handleFrame(frameData));
+        uiObject.onFrame.subscribe(() => {
+            this.handleFrame();
+            this.listenToGlobe();
+        });
         return uiObject;
     }
     defineChildren(): any {
@@ -93,7 +109,13 @@ export class SidebarPreview extends UiComponent {
             y: 40,
             width: previewSize.width,
             height: previewSize.height,
-        }));
+        }, jsx(HtmlView, {
+            component: PreviewFrame,
+            props: { scan: 0 },
+            innerRef: (element: any) => (this.previewFrame = element),
+            width: previewSize.width,
+            height: previewSize.height,
+        })));
     }
     getPreviewSize(): {
         width: number;
@@ -116,7 +138,19 @@ export class SidebarPreview extends UiComponent {
             (show ? this.sidebarTopClosedAnim : this.previewContainer).setVisible(false);
             this.titleView.setVisible(false);
             this.updateTitleSize();
+            this.play(show ? 'open' : 'close');
         }
+    }
+    private listenToGlobe(): void {
+        const frame = this.closed ? this.sidebarTopClosedAnim.getAnimationRunner().getCurrentFrame() : 0;
+        if (frame < this.globeFrame && ++this.turns >= TURNS_PER_PING) {
+            this.turns = 0;
+            this.play('sweep');
+        }
+        this.globeFrame = frame;
+    }
+    private play(name: 'open' | 'close' | 'sweep'): void {
+        this.props.sound?.uiSounds?.play(name, GLOBE_SIDE);
     }
     setPreview(preview: any): void {
         if (this.preview && this.previewContainer) {
@@ -125,22 +159,20 @@ export class SidebarPreview extends UiComponent {
         if (preview && this.previewContainer) {
             this.previewContainer.add(preview);
         }
+        if (preview && preview !== this.preview) {
+            this.scan();
+        }
         this.preview = preview;
     }
+    /** Plays the scan-in of the frame once. */
+    private scan(): void {
+        this.previewFrame?.applyOptions((options: any) => options.scan++);
+    }
     setTitle(title: string): void {
-        console.log('[SidebarPreview] setTitle called with:', title);
-        console.log('[SidebarPreview] titleView exists:', !!this.titleView);
         this.title = title;
         if (this.titleView) {
-            console.log('[SidebarPreview] Applying title to titleView');
-            this.titleView.applyOptions((options: any) => {
-                console.log('[SidebarPreview] Setting options.title to:', title);
-                options.title = title;
-            });
+            this.titleView.applyOptions((options: any) => (options.title = title));
             this.updateTitleSize();
-        }
-        else {
-            console.warn('[SidebarPreview] titleView is null, cannot set title');
         }
     }
     private updateTitleSize(): void {
@@ -148,11 +180,14 @@ export class SidebarPreview extends UiComponent {
             this.titleView.setSize(this.titleView.getSize().width, this.closed ? 32 : 18);
         }
     }
-    private handleFrame(frameData: any): void {
+    private handleFrame(): void {
         if (this.sidebarPreviewNeedsRefresh) {
             let animRunner = this.sidebarTopPreviewAnim.getAnimationRunner();
             if (animRunner.isStopped()) {
                 (this.closed ? this.sidebarTopClosedAnim : this.previewContainer).setVisible(true);
+                if (!this.closed) {
+                    this.scan();
+                }
                 this.sidebarTopPreviewAnim.setVisible(false);
                 this.sidebarTop.setFrame(this.closed ? 0 : 1);
                 this.titleView.setVisible(true);

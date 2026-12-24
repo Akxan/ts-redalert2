@@ -27,6 +27,7 @@ import * as RotorHelper from "@/engine/renderable/entity/unit/RotorHelper";
 import * as ExtraLightHelper from "@/engine/renderable/entity/unit/ExtraLightHelper";
 import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
 import * as GfxMathUtils from "@/engine/gfx/MathUtils";
+import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import * as THREE from "three";
 const o = LiangBarsky;
 const a = GameVehicle;
@@ -155,6 +156,8 @@ export class Vehicle {
     worldSound: any;
     rotorSpeeds: number[] = [];
     vxlBuilders: any[] = [];
+    /** Those that show the hull, in contrast to turrets and barrels. */
+    hullBuilders: any[] = [];
     highlightAnimRunner: any;
     invulnAnimRunner: any;
     plugins: any[] = [];
@@ -170,6 +173,13 @@ export class Vehicle {
     withPosition: any;
     target?: any;
     posObj?: any;
+    /** Extra movement of the drawn unit, set by src/engine/vfx/motion. Zero = exactly as the match has it. */
+    poseObj?: THREE.Object3D;
+    /** Speed of its steps relative to the usual one if it has legs, set by src/engine/vfx/motion. */
+    stepPace = 1;
+    /** How far a model of it is with a round of its steps, 0 to 1, set by src/engine/view3d. */
+    modelStride?: number;
+    private crashesElsewhere = false;
     tiltObj?: any;
     dirWrapObj?: any;
     mainObj?: any;
@@ -195,6 +205,7 @@ export class Vehicle {
     lastWarpedOut?: boolean;
     lastCloaked?: boolean;
     lastSubmerged?: boolean;
+    private isHandedOver = false;
     lastRockingFacing?: number;
     lastSquidGrabbed?: boolean;
     lastTilt?: {
@@ -257,6 +268,15 @@ export class Vehicle {
     registerPlugin(e) {
         this.plugins.push(e);
     }
+    /** From now on src/engine/vfx/wreck shows its crash and its explosion. */
+    crashElsewhere(): void {
+        this.crashesElsewhere = true;
+        // They would go on following the place it has in the match.
+        this.plugins.splice(0).forEach((plugin) => {
+            plugin.onRemove(this.renderableManager);
+            plugin.dispose();
+        });
+    }
     updateLighting() {
         this.plugins.forEach((e) => e.updateLighting?.()),
             this.updateBaseLight(),
@@ -311,6 +331,30 @@ export class Vehicle {
                 w.AnimationState.RUNNING &&
                 this.highlightAnimRunner.animate(2));
     }
+    /** Lights the unit up, 0 takes it back. A running highlight wins. */
+    flash(amount: number): void {
+        if (!this.highlightAnimRunner.shouldUpdate() && !this.lastInvulnerable) {
+            A.ExtraLightHelper.multiplyVxl(this.vxlExtraLight, this.baseVxlExtraLight, this.lighting.getAmbientIntensity(), amount);
+            A.ExtraLightHelper.multiplyShp(this.shpExtraLight, this.baseShpExtraLight, amount);
+        }
+    }
+    /** How far it is with a round of its pictures or of the steps of its model, 0 to 1. */
+    get stride(): number {
+        const runner = this.shpAnimRunner;
+        return this.modelStride ?? (runner ? runner.getCurrentFrame() / (runner.animation.props.loopEnd + 1) : 0);
+    }
+    /** Mud on the hull, both 0 to 1. See `VxlBatchedBuilder`. */
+    setDirt(amount: number, dampness: number): void {
+        this.hullBuilders.forEach((builder) => builder.setDirt?.(amount, dampness));
+    }
+    /** Hull and turret get rid of their snow each in its own way. */
+    setWear(): void {
+        const { body, turret } = wearOf(this.gameObject);
+        this.vxlBuilders.forEach((builder) => {
+            const isHull = this.hullBuilders.includes(builder);
+            builder.setWear(isHull ? body : turret, isHull && this.objectRules.speedType === s.SpeedType.Track);
+        });
+    }
     update(i, r = 0) {
         this.plugins.forEach((e) => e.update(i)),
             this.pipOverlay?.update(i),
@@ -346,13 +390,13 @@ export class Vehicle {
                 }),
                 this.placeholder?.setOpacity(t);
         }
-        if ((t || a || s || n) &&
-            (n && this.highlightAnimRunner.tick(i),
-                (p = s ? this.invulnAnimRunner.getValue() : 0),
-                (P = (n ? this.highlightAnimRunner.getValue() : 0) || p),
-                A.ExtraLightHelper.multiplyVxl(this.vxlExtraLight, this.baseVxlExtraLight, this.lighting.getAmbientIntensity(), P as any),
-                A.ExtraLightHelper.multiplyShp(this.shpExtraLight, this.baseShpExtraLight, P as any),
-            this.gameObject.isDestroyed && this.resolveObjectRemove)) {
+        if (t || a || s || n) {
+            n && this.highlightAnimRunner.tick(i);
+            const extraLight = (n ? this.highlightAnimRunner.getValue() : 0) || (s ? this.invulnAnimRunner.getValue() : 0);
+            A.ExtraLightHelper.multiplyVxl(this.vxlExtraLight, this.baseVxlExtraLight, this.lighting.getAmbientIntensity(), extraLight);
+            A.ExtraLightHelper.multiplyShp(this.shpExtraLight, this.baseShpExtraLight, extraLight);
+        }
+        if (this.gameObject.isDestroyed && this.resolveObjectRemove) {
             if ((this.squidGrabAnim &&
                 (this.posObj?.remove(this.squidGrabAnim.get3DObject()),
                     this.squidGrabAnim.dispose(),
@@ -407,11 +451,6 @@ export class Vehicle {
             var f, y = this.gameObject.isMoving ||
                 (!this.objectArt.isVoxel &&
                     !!this.gameObject.spinVelocity), d = this.gameObject.isFiring as any, g = (void 0 === this.lastMoving || this.lastMoving !== y) as any, T = (void 0 === this.lastFiring || this.lastFiring !== (d as any)) as any;
-            if (0 < r && (y || g)) {
-                let e = this.gameObject.moveTrait.velocity.clone(), t = e.multiplyScalar(r);
-                m = t.add(this.gameObject.position.worldPosition);
-                this.setPosition(m);
-            }
             (g || T) &&
                 ((this.lastMoving = y),
                     (this.lastFiring = d as any),
@@ -460,7 +499,8 @@ export class Vehicle {
                         this.updateActiveTurret(this.currentTurretIdx),
                     this.updateSquidGrab(i, b, f, p, e, T, v))
                 : this.shpAnimRunner &&
-                    (this.shpAnimRunner.tick(i),
+                    ((this.shpAnimRunner.animation.pace = y && !d ? this.stepPace : 1),
+                        this.shpAnimRunner.tick(i),
                         this.updateShapeFrame(e, y, d));
         }
     }
@@ -663,7 +703,9 @@ export class Vehicle {
             i.add(s),
             e.add(i);
         let a = (this.posObj = new THREE.Object3D());
-        (a.matrixAutoUpdate = !1), a.add(e), t.add(a);
+        const pose = (this.poseObj = new THREE.Object3D());
+        (pose.matrixAutoUpdate = !1), pose.add(e);
+        (a.matrixAutoUpdate = !1), a.add(pose), t.add(a);
     }
     updateBridgeRenderOrder() {
         // Airborne units (aircraft) fly OVER a high bridge and must render above its
@@ -690,6 +732,7 @@ export class Vehicle {
                 let i = (this.bodyVxlBuilder =
                     this.vxlBuilderFactory.create(r, s, this.paletteRemaps, this.palette));
                 this.vxlBuilders.push(i);
+                this.hullBuilders.push(i);
                 s = this.mainVxl = i.build();
                 n.add(s),
                     this.objectArt.rotors &&
@@ -713,6 +756,7 @@ export class Vehicle {
                         : void 0;
                     let e = this.vxlBuilderFactory.create(a, l, this.paletteRemaps, this.palette);
                     this.vxlBuilders.push(e);
+                    this.hullBuilders.push(e);
                     let t = (this.noSpawnAltVxl = e.build());
                     (t.visible = !1), n.add(t);
                 }
@@ -730,6 +774,7 @@ export class Vehicle {
                     l = o ? this.voxelAnims.get(c + ".hva") : void 0;
                     let e = this.vxlBuilderFactory.create(a, l, this.paletteRemaps, this.palette);
                     this.vxlBuilders.push(e);
+                    this.hullBuilders.push(e);
                     var g = (this.harvesterAltVxl = e.build());
                     (g.visible = !1), n.add(g);
                 }
@@ -786,6 +831,7 @@ export class Vehicle {
                     t.add(g);
                 }
             }
+            this.setWear();
         }
         else {
             let e = new f.MapSpriteTranslation(1, 1);
@@ -875,14 +921,22 @@ export class Vehicle {
                 if (this.objectRules.underwater &&
                     this.objectRules.organic)
                     return;
-                if (!this.objectRules.explosion.length)
+                if (!this.objectRules.explosion.length || this.crashesElsewhere)
                     return;
                 if (this.gameObject.explodes &&
                     this.objectRules.deathWeapon)
                     return;
                 var e = this.objectRules.explosion, e = e[h.getRandomInt(0, e.length - 1)];
-                return void t.createTransientAnim(e, (e) => e.setPosition(this.withPosition.getPosition()));
+                if (this.isHandedOver) {
+                    // The effect shows its end, of the explosion of the match only the sound is left.
+                    const { report } = t.createAnim(e, void 0, !0).objectArt;
+                    return void (report && this.worldSound?.playEffect(report, this.withPosition.getPosition()));
+                }
+                // In a crater it is drawn elsewhere than the match has it.
+                return void t.createTransientAnim(e, (e) => e.setPosition(this.poseObj.position.clone().add(this.withPosition.getPosition())));
             }
+            if (this.isHandedOver)
+                return;
             if (this.isSinker()) {
                 var i = this.rules.audioVisual.wake;
                 this.sinkWakeAnims = [];
@@ -902,6 +956,11 @@ export class Vehicle {
             }
             return new Promise((e) => (this.resolveObjectRemove = e as any));
         }
+    }
+    /** An effect draws its end from now on. */
+    handOver(): void {
+        this.isHandedOver = true;
+        this.mainObj && (this.mainObj.visible = false);
     }
     dispose() {
         this.plugins.forEach((e) => e.dispose()),

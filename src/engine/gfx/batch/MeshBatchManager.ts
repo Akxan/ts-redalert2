@@ -1,22 +1,42 @@
 import * as THREE from 'three';
 import { BatchedMesh, BatchMode } from './BatchedMesh';
+import type { MeshBatch } from './MeshBatch';
 import { MeshInstancingBatch } from './MeshInstancingBatch';
-import { RenderableContainer } from '../RenderableContainer';
 import { MeshMergingBatch } from './MeshMergingBatch';
-interface MeshBatch {
-    castShadow: boolean;
-    receiveShadow: boolean;
-    renderOrder: number;
-    clippingPlanes: THREE.Plane[];
-    setMeshes(meshes: BatchedMesh[]): void;
-    dispose(): void;
+import { RenderableContainer } from '../RenderableContainer';
+/** An unused batch is kept for about a minute, because units and effects of the same kind come back. */
+const KEPT_UPDATES = 3600;
+/** Meshes that can be drawn together. */
+export interface BatchGroup {
+    /** Missing after the group was given up. Meshes still know it then and have to look for a new one. */
+    owner?: MeshBatchManager;
+    readonly batchMode: BatchMode;
+    readonly geometry: THREE.BufferGeometry;
+    readonly vertices: number;
+    readonly material: THREE.Material | THREE.Material[];
+    readonly castShadow: boolean;
+    readonly receiveShadow: boolean;
+    readonly renderOrder: number;
+    readonly clippingPlanesHash: string;
+    readonly meshes: BatchedMesh[];
+    count: number;
+    readonly batches: MeshBatch[];
+    unusedUpdates: number;
+}
+/** A part of the scene that already knows its batched meshes, like `EntityGroup`. */
+interface BatchedMeshSource {
+    batchedMeshes?: readonly BatchedMesh[];
+    hasLooseCasters?: boolean;
 }
 export class MeshBatchManager extends RenderableContainer {
+    /** True when shadows can look different after the last update. */
+    haveCastersChanged = true;
     private renderableContainer: RenderableContainer;
-    private batches: Map<string, MeshBatch[]> = new Map();
+    private groups = new Map<string, BatchGroup>();
     private viewFrustum?: THREE.Frustum;
     private shadowFrustum?: THREE.Frustum;
-    constructor(renderableContainer: RenderableContainer) {
+    /** @param spritesSortedAt See `MeshBatch.sortedAt`. */
+    constructor(renderableContainer: RenderableContainer, private readonly spritesSortedAt?: THREE.Vector3) {
         super();
         this.renderableContainer = renderableContainer;
     }
@@ -36,108 +56,123 @@ export class MeshBatchManager extends RenderableContainer {
     }
     updateMeshes(): void {
         const container = this.renderableContainer.get3DObject();
-        if (!container)
+        if (!container) {
             return;
-        const meshes = this.collectMeshes(container);
-        const groupedMeshes = this.groupMeshesByBatchKey(meshes);
-        const usedBatchCounts = this.fillBatches(groupedMeshes);
-        this.cleanUnusedBatches(usedBatchCounts);
-    }
-    private collectMeshes(container: THREE.Object3D): BatchedMesh[] {
-        const meshes: BatchedMesh[] = [];
-        container.traverseVisible((object) => {
-            if ((object as any).isBatchedMesh) {
-                const mesh = object as BatchedMesh;
-                // Merged meshes keep their existing path. Retain offscreen casters
-                // in the light's volume so their visible shadows are not removed.
-                if (mesh.batchMode !== BatchMode.Instancing || !mesh.frustumCulled ||
-                    !this.viewFrustum || this.viewFrustum.intersectsObject(mesh) ||
-                    (mesh.castShadow && this.shadowFrustum?.intersectsObject(mesh))) {
-                    meshes.push(mesh);
-                }
-            }
-        });
-        return meshes;
-    }
-    private fillBatches(groupedMeshes: Map<string, BatchedMesh[]>): Map<string, number> {
-        const usedBatchCounts = new Map<string, number>([...this.batches.keys()].map(key => [key, 0]));
-        for (const [batchKey, meshes] of groupedMeshes) {
-            let batchArray = this.batches.get(batchKey);
-            let batchIndex = 0;
-            while (meshes.length > 0) {
-                const isInstancing = meshes[0].batchMode === BatchMode.Instancing;
-                const maxInstances = isInstancing ? 1024 : 128;
-                const batchMeshes = meshes.splice(0, maxInstances);
-                let batch = batchArray?.[batchIndex];
-                if (!batch) {
-                    if (!batchArray) {
-                        batchArray = [];
-                        this.batches.set(batchKey, batchArray);
-                    }
-                    batch = new (isInstancing ? MeshInstancingBatch : MeshMergingBatch)(maxInstances);
-                    batch.castShadow = batchMeshes[0].castShadow;
-                    batch.receiveShadow = batchMeshes[0].receiveShadow;
-                    batch.renderOrder = batchMeshes[0].renderOrder;
-                    batch.clippingPlanes = batchMeshes[0].getClippingPlanes();
-                    batchArray.push(batch);
-                    this.add(batch as any);
-                    this.processRenderQueue();
-                }
-                batch.setMeshes(batchMeshes);
-                batchIndex++;
-            }
-            usedBatchCounts.set(batchKey, batchIndex);
         }
-        return usedBatchCounts;
-    }
-    private cleanUnusedBatches(usedBatchCounts: Map<string, number>): void {
-        for (const [batchKey, usedCount] of usedBatchCounts) {
-            const batchArray = this.batches.get(batchKey);
-            if (batchArray) {
-                const unusedBatches = batchArray.splice(usedCount);
-                for (const batch of unusedBatches) {
-                    this.remove(batch as any);
-                    batch.dispose();
-                }
-                if (batchArray.length === 0) {
-                    this.batches.delete(batchKey);
-                }
-            }
+        this.haveCastersChanged = false;
+        for (const group of this.groups.values()) {
+            group.count = 0;
+        }
+        this.collectMeshes(container);
+        for (const [key, group] of this.groups) {
+            this.updateGroup(key, group);
         }
     }
-    private groupMeshesByBatchKey(meshes: BatchedMesh[]): Map<string, BatchedMesh[]> {
-        const groups = new Map<string, BatchedMesh[]>();
-        for (let i = 0, length = meshes.length; i < length; i++) {
-            const mesh = meshes[i];
-            const batchKey = this.getBatchKey(mesh);
-            let group = groups.get(batchKey);
-            if (!group) {
-                group = [];
-                groups.set(batchKey, group);
-            }
-            group.push(mesh);
+    private collectMeshes(object: THREE.Object3D): void {
+        if (!object.visible || object === this.get3DObject()) {
+            return;
         }
-        return groups;
+        const mesh = object as THREE.Mesh & { isBatchedMesh?: boolean };
+        if (mesh.isBatchedMesh) {
+            this.collectMesh(object as BatchedMesh);
+        }
+        else if (mesh.castShadow && mesh.isMesh) {
+            this.haveCastersChanged = true;
+        }
+        const { batchedMeshes, hasLooseCasters } = object as BatchedMeshSource;
+        if (batchedMeshes) {
+            this.haveCastersChanged ||= !!hasLooseCasters;
+            for (let i = 0; i < batchedMeshes.length; i++) {
+                this.collectMesh(batchedMeshes[i]);
+            }
+            return;
+        }
+        const { children } = object;
+        for (let i = 0; i < children.length; i++) {
+            this.collectMeshes(children[i]);
+        }
     }
-    private getBatchKey(mesh: BatchedMesh): string {
-        const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-        return (mesh.batchMode +
-            "_" +
-            (mesh.batchMode === BatchMode.Instancing
-                ? mesh.geometry.uuid
-                : mesh.geometry.attributes.position.count) +
-            "_" +
-            material.uuid +
-            "_" +
-            Number(mesh.castShadow) +
-            "_" +
-            mesh.renderOrder +
-            "_" +
-            Number(mesh.receiveShadow) +
-            "_" +
-            mesh.getClippingPlanesHash());
+    private collectMesh(mesh: BatchedMesh): void {
+        if (this.isNeeded(mesh)) {
+            const group = this.getGroup(mesh);
+            group.meshes[group.count++] = mesh;
+        }
+    }
+    /** Models outside the screen still matter when their shadow can fall into it. Sprites have no shadow of this kind. */
+    private isNeeded(mesh: BatchedMesh): boolean {
+        return mesh.batchMode !== BatchMode.Instancing || !mesh.frustumCulled ||
+            !this.viewFrustum || this.viewFrustum.intersectsObject(mesh) ||
+            mesh.castShadow && !!this.shadowFrustum?.intersectsObject(mesh);
+    }
+    private getGroup(mesh: BatchedMesh): BatchGroup {
+        const known = mesh.batchGroup;
+        if (known && this.isMember(mesh, known)) {
+            return known;
+        }
+        const { batchMode, geometry, material, castShadow, receiveShadow, renderOrder, clippingPlanesHash } = mesh;
+        const vertices = geometry.attributes.position.count;
+        const key = [batchMode, batchMode === BatchMode.Instancing ? geometry.uuid : vertices,
+            (Array.isArray(material) ? material[0] : material).uuid, castShadow, receiveShadow, renderOrder, clippingPlanesHash].join('_');
+        let group = this.groups.get(key);
+        if (!group) {
+            group = {
+                owner: this, batchMode, geometry, vertices, material, castShadow, receiveShadow, renderOrder, clippingPlanesHash,
+                meshes: [], count: 0, batches: [], unusedUpdates: 0,
+            };
+            this.groups.set(key, group);
+        }
+        return mesh.batchGroup = group;
+    }
+    private isMember(mesh: BatchedMesh, group: BatchGroup): boolean {
+        return group.owner === this && group.material === mesh.material && group.batchMode === mesh.batchMode &&
+            (group.geometry === mesh.geometry ||
+                mesh.batchMode === BatchMode.Merging && group.vertices === mesh.geometry.attributes.position.count) &&
+            group.castShadow === mesh.castShadow && group.receiveShadow === mesh.receiveShadow &&
+            group.renderOrder === mesh.renderOrder && group.clippingPlanesHash === mesh.clippingPlanesHash;
+    }
+    private updateGroup(key: string, group: BatchGroup): void {
+        const { meshes, count, batches, castShadow } = group;
+        meshes.length = count;
+        const size = group.batchMode === BatchMode.Instancing ? 256 : 128;
+        let used = 0;
+        for (let start = 0; start < count; start += size) {
+            const batch = batches[used++] ??= this.createBatch(group, size);
+            if (batch.setMeshes(meshes, start, Math.min(size, count - start)) && castShadow) {
+                this.haveCastersChanged = true;
+            }
+        }
+        for (let i = used; i < batches.length; i++) {
+            if (batches[i].hide() && castShadow) {
+                this.haveCastersChanged = true;
+            }
+        }
+        group.unusedUpdates = count ? 0 : group.unusedUpdates + 1;
+        if (group.unusedUpdates > KEPT_UPDATES) {
+            this.groups.delete(key);
+            this.removeBatches(group);
+        }
+    }
+    private createBatch({ batchMode, meshes, castShadow, receiveShadow, renderOrder }: BatchGroup, size: number): MeshBatch {
+        const isInstancing = batchMode === BatchMode.Instancing;
+        const batch = new (isInstancing ? MeshInstancingBatch : MeshMergingBatch)(size);
+        batch.sortedAt = isInstancing ? undefined : this.spritesSortedAt;
+        batch.castShadow = castShadow;
+        batch.receiveShadow = receiveShadow;
+        batch.renderOrder = renderOrder;
+        batch.clippingPlanes = meshes[0].getClippingPlanes();
+        this.add(batch);
+        this.processRenderQueue();
+        return batch;
+    }
+    private removeBatches(group: BatchGroup): void {
+        group.owner = undefined;
+        for (const batch of group.batches) {
+            this.remove(batch);
+            batch.dispose();
+        }
     }
     dispose(): void {
-        this.batches.forEach(batchArray => batchArray.forEach(batch => batch.dispose()));
+        this.groups.forEach((group) => this.removeBatches(group));
+        this.groups.clear();
     }
 }

@@ -1,3 +1,4 @@
+import React from 'react';
 import { CompositeDisposable } from '../../util/disposable/CompositeDisposable';
 import { BoxedVar } from '../../util/BoxedVar';
 import { Strings } from '../../data/Strings';
@@ -29,9 +30,12 @@ export class BasicErrorBoxApi {
     async show(message: string, fatal: boolean = false): Promise<void> {
         return new Promise((resolve) => {
             this.component = HtmlReactElement.factory(Dialog, {
-                children: ReactFormat.formatMultiline(message, (line) => ReactFormat.formatUrls(line)),
+                children: React.createElement(React.Fragment, null, ...ReactFormat.formatMultiline(message, (line) => ReactFormat.formatUrls(line))),
                 className: 'basic-error-box',
+                kind: 'error',
+                title: this.strings.get('TS:DialogError'),
                 viewport: this.viewport.value,
+                zIndex: 102,
                 buttons: fatal
                     ? []
                     : [

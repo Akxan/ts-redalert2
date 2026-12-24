@@ -84,7 +84,7 @@ export const ConInfoForm: React.FC<ConInfoFormProps> = ({ strings, conInfos, pla
                     color: player.color.asHexString(),
                     opacity: conInfo &&
                         conInfo.status !== PlayerConnectionStatus.Connected
-                        ? 0.5
+                        ? 0.6
                         : 1,
                 }}>
                     <td>
@@ -93,10 +93,11 @@ export const ConInfoForm: React.FC<ConInfoFormProps> = ({ strings, conInfos, pla
                     : OBS_COUNTRY_NAME}/>
                     </td>
                     <td className="player-name">
-                      {player.name}
+                      <span className="player-tag"><span>{player.name}</span></span>
                     </td>
                     <td className="player-ping">
                       <meter value={conInfo?.ping ?? 1000} max={1000} low={150} high={500} optimum={0}/>
+                      <span className="ping-value">{conInfo?.ping !== undefined ? Math.round(conInfo.ping) : "---"}</span>
                     </td>
                     <td className="player-time">
                       {conInfo

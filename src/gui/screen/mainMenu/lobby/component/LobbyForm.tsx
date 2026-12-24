@@ -1,6 +1,6 @@
 import React from "react";
 import classnames from "classnames";
-import { LobbyType, SlotOccupation, SlotType, PlayerStatus, } from "@/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
+import { LobbyType, SlotOccupation, SlotType, PlayerStatus, type SlotAction, } from "@/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
 import { Slider } from "@/gui/component/Slider";
 import { Chat } from "@/gui/component/Chat";
 import { CountrySelect } from "@/gui/component/CountrySelect";
@@ -30,6 +30,7 @@ interface LobbyFormProps {
     multiEngineer: boolean;
     multiEngineerCount?: number;
     noDogEngiKills: boolean;
+    burningTrees: boolean;
     gameSpeed: number;
     credits: number;
     unitCount: number;
@@ -57,6 +58,7 @@ interface LobbyFormProps {
     onToggleDestroyableBridges?: (checked: boolean) => void;
     onToggleMultiEngineer?: (checked: boolean) => void;
     onToggleNoDogEngiKills?: (checked: boolean) => void;
+    onToggleBurningTrees?: (checked: boolean) => void;
     onChangeGameSpeed: (value: number) => void;
     onChangeCredits: (value: number) => void;
     onChangeUnitCount: (value: number) => void;
@@ -66,6 +68,8 @@ interface LobbyFormProps {
     onColorSelect: (color: any, slotIndex: number) => void;
     onStartPosSelect: (pos: any, slotIndex: number) => void;
     onTeamSelect: (team: any, slotIndex: number) => void;
+    /** Of a room with several people: one cannot simply open the seat somebody sits on. */
+    getSlotActions?: (slotIndex: number) => SlotAction[];
     beforeChatContent?: React.ReactNode;
 }
 export class LobbyForm extends React.Component<LobbyFormProps> {
@@ -143,7 +147,8 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
           {props.playerSlots.map((slot, index) => this.renderPlayerSlot(props, slot, index))}
         </div>
 
-        <div className="game-options">
+        <div className="game-options fc-card">
+          {isSingleplayer && (<div className="fc-heading">{strings.get("TS:GameRules")}</div>)}
           <div className="game-options-left">
             <div data-r-tooltip={strings.get("STT:HostCBoxShortGame")}>
               <label>
@@ -191,6 +196,12 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
               <label>
                 <input type="checkbox" name="noDogEngiKills" checked={props.noDogEngiKills} onChange={(e) => this.props.onToggleNoDogEngiKills?.(e.target.checked)} disabled={!isHost}/>{" "}
                 <span>{strings.get("GUI:NoDogEngiKills")}</span>
+              </label>
+            </div>
+            <div data-r-tooltip={strings.get("TS:BurningTreesHint")}>
+              <label>
+                <input type="checkbox" name="burningTrees" checked={props.burningTrees} onChange={(e) => this.props.onToggleBurningTrees?.(e.target.checked)} disabled={!isHost}/>{" "}
+                <span>{strings.get("TS:BurningTrees")}</span>
               </label>
             </div>
           </div>
@@ -275,9 +286,14 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
     renderPlayerSelect(slot: any, index: number, lobbyType: LobbyType) {
         const isSingleplayer = lobbyType === LobbyType.Singleplayer;
         const isHost = isSingleplayer || lobbyType === LobbyType.MultiplayerHost;
-        if (index === this.props.activeSlotIndex || (isHost && index === 0)) {
+        const { getSlotActions } = this.props;
+        const actions = getSlotActions?.(index) ?? [];
+        const isOwn = index === this.props.activeSlotIndex || (isHost && index === 0 && !getSlotActions);
+        if (isOwn && !actions.length) {
             return (<input type="text" className="player-name" value={slot.name} readOnly={true}/>);
         }
+        const isTaken = getSlotActions !== undefined && slot.occupation === SlotOccupation.Occupied && slot.type !== SlotType.Ai;
+        const canChange = isHost && !isTaken;
         const strings = this.props.strings;
         const displayOccupation = isSingleplayer && slot.occupation === SlotOccupation.Open
             ? SlotOccupation.Closed
@@ -307,10 +323,22 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
                 optionsMap.set(key, resolvedName);
             });
         }
-        return (<Select initialValue={"" + selectedValue} disabled={!isHost} onSelect={(value) => this.onPlayerSelect(value, index)} className="player-name" tooltip={isSingleplayer
+        const select = (value: string) => {
+            const action = actions.find(({ label }) => value === "action:" + label);
+            if (action) {
+                action.run();
+            }
+            else if (canChange) {
+                this.onPlayerSelect(value, index);
+            }
+        };
+        return (<Select initialValue={"" + selectedValue} disabled={!canChange && !actions.length} onSelect={select} className="player-name" tooltip={isOwn
+                ? undefined
+                : isSingleplayer
                 ? strings.get("STT:SkirmishComboAiPlayer")
                 : strings.get("STT:HostComboPlayer")}>
         {[...optionsMap]
+                .filter(([value]) => canChange || value === selectedValue)
                 .map(([value, label]) => (value === SlotOccupation.Occupied &&
                 slot.occupation !== SlotOccupation.Occupied) ||
                 (value === SlotOccupation.Open && isSingleplayer)
@@ -331,6 +359,7 @@ export class LobbyForm extends React.Component<LobbyFormProps> {
                         })()
                         : undefined}/>))
                 .filter(isNotNullOrUndefined)}
+        {actions.map(({ label }) => <Option key={"action:" + label} value={"action:" + label} label={label} isAction={true}/>)}
       </Select>);
     }
 }

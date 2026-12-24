@@ -3,8 +3,7 @@ interface SidebarTitleProps {
     title: string;
 }
 export const SidebarTitle: React.FC<SidebarTitleProps> = ({ title }) => {
-    console.log('[SidebarTitle] Rendering with title:', title);
     return (<div className="sidebar-title">
-      {title}
+      {title && <span key={title} className="sidebar-title-text">{title}</span>}
     </div>);
 };

@@ -1,0 +1,214 @@
+[
+  {
+    "id": "menu",
+    "title": {
+      "zh": "铁幕之夜",
+      "en": "Night at the Iron Line",
+      "es": "Noche en la línea de hierro"
+    },
+    "use": [
+      "menu"
+    ],
+    "seconds": 192.6,
+    "loop": [
+      33.6,
+      192.0
+    ],
+    "gain": 0
+  },
+  {
+    "id": "loading",
+    "title": {
+      "zh": "倒计时",
+      "en": "Countdown",
+      "es": "Cuenta atrás"
+    },
+    "use": [
+      "loading"
+    ],
+    "seconds": 52.6,
+    "loop": [
+      4.0,
+      52.0
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-cold",
+    "title": {
+      "zh": "冷波频率",
+      "en": "Cold Frequency",
+      "es": "Frecuencia fría"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 186.225,
+    "loop": [
+      13.125,
+      185.625
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-east",
+    "title": {
+      "zh": "赤色草原",
+      "en": "Red Steppe",
+      "es": "Estepa roja"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 193.457,
+    "loop": [
+      12.857143,
+      192.857143
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-march",
+    "title": {
+      "zh": "钢铁行军",
+      "en": "Iron Column",
+      "es": "Columna de acero"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 205.6,
+    "loop": [
+      15.0,
+      205.0
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-night",
+    "title": {
+      "zh": "夜间行动",
+      "en": "Night Operation",
+      "es": "Operación nocturna"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 188.782,
+    "loop": [
+      13.636364,
+      188.181818
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-rush",
+    "title": {
+      "zh": "履带狂潮",
+      "en": "Tracks at Full Throttle",
+      "es": "Orugas a toda máquina"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 191.0,
+    "loop": [
+      11.2,
+      190.4
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-stand",
+    "title": {
+      "zh": "最后防线",
+      "en": "Last Stand",
+      "es": "La última defensa"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 204.6,
+    "loop": [
+      12.0,
+      204.0
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-swamp",
+    "title": {
+      "zh": "泥沼推进",
+      "en": "Swamp Drive",
+      "es": "Avance por el pantano"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 189.831,
+    "loop": [
+      13.846154,
+      189.230769
+    ],
+    "gain": 0
+  },
+  {
+    "id": "battle-winter",
+    "title": {
+      "zh": "冬季防线",
+      "en": "Winter Line",
+      "es": "Línea de invierno"
+    },
+    "use": [
+      "battle"
+    ],
+    "seconds": 197.4,
+    "loop": [
+      14.4,
+      196.8
+    ],
+    "gain": 0
+  },
+  {
+    "id": "victory",
+    "title": {
+      "zh": "凯旋",
+      "en": "Triumph",
+      "es": "Triunfo"
+    },
+    "use": [
+      "victory"
+    ],
+    "seconds": 74.308,
+    "loop": null,
+    "gain": 0
+  },
+  {
+    "id": "defeat",
+    "title": {
+      "zh": "陷落",
+      "en": "Fallen",
+      "es": "Caída"
+    },
+    "use": [
+      "defeat"
+    ],
+    "seconds": 64.849,
+    "loop": null,
+    "gain": 0
+  },
+  {
+    "id": "credits",
+    "title": {
+      "zh": "余烬",
+      "en": "Embers",
+      "es": "Brasas"
+    },
+    "use": [
+      "credits"
+    ],
+    "seconds": 190.147,
+    "loop": null,
+    "gain": 0
+  }
+]

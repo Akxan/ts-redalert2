@@ -2,6 +2,7 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { GameMenuController } from '@/gui/screen/game/gameMenu/GameMenuController';
 import { ScreenType } from '@/gui/screen/game/gameMenu/ScreenType';
 import { EventDispatcher } from '@/util/event';
+import type { MatchSession } from '@/network/online/MatchSession';
 export class GameMenu {
     private _onOpen = new EventDispatcher<GameMenu, void>();
     private _onQuit = new EventDispatcher<GameMenu, void>();
@@ -29,7 +30,7 @@ export class GameMenu {
     get onSendMessage() {
         return this._onSendMessage.asEvent();
     }
-    constructor(private screens: Map<number, any>, private game: any, private localPlayer: any, private chatHistory: any, private gservCon?: any, private isSinglePlayer: boolean = false, private isTournament: boolean = false) { }
+    constructor(private screens: Map<number, any>, private game: any, private localPlayer: any, private chatHistory: any, private gservCon?: any, private isSinglePlayer: boolean = false, private isTournament: boolean = false, private matchSession?: MatchSession) { }
     init(hud: any): void {
         const controller = this.controller = new GameMenuController(hud);
         for (const [screenType, screen] of this.screens) {
@@ -81,6 +82,7 @@ export class GameMenu {
             isSinglePlayer: this.isSinglePlayer,
             chatHistory: this.chatHistory,
             gservCon: this.gservCon,
+            matchSession: this.matchSession,
             onToggleAlliance: (player: any, enabled: boolean) => {
                 this._onToggleAlliance.dispatch(player, enabled);
             },

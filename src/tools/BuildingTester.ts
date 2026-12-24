@@ -45,6 +45,7 @@ import { PipOverlay } from "@/engine/renderable/entity/PipOverlay";
 import { TextureUtils } from "@/engine/gfx/TextureUtils";
 import { ResourceType } from "@/engine/resourceConfigs";
 import { TestToolSupport, type TestToolRuntimeContext } from "@/tools/TestToolSupport";
+import { ToolList, ToolPanel, createToolButton } from "@/tools/ToolPanel";
 declare const THREE: any;
 interface BuildingRule {
     techLevel: number;
@@ -105,23 +106,22 @@ export class BuildingTester {
     private static currentBuilding: GameObject | null = null;
     private static world: World;
     private static animButtonsWrap: HTMLDivElement;
-    private static occupiedButtonsWrap: HTMLDivElement;
     private static controlsElement: HTMLDivElement | undefined;
-    private static listEl: HTMLDivElement;
+    private static list?: ToolList;
     private static hostElement?: HTMLElement;
     private static currentBuildingType?: string;
     private static currentBuildingColor?: Color;
     static async main(args: any[], context: TestToolRuntimeContext = {}): Promise<void> {
         await TestToolSupport.ensureTheater(TheaterType.Snow, context.cdnResourceLoader, [ResourceType.BuildGen, ResourceType.Anims]);
-        const hostElement = this.hostElement = TestToolSupport.prepareHost(context, 1244, 600);
+        const hostElement = this.hostElement = TestToolSupport.prepareHost(context, 1224, 600);
         const renderer = (this.renderer = new Renderer(800, 600));
         renderer.init(hostElement);
-        TestToolSupport.placeRendererCanvas(renderer, 232, 0);
+        TestToolSupport.placeRendererCanvas(renderer, 212, 0);
         renderer.initStats(document.body);
-        this.buildHomeButton();
+        TestToolSupport.addToolBar(context, "TS:TestBuildings", this.disposables);
         const worldScene = WorldScene.factory({ x: 0, y: 0, width: 800, height: 600 }, new BoxedVar(true), new BoxedVar(ShadowQuality.High));
         this.disposables.add(worldScene);
-        (worldScene.scene.background as any) = new THREE.Color(12632256);
+        (worldScene.scene.background as any) = new THREE.Color(TestToolSupport.stageColor);
         IsoCoords.init({ x: 0, y: 0 });
         this.theater = await Engine.loadTheater(TheaterType.Snow);
         const rules = new Rules(Engine.getRules());
@@ -181,6 +181,7 @@ export class BuildingTester {
         const bridges = new Bridges(this.theater.tileSets, tileCollection, tileOccupation, mapBounds, this.rules);
         const building = (this.currentBuilding = new ObjectFactory(tileCollection, tileOccupation, bridges, new BoxedVar(1)).create(ObjectType.Building, buildingType, this.rules, this.art) as GameObject);
         this.currentBuildingType = buildingType;
+        this.list?.mark(buildingType);
         building.owner = player;
         building.position.tile = { rx: 1, ry: 1, z: 0, rampType: 0 };
         building.position.setCenterOffset(building.getFoundationCenterOffset());
@@ -194,8 +195,6 @@ export class BuildingTester {
         this.currentRenderable.selectionModel.setControlGroupNumber(3);
         setTimeout(() => {
             this.buildBuildingControls();
-            this.createAnimButtons();
-            this.createOccupiedButtons();
             this.syncState();
         }, 50);
         this.syncState();
@@ -228,9 +227,9 @@ export class BuildingTester {
             this.syncState();
         }
     }
-    static createAnimButtons(): void {
-        const container = this.animButtonsWrap;
-        container.innerHTML = "";
+    private static createAnimButtons(): HTMLElement {
+        const container = this.animButtonsWrap = document.createElement("div");
+        container.className = "tool-stack";
         const animationTypes = [
             AnimationType.IDLE,
             AnimationType.PRODUCTION,
@@ -244,198 +243,81 @@ export class BuildingTester {
             AnimationType.FACTORY_ROOF_DEPLOYING,
         ];
         for (const animType of animationTypes) {
-            const button = document.createElement("button");
-            button.innerHTML = AnimationType[animType];
-            button.dataset.testid = `building-animation-${AnimationType[animType].toLowerCase()}`;
-            button.style.display = "block";
-            button.addEventListener("click", () => this.selectAnimation(animType));
-            if (!this.currentRenderable) {
-                throw new Error("Must build anim buttons after a building is selected");
-            }
-            const hasAnimation = this.currentRenderable.hasAnimation(animType);
-            button.disabled = !hasAnimation;
-            button.style.opacity = hasAnimation ? "1" : ".5";
-            container.appendChild(button);
+            const name = AnimationType[animType];
+            const button = createToolButton(name, `building-animation-${name.toLowerCase()}`, () => this.selectAnimation(animType));
+            button.disabled = !this.currentRenderable?.hasAnimation(animType);
+            container.append(button);
         }
-        if (this.controlsElement) {
-            TestToolSupport.applyPanelTheme(this.controlsElement);
-        }
-        this.syncState();
-    }
-    static createOccupiedButtons(): void {
-        const container = this.occupiedButtonsWrap;
-        container.innerHTML = "";
-        const select = document.createElement("select");
-        select.dataset.testid = "building-occupants";
-        select.disabled = !this.currentBuilding?.garrisonTrait;
-        select.style.display = "block";
-        select.addEventListener("change", () => {
-            if (this.currentBuilding?.garrisonTrait) {
-                this.currentBuilding.garrisonTrait.units = new Array(Number(select.value))
-                    .fill(0)
-                    .map(() => new Infantry("dummy", this.rules.getObject("E1", ObjectType.Infantry), null));
-                this.syncState();
-            }
-        });
-        const maxOccupants = this.currentBuilding?.rules.maxNumberOccupants || 0;
-        for (let i = 0; i < maxOccupants + 1; i++) {
-            const option = document.createElement("option");
-            option.innerHTML = String(i);
-            option.value = String(i);
-            option.selected = i === 0;
-            select.appendChild(option);
-        }
-        container.appendChild(select);
-        if (this.controlsElement) {
-            TestToolSupport.applyPanelTheme(this.controlsElement);
-        }
+        return container;
     }
     static buildBuildingControls(): void {
-        if (this.controlsElement) {
-            this.controlsElement.remove();
+        this.controlsElement?.remove();
+        const building = this.currentBuilding;
+        const renderable = this.currentRenderable as any;
+        if (!building || !renderable) {
+            return;
         }
-        const controls = (this.controlsElement = document.createElement("div"));
-        controls.dataset.testid = "building-controls";
-        controls.style.position = "absolute";
-        controls.style.left = "0";
-        controls.style.top = "0";
-        controls.style.width = "220px";
-        controls.style.padding = "5px";
-        controls.style.background = "rgba(255, 255, 255, 0.5)";
-        controls.style.border = "1px black solid";
-        controls.appendChild(document.createTextNode("Remap color:"));
-        const colorMap = new Map(this.rules.getMultiplayerColors());
-        colorMap.set("None", new Color(255, 255, 255));
-        const colorSelect = document.createElement("select");
-        colorSelect.dataset.testid = "building-color";
-        colorSelect.style.display = "block";
-        controls.appendChild(colorSelect);
-        colorMap.forEach((color, name) => {
-            const option = document.createElement("option");
-            option.innerHTML = name;
-            option.value = name;
-            option.selected = this.currentBuilding ?
-                color.asHex() === this.currentBuilding.owner.color.asHex() : false;
-            colorSelect.appendChild(option);
-        });
-        colorSelect.addEventListener("change", () => {
-            const nextColor = colorMap.get(colorSelect.value) as Color | undefined;
+        const colors = new Map(this.rules.getMultiplayerColors());
+        colors.set("None", new Color(255, 255, 255));
+        const currentColor = [...colors].find(([, color]) => color.asHex() === building.owner.color.asHex())?.[0];
+        const panel = new ToolPanel("TS:ToolControls", "building-controls");
+        this.controlsElement = panel.element;
+        panel.addSelect("TS:ToolColor", "building-color", [...colors.keys()].map((value) => ({ value })), currentColor, (name) => {
+            const nextColor = colors.get(name);
             if (nextColor && this.currentBuildingType) {
                 this.currentBuildingColor = nextColor.clone();
                 this.selectBuilding(this.currentBuildingType);
             }
         });
-        controls.appendChild(document.createTextNode("Selection level:"));
-        const selectionDiv = document.createElement("div");
-        controls.appendChild(selectionDiv);
-        [SelectionLevel.None, SelectionLevel.Hover, SelectionLevel.Selected].forEach((level) => {
-            console.log('current level', level, this.currentBuilding.rules);
-            const button = document.createElement("button");
-            button.innerHTML = SelectionLevel[level];
-            button.dataset.testid = `building-selection-${SelectionLevel[level].toLowerCase()}`;
-            button.disabled = level === SelectionLevel.Selected &&
-                (!this.currentBuilding || !this.currentBuilding.rules.selectable);
-            button.addEventListener("click", () => {
-                if (this.currentRenderable) {
-                    this.currentRenderable.selectionModel.setSelectionLevel(level);
-                    this.syncState();
-                }
-            });
-            selectionDiv.appendChild(button);
+        const occupants = building.garrisonTrait ? building.rules.maxNumberOccupants || 0 : 0;
+        panel.addSelect("TS:ToolOccupants", "building-occupants", Array.from({ length: occupants + 1 }, (_, count) => ({ value: String(count) })), "0", (value) => {
+            building.garrisonTrait.units = new Array(Number(value))
+                .fill(0)
+                .map(() => new Infantry("dummy", this.rules.getObject("E1", ObjectType.Infantry), null));
+            this.syncState();
         });
-        controls.appendChild(document.createTextNode("Animation type:"));
-        this.animButtonsWrap = document.createElement("div");
-        controls.appendChild(this.animButtonsWrap);
-        const stopButton = document.createElement("button");
-        stopButton.dataset.testid = "building-animation-stop";
-        stopButton.innerHTML = "Stop current";
-        stopButton.style.display = "block";
-        stopButton.addEventListener("click", () => this.stopCurrentAnimation());
-        controls.appendChild(stopButton);
-        controls.appendChild(document.createTextNode("Occupants:"));
-        this.occupiedButtonsWrap = document.createElement("div");
-        controls.appendChild(this.occupiedButtonsWrap);
-        controls.appendChild(document.createTextNode("Damage type:"));
-        const normalButton = document.createElement("button");
-        normalButton.dataset.testid = "building-damage-normal";
-        normalButton.innerHTML = "NORMAL";
-        normalButton.style.display = "block";
-        normalButton.addEventListener("click", () => this.setDamageType(DamageType.NORMAL));
-        controls.appendChild(normalButton);
-        const yellowButton = document.createElement("button");
-        yellowButton.dataset.testid = "building-damage-yellow";
-        yellowButton.innerHTML = "YELLOW";
-        yellowButton.style.display = "block";
-        yellowButton.addEventListener("click", () => this.setDamageType(DamageType.CONDITION_YELLOW));
-        controls.appendChild(yellowButton);
-        const redButton = document.createElement("button");
-        redButton.dataset.testid = "building-damage-red";
-        redButton.innerHTML = "RED";
-        redButton.style.display = "block";
-        redButton.addEventListener("click", () => this.setDamageType(DamageType.CONDITION_RED));
-        controls.appendChild(redButton);
-        const destroyButton = document.createElement("button");
-        destroyButton.dataset.testid = "building-destroy";
-        destroyButton.innerHTML = "DESTROYED";
-        destroyButton.style.display = "block";
-        destroyButton.addEventListener("click", async () => {
-            if (this.currentBuilding) {
-                this.currentBuilding.isDestroyed = true;
-                this.currentBuilding.healthTrait.health = 0;
-                this.world.removeObject(this.currentBuilding);
-                this.currentBuilding.dispose();
-                this.currentBuilding = null;
-                this.currentRenderable = null;
-                this.currentBuildingType = undefined;
-                if (this.controlsElement) {
-                    this.controlsElement?.remove();
-                    this.controlsElement = undefined;
-                }
-                this.syncState();
-            }
+        panel.addChoice("TS:ToolSelection", [
+            { value: SelectionLevel.None, label: "TS:ToolNone", testId: "building-selection-none" },
+            { value: SelectionLevel.Hover, label: "TS:ToolHover", testId: "building-selection-hover" },
+            { value: SelectionLevel.Selected, label: "TS:ToolSelected", testId: "building-selection-selected", disabled: !building.rules.selectable },
+        ], renderable.selectionModel.getSelectionLevel(), (level) => {
+            renderable.selectionModel.setSelectionLevel(level);
+            this.syncState();
         });
-        controls.appendChild(destroyButton);
-        const repairButton = document.createElement("button");
-        repairButton.dataset.testid = "building-repair";
-        repairButton.innerHTML = "Toggle repair";
-        repairButton.style.display = "block";
-        repairButton.disabled = !this.currentBuilding?.traits.get(AutoRepairTrait);
-        repairButton.addEventListener("click", () => {
-            if (this.currentBuilding) {
-                const autoRepairTrait = this.currentBuilding.traits.get(AutoRepairTrait);
-                autoRepairTrait.setDisabled(!autoRepairTrait.isDisabled());
-                this.syncState();
-            }
+        panel.addChoice("TS:ToolDamage", [
+            { value: DamageType.NORMAL, label: "TS:ToolIntact", testId: "building-damage-normal" },
+            { value: DamageType.CONDITION_YELLOW, label: "TS:ToolDamaged", testId: "building-damage-yellow" },
+            { value: DamageType.CONDITION_RED, label: "TS:ToolCritical", testId: "building-damage-red" },
+        ], DamageType.NORMAL, (damageType) => this.setDamageType(damageType));
+        panel.addChoice("TS:ToolPower", [
+            { value: true, label: "TS:ToolPowerOn", testId: "building-power-active" },
+            { value: false, label: "TS:ToolPowerOff", testId: "building-power-inactive" },
+        ], true, (active) => this.setActiveState(active), false);
+        panel.addCheck("TS:ToolWarped", "building-warped", (checked) => {
+            building.warpedOutTrait.debugSetActive(checked);
+            this.syncState();
         });
-        controls.appendChild(repairButton);
-        controls.appendChild(document.createTextNode("Powered state:"));
-        const inactiveButton = document.createElement("button");
-        inactiveButton.dataset.testid = "building-power-inactive";
-        inactiveButton.innerHTML = "INACTIVE";
-        inactiveButton.style.display = "block";
-        inactiveButton.addEventListener("click", () => this.setActiveState(false));
-        controls.appendChild(inactiveButton);
-        const activeButton = document.createElement("button");
-        activeButton.dataset.testid = "building-power-active";
-        activeButton.innerHTML = "ACTIVE";
-        activeButton.style.display = "block";
-        activeButton.addEventListener("click", () => this.setActiveState(true));
-        controls.appendChild(activeButton);
-        controls.appendChild(document.createTextNode("Warped out:"));
-        const warpedCheckbox = document.createElement("input");
-        warpedCheckbox.dataset.testid = "building-warped";
-        warpedCheckbox.type = "checkbox";
-        warpedCheckbox.style.display = "block";
-        warpedCheckbox.addEventListener("change", (event) => {
-            if (this.currentBuilding && event.target) {
-                const target = event.target as HTMLInputElement;
-                this.currentBuilding.warpedOutTrait.debugSetActive(target.checked);
-                this.syncState();
-            }
-        });
-        controls.appendChild(warpedCheckbox);
-        this.hostElement?.appendChild(controls);
-        TestToolSupport.applyPanelTheme(controls);
+        panel.addRow("TS:ToolAnimation", this.createAnimButtons(), true);
+        panel.addButton("TS:ToolStop", "building-animation-stop", () => this.stopCurrentAnimation());
+        const autoRepair = building.traits.get(AutoRepairTrait);
+        panel.addButton("TS:ToolRepair", "building-repair", () => {
+            autoRepair.setDisabled(!autoRepair.isDisabled());
+            this.syncState();
+        }).disabled = !autoRepair;
+        panel.addButton("TS:ToolDestroy", "building-destroy", () => {
+            building.isDestroyed = true;
+            building.healthTrait.health = 0;
+            this.world.removeObject(building);
+            building.dispose();
+            this.currentBuilding = null;
+            this.currentRenderable = null;
+            this.currentBuildingType = undefined;
+            this.list?.mark(undefined);
+            this.controlsElement?.remove();
+            this.controlsElement = undefined;
+            this.syncState();
+        }, true);
+        this.hostElement?.appendChild(panel.element);
         this.syncState();
     }
     private static syncState(): void {
@@ -457,7 +339,7 @@ export class BuildingTester {
             }))
             : [];
         TestToolSupport.setState('building', {
-            availableBuildings: this.listEl?.querySelectorAll('a').length ?? 0,
+            availableBuildings: this.list?.element.querySelectorAll('a').length ?? 0,
             selectedBuilding: this.currentBuildingType ?? null,
             rendered: Boolean(renderable?.get3DObject?.() ?? renderable),
             selectable: Boolean(building?.rules.selectable),
@@ -480,17 +362,6 @@ export class BuildingTester {
         });
     }
     static buildBrowser(buildingRules: Map<string, any>): void {
-        const browser = (this.listEl = document.createElement("div"));
-        browser.style.position = "absolute";
-        browser.style.right = "0";
-        browser.style.top = "0";
-        browser.style.height = "600px";
-        browser.style.width = "200px";
-        browser.style.overflowY = "auto";
-        browser.style.padding = "5px";
-        browser.style.background = "rgba(255, 255, 255, 0.5)";
-        browser.style.border = "1px black solid";
-        browser.appendChild(document.createTextNode("Building types:"));
         const buildingTypes: string[] = [];
         buildingRules.forEach((rule, type) => {
             const excludedTypes = ["AMMOCRAT", "GADUMY", "GAGREEN", "CAARMR"];
@@ -501,67 +372,18 @@ export class BuildingTester {
             }
         });
         buildingTypes.sort();
-        buildingTypes.forEach((type) => {
-            const link = document.createElement("a");
-            link.dataset.buildingType = type;
-            link.style.display = "block";
-            link.textContent = type;
-            link.setAttribute("href", "javascript:;");
-            link.addEventListener("click", () => {
-                console.log("Selected building", type);
-                this.selectBuilding(type);
-            });
-            browser.appendChild(link);
-        });
-        this.hostElement?.appendChild(browser);
-        TestToolSupport.applyPanelTheme(browser);
+        this.list = new ToolList("TS:ToolTypes", buildingTypes, "buildingType", (type) => this.selectBuilding(type));
+        this.hostElement?.appendChild(this.list.element);
         this.syncState();
         setTimeout(() => {
             this.selectBuilding(buildingTypes[0]);
         }, 50);
     }
-    private static buildHomeButton(): void {
-        const homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(homeButton);
-        this.disposables.add(() => homeButton.remove());
-    }
     static destroy(): void {
         this.renderer.dispose();
         this.uiAnimationLoop.destroy();
-        this.listEl.remove();
+        this.list?.element.remove();
+        this.list = undefined;
         if (this.controlsElement) {
             this.controlsElement.remove();
             this.controlsElement = undefined;

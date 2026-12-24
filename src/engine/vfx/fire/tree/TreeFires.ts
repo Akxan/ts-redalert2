@@ -1,0 +1,139 @@
+import type { Figure } from "@/engine/view3d/model/Figure";
+import { PACE } from "@/engine/view3d/things/proportions";
+import type { VfxContext } from "../../core/VfxContext";
+import { getLook, getPlace } from "../../wreck/match/describe";
+import type { MatchObject } from "../../wreck/match/matchTypes";
+import { BurningTree } from "./BurningTree";
+import type { TreePicture, TreePictures } from "./TreePictures";
+const TILE = 256;
+/** Cells per row of the biggest map. */
+const ROW = 1024;
+/** Trees that have a state at the same time. The oldest stump is forgotten first. */
+const MAX_TREES = 160;
+/** Of a tree without a picture, in pixels. */
+const USUAL_HEIGHT = 50;
+/** Radians per second with which a burnt tree gives way and with which a shell pushes it over, meant as `PACE` says. */
+const PUSH = { weak: [0.4, 0.8], hard: [0.9, 1.6] } as const;
+/** Share of the fire that is over when an explosion of fire kills a tree at once. */
+const FLARE = 0.3;
+/** A tree that fire has touched or that was felled, with what is needed to draw it. */
+export interface TreeFigure {
+    /** In the match. */
+    readonly object: MatchObject;
+    readonly tree: BurningTree;
+    readonly picture?: TreePicture;
+    /** 0 to 1, so that no two trees move alike. */
+    readonly phase: number;
+    /** Flames that have flared up already. */
+    flared: number;
+    /** Scorched rings around the foot. */
+    rings: number;
+    /** Another effect draws it. */
+    readonly isElsewhere: boolean;
+    /** The model that stood there when it began, and the view that it belongs to. */
+    readonly standing?: Figure;
+    readonly version: number;
+}
+/** What tells the drawing that something has happened. */
+export interface TreeFireEvents {
+    caughtFire(figure: TreeFigure): void;
+    broke(figure: TreeFigure): void;
+    landed(figure: TreeFigure): void;
+}
+/** How a tree dies. */
+export interface TreeFall {
+    /** Unit vector along the ground, the way it falls. */
+    dirX: number;
+    dirZ: number;
+    /** Killed by fire. */
+    isHot?: boolean;
+    /** Another effect draws the fall. */
+    isElsewhere?: boolean;
+    /** Its model in the 3D view. */
+    figure?: Figure;
+}
+/** All trees of a match that burn, fall or have left a stump. */
+export class TreeFires {
+    private figures = new Map<number, TreeFigure>();
+    constructor(private ctx: VfxContext, private events: TreeFireEvents) { }
+    get all(): Iterable<TreeFigure> {
+        return this.figures.values();
+    }
+    get count(): number {
+        return this.figures.size;
+    }
+    at(rx: number, ry: number): TreeFigure | undefined {
+        return this.figures.get(rx + ry * ROW);
+    }
+    /** Tells how far a standing tree has burnt in the match. @param pictures Leave out if nobody looks */
+    burn(object: MatchObject, share: number, pictures?: TreePictures): void {
+        const known = this.find(object);
+        const figure = known ?? this.add(object, false, pictures);
+        figure.tree.burnTo(share);
+        if (!known) {
+            // Seen for the first time in the middle of a recording, it is as black as it should be.
+            figure.tree.flareUp(share);
+            this.events.caughtFire(figure);
+        }
+    }
+    fell(object: MatchObject, { dirX, dirZ, isHot = false, isElsewhere = false, figure: standing }: TreeFall, pictures?: TreePictures): void {
+        const { random } = this.ctx;
+        const known = this.find(object);
+        const figure = known ?? this.add(object, isElsewhere, pictures, standing);
+        const [weakest, strongest] = figure.tree.burnt > 0.9 ? PUSH.weak : PUSH.hard;
+        if (isHot) {
+            figure.tree.flareUp(FLARE);
+        }
+        if (isHot && !known) {
+            this.events.caughtFire(figure);
+        }
+        figure.tree.topple(dirX, dirZ, PACE * random.range(weakest, strongest));
+        if (!figure.isElsewhere) {
+            this.events.broke(figure);
+        }
+    }
+    update(dt: number): void {
+        for (const [key, figure] of this.figures) {
+            if (figure.tree.update(dt) && !figure.isElsewhere) {
+                this.events.landed(figure);
+            }
+            if (figure.tree.isGone) {
+                this.figures.delete(key);
+            }
+        }
+    }
+    clear(): void {
+        this.figures.clear();
+    }
+    private find(object: MatchObject): TreeFigure | undefined {
+        const { x, z } = getPlace(object);
+        return this.at(Math.floor(x / TILE), Math.floor(z / TILE));
+    }
+    private add(object: MatchObject, isElsewhere: boolean, pictures: TreePictures | undefined, standing?: Figure): TreeFigure {
+        const { models, random } = this.ctx;
+        if (this.figures.size >= MAX_TREES) {
+            this.forgetOldest();
+        }
+        const look = getLook(object);
+        const picture = isElsewhere ? undefined : look && pictures?.get(look);
+        const { x, y, z } = getPlace(object);
+        const rx = Math.floor(x / TILE);
+        const ry = Math.floor(z / TILE);
+        const figure: TreeFigure = {
+            object, tree: new BurningTree(rx, ry, x, y, z, picture?.height ?? USUAL_HEIGHT),
+            picture, phase: random.next(), flared: 0, rings: 0, isElsewhere, standing: standing ?? models.find(object), version: models.version,
+        };
+        this.figures.set(rx + ry * ROW, figure);
+        return figure;
+    }
+    private forgetOldest(): void {
+        let oldest = this.figures.keys().next().value!;
+        for (const [key, { tree }] of this.figures) {
+            if (tree.isStump) {
+                oldest = key;
+                break;
+            }
+        }
+        this.figures.delete(oldest);
+    }
+}

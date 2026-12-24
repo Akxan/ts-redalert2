@@ -1,8 +1,13 @@
 import { Screen } from '../../Controller';
-import { MainMenuScreenType } from '../../ScreenType';
 import { MainMenuController } from '../MainMenuController';
 import { Strings } from '../../../../data/Strings';
 import { MessageBoxApi } from '../../../component/MessageBoxApi';
+import { JsxRenderer } from '../../../jsx/JsxRenderer';
+import { HtmlView } from '../../../jsx/HtmlView';
+import { jsx } from '../../../jsx/jsx';
+import { TestEntryItem, TestEntryPanel } from './TestEntryPanel';
+import { isTestGroup, TEST_MENU_ROUTE, testGroups, testTools, type TestGroup } from './testTools';
+import { MainMenuScreenType } from '../../ScreenType';
 interface SidebarButton {
     label: string;
     tooltip?: string;
@@ -10,26 +15,32 @@ interface SidebarButton {
     isBottom?: boolean;
     onClick: () => void | Promise<void>;
 }
-type TestEntryView = 'home' | 'asset' | 'mechanic' | 'scene';
+interface MenuWithRenderer {
+    mainMenu?: {
+        jsxRenderer?: JsxRenderer;
+    };
+}
+type TestEntryView = 'home' | TestGroup;
 export class TestEntryScreen implements Screen {
     private strings: Strings;
     private messageBoxApi: MessageBoxApi;
     private appVersion: string;
     private controller?: MainMenuController;
     private view: TestEntryView = 'home';
-    public title: string = '底层测试入口';
+    public title: string;
     constructor(strings: Strings, messageBoxApi: MessageBoxApi, appVersion: string) {
         this.strings = strings;
         this.messageBoxApi = messageBoxApi;
         this.appVersion = appVersion;
+        this.title = this.strings.get('TS:TestTools');
     }
     setController(controller: MainMenuController): void {
         this.controller = controller;
     }
-    onEnter(): void {
+    /** @param params `group` is opened at once */
+    onEnter(params?: { group?: string }): void {
         console.log('[TestEntryScreen] Entering test entry screen');
-        this.view = 'home';
-        this.renderButtons();
+        this.setView(isTestGroup(params?.group) ? params.group : 'home');
         if (this.controller) {
             this.controller.toggleMainVideo(false);
             this.controller.showVersion(this.appVersion);
@@ -37,101 +48,78 @@ export class TestEntryScreen implements Screen {
     }
     private setView(view: TestEntryView): void {
         this.view = view;
-        this.renderButtons();
+        this.setAddress(view === 'home' ? TEST_MENU_ROUTE : `${TEST_MENU_ROUTE}/${view}`);
+        this.renderView();
+    }
+    /** The back button of the browser returns to the list a test page was opened from. */
+    private setAddress(route: string): void {
+        window.history.replaceState(window.history.state, '', `#${route}`);
     }
     private getSidebarTitle(): string {
-        switch (this.view) {
-            case 'asset':
-                return '素材测试';
-            case 'mechanic':
-                return '机制测试';
-            case 'scene':
-                return '场景测试';
-            default:
-                return this.title;
+        const group = testGroups.find(([, , view]) => view === this.view);
+        return group ? this.strings.get(group[1]) : this.title;
+    }
+    private createItem(icon: string, key: string, onClick: () => void): TestEntryItem {
+        return {
+            icon,
+            label: this.strings.get(key),
+            tooltip: this.strings.get(key + 'Desc'),
+            onClick
+        };
+    }
+    private createItems(): TestEntryItem[] {
+        if (this.view === 'home') {
+            return testGroups.map(([icon, key, view]) => this.createItem(icon, key, () => this.setView(view)));
         }
+        return testTools[this.view].map(([icon, key, route]) => this.createItem(icon, key, () => {
+            console.log(`[TestEntryScreen] ${route} clicked`);
+            window.location.hash = route;
+        }));
     }
-    private createRouteButton(label: string, tooltip: string, route: string): SidebarButton {
-        return {
-            label,
-            tooltip,
-            onClick: () => {
-                console.log(`[TestEntryScreen] ${label} clicked`);
-                window.location.hash = route;
-            }
-        };
-    }
-    private createBackToCategoriesButton(): SidebarButton {
-        return {
-            label: '返回测试分类',
-            onClick: () => this.setView('home')
-        };
-    }
-    private createBackToMenuButton(): SidebarButton {
-        return {
-            label: '返回主菜单',
+    private renderView(): void {
+        if (!this.controller) {
+            return;
+        }
+        const items = this.createItems();
+        const buttons: SidebarButton[] = items.map(({ label, tooltip, onClick }) => ({ label, tooltip, onClick }));
+        if (this.view !== 'home') {
+            buttons.push({
+                label: this.strings.get('TS:TestGroups'),
+                onClick: () => this.setView('home')
+            });
+        }
+        buttons.push({
+            label: this.strings.get('TS:BackToMenu'),
             isBottom: true,
             onClick: () => {
                 console.log('[TestEntryScreen] Back clicked');
-                this.controller?.leaveCurrentScreen();
+                this.setAddress('/');
+                if (this.controller?.hasPreviousScreen) {
+                    void this.controller.leaveCurrentScreen();
+                }
+                else {
+                    this.controller?.goToScreen(MainMenuScreenType.Home);
+                }
             }
-        };
+        });
+        const title = this.getSidebarTitle();
+        this.controller.setSidebarTitle(title);
+        this.controller.setSidebarButtons(buttons);
+        this.controller.showSidebarButtons();
+        this.renderPanel(title, items);
     }
-    private renderButtons(): void {
-        const homeButtons: SidebarButton[] = [
-            {
-                label: '素材测试',
-                tooltip: '查看 VXL、SHP、音频素材测试',
-                onClick: () => this.setView('asset')
-            },
-            {
-                label: '机制测试',
-                tooltip: '查看 建筑、载具、步兵、飞行器测试',
-                onClick: () => this.setView('mechanic')
-            },
-            {
-                label: '场景测试',
-                tooltip: '查看 大厅、世界、移动测试',
-                onClick: () => this.setView('scene')
-            },
-            this.createBackToMenuButton()
-        ];
-        const assetButtons: SidebarButton[] = [
-            this.createRouteButton('VXL测试', '打开 VXL 测试工具', '/vxltest'),
-            this.createRouteButton('SHP测试', '打开 SHP 测试工具', '/shptest'),
-            this.createRouteButton('音频测试', '打开 音频 测试工具', '/soundtest'),
-            this.createBackToCategoriesButton(),
-            this.createBackToMenuButton()
-        ];
-        const mechanicButtons: SidebarButton[] = [
-            this.createRouteButton('建筑测试', '打开 建筑 测试工具', '/buildtest'),
-            this.createRouteButton('载具测试', '打开 载具 测试工具', '/vehicletest'),
-            this.createRouteButton('步兵测试', '打开 步兵 测试工具', '/inftest'),
-            this.createRouteButton('飞行器测试', '打开 飞行器 测试工具', '/airtest'),
-            this.createBackToCategoriesButton(),
-            this.createBackToMenuButton()
-        ];
-        const sceneButtons: SidebarButton[] = [
-            this.createRouteButton('大厅测试', '打开 大厅 测试工具', '/lobbytest'),
-            this.createRouteButton('世界测试', '打开 世界场景 测试工具', '/worldscenetest'),
-            this.createRouteButton('移动测试', '打开 单位移动 测试工具', '/unitmovementtest'),
-            this.createRouteButton('场景沙盒', '打开 可手动放置单位的地图沙盒', '/scenesandbox'),
-            this.createRouteButton('性能测试', '打开 性能 基准 测试工具', '/perftest'),
-            this.createBackToCategoriesButton(),
-            this.createBackToMenuButton()
-        ];
-        const buttons = this.view === 'asset'
-            ? assetButtons
-            : this.view === 'mechanic'
-                ? mechanicButtons
-                : this.view === 'scene'
-                    ? sceneButtons
-                    : homeButtons;
-        if (this.controller) {
-            this.controller.setSidebarTitle(this.getSidebarTitle());
-            this.controller.setSidebarButtons(buttons);
-            this.controller.showSidebarButtons();
+    private renderPanel(title: string, items: TestEntryItem[]): void {
+        const jsxRenderer = (this.controller as unknown as MenuWithRenderer).mainMenu?.jsxRenderer;
+        if (!jsxRenderer) {
+            return;
         }
+        const [panel] = jsxRenderer.render(jsx(HtmlView, {
+            width: "100%",
+            height: "100%",
+            component: TestEntryPanel,
+            props: { title, items }
+        }));
+        this.controller?.setMainComponent(panel);
     }
     async onLeave(): Promise<void> {
         console.log('[TestEntryScreen] Leaving test entry screen');

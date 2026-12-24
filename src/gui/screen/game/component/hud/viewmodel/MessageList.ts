@@ -67,9 +67,15 @@ export class MessageList {
     }
     prune() {
         const now = Date.now();
-        this.messages = this.messages.filter((msg) => msg.time >=
-            now - 1000 * (msg.durationSeconds ?? this.messageDurationSeconds));
-        this.messages.splice(0, this.messages.length - this.maxMessages);
+        for (let i = this.messages.length - 1; i >= 0; i--) {
+            const { time, durationSeconds = this.messageDurationSeconds } = this.messages[i];
+            if (time < now - 1000 * durationSeconds) {
+                this.messages.splice(i, 1);
+            }
+        }
+        if (this.messages.length > this.maxMessages) {
+            this.messages.splice(0, this.messages.length - this.maxMessages);
+        }
     }
     getAll(): Message[] {
         return this.messages;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CanvasUtils } from '@/engine/gfx/CanvasUtils';
 import { GrowingPacker, type GrowingPackerBlock } from '@/engine/gfx/GrowingPacker';
 type CanvasTextureAtlasBlock = GrowingPackerBlock & {
     image: HTMLImageElement;
@@ -62,7 +63,7 @@ export class CanvasTextureAtlas {
             imageRects.set(image, { x: x, y: y, width: block.w, height: block.h });
             context.drawImage(image, x, y);
         });
-        let texture = new THREE.Texture(canvas);
+        let texture = new THREE.Texture(CanvasUtils.readPixels(context));
         texture.minFilter = THREE.NearestFilter;
         texture.magFilter = THREE.NearestFilter;
         texture.needsUpdate = true;

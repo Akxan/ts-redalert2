@@ -1,192 +1,77 @@
-import { ObjectArt } from '@/game/art/ObjectArt';
-import { Coords } from '@/game/Coords';
 import * as THREE from 'three';
-import { MeshLine, MeshLineMaterial } from 'three.meshline';
-import { getMeshLineResolution } from '@/engine/renderable/fx/MeshLineResolution';
-interface GameSpeed {
-    value?: number;
+import { ObjectArt } from '@/game/art/ObjectArt';
+import { getBeamColors, type BeamColors } from '@/engine/vfx/energy/beamColors';
+import type { PixelStrokes } from '@/engine/vfx/energy/PixelStrokes';
+import { StrokeFx } from '@/engine/vfx/energy/StrokeFx';
+const MAX_POINTS = 48;
+/** World units between two points of the trail. */
+const POINT_DISTANCE = 50;
+/** Lifetime of the usual trail at speed 1. */
+const TRAIL_SECONDS = 2.5;
+interface TrailPoint {
+    x: number;
+    y: number;
+    z: number;
+    born: number;
 }
-interface Container {
-    remove(item: LineTrailFx): void;
-}
-export class LineTrailFx {
-    private lazyTarget: () => THREE.Object3D | undefined;
-    private trailColor: THREE.Color;
-    private trailDecrement: number;
-    private gameSpeed: GameSpeed;
-    private camera: THREE.Camera;
-    private trailInitialized: boolean = false;
-    private container?: Container;
-    private wrapper?: THREE.Object3D;
-    private trailMesh?: THREE.Mesh;
-    private trailMaterial?: MeshLineMaterial;
-    private timeLeft?: number;
-    private finishDurationSeconds?: number;
-    private prevUpdateMillis?: number;
-    private lastTargetPosition?: THREE.Vector3;
-    private frozenTargetPosition?: THREE.Vector3;
-    private trailPoints: THREE.Vector3[] = [];
-    private maxPoints: number = 2;
-    private cameraHash?: string;
-    constructor(lazyTarget: () => THREE.Object3D | undefined, trailColor: THREE.Color, trailDecrement: number, gameSpeed: GameSpeed, camera: THREE.Camera) {
-        this.lazyTarget = lazyTarget;
-        this.trailColor = trailColor;
-        this.trailDecrement = trailDecrement;
-        this.gameSpeed = gameSpeed;
-        this.camera = camera;
+/** Tail of a missile that cools down in steps: white, bright, dark, broken into pixels. */
+export class LineTrailFx extends StrokeFx {
+    private colors: BeamColors;
+    private lifeSeconds: number;
+    /** The last entry is the missile itself. */
+    private points: TrailPoint[] = [];
+    private place = new THREE.Vector3();
+    private isFinished = false;
+    /**
+     * @param color 0xRRGGBB
+     * @param decrement The higher, the shorter the trail
+     */
+    constructor(private getTarget: () => THREE.Object3D | undefined, color: number, decrement: number, speed: number) {
+        super('fx_linetrail', MAX_POINTS * 2);
+        this.colors = getBeamColors(color);
+        this.lifeSeconds = Math.min(4, (TRAIL_SECONDS * ObjectArt.DEFAULT_LINE_TRAIL_DEC) / Math.max(1, decrement) / speed);
     }
-    setContainer(container: Container): void {
-        this.container = container;
+    /** The missile is gone, its trail fades. */
+    finish(): void {
+        this.isFinished = true;
     }
-    get3DObject(): THREE.Object3D | undefined {
-        return this.wrapper;
-    }
-    create3DObject(): void {
-        if (!this.wrapper) {
-            this.wrapper = new THREE.Object3D();
-            this.wrapper.name = "fx_linetrail";
+    protected draw(strokes: PixelStrokes, seconds: number): boolean {
+        const { points } = this;
+        const target = this.isFinished ? undefined : this.getTarget();
+        if (target) {
+            target.getWorldPosition(this.place);
+            this.follow(seconds);
         }
-    }
-    update(timeMillis: number): void {
-        if (this.timeLeft !== undefined) {
-            const prevTime = this.prevUpdateMillis;
-            this.prevUpdateMillis = timeMillis;
-            if (prevTime) {
-                this.timeLeft = Math.max(0, this.timeLeft - (timeMillis - prevTime) / 1000);
+        while (points.length && (points.length > MAX_POINTS || seconds - points[0].born > this.lifeSeconds)) {
+            points.shift();
+        }
+        for (const isEdge of [true, false]) {
+            for (let i = 1; i < points.length; i++) {
+                this.strokePiece(strokes, points[i - 1], points[i], (seconds - points[i].born) / this.lifeSeconds, isEdge);
             }
         }
-        if (!this.trailInitialized) {
-            this.trailInitialized = true;
-            const trailMesh = this.createTrail(this.trailColor, this.trailDecrement);
-            if (trailMesh) {
-                this.trailMesh = trailMesh;
-                this.wrapper?.add(trailMesh);
-            }
-            else {
-                this.timeLeft = 0;
-            }
-        }
-        if (this.trailMesh && this.trailMaterial) {
-            const currentCameraHash = this.computeCameraHash();
-            if (currentCameraHash !== this.cameraHash) {
-                this.cameraHash = currentCameraHash;
-                this.trailMaterial.resolution = this.computeResolution();
-            }
-            const currentTargetPosition = this.resolveTargetPosition();
-            if (currentTargetPosition) {
-                this.lastTargetPosition = currentTargetPosition.clone();
-                this.updateTrailGeometry(currentTargetPosition);
-            }
-            const opacity = this.timeLeft === undefined || this.finishDurationSeconds === undefined
-                ? 1
-                : Math.max(0, this.timeLeft / this.finishDurationSeconds);
-            this.trailMaterial.opacity = opacity;
-        }
-        if (this.isFinished()) {
-            this.container?.remove(this);
-            this.dispose();
-        }
+        return !this.isFinished || points.length > 1;
     }
-    private createTrail(color: THREE.Color, decrement: number): THREE.Mesh | undefined {
-        const targetPosition = this.resolveTargetPosition();
-        if (!targetPosition)
-            return undefined;
-        this.maxPoints = Math.max(2, Math.floor(((3 / this.getGameSpeedValue()) * 50) /
-            (decrement / ObjectArt.DEFAULT_LINE_TRAIL_DEC)));
-        this.trailPoints = [targetPosition.clone(), targetPosition.clone()];
-        this.lastTargetPosition = targetPosition.clone();
-        this.cameraHash = this.computeCameraHash();
-        const meshLine = new MeshLine();
-        meshLine.setPoints(this.flattenPoints(this.trailPoints));
-        const material = new MeshLineMaterial({
-            color: color.clone(),
-            lineWidth: 0.8,
-            resolution: this.computeResolution(),
-            transparent: true,
-            sizeAttenuation: 0,
-            depthTest: false,
-            depthWrite: false,
-            blending: THREE.AdditiveBlending,
-        });
-        material.opacity = 1;
-        this.trailMaterial = material;
-        const mesh = new THREE.Mesh(meshLine.geometry, material);
-        mesh.frustumCulled = false;
-        mesh.renderOrder = 1000000;
-        return mesh;
-    }
-    isFinished(): boolean {
-        return this.timeLeft === 0;
-    }
-    requestFinishAndDispose(): void {
-        this.finishDurationSeconds = 0.8 / this.getGameSpeedValue();
-        this.timeLeft = this.finishDurationSeconds;
-    }
-    stopTracking(): void {
-        if (!this.frozenTargetPosition) {
-            this.frozenTargetPosition =
-                this.lastTargetPosition?.clone() ?? this.resolveTargetPosition()?.clone();
-        }
-    }
-    dispose(): void {
-        if (this.trailMesh) {
-            this.trailMesh.geometry.dispose();
-            this.trailMaterial?.dispose();
-            this.wrapper?.remove(this.trailMesh);
-            this.trailMesh = undefined;
-        }
-    }
-    private resolveTargetPosition(): THREE.Vector3 | undefined {
-        if (this.frozenTargetPosition) {
-            return this.frozenTargetPosition.clone();
-        }
-        const target = this.lazyTarget();
-        if (!target) {
-            return undefined;
-        }
-        const position = new THREE.Vector3();
-        target.getWorldPosition(position);
-        return position;
-    }
-    private updateTrailGeometry(currentTargetPosition: THREE.Vector3): void {
-        if (!this.trailMesh) {
-            return;
-        }
-        const lastPoint = this.trailPoints[this.trailPoints.length - 1];
-        if (!lastPoint) {
-            this.trailPoints.push(currentTargetPosition.clone());
-        }
-        else if (lastPoint.distanceToSquared(currentTargetPosition) > 1) {
-            this.trailPoints.push(currentTargetPosition.clone());
+    private follow(seconds: number): void {
+        const { points, place } = this;
+        const last = points[points.length - 2];
+        const isFar = !last || Math.hypot(place.x - last.x, place.y - last.y, place.z - last.z) > POINT_DISTANCE;
+        if (isFar || points.length < 2) {
+            points.push({ x: place.x, y: place.y, z: place.z, born: seconds });
         }
         else {
-            lastPoint.copy(currentTargetPosition);
+            Object.assign(points[points.length - 1], { x: place.x, y: place.y, z: place.z, born: seconds });
         }
-        while (this.trailPoints.length > this.maxPoints) {
-            this.trailPoints.shift();
+    }
+    private strokePiece(strokes: PixelStrokes, from: TrailPoint, to: TrailPoint, age: number, isEdge: boolean): void {
+        const { core, light, bright, dark } = this.colors;
+        if (isEdge) {
+            if (age < 0.45) {
+                strokes.add(from.x, from.y, from.z, to.x, to.y, to.z, 4, dark, 0.5, 2);
+            }
+            return;
         }
-        if (this.trailPoints.length === 1) {
-            this.trailPoints.push(this.trailPoints[0].clone());
-        }
-        const meshLine = new MeshLine();
-        meshLine.setPoints(this.flattenPoints(this.trailPoints));
-        this.trailMesh.geometry.dispose();
-        this.trailMesh.geometry = meshLine.geometry;
-    }
-    private flattenPoints(points: THREE.Vector3[]): number[] {
-        return points.flatMap((point) => [point.x, point.y, point.z]);
-    }
-    private computeCameraHash(): string {
-        const camera = this.camera as THREE.OrthographicCamera;
-        return `${camera.top}_${camera.right}_${camera.rotation.x}_${camera.rotation.y}`;
-    }
-    private computeResolution(): THREE.Vector2 {
-        return getMeshLineResolution(this.camera);
-    }
-    private getGameSpeedValue(): number {
-        if (typeof this.gameSpeed?.value !== 'number') {
-            throw new Error(`[LineTrailFx] invalid gameSpeed dependency. Expected BoxedVar<number>, got "${this.gameSpeed?.constructor?.name ?? typeof this.gameSpeed}"`);
-        }
-        return this.gameSpeed.value;
+        const color = age < 0.1 ? core : age < 0.25 ? light : age < 0.55 ? bright : dark;
+        strokes.add(from.x, from.y, from.z, to.x, to.y, to.z, age < 0.25 ? 2 : 1, color, age < 0.55 ? 1 : age < 0.8 ? 0.7 : 0.35, 3);
     }
 }

@@ -1,6 +1,11 @@
+import { SnowHold } from "@/engine/gfx/material/snowCover";
+import { getPace } from "@/engine/gfx/sway/flagPace";
+import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import * as ShpBuilder from "@/engine/renderable/builder/ShpBuilder";
 import * as DamageType from "@/engine/renderable/entity/building/DamageType";
 import * as AnimationType from "@/engine/renderable/entity/building/AnimationType";
+import { getAnimSnowHold } from "@/engine/renderable/entity/building/animSnowHold";
+import { CanvasUtils } from "@/engine/gfx/CanvasUtils";
 import * as OverlayUtils from "@/engine/gfx/OverlayUtils";
 import * as GameObjectBuilding from "@/game/gameobject/Building";
 import * as Animation from "@/engine/Animation";
@@ -29,6 +34,7 @@ import * as ExtraLightHelper from "@/engine/renderable/entity/unit/ExtraLightHel
 import * as AlphaRenderable from "@/engine/renderable/AlphaRenderable";
 import * as DebugRenderable from "@/engine/renderable/DebugRenderable";
 import * as MathUtils from "@/engine/gfx/MathUtils";
+import { getPictureRotation } from "@/engine/gfx/facing";
 import * as THREE from "three";
 const d = ShpBuilder;
 const p = DamageType;
@@ -171,6 +177,9 @@ export class Building {
     turretBuilders: any;
     turret: any;
     turretRot: any;
+    turretBarrel: any;
+    /** Extra movement of the drawn building, set by src/engine/vfx/motion. Zero = exactly as the match has it. */
+    poseObj?: THREE.Object3D;
     rubbleObj: any;
     rangeCircle: any;
     rangeCircleWrapper: any;
@@ -392,7 +401,7 @@ export class Building {
             i.arc(16, 16, 16, 0, 2 * Math.PI),
             (i.fillStyle = r),
             i.fill();
-        let s = new THREE.Texture(t);
+        let s = new THREE.Texture(CanvasUtils.readPixels(i));
         return (s.needsUpdate = true), s;
     }
     setPosition(e) {
@@ -643,7 +652,7 @@ export class Building {
                                     ? this.gameObject.rules.workingSound
                                     : this.gameObject.rules.notWorkingSound) &&
                                     !n &&
-                                    (this.poweredSound = this.worldSound?.playEffect(u, this.gameObject, this.gameObject.owner, 0.25))));
+                                    (this.poweredSound = this.worldSound?.playEffect(u, this.gameObject, this.gameObject.owner))));
         }
     }
     createExplosionAnims(e) {
@@ -732,7 +741,7 @@ export class Building {
             let t = this.animations.get(e);
             t.rewind();
             var i = t.props.getArt().getString("StartSound");
-            i && this.handleSoundChange(i, e, r, 0.15);
+            i && this.handleSoundChange(i, e, r);
         });
     }
     updateMainObjFrame(e, t) {
@@ -848,10 +857,13 @@ export class Building {
                     t.add(e);
             }
         }
+        const pose = (this.poseObj = new THREE.Object3D());
+        pose.matrixAutoUpdate = false;
         (n.position.x = s.x),
             (n.position.z = s.y),
             n.updateMatrix(),
-            t.add(n);
+            pose.add(n),
+            t.add(pose);
     }
     computeSpriteAnchorOffset(e) {
         var t = this.objectArt.getDrawOffset();
@@ -866,6 +878,8 @@ export class Building {
         return (s.setSize(e),
             s.setFrameOffset(this.aggregatedImageData.imageIndexes.get(e)),
             s.setBatched(this.useSpriteBatching),
+            s.setSnowHold(SnowHold.Roofs),
+            s.setWear(wearOf(this.gameObject).body),
             this.useSpriteBatching &&
                 s.setBatchPalettes(this.paletteRemaps),
             s.setFlat(r),
@@ -879,6 +893,8 @@ export class Building {
                 !(this.shpFrameInfos.get(i).frameCount < 4)))
                 return (e.setFrameOffset(this.aggregatedImageData.imageIndexes.get(i)),
                     e.setBatched(this.useSpriteBatching),
+                    e.setSnowHold(SnowHold.Roofs),
+                    e.setWear(wearOf(this.gameObject).body),
                     this.useSpriteBatching &&
                         e.setBatchPalettes([this.isoPalette]),
                     e.setFlat(true),
@@ -966,13 +982,15 @@ export class Building {
         return (l.setSize(t),
             l.setFrameOffset(this.aggregatedImageData.imageIndexes.get(t)),
             l.setBatched(this.useSpriteBatching),
+            l.setSnowHold(getAnimSnowHold(e.type, n)),
+            l.setWear(wearOf(this.gameObject).body),
             this.useSpriteBatching &&
                 l.setBatchPalettes(this.paletteRemaps),
             l.setFlat(e.flat),
             (e.translucent || 0 < e.translucency) &&
                 l.setForceTransparent(true),
             l.create3DObject(),
-            this.animations.set(l, new f.Animation(n, this.gameSpeed)),
+            this.animations.set(l, new f.Animation(n, getPace(this.type, this.gameSpeed))),
             l);
     }
     createBibObject(e, t) {
@@ -980,6 +998,8 @@ export class Building {
         return (i.setSize(e),
             i.setFrameOffset(this.aggregatedImageData.imageIndexes.get(e)),
             i.setBatched(this.useSpriteBatching),
+            i.setSnowHold(SnowHold.Roofs),
+            i.setWear(wearOf(this.gameObject).body),
             this.useSpriteBatching &&
                 i.setBatchPalettes(this.paletteRemaps),
             i.setFlat(true),
@@ -1008,6 +1028,7 @@ export class Building {
                 let e = this.vxlBuilderFactory.create(c, h, this.paletteRemaps, this.palette);
                 this.turretBuilders.push(e),
                     (o = e.build()),
+                    e.setWear(wearOf(this.gameObject).turret),
                     o.children.forEach((e) => (e.castShadow = false));
             }
             else
@@ -1021,7 +1042,8 @@ export class Building {
                         : void 0;
                     let e = this.vxlBuilderFactory.create(h, u, this.paletteRemaps, this.palette);
                     this.turretBuilders.push(e);
-                    let t = e.build();
+                    let t = (this.turretBarrel = e.build());
+                    e.setWear(wearOf(this.gameObject).turret);
                     t.children.forEach((e) => (e.castShadow = false)),
                         s.add(t);
                 }
@@ -1045,6 +1067,8 @@ export class Building {
                     this.useSpriteBatching &&
                         e.setBatchPalettes(this.paletteRemaps),
                     this.turretBuilders.push(e),
+                    e.setSnowHold(SnowHold.Roofs),
+                    e.setWear(wearOf(this.gameObject).turret),
                     e.setOffset({ x: i.x + n.x, y: i.y + n.y }),
                     (o = e.build());
             }
@@ -1053,7 +1077,7 @@ export class Building {
             r.add(s),
             M.MathUtils.translateTowardsCamera(r, this.camera, -(this.objectRules.turretAnimZAdjust +
                 this.objectRules.turretAnimY /
-                    Math.cos(this.camera.rotation.y)) * g.Coords.ISO_WORLD_SCALE),
+                    Math.cos(getPictureRotation(this.camera).y)) * g.Coords.ISO_WORLD_SCALE),
             r.updateMatrix(),
             { turret: r, turretRot: s });
     }
@@ -1295,12 +1319,12 @@ export class Building {
     endCurrentAnimation() {
         this.doWithCurrentAnimation((e) => e.endLoop());
     }
-    handleSoundChange(e, t, i, r = 1) {
+    handleSoundChange(e, t, i) {
         if (i) {
             var s;
             (this.animSounds.has(t) &&
                 this.animSounds.get(t).isPlaying()) ||
-                ((s = this.worldSound?.playEffect(e, this.gameObject, this.gameObject.owner, r)) &&
+                ((s = this.worldSound?.playEffect(e, this.gameObject, this.gameObject.owner)) &&
                     this.animSounds.set(t, s));
         }
         else {
@@ -1312,7 +1336,7 @@ export class Building {
         (this.renderableManager = t),
             this.plugins.forEach((e) => e.onCreate(t)),
             this.objectRules.ambientSound &&
-                (this.ambientSound = this.worldSound?.playEffect(this.objectRules.ambientSound, this.gameObject, void 0, 0.25)),
+                (this.ambientSound = this.worldSound?.playEffect(this.objectRules.ambientSound, this.gameObject)),
             this.pipOverlay?.onCreate(t);
     }
     onRemove(t) {

@@ -1,62 +1,34 @@
 import { LoadInfoParser } from '@/network/gameopt/LoadInfoParser';
-import { LanMatchSession } from '@/network/lan/LanMatchSession';
-import { LanLoadingScreenApi } from './LanLoadingScreenApi';
-import { MpLoadingScreenApi } from './MpLoadingScreenApi';
+import type { MatchSession } from '@/network/online/MatchSession';
+import type { LoadingScreenProps } from './LoadingScreen';
+import { LoadingScreenApi } from './LoadingScreenApi';
+import { LoadingScreenHost, type LoadingJsxRenderer, type LoadingRules, type LoadingUiScene } from './LoadingScreenHost';
+import { MpLoadingScreenApi, type GservCon } from './MpLoadingScreenApi';
+import { NetworkLoadingScreenApi } from './NetworkLoadingScreenApi';
 import { ReplayLoadingScreenApi } from './ReplayLoadingScreenApi';
 import { SpLoadingScreenApi } from './SpLoadingScreenApi';
-import { LoadingScreenApi } from './LoadingScreenApi';
 export enum LoadingScreenType {
     SinglePlayer = 0,
     MultiPlayer = 1,
     Replay = 2,
-    Lan = 3
-}
-interface Rules {
-    getMultiplayerCountries(): any[];
-    getMultiplayerColors(): Map<any, any>;
-    colors: Map<string, any>;
-}
-interface Strings {
-    get(key: string, ...args: any[]): string;
-}
-interface UiScene {
-    menuViewport: any;
-    add(object: any): void;
-    remove(object: any): void;
-}
-interface JsxRenderer {
-    render(element: any): any[];
-}
-interface GameResConfig {
-    isCdn(): boolean;
-    getCdnBaseUrl(): string;
-}
-interface GservCon {
-    isOpen(): boolean;
-    onLoadInfo: {
-        subscribe(handler: (info: any) => void): void;
-        unsubscribe(handler: (info: any) => void): void;
-    };
-    requestLoadInfo(): void;
-    sendLoadedPercent(percent: number): void;
+    Network = 3
 }
 export class LoadingScreenApiFactory {
-    constructor(private rules: Rules, private strings: Strings, private uiScene: UiScene, private jsxRenderer: JsxRenderer, private gameResConfig: GameResConfig, private gservCon: GservCon) { }
-    create(type: LoadingScreenType, lanMatchSession?: LanMatchSession): LoadingScreenApi {
-        const { rules, strings, uiScene, jsxRenderer, gameResConfig, gservCon, } = this;
+    constructor(private rules: LoadingRules, private strings: LoadingScreenProps['strings'], private uiScene: LoadingUiScene, private jsxRenderer: LoadingJsxRenderer, private gservCon: GservCon | undefined) { }
+    create(type: LoadingScreenType, matchSession?: MatchSession): LoadingScreenApi {
+        const screen = new LoadingScreenHost(this.rules, this.strings, this.uiScene, this.jsxRenderer);
         switch (type) {
             case LoadingScreenType.SinglePlayer:
-                return new SpLoadingScreenApi(rules, strings, uiScene, jsxRenderer, gameResConfig);
+                return new SpLoadingScreenApi(screen);
             case LoadingScreenType.MultiPlayer:
-                const loadInfoParser = new LoadInfoParser();
-                return new MpLoadingScreenApi(gservCon, loadInfoParser, rules, strings, uiScene, jsxRenderer, gameResConfig);
+                return new MpLoadingScreenApi(screen, this.gservCon, new LoadInfoParser());
             case LoadingScreenType.Replay:
-                return new ReplayLoadingScreenApi(rules, strings, uiScene, jsxRenderer, gameResConfig);
-            case LoadingScreenType.Lan:
-                if (!lanMatchSession) {
-                    throw new Error('Missing LAN match session for LAN loading screen.');
+                return new ReplayLoadingScreenApi(screen);
+            case LoadingScreenType.Network:
+                if (!matchSession) {
+                    throw new Error('The loading screen of a network match needs its session.');
                 }
-                return new LanLoadingScreenApi(lanMatchSession, rules, strings, uiScene, jsxRenderer, gameResConfig);
+                return new NetworkLoadingScreenApi(screen, matchSession);
             default:
                 throw new Error(`Unsupported loading screen type "${type}"`);
         }

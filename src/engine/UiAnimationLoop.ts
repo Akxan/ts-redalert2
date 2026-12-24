@@ -1,11 +1,14 @@
 import { Renderer } from './gfx/Renderer';
+import { getGraphicsHealth } from './gfx/recovery/GraphicsHealth';
 import { recordUiPerformanceFrame } from '@/performance/PerformanceRuntime';
+import { getVisualQuality } from '@/performance/quality/QualityManager';
 export class UiAnimationLoop {
     private renderer: Renderer;
     private isStarted: boolean = false;
     private paused: boolean = false;
     private rafId?: number;
     private backgroundIntervalId?: number;
+    private readonly frameTiming = { timestamp: 0, simulationMs: 0, visualMs: 0 };
     constructor(renderer: Renderer) {
         this.renderer = renderer;
     }
@@ -17,6 +20,7 @@ export class UiAnimationLoop {
     private doFrame = (timestamp: number): void => {
         if (this.isStarted && !this.paused) {
             recordUiPerformanceFrame(timestamp);
+            const frameStart = performance.now();
             const stats = this.renderer.getStats();
             if (stats) {
                 stats.begin();
@@ -25,6 +29,11 @@ export class UiAnimationLoop {
             this.renderer.render();
             if (stats) {
                 stats.end();
+            }
+            this.frameTiming.timestamp = timestamp;
+            this.frameTiming.visualMs = performance.now() - frameStart;
+            if (!getGraphicsHealth().isBroken) {
+                getVisualQuality().recordFrame(this.frameTiming, false);
             }
             this.rafId = requestAnimationFrame(this.doFrame);
         }
@@ -56,6 +65,7 @@ export class UiAnimationLoop {
         if (!this.isStarted) {
             this.isStarted = true;
             this.paused = false;
+            getVisualQuality().restart();
             if (document.hidden) {
                 this.handleVisibilityChange();
             }

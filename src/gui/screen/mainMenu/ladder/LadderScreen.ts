@@ -27,6 +27,8 @@ export class LadderScreen extends MainMenuScreen {
     }
     private initView() {
         const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+            width: '100%',
+            height: '100%',
             innerRef: (ref: any) => (this.ladderComponent = ref),
             component: Ladder,
             props: {

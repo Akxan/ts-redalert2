@@ -1,4 +1,6 @@
 import { getRandomInt } from "../../util/math";
+import type { MusicUse } from "./music/MusicPieces";
+import type { OwnMusic } from "./music/OwnMusic";
 export enum MusicType {
     Normal = 0,
     NormalShuffle = 1,
@@ -6,10 +8,30 @@ export enum MusicType {
     Score = "SCORE",
     Loading = "LOADING",
     Credits = "CREDITS",
-    Options = "RA2Options"
+    Options = "RA2Options",
+    Victory = "VICTORY",
+    Defeat = "DEFEAT"
 }
-interface MusicSpec {
-    name: string;
+/** The original game has one piece for both ends of a match. */
+const ORIGINAL_NAMES: Partial<Record<MusicType, string>> = { [MusicType.Victory]: "SCORE", [MusicType.Defeat]: "SCORE" };
+/** Which of our own pieces are heard when there is no original one. */
+const OWN_USES: Readonly<Record<MusicType, MusicUse>> = {
+    [MusicType.Normal]: "battle",
+    [MusicType.NormalShuffle]: "menu",
+    [MusicType.Intro]: "menu",
+    [MusicType.Options]: "menu",
+    [MusicType.Loading]: "loading",
+    [MusicType.Score]: "menu",
+    [MusicType.Victory]: "victory",
+    [MusicType.Defeat]: "defeat",
+    [MusicType.Credits]: "credits",
+};
+/** One line in the list of the player. Without a label the name is a key of the texts of the game. */
+export interface PlaylistItem {
+    readonly name: string;
+    readonly label?: string;
+}
+interface MusicSpec extends PlaylistItem {
     sound: string;
     repeat: boolean;
     normal: boolean;
@@ -25,33 +47,39 @@ interface AudioSystem {
 interface AudioFiles {
     get(filename: string): Promise<any>;
 }
+/** The original music of the player's own files. */
+export interface OriginalMusic {
+    audioSystem: AudioSystem;
+    audioFiles: AudioFiles;
+    musicSpecs: MusicSpecs;
+}
+/** Plays the original music, and our own where there is none. */
 export class Music {
-    private audioSystem: AudioSystem;
-    private audioFiles: AudioFiles;
-    private musicSpecs: MusicSpecs;
     private playlist: MusicSpec[] = [];
     private currentPlaylistIdx: number = -1;
-    private shuffle: boolean = false;
+    private shuffle: boolean;
     private repeat: boolean = false;
     private currentMusicType?: MusicType;
     private initialRepeatName?: string;
-    constructor(audioSystem: AudioSystem, audioFiles: AudioFiles, musicSpecs: MusicSpecs) {
-        this.audioSystem = audioSystem;
-        this.audioFiles = audioFiles;
-        this.musicSpecs = musicSpecs;
+    /** Counts the wishes. A file that was loaded for an old one is not played any more. */
+    private wish = 0;
+    constructor(private originals: OriginalMusic | undefined, private own: OwnMusic) {
+        // Our own battles come in random order unless the player wants it otherwise.
+        this.shuffle = !originals;
     }
     unserializeOptions(data: string): void {
         const [shuffleStr, repeatStr, repeatName] = data.split(",");
         this.shuffle = Boolean(Number(shuffleStr));
-        this.repeat = Boolean(Number(repeatStr));
-        this.initialRepeatName = repeatName;
+        this.own.isShuffled = this.shuffle;
+        this.setRepeatMode(Boolean(Number(repeatStr)));
+        this.initialRepeatName = this.own.repeatedName = repeatName;
     }
     serializeOptions(): string {
         return [
             Number(this.shuffle),
             Number(this.repeat),
-            this.repeat && this.currentPlaylistIdx !== -1
-                ? this.playlist[this.currentPlaylistIdx].name
+            this.repeat
+                ? this.own.repeatedName ?? this.playlist[this.currentPlaylistIdx]?.name
                 : undefined,
         ].join(",");
     }
@@ -61,66 +89,56 @@ export class Music {
     getRepeatMode(): boolean {
         return this.repeat;
     }
-    getPlaylist(): MusicSpec[] {
-        return this.buildPlaylist(false);
+    getPlaylist(): PlaylistItem[] {
+        return [...this.buildPlaylist(false), ...this.own.items];
     }
-    getCurrentPlaylistItem(): MusicSpec | undefined {
-        if (this.currentPlaylistIdx !== -1) {
-            return this.playlist[this.currentPlaylistIdx];
-        }
+    getCurrentPlaylistItem(): PlaylistItem | undefined {
+        return this.own.currentItem ?? this.playlist[this.currentPlaylistIdx];
     }
     dispose(): void {
         this.stopPlaying();
     }
-    private getMusicSpec(name: string): MusicSpec | undefined {
-        console.log(`[Music] Looking for music spec: "${name}"`);
-        const spec = this.musicSpecs.getSpec(name);
-        if (spec) {
-            console.log(`[Music] Found music spec for "${name}":`, spec);
-            return spec;
-        }
-        console.warn(`[Music] Music "${name}" is not defined`);
-        const allSpecs = this.musicSpecs.getAll();
-        console.log(`[Music] Available music specs:`, allSpecs.map(s => ({ name: s.name, sound: s.sound })));
-    }
+    /** Returns as soon as it is known what will be heard, nobody has to wait for the sound of it. */
     async play(type: MusicType): Promise<void> {
-        if (this.currentMusicType === type)
+        if (this.currentMusicType === type) {
             return;
-        if (type === MusicType.Normal || type === MusicType.NormalShuffle) {
-            const shouldShuffle = this.shuffle || type === MusicType.NormalShuffle;
-            this.playlist = this.buildPlaylist(shouldShuffle);
-            this.currentPlaylistIdx = 0;
-            if (this.initialRepeatName) {
-                const index = this.playlist.findIndex((spec) => spec.name === this.initialRepeatName);
-                if (index !== -1) {
-                    this.currentPlaylistIdx = index;
-                }
-            }
-            const success = await this.playSpec(this.playlist[this.currentPlaylistIdx], () => this.advancePlaylist());
-            if (success) {
-                this.currentMusicType = type;
-            }
+        }
+        this.currentMusicType = type;
+        const wish = ++this.wish;
+        const isOriginal = await this.playOriginal(type);
+        if (wish !== this.wish) {
+            return;
+        }
+        if (isOriginal) {
+            this.own.stop();
         }
         else {
-            const spec = this.getMusicSpec(type as string);
-            if (spec) {
-                const success = await this.playSpec(spec);
-                if (success) {
-                    this.currentMusicType = type;
-                }
-            }
-            else {
-                console.warn(`No music spec found for type "${type}"`);
-            }
+            this.originals?.audioSystem.stopMusic();
+            void this.own.playFor(OWN_USES[type]);
         }
     }
+    private async playOriginal(type: MusicType): Promise<boolean> {
+        const { originals } = this;
+        if (!originals) {
+            return false;
+        }
+        if (type !== MusicType.Normal && type !== MusicType.NormalShuffle) {
+            const spec = originals.musicSpecs.getSpec(ORIGINAL_NAMES[type] ?? type);
+            return !!spec && this.playSpec(spec);
+        }
+        this.playlist = this.buildPlaylist(this.shuffle || type === MusicType.NormalShuffle);
+        return this.playFrom(Math.max(0, this.playlist.findIndex((spec) => spec.name === this.initialRepeatName)));
+    }
     stopPlaying(): void {
-        this.audioSystem.stopMusic();
+        this.wish++;
+        this.originals?.audioSystem.stopMusic();
+        this.own.stop();
         this.currentMusicType = undefined;
     }
     setShuffleMode(shuffle: boolean): void {
         if (shuffle !== this.shuffle) {
             this.shuffle = shuffle;
+            this.own.isShuffled = shuffle;
             const currentItem = this.currentPlaylistIdx !== -1
                 ? this.playlist[this.currentPlaylistIdx]
                 : undefined;
@@ -132,42 +150,29 @@ export class Music {
     }
     setRepeatMode(repeat: boolean): void {
         this.repeat = repeat;
+        this.own.isRepeating = repeat;
     }
     private async playSpec(spec: MusicSpec, onEnded?: () => void): Promise<boolean> {
-        const file = await this.getMp3File(spec.sound);
-        if (!file)
-            return false;
-        await this.audioSystem.playMusicFile(file, spec.repeat, onEnded);
-        return true;
+        const { wish } = this;
+        const { audioFiles, audioSystem } = this.originals!;
+        const file = await this.getMp3File(spec.sound, audioFiles);
+        return !!file && wish === this.wish && audioSystem.playMusicFile(file, spec.repeat, onEnded);
     }
-    private async getMp3File(name: string): Promise<any> {
+    private async getMp3File(name: string, audioFiles: AudioFiles): Promise<any> {
         const filename = name.toLowerCase() + ".mp3";
-        console.log(`[Music] Looking for audio file: "${filename}"`);
-        let file;
         try {
-            file = await this.audioFiles.get(filename);
-            console.log(`[Music] audioFiles.get("${filename}") result:`, !!file);
+            const file = await audioFiles.get(filename);
+            if (!file) {
+                console.warn(`[Music] Audio file "${filename}" not found.`);
+            }
+            return file;
         }
         catch (error) {
             console.error(`[Music] Failed to fetch audio file "${filename}":`, error);
-            return;
-        }
-        if (file) {
-            console.log(`[Music] Successfully got audio file: ${filename}`);
-            return file;
-        }
-        console.warn(`[Music] Audio file "${filename}" not found.`);
-        console.log(`[Music] Debugging themes directory access...`);
-        try {
-            console.log(`[Music] audioFiles type:`, typeof this.audioFiles);
-            console.log(`[Music] audioFiles constructor:`, this.audioFiles.constructor.name);
-        }
-        catch (error) {
-            console.error(`[Music] Error debugging audioFiles:`, error);
         }
     }
     private buildPlaylist(shuffle: boolean): MusicSpec[] {
-        let playlist = this.musicSpecs.getAll().filter((spec) => spec.normal);
+        let playlist = this.originals?.musicSpecs.getAll().filter((spec) => spec.normal) ?? [];
         if (shuffle) {
             playlist = this.shufflePlaylist(playlist);
         }
@@ -181,18 +186,30 @@ export class Music {
         }
         return shuffled;
     }
-    private async advancePlaylist(): Promise<void> {
-        this.currentPlaylistIdx = this.repeat
-            ? this.currentPlaylistIdx
-            : (this.currentPlaylistIdx + 1) % this.playlist.length;
-        await this.playSpec(this.playlist[this.currentPlaylistIdx], () => this.advancePlaylist());
+    /** Plays the list from one line on and passes over missing files. Returns whether there is something to hear. */
+    private async playFrom(index: number): Promise<boolean> {
+        const { playlist, wish } = this;
+        for (let i = 0; i < playlist.length && wish === this.wish; i++) {
+            this.currentPlaylistIdx = (index + i) % playlist.length;
+            if (await this.playSpec(playlist[this.currentPlaylistIdx], () => this.playFrom(this.currentPlaylistIdx + (this.repeat ? 0 : 1)))) {
+                return true;
+            }
+        }
+        return false;
     }
-    async selectPlaylistItem(item: MusicSpec): Promise<void> {
-        const index = this.playlist?.findIndex((spec) => spec === item);
+    async selectPlaylistItem(item: PlaylistItem): Promise<void> {
+        const own = this.own.items.find((candidate) => candidate === item);
+        this.stopPlaying();
+        if (own) {
+            await this.own.playItem(own);
+            return;
+        }
+        if (!this.playlist.length) {
+            this.playlist = this.buildPlaylist(this.shuffle);
+        }
+        const index = this.playlist.findIndex((spec) => spec === item);
         if (index !== -1) {
-            this.currentPlaylistIdx = index;
-            this.stopPlaying();
-            await this.playSpec(this.playlist[this.currentPlaylistIdx], () => this.advancePlaylist());
+            await this.playFrom(index);
         }
     }
 }

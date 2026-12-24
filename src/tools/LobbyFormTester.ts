@@ -11,6 +11,7 @@ import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 import { jsx } from "@/gui/jsx/jsx";
 import { HtmlView } from "@/gui/jsx/HtmlView";
 import { aiUiNames, RANDOM_START_POS, NO_TEAM_ID } from "@/game/gameopts/constants";
+import { AiDifficulty } from "@/game/gameopts/GameOpts";
 import { PlayerRankType } from "@/network/ladder/PlayerRankType";
 import { LadderType } from "@/network/ladder/wladderConfig";
 import { ShpBuilder } from '@/engine/renderable/builder/ShpBuilder';
@@ -50,7 +51,6 @@ interface ViewportBounds {
 }
 export class LobbyFormTester {
     private static disposables = new CompositeDisposable();
-    private static homeButton?: HTMLButtonElement;
     static main(container: HTMLElement, strings: any, context: TestToolRuntimeContext = {}): void {
         const hostElement = TestToolSupport.prepareHost(context, 800, 600);
         const renderer = new Renderer(800, 600);
@@ -80,6 +80,8 @@ export class LobbyFormTester {
         const [htmlElement] = jsxRenderer.render(jsx(HtmlView, {
             x: bounds.x,
             y: bounds.y,
+            width: 632,
+            height: 568,
             component: LobbyForm,
             props: {
                 strings,
@@ -101,7 +103,7 @@ export class LobbyFormTester {
                     ...[...rules.getMultiplayerColors().values()].map(color => color.asHexString())
                 ],
                 maxTeams: 4,
-                availableAiNames: aiUiNames,
+                availableAiNames: new Map([...aiUiNames].map(([difficulty, name]) => [AiDifficulty[difficulty], name])),
                 availableStartPositions: new Array(8).fill(0).map((_, index) => index),
                 activeSlotIndex: 0,
                 teamsAllowed: true,
@@ -211,58 +213,16 @@ export class LobbyFormTester {
         this.disposables.add(animationLoop);
         container.appendChild(uiScene.getHtmlContainer().getElement());
         this.disposables.add(() => container.removeChild(uiScene.getHtmlContainer().getElement()));
-        this.buildHomeButton(container);
+        TestToolSupport.addToolBar(context, 'TS:TestLobby', this.disposables);
         TestToolSupport.setState('lobby', {
             slotCount: 4,
             lobbyType: LobbyType.MultiplayerHost,
             maxTeams: 4,
         });
     }
-    private static buildHomeButton(parent: HTMLElement): void {
-        const homeButton = this.homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        parent.appendChild(homeButton);
-        this.disposables.add(() => homeButton.remove());
-    }
     static destroy(): void {
         TestToolSupport.clearState('lobby');
         this.disposables.dispose();
-        if (this.homeButton) {
-            this.homeButton.remove();
-            this.homeButton = undefined;
-        }
         try {
             if (ShpBuilder?.clearCaches) {
                 ShpBuilder.clearCaches();

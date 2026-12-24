@@ -55,7 +55,7 @@ export const MapSel: React.FC<MapSelProps> = ({ strings, gameModes, maps, select
         updateFilteredMaps();
     }, [maps, searchFilter, sortType]);
     useEffect(() => {
-        const timeout = setTimeout(() => selectedRef.current?.scrollIntoView(), 50);
+        const timeout = setTimeout(() => selectedRef.current?.scrollIntoView({ block: "nearest" }), 50);
         return () => clearTimeout(timeout);
     }, [maps]);
     const updateFilteredMaps = () => {
@@ -87,7 +87,7 @@ export const MapSel: React.FC<MapSelProps> = ({ strings, gameModes, maps, select
             onClick: () => onSelectMap(map.mapName, false),
             onDoubleClick: () => onSelectMap(map.mapName, true),
         }, map.mapTitle);
-    })), React.createElement("div", { className: "map-sel-search" }, React.createElement("label", null, React.createElement("span", null, strings.get("GUI:Search")), React.createElement("input", {
+    }), filteredMaps.length ? null : React.createElement(ListItem, { disabled: true }, strings.get("TS:NoMapsFound"))), React.createElement("div", { className: "map-sel-search" }, React.createElement("label", null, React.createElement("span", null, strings.get("GUI:Search")), React.createElement("input", {
         type: "text",
         className: "new-message",
         value: searchFilter,

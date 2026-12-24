@@ -3,10 +3,9 @@ import { HtmlView } from '@/gui/jsx/HtmlView';
 import { jsx } from '@/gui/jsx/jsx';
 import { LanSetup } from '@/gui/screen/mainMenu/lan/component/LanSetup';
 import { MusicType } from '@/engine/sound/Music';
-import { LanMatchSession } from '@/network/lan/LanMatchSession';
-import { LanMeshSession } from '@/network/lan/LanMeshSession';
+import { LanMeshSession, type LanMeshNotice } from '@/network/lan/LanMeshSession';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
-import { LanRoomSession } from '@/network/lan/LanRoomSession';
+import { LanRoomSession, type LanRoomSnapshot } from '@/network/lan/LanRoomSession';
 import { PregameController, PregameMapSelectionResult } from '@/gui/screen/mainMenu/lobby/PregameController';
 import { MainMenuScreenType, ScreenType } from '@/gui/screen/ScreenType';
 import { LobbyType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
@@ -14,10 +13,13 @@ import { MapPreviewRenderer } from '@/gui/screen/mainMenu/lobby/MapPreviewRender
 import { MapFile } from '@/data/MapFile';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { StorageKey } from '@/LocalPrefs';
-import { uint8ArrayToBase64String } from '@/util/string';
 import { LanRecentPlayRecord } from '@/gui/screen/mainMenu/lan/LanRecentPlay';
-import { SlotType as NetSlotType } from '@/network/gameopt/SlotInfo';
-import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
+import { findMissingTeam, readRoomOptions } from '@/gui/screen/mainMenu/lobby/roomForm';
+import { VirtualFile } from '@/data/vfs/VirtualFile';
+import { computeFingerprint, createMapLibrary } from '@/network/online/browserClient';
+import { choiceOf } from '@/network/online/gameOptions';
+import type { OnlineMatch } from '@/network/online/OnlineClient';
+import type { RoomState } from '@/network/online/protocol';
 
 interface RootController {
     goToScreen(screenType: number, params?: any): void;
@@ -67,11 +69,6 @@ interface MessageBoxApi {
     show(message: string, buttonText?: string, onClose?: () => void): void;
 }
 
-interface MapDirectory {
-    containsEntry(entryName: string): Promise<boolean>;
-    writeFile(file: any): Promise<void>;
-}
-
 const MAX_RECENT_LAN_PLAYS = 8;
 
 export class LanSetupScreen extends MainMenuScreen {
@@ -88,7 +85,6 @@ export class LanSetupScreen extends MainMenuScreen {
     private readonly chatHistory = new ChatHistory();
     private readonly roomSession: LanRoomSession;
     private pregameController: PregameController;
-    private activeMatchSession?: LanMatchSession;
 
     constructor(
         private readonly rootController: RootController,
@@ -99,18 +95,17 @@ export class LanSetupScreen extends MainMenuScreen {
         private readonly mapList: MapList,
         private readonly gameModes: GameModes,
         private readonly localPrefs: LocalPrefs,
-        private readonly messageBoxApi: MessageBoxApi,
-        private readonly mapDir?: MapDirectory
+        private readonly messageBoxApi: MessageBoxApi
     ) {
         super();
-        this.title = '';
+        this.title = this.strings.get('TS:HomeLan');
         this.musicType = MusicType.Intro;
         const savedLanPlayerName = this.localPrefs.getItem(StorageKey.LanPlayerName)?.trim();
         if (savedLanPlayerName) {
             this.meshSession.updateSelfName(savedLanPlayerName);
         }
         this.pregameController = this.createPregameController();
-        this.roomSession = new LanRoomSession(this.meshSession, this.gameModes, this.mapFileLoader, this.mapDir, this.mapList);
+        this.roomSession = new LanRoomSession(this.meshSession, createMapLibrary(this.mapFileLoader), computeFingerprint);
     }
 
     onEnter(): void {
@@ -127,7 +122,8 @@ export class LanSetupScreen extends MainMenuScreen {
         this.previewRequestId += 1;
         this.roomSession.onSnapshotChange.unsubscribe(this.handleRoomSnapshot);
         this.meshSession.onSnapshotChange.unsubscribe(this.handleMeshSnapshot);
-        this.roomSession.onLaunch.unsubscribe(this.handleLaunch);
+        this.meshSession.onNotice.unsubscribe(this.handleNotice);
+        this.roomSession.onMatch.unsubscribe(this.handleMatch);
         await this.controller.hideSidebarButtons();
         this.form = undefined;
     }
@@ -136,13 +132,16 @@ export class LanSetupScreen extends MainMenuScreen {
         await this.onLeave();
     }
 
-    onUnstack(params?: PregameMapSelectionResult): void {
-        this.subscribeRoomEvents();
+    /** Leaving the screen keeps the room; this gives it up as well. */
+    dispose(): void {
+        this.meshSession.leaveRoom();
+    }
+
+    async onUnstack(params?: PregameMapSelectionResult): Promise<void> {
         if (params) {
-            this.pregameController.applyMapSelection(params);
-            this.pregameController.updateSelfName(this.meshSession.getSelf().name);
-            this.roomSession.startHosting(this.createLanHostSnapshot());
+            await this.useMap(params);
         }
+        this.subscribeRoomEvents();
         this.refreshSidebarButtons();
         this.refreshSidebarMpText();
         void this.refreshSidebarPreview();
@@ -150,26 +149,47 @@ export class LanSetupScreen extends MainMenuScreen {
         this.controller.showSidebarButtons();
     }
 
+    /** The first map opens the room; later ones only change its options, everybody keeps his seat. */
+    private async useMap(selection: PregameMapSelectionResult): Promise<void> {
+        await this.pregameController.applyMapSelection(selection);
+        const options = readRoomOptions(this.pregameController);
+        if (!options) {
+            this.messageBoxApi.show(this.strings.get('TS:RoomMapUnfit'), this.strings.get('GUI:Ok'));
+        }
+        else if (this.roomSession.getSnapshot().isHost) {
+            this.roomSession.send({ type: 'set-options', options });
+        }
+        else {
+            this.roomSession.startHosting(options, choiceOf(this.pregameController.getGameOpts().humanPlayers[0]));
+        }
+    }
+
     private handleMeshSnapshot = () => {
         this.refreshSidebarButtons();
     };
 
-    private handleRoomSnapshot = () => {
+    private handleRoomSnapshot = ({ room }: LanRoomSnapshot) => {
+        const wish = room && this.gameModes.getById(room.options.gameMode).mpDialogSettings.mustAlly &&
+            findMissingTeam(room, this.meshSession.getSelf().id);
+        if (wish) {
+            this.roomSession.send(wish);
+        }
         this.refreshSidebarButtons();
         this.refreshSidebarMpText();
         void this.refreshSidebarPreview();
     };
 
-    private handleLaunch = (descriptor: any) => {
-        this.activeMatchSession?.dispose();
-        this.activeMatchSession = new LanMatchSession(this.meshSession, descriptor);
-        this.recordRecentPlay(descriptor);
-        const currentCustomMap = this.roomSession.getResolvedCustomMapFile();
+    private handleNotice = ({ kind }: LanMeshNotice) => {
+        if (kind === 'no-answer' && !this.roomSession.getSnapshot().room) {
+            this.messageBoxApi.show(this.strings.get('TS:LanNotice:no-answer'), this.strings.get('GUI:Ok'));
+        }
+    };
+
+    private handleMatch = ({ session, map }: OnlineMatch) => {
+        this.recordRecentPlay(session.descriptor.gameId, session.descriptor.timestamp);
         this.rootController.goToScreen(ScreenType.Game, {
-            create: true,
-            lanLaunch: descriptor,
-            lanMatchSession: this.activeMatchSession,
-            lanMapDataBase64: currentCustomMap ? uint8ArrayToBase64String(currentCustomMap.getBytes()) : undefined,
+            matchSession: session,
+            map,
             returnTo: new MainMenuRoute(MainMenuScreenType.LanSetup, {}),
         });
     };
@@ -177,10 +197,12 @@ export class LanSetupScreen extends MainMenuScreen {
     private subscribeRoomEvents(): void {
         this.roomSession.onSnapshotChange.unsubscribe(this.handleRoomSnapshot);
         this.meshSession.onSnapshotChange.unsubscribe(this.handleMeshSnapshot);
-        this.roomSession.onLaunch.unsubscribe(this.handleLaunch);
+        this.meshSession.onNotice.unsubscribe(this.handleNotice);
+        this.roomSession.onMatch.unsubscribe(this.handleMatch);
         this.roomSession.onSnapshotChange.subscribe(this.handleRoomSnapshot);
         this.meshSession.onSnapshotChange.subscribe(this.handleMeshSnapshot);
-        this.roomSession.onLaunch.subscribe(this.handleLaunch);
+        this.meshSession.onNotice.subscribe(this.handleNotice);
+        this.roomSession.onMatch.subscribe(this.handleMatch);
     }
 
     private createPregameController(): PregameController {
@@ -197,6 +219,8 @@ export class LanSetupScreen extends MainMenuScreen {
 
     private initView(): void {
         const [component] = this.jsxRenderer.render(jsx(HtmlView, {
+            width: '100%',
+            height: '100%',
             innerRef: (ref: any) => (this.form = ref),
             component: LanSetup,
             props: this.buildComponentProps(),
@@ -225,27 +249,6 @@ export class LanSetupScreen extends MainMenuScreen {
             inviteNonce: this.inviteNonce,
             joinNonce: this.joinNonce,
             recentSessions: this.getRecentPlays(),
-            onStartGame: async () => {
-                await this.startLanGame();
-            },
-            onLeaveRoom: async () => {
-                await this.handleLeaveRoom();
-            },
-            onChangeMap: async () => {
-                await this.handleChangeMap();
-            },
-            onToggleReady: async () => {
-                const selfMember = this.roomSession.getSnapshot().members.find((member) => member.isSelf);
-                if (!selfMember) {
-                    return;
-                }
-                await this.roomSession.setReady(!selfMember.ready);
-            },
-            onHostPregameChanged: () => {
-                this.roomSession.applyHostPregameSnapshot(this.pregameController.getSnapshot());
-                this.refreshSidebarMpText();
-                void this.refreshSidebarPreview();
-            },
             onCommitName: (name: string) => {
                 this.persistLanPlayerName(name);
             },
@@ -265,7 +268,7 @@ export class LanSetupScreen extends MainMenuScreen {
     }
 
     private async handleChangeMap(): Promise<void> {
-        if (!this.roomSession.getSnapshot().isHost || !this.roomSession.getSnapshot().roomState) {
+        if (!this.roomSession.getSnapshot().isHost) {
             return;
         }
         await this.controller.pushScreen(MainMenuScreenType.MapSelection, {
@@ -276,13 +279,7 @@ export class LanSetupScreen extends MainMenuScreen {
     }
 
     private async handleLeaveRoom(): Promise<void> {
-        this.roomSession.leaveRoom();
-        if (this.meshSession.getSnapshot().isInRoom) {
-            this.meshSession.leaveRoom();
-        }
-        else {
-            this.meshSession.reset();
-        }
+        this.meshSession.leaveRoom();
         this.chatHistory.reset();
         this.pregameController = this.createPregameController();
         this.resetNonce += 1;
@@ -292,25 +289,10 @@ export class LanSetupScreen extends MainMenuScreen {
         this.refreshView();
     }
 
-    private createLanHostSnapshot(): any {
-        const snapshot = this.pregameController.getSnapshot();
-        const visibleSlots = snapshot.gameOpts.humanPlayers[0]?.countryId === OBS_COUNTRY_ID
-            ? snapshot.gameOpts.maxSlots + 1
-            : snapshot.gameOpts.maxSlots;
-        for (let slotIndex = 1; slotIndex < visibleSlots; slotIndex += 1) {
-            if (snapshot.slotsInfo[slotIndex]?.type === NetSlotType.Player) {
-                continue;
-            }
-            snapshot.slotsInfo[slotIndex] = { type: NetSlotType.Open };
-            snapshot.gameOpts.aiPlayers[slotIndex] = undefined;
-        }
-        return snapshot;
-    }
-
     private openInviteDialog(): void {
         const roomSnapshot = this.roomSession.getSnapshot();
         if (!roomSnapshot.canInvite) {
-            this.messageBoxApi.show('当前没有空闲玩家槽位，请先打开一个空位后再邀请。');
+            this.messageBoxApi.show(this.strings.get('TS:LanNoSlot'), this.strings.get('GUI:Ok'));
             return;
         }
         this.inviteNonce += 1;
@@ -326,99 +308,76 @@ export class LanSetupScreen extends MainMenuScreen {
         });
     }
 
-    private async startLanGame(): Promise<void> {
-        const roomSnapshot = this.roomSession.getSnapshot();
-        if (!roomSnapshot.isHost) {
-            return;
-        }
-        if (!roomSnapshot.canStart) {
-            this.messageBoxApi.show('当前还有成员未完成连接或地图同步。');
-            return;
-        }
-        this.roomSession.startGame({
-            screenType: MainMenuScreenType.LanSetup,
-            params: {},
-        });
-    }
-
     private refreshSidebarButtons(): void {
         const meshSnapshot = this.meshSession.getSnapshot();
         const roomSnapshot = this.roomSession.getSnapshot();
-        const inWaitingRoom = roomSnapshot.isRoomActive || meshSnapshot.isInRoom;
+        const inWaitingRoom = Boolean(roomSnapshot.room) || meshSnapshot.isInRoom;
 
         if (!inWaitingRoom) {
             this.controller.setSidebarButtons([
                 {
-                    label: '创建房间',
-                    tooltip: '先选择模式和地图，再进入等待页',
+                    label: this.strings.get('TS:LanCreate'),
+                    tooltip: this.strings.get('STT:LanCreate'),
                     onClick: () => {
                         void this.handleCreateRoom();
                     },
                 },
                 {
-                    label: '加入房间',
-                    tooltip: '扫码或粘贴二维码内容加入现有房间',
+                    label: this.strings.get('TS:LanJoin'),
+                    tooltip: this.strings.get('STT:LanJoin'),
                     onClick: () => this.openJoinDialog(),
                 },
                 {
-                    label: '返回',
-                    tooltip: '返回主菜单',
+                    label: this.strings.get('GUI:Back'),
+                    tooltip: this.strings.get('STT:LanBack'),
                     isBottom: true,
-                    onClick: () => this.controller.popScreen(),
+                    onClick: () => this.controller.goToScreen(MainMenuScreenType.Home),
                 },
             ]);
             return;
         }
 
-        const selfMember = roomSnapshot.members.find((member) => member.isSelf);
+        const { room, member, isHost, obstacles } = roomSnapshot;
         const buttons: any[] = [];
 
         if (meshSnapshot.isInRoom) {
             buttons.push({
-                label: '邀请玩家',
-                tooltip: roomSnapshot.canInvite
-                    ? '打开二维码邀请弹窗'
-                    : '当前没有空闲玩家槽位',
+                label: this.strings.get('TS:LanInvite'),
+                tooltip: this.strings.get(roomSnapshot.canInvite ? 'STT:LanInvite' : 'STT:LanInviteFull'),
                 disabled: !roomSnapshot.canInvite,
                 onClick: () => this.openInviteDialog(),
             });
         }
 
         buttons.push({
-            label: '开始游戏',
-            tooltip: roomSnapshot.isHost
-                ? roomSnapshot.canStart
-                    ? '向所有成员广播开局描述'
-                    : '等待连接和地图同步完成'
-                : '只有当前房主可以开始游戏',
-            disabled: !roomSnapshot.isHost || !roomSnapshot.canStart,
-            onClick: () => {
-                void this.startLanGame();
-            },
+            label: this.strings.get('GUI:StartGame'),
+            tooltip: this.strings.get(!isHost ? 'STT:LanStartGuest' : obstacles.length ? `TS:NetStart:${obstacles[0]}` : 'STT:LanStart'),
+            disabled: !isHost || obstacles.length > 0,
+            onClick: () => this.roomSession.send({ type: 'start' }),
         });
 
-        if (roomSnapshot.isRoomActive && roomSnapshot.isHost) {
+        if (isHost) {
             buttons.push({
-                label: '更换地图',
-                tooltip: '重新选择模式和地图',
+                label: this.strings.get('TS:LanChangeMap'),
+                tooltip: this.strings.get('STT:LanChangeMap'),
+                disabled: room?.phase === 'match',
                 onClick: () => {
                     void this.handleChangeMap();
                 },
             });
         }
-        else if (roomSnapshot.isRoomActive && selfMember) {
+        else if (member) {
             buttons.push({
-                label: selfMember.ready ? '取消准备' : '准备',
-                tooltip: '切换自己的等待状态',
-                onClick: () => {
-                    void this.roomSession.setReady(!selfMember.ready);
-                },
+                label: this.strings.get(member.ready ? 'TS:LanUnready' : 'TS:LanSetReady'),
+                tooltip: this.strings.get('STT:LanSetReady'),
+                disabled: room?.phase === 'match',
+                onClick: () => this.roomSession.send({ type: 'ready', ready: !member.ready }),
             });
         }
 
         buttons.push({
-            label: '离开房间',
-            tooltip: '离开当前局域网房间并回到入口页',
+            label: this.strings.get('TS:LanLeave'),
+            tooltip: this.strings.get('STT:LanLeave'),
             isBottom: true,
             onClick: () => {
                 void this.handleLeaveRoom();
@@ -429,13 +388,13 @@ export class LanSetupScreen extends MainMenuScreen {
     }
 
     private refreshSidebarMpText(): void {
-        const roomSnapshot = this.roomSession.getSnapshot();
-        if (roomSnapshot.roomState) {
-            const gameOpts = roomSnapshot.roomState.gameOpts;
+        const { room } = this.roomSession.getSnapshot();
+        if (room) {
+            const gameOpts = room.options;
             this.controller.setSidebarMpContent({
                 text: this.strings.get(this.gameModes.getById(gameOpts.gameMode).label) + '\n\n' + gameOpts.mapTitle,
                 icon: gameOpts.mapOfficial ? 'gt18.pcx' : 'settings.png',
-                tooltip: gameOpts.mapOfficial ? '当前房间使用官方地图' : '当前房间使用自定义地图',
+                tooltip: this.strings.get(gameOpts.mapOfficial ? 'STT:LanOfficialMap' : 'STT:LanCustomMap'),
             });
             return;
         }
@@ -445,9 +404,9 @@ export class LanSetupScreen extends MainMenuScreen {
     }
 
     private async refreshSidebarPreview(): Promise<void> {
-        const roomSnapshot = this.roomSession.getSnapshot();
-        const roomState = roomSnapshot.roomState;
-        if (!roomState) {
+        const { room, isHost } = this.roomSession.getSnapshot();
+        const mapState = this.roomSession.map.state;
+        if (!room || mapState === 'missing') {
             this.controller.toggleSidebarPreview(false);
             this.controller.setSidebarPreview();
             return;
@@ -455,16 +414,13 @@ export class LanSetupScreen extends MainMenuScreen {
 
         const requestId = ++this.previewRequestId;
         try {
-            let mapFile = this.roomSession.getResolvedCustomMapFile() ?? this.pregameController.getCurrentMapFile();
-            if (!mapFile) {
-                mapFile = await this.mapFileLoader.load(roomState.gameOpts.mapName);
-            }
+            const bytes = await this.roomSession.map.load();
             if (requestId !== this.previewRequestId) {
                 return;
             }
             const preview = new MapPreviewRenderer(this.strings).render(
-                new MapFile(mapFile),
-                roomSnapshot.isHost ? LobbyType.MultiplayerHost : LobbyType.MultiplayerGuest,
+                new MapFile(VirtualFile.fromBytes(bytes, room.options.mapName)),
+                isHost ? LobbyType.MultiplayerHost : LobbyType.MultiplayerGuest,
                 this.controller.getSidebarPreviewSize()
             );
             this.controller.toggleSidebarPreview(true);
@@ -480,12 +436,7 @@ export class LanSetupScreen extends MainMenuScreen {
     }
 
     private persistLanPlayerName(name: string): void {
-        const trimmed = name.trim();
-        if (!trimmed) {
-            this.localPrefs.removeItem(StorageKey.LanPlayerName);
-            return;
-        }
-        this.localPrefs.setItem(StorageKey.LanPlayerName, trimmed.slice(0, 24));
+        this.localPrefs.setItem(StorageKey.LanPlayerName, name);
     }
 
     private getRecentPlays(): LanRecentPlayRecord[] {
@@ -525,18 +476,19 @@ export class LanSetupScreen extends MainMenuScreen {
         );
     }
 
-    private recordRecentPlay(descriptor: any): void {
-        const roomSnapshot = this.roomSession.getSnapshot();
+    private recordRecentPlay(gameId: string, timestamp: number): void {
+        const { mesh, isHost, room } = this.roomSession.getSnapshot();
+        const { options, members } = room as RoomState;
         const recentRecord: LanRecentPlayRecord = {
-            gameId: descriptor.gameId,
-            roomId: descriptor.roomId,
-            role: descriptor.hostPeerId === descriptor.localPeerId ? 'host' : 'guest',
-            modeLabel: this.strings.get(this.gameModes.getById(descriptor.gameOpts.gameMode).label),
-            mapTitle: descriptor.gameOpts.mapTitle,
-            mapOfficial: descriptor.gameOpts.mapOfficial,
-            memberNames: roomSnapshot.members.map((member) => member.name),
-            memberCount: roomSnapshot.members.length || descriptor.humanAssignments.length,
-            timestamp: descriptor.timestamp,
+            gameId,
+            roomId: mesh.roomId ?? '',
+            role: isHost ? 'host' : 'guest',
+            modeLabel: this.strings.get(this.gameModes.getById(options.gameMode).label),
+            mapTitle: options.mapTitle,
+            mapOfficial: options.mapOfficial,
+            memberNames: members.map((member) => member.name),
+            memberCount: members.length,
+            timestamp,
         };
         const nextRecentPlays = [
             recentRecord,

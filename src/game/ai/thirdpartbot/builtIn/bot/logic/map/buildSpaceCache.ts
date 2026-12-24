@@ -18,7 +18,6 @@ type BuildSpaceData = {
 };
 
 // distance transform to find flat, buildable areas.
-// ref: https://github.com/Supalosa/supabot/blob/1ce77f3c3e210da738bf231bc6a94aa8bdf68cef/supabot-core/src/main/java/com/supalosa/bot/analysis/Analysis.java#L252
 export class BuildSpaceCache {
     private scanStrategy: StagedScanStrategy;
     private distanceTransformCache: BasicIncrementalGridCache<BuildSpaceData, number>;
@@ -115,6 +114,9 @@ export class BuildSpaceCache {
             value: number;
         };
         const candidates: Candidate[] = [];
+        // the scan goes row by row, and only candidates of the rows around can be close enough
+        let row: number | undefined;
+        let candidatesAround: Candidate[] = [];
         this.distanceTransformCache.forEach((x, y, cell) => {
             if (cell.lastUpdatedTick === null) {
                 return;
@@ -122,15 +124,20 @@ export class BuildSpaceCache {
             // we know it has a value if the scan is 'finished'
             const liveValue = cell.value.liveValue!;
             if (liveValue >= tiles) {
+                if (y !== row) {
+                    row = y;
+                    candidatesAround = candidates.filter((c) => Math.abs(c.pos.y - y) < tiles);
+                }
                 // if there's a candidate within `tiles` distance, use the higher of the two
                 const vec = new Vector2(x, y);
-                const otherCandidateIdx = candidates.findIndex((c) => c.pos.distanceTo(vec) < tiles);
-                if (otherCandidateIdx >= 0) {
-                    if (candidates[otherCandidateIdx].value < liveValue) {
-                        candidates[otherCandidateIdx] = { pos: vec, value: liveValue };
-                    }
-                } else {
-                    candidates.push({ pos: vec, value: liveValue });
+                const otherCandidate = candidatesAround.find((c) => c.pos.distanceToSquared(vec) < tiles * tiles);
+                if (!otherCandidate) {
+                    const candidate = { pos: vec, value: liveValue };
+                    candidates.push(candidate);
+                    candidatesAround.push(candidate);
+                } else if (otherCandidate.value < liveValue) {
+                    otherCandidate.pos = vec;
+                    otherCandidate.value = liveValue;
                 }
             }
         });

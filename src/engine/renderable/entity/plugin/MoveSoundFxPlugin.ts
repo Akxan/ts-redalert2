@@ -26,7 +26,7 @@ export class MoveSoundFxPlugin {
             this.lastMovingOrRotating = isMovingOrRotating;
             if (isMovingOrRotating) {
                 if (!this.soundHandle?.isPlaying()) {
-                    this.soundHandle = this.worldSound.playEffect(this.moveSound, this.gameObject, this.gameObject.owner, 0.35);
+                    this.soundHandle = this.worldSound.playEffect(this.moveSound, this.gameObject, this.gameObject.owner);
                 }
             }
             else if (this.soundHandle?.isLoop) {

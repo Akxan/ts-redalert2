@@ -1,0 +1,142 @@
+import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import type { VfxContext } from "../../core/VfxContext";
+import { WET_DEPTH } from "../pieces/DebrisTypes";
+import { hitsWall } from "../pieces/motion";
+/** Fires at the same time for each quality tier. */
+const LIMITS = [0, 4, 8, 16, 28, 40];
+/** Fires that light up the ground around them, the others would take the lights of the explosions. */
+const MAX_LIT = 3;
+const GROW_SECONDS = 0.7;
+/** Fires of different wrecks closer than this take the air from each other, in world units. */
+const NEIGHBOUR = 360;
+/** Younger ones, in seconds, belong to the same wreck: its turret needs time to come down. */
+const SAME_FIRE = 3;
+/** Share of the time in which only embers and thin smoke are left. */
+const SMOULDER_SHARE = 0.35;
+export interface FireOptions {
+    x: number;
+    y: number;
+    z: number;
+    /** 1 = a burning tank. */
+    size: number;
+    /** How long it would burn on a dry day. */
+    seconds: number;
+    /** Oil and rubber smoke black, wood and houses grey. */
+    isOily?: boolean;
+    /** Floats on the sea, so water does not put it out. */
+    isOnWater?: boolean;
+}
+interface Fire extends FireOptions {
+    age: number;
+    /** Not below the ruin of a building. */
+    isOpen: boolean;
+}
+/** Fires that burn down where something was destroyed. Rain shortens them, standing water puts them out. */
+export class GroundFires {
+    private fires: Fire[] = [];
+    private limit: number;
+    private flicker = 0;
+    constructor(private ctx: VfxContext) {
+        this.limit = LIMITS[ctx.quality.tier];
+    }
+    get count(): number {
+        return this.fires.length;
+    }
+    setQuality(profile: QualityProfile): void {
+        this.limit = LIMITS[profile.tier];
+        this.fires.splice(0, Math.max(0, this.fires.length - this.limit));
+    }
+    /** The oldest fire goes out when there are too many. */
+    add(options: FireOptions): void {
+        if (this.fires.length >= this.limit) {
+            this.fires.shift();
+        }
+        this.calmNeighbours(options);
+        this.fires.push({ ...options, age: 0, isOpen: !this.isBuiltOver(options) });
+        if (!this.isFlooded(options)) {
+            const { x, y, z, seconds, size, isOily } = options;
+            this.ctx.signals.fire.emit({ x, y, z, seconds: seconds * (1 - SMOULDER_SHARE), size, isOily });
+        }
+    }
+    update(dt: number): void {
+        const { weather, view, kit, random } = this.ctx;
+        this.flicker += dt;
+        const lightsUp = this.flicker > 0.11;
+        let lit = 0;
+        for (let i = this.fires.length - 1; i >= 0; i--) {
+            const fire = this.fires[i];
+            fire.age += dt * (1 + weather.rain * 2.2 + weather.snowfall * 0.6);
+            if (this.isFlooded(fire)) {
+                this.quench(fire);
+                this.fires.splice(i, 1);
+                continue;
+            }
+            if (fire.age > fire.seconds || (fire.isOpen && this.isBuiltOver(fire))) {
+                this.fires.splice(i, 1);
+                continue;
+            }
+            if (!view.contains(fire.x, fire.y, fire.z, 90)) {
+                continue;
+            }
+            const strength = getStrength(fire);
+            this.burn(fire, strength, dt);
+            if (lightsUp && strength > 0.3 && lit < MAX_LIT) {
+                lit++;
+                kit.flash(fire.x, fire.y + 10, fire.z, 150 + 110 * fire.size, "fire", 0.24, random.pick([0.25, 0.5]) * Math.min(1, strength + 0.3));
+            }
+        }
+        if (lightsUp) {
+            this.flicker = 0;
+        }
+    }
+    /** Many black clouds side by side would hide the fight. */
+    private calmNeighbours({ x, z }: FireOptions): void {
+        for (const fire of this.fires) {
+            if (fire.age > SAME_FIRE && Math.hypot(fire.x - x, fire.z - z) < NEIGHBOUR) {
+                fire.age += (fire.seconds - fire.age) * 0.4;
+            }
+        }
+    }
+    private isFlooded({ x, z, isOnWater }: FireOptions): boolean {
+        return !isOnWater && this.ctx.terrain.waterAt(x, z) > WET_DEPTH;
+    }
+    /** A new building must not look as if it burns. */
+    private isBuiltOver({ x, y, z }: FireOptions): boolean {
+        return hitsWall(this.ctx.ground, x, y, z);
+    }
+    private burn(fire: Fire, strength: number, dt: number): void {
+        const { ctx } = this;
+        const { kit, particles, random, wind, weather } = ctx;
+        const { x, y, z, size } = fire;
+        const reach = 46 * size;
+        const spot = () => random.spread(reach) * Math.sqrt(random.next());
+        const wet = Math.max(weather.rain, weather.wetness * 0.4);
+        for (let n = ctx.amount(11 * size * strength * dt); n > 0; n--) {
+            particles.spawn(kit.flame, x + spot(), y + 12, z + spot(), wind.x * 0.12, 26, wind.z * 0.12, 1, -1, 0.5 + 0.5 * strength);
+        }
+        const smoke = fire.isOily ? kit.blackSmoke : kit.smoke;
+        for (let n = ctx.amount((1.5 + 5 * strength) * size * dt); n > 0; n--) {
+            particles.spawn(smoke, x + spot() * 0.6, y + 70 + 90 * strength, z + spot() * 0.6, 0, 120 + 60 * strength, 0, 1, -1, 0.8 + 0.6 * strength);
+        }
+        for (let n = ctx.amount(4 * strength * (1 - wet) * dt); n > 0; n--) {
+            particles.spawn(kit.ember, x + spot(), y + 40, z + spot(), random.spread(50), random.range(90, 260), random.spread(50));
+        }
+        for (let n = ctx.amount((wet * 5 + weather.snowfall * 2) * size * (0.3 + strength) * dt); n > 0; n--) {
+            particles.spawn(kit.steam, x + spot(), y + 16, z + spot(), 0, 70, 0);
+        }
+    }
+    /** Water got to it. */
+    private quench({ x, y, z, size }: Fire): void {
+        const { ctx } = this;
+        const { kit } = ctx;
+        if (ctx.view.contains(x, y, z, 60)) {
+            kit.burst(kit.steam, ctx.amount(9 * size), x, y + 10, z, 130 * size, 190);
+            kit.burst(kit.droplet, ctx.amount(6 * size), x, y + 8, z, 150, 260);
+        }
+    }
+}
+/** 0 to 1: flares up, burns, burns down, smoulders. */
+export function getStrength({ age, seconds }: { age: number; seconds: number }): number {
+    const burning = seconds * (1 - SMOULDER_SHARE);
+    return age > burning ? 0 : Math.min(1, age / GROW_SECONDS) * Math.min(1, 0.25 + (1.6 * (burning - age)) / burning);
+}

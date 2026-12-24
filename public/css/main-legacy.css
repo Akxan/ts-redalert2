@@ -1,5 +1,10 @@
 html, body {
     height: 100%;
+    overscroll-behavior: none;
+}
+
+html {
+    overflow: hidden;
 }
 
 body {
@@ -11,7 +16,6 @@ body {
     justify-content: center;
     align-items: center;
     background: rgba(0, 0, 0, .75);
-    overscroll-behavior: none;
 }
 
 html:-webkit-full-screen body {
@@ -1801,49 +1805,6 @@ input[type="range"]:focus {
     background-repeat: repeat-y;
 }
 
-#ra2web-root .loading-screen .special-unit-name {
-    position: absolute;
-    top: 94px;
-    left: 20px;
-    color: black;
-    text-transform: uppercase;
-}
-
-#ra2web-root .loading-screen .briefing-text {
-    position: absolute;
-    top: 170px;
-    left: 20px;
-    background: rgba(0, 0, 0, .5);
-    padding: 3px;
-    width: 400px;
-    font-weight: bold;
-}
-
-
-#ra2web-root .loading-screen .loading-text {
-    position: absolute;
-    top: 280px;
-    left: 20px;
-    background: rgba(0, 0, 0, .5);
-    padding: 3px;
-    font-weight: bold;
-}
-
-#ra2web-root .loading-screen .player-status-container {
-    position: absolute;
-    top: 300px;
-    left: 20px;
-    background: rgba(0, 0, 0, .5);
-    padding: 3px;
-    width: 400px;
-}
-
-#ra2web-root .loading-screen .player-status {
-    margin-top: 3px;
-    display: flex;
-    align-items: center;
-}
-
 #ra2web-root progress {
     background: transparent;
     border-width: 1px;
@@ -1874,37 +1835,6 @@ input[type="range"]:focus {
         linear-gradient(180deg, #606060 20%, #000 21%),
         linear-gradient(180deg, #fff 79%, #ccc 80%),
         linear-gradient(currentColor, currentColor);
-}
-
-#ra2web-root .loading-screen .country-name {
-    position: absolute;
-    bottom: 30px;
-    right: 80px;
-    font-weight: bold;
-}
-
-#ra2web-root .loading-screen .map-name {
-    position: absolute;
-    bottom: 30px;
-    left: 20px;
-    padding: 3px;
-    background: rgba(0, 0, 0, .5);
-    font-weight: bold;
-}
-
-#ra2web-root .loading-screen .player-team {
-    margin-right: 10px;
-    min-width: 40px;
-    color: white;
-}
-
-#ra2web-root .loading-screen .player-name {
-    margin-left: 10px;
-    font-weight: bold;
-}
-
-#ra2web-root .loading-screen .player-country-icon {
-    margin-left: 10px;
 }
 
 #ra2web-root .opts {
@@ -2343,6 +2273,12 @@ input[type="range"]:focus {
     background: red;
 }
 
+#ra2web-root .pack-download-note {
+    position: absolute;
+    inset: auto 0 5px;
+    pointer-events: none;
+}
+
 #ra2web-root .prefetch-progress {
     display: flex;
     justify-content: center;
@@ -2588,29 +2524,6 @@ input[type="range"]:focus {
     width: 100%;
 }
 
-#ra2web-root .credits-container {
-    overflow-y: auto;
-    overflow-x: hidden;
-    margin: 7px;
-    height: calc(100% - 11px);
-    width: calc(100% - 12px);
-}
-
-#ra2web-root .credits-container .credits {
-    padding: 32px;
-    text-align: center;
-}
-
-#ra2web-root .credits-container .credits .def {
-    display: flex;
-    margin: 0 auto;
-    width: 75%;
-}
-
-#ra2web-root .credits-container .credits .def .filler {
-    flex-grow: 1;
-}
-
 #ra2web-root .storage-explorer {
     width: 100%;
     height: 100%;
@@ -2773,45 +2686,6 @@ input[type="range"]:focus {
 
 #ra2web-root .qm-form .qm-profile * + .item {
     margin-top: 15px;
-}
-
-/* Mobile touch controls - hidden on desktop */
-.mobile-touch-controls {
-    display: none;
-}
-
-#ra2web-root[data-mobile-layout="true"] .mobile-touch-controls {
-    display: flex;
-    position: absolute;
-    bottom: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    gap: 24px;
-    z-index: 1000;
-    pointer-events: auto;
-}
-
-.mobile-touch-btn {
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    border: 2px solid rgba(255, 255, 255, 0.4);
-    background: rgba(0, 0, 0, 0.2);
-    color: rgba(255, 255, 255, 0.5);
-    font-size: 20px;
-    font-weight: bold;
-    font-family: inherit;
-    cursor: pointer;
-    touch-action: manipulation;
-    user-select: none;
-    -webkit-user-select: none;
-    transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-
-.mobile-touch-btn.active {
-    background: rgba(255, 255, 255, 0.25);
-    border-color: rgba(255, 255, 255, 0.8);
-    color: rgba(255, 255, 255, 0.9);
 }
 
 #ra2web-root .qm-form .qm-profile .value {

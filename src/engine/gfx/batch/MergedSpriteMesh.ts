@@ -1,145 +1,225 @@
 import * as THREE from 'three';
-import * as arrayUtils from '../../../util/array';
+import type { BatchedMesh } from './BatchedMesh';
+import { cutSprite } from './cutSprite';
+import { SlotUploads } from './SlotUploads';
+import { facing } from '../facing';
 import { PaletteBasicMaterial } from '../material/PaletteBasicMaterial';
-const tempVector3 = new THREE.Vector3();
-const tempVector4 = new THREE.Vector4();
+import type { OrderedMaterial } from '../drawOrder';
+/** What a slot shows at the moment. */
+interface Slot {
+    geometry?: THREE.BufferGeometry;
+    x: number;
+    y: number;
+    z: number;
+    hiddenHeight: number;
+    red: number;
+    green: number;
+    blue: number;
+    opacity: number;
+    palette: number;
+    readonly wear: THREE.Vector4;
+}
+/** Where a matrix has the numbers that turn and bend a picture. */
+const LEAN_ELEMENTS = [0, 1, 2, 4, 5, 6, 8, 9, 10];
+const LEAN_SIZE = LEAN_ELEMENTS.length;
+/** Turns a picture towards the viewer. Nothing in the classic view. */
+const towardsViewer = new THREE.Matrix4();
+/** Where a material expects light and opacity of the single sprite. */
+function getColorAttribute(material: THREE.Material): string | undefined {
+    return material instanceof PaletteBasicMaterial ? 'vertexColorMult' : material.vertexColors ? 'color' : undefined;
+}
 export class MergedSpriteMesh extends THREE.Mesh {
-    public maxInstances: number;
-    public verticesPerItem: number;
-    public indicesPerItem: number | undefined;
-    static createMergedGeometry(sourceGeometry: THREE.BufferGeometry, maxInstances: number, material: THREE.Material): THREE.BufferGeometry {
-        const mergedGeometry = new THREE.BufferGeometry();
-        for (const attributeName of Object.keys(sourceGeometry.attributes)) {
-            const sourceAttribute = sourceGeometry.getAttribute(attributeName);
-            const ArrayConstructor = sourceAttribute.array.constructor as any;
-            const mergedArray = new ArrayConstructor(maxInstances * sourceAttribute.array.length);
-            mergedGeometry.setAttribute(attributeName, new THREE.BufferAttribute(mergedArray, sourceAttribute.itemSize, sourceAttribute.normalized));
+    declare material: OrderedMaterial;
+    private readonly slots: Slot[];
+    /** Nine numbers per slot: where a unit along x, y and z takes its points. */
+    private readonly leans: Float32Array;
+    private readonly verticesPerItem: number;
+    private readonly indicesPerItem: number | undefined;
+    private readonly positions: SlotUploads;
+    private readonly uvs: SlotUploads;
+    private readonly colors?: SlotUploads;
+    private readonly palettes?: SlotUploads;
+    private readonly wears?: SlotUploads;
+    /** Where the map for rust and snow is. */
+    private readonly wearPlaces?: SlotUploads;
+    private static createMergedGeometry(source: THREE.BufferGeometry, maxInstances: number, material: THREE.Material): THREE.BufferGeometry {
+        const merged = new THREE.BufferGeometry();
+        for (const [name, attribute] of Object.entries(source.attributes)) {
+            const ArrayType = attribute.array.constructor as new (length: number) => THREE.TypedArray;
+            merged.setAttribute(name, new THREE.BufferAttribute(new ArrayType(maxInstances * attribute.array.length), attribute.itemSize, attribute.normalized));
         }
-        const vertexCount = sourceGeometry.getAttribute('position').count;
-        if (material instanceof PaletteBasicMaterial) {
-            mergedGeometry.setAttribute('vertexColorMult', new THREE.BufferAttribute(new Float32Array(vertexCount * maxInstances * 4), 4));
+        const vertices = source.getAttribute('position').count;
+        const colorAttribute = getColorAttribute(material);
+        if (colorAttribute) {
+            merged.setAttribute(colorAttribute, new THREE.BufferAttribute(new Float32Array(vertices * maxInstances * 4), 4));
         }
         if ((material as any).palette) {
-            mergedGeometry.setAttribute('vertexPaletteOffset', new THREE.BufferAttribute(new Float32Array(vertexCount * maxInstances), 1));
+            merged.setAttribute('vertexPaletteOffset', new THREE.BufferAttribute(new Float32Array(vertices * maxInstances), 1));
         }
-        for (const attribute of Object.values(mergedGeometry.attributes)) {
-            (attribute as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+        if (source.getAttribute('wearPlace')) {
+            merged.setAttribute('wear', new THREE.BufferAttribute(new Float32Array(vertices * maxInstances * 4), 4));
         }
-        if (sourceGeometry.index) {
-            mergedGeometry.setIndex(new THREE.BufferAttribute(new Uint32Array(maxInstances * sourceGeometry.index.array.length), 1));
-            for (let i = 0; i < maxInstances; i++) {
-                const vertexOffset = i * vertexCount;
-                const indexArray = mergedGeometry.index!.array as Uint32Array;
-                const sourceIndexArray = sourceGeometry.index.array;
-                indexArray.set(Uint32Array.from(sourceIndexArray, (index: number) => index + vertexOffset), i * sourceIndexArray.length);
+        if (source.index) {
+            const { array } = source.index;
+            const IndexArray = vertices * maxInstances > 65535 ? Uint32Array : Uint16Array;
+            const index = new IndexArray(maxInstances * array.length);
+            for (let i = 0; i < index.length; i++) {
+                index[i] = array[i % array.length] + Math.floor(i / array.length) * vertices;
             }
+            merged.setIndex(new THREE.BufferAttribute(index, 1));
         }
-        return mergedGeometry;
+        return merged;
     }
-    constructor(sourceGeometry: THREE.BufferGeometry, material: THREE.Material, maxInstances: number) {
-        super(MergedSpriteMesh.createMergedGeometry(sourceGeometry, maxInstances, material));
-        this.maxInstances = maxInstances;
+    constructor(source: THREE.BufferGeometry, material: THREE.Material, public readonly maxInstances: number) {
+        super(MergedSpriteMesh.createMergedGeometry(source, maxInstances, material));
         this.material = this.decorateMaterial(material.clone());
-        this.verticesPerItem = sourceGeometry.getAttribute('position').count;
-        this.indicesPerItem = sourceGeometry.index?.count;
+        this.material.copyOf = material;
+        this.verticesPerItem = source.getAttribute('position').count;
+        this.indicesPerItem = source.index?.count;
+        this.leans = new Float32Array(maxInstances * LEAN_SIZE);
         this.frustumCulled = false;
+        this.matrixAutoUpdate = false;
+        this.slots = Array.from({ length: maxInstances }, () => ({ x: NaN, y: NaN, z: NaN, hiddenHeight: 0, red: NaN, green: NaN, blue: NaN, opacity: NaN, palette: NaN, wear: new THREE.Vector4(NaN) }));
+        this.positions = this.trackUploads('position')!;
+        this.uvs = this.trackUploads('uv')!;
+        this.colors = this.trackUploads(getColorAttribute(material));
+        this.palettes = this.trackUploads('vertexPaletteOffset');
+        this.wears = this.trackUploads('wear');
+        this.wearPlaces = this.trackUploads('wearPlace');
+    }
+    private trackUploads(name: string | undefined): SlotUploads | undefined {
+        const attribute = name && this.geometry.getAttribute(name) as THREE.BufferAttribute | undefined;
+        return attribute && new SlotUploads(attribute, this.verticesPerItem * attribute.itemSize);
     }
     private decorateMaterial(material: THREE.Material): THREE.Material {
-        const mat = material as any;
-        if (!mat.defines) {
-            mat.defines = {};
-        }
-        if (mat.palette) {
-            mat.defines.VERTEX_PALETTE_OFFSET = '';
+        material.defines ??= {};
+        if ((material as any).palette) {
+            material.defines.VERTEX_PALETTE_OFFSET = '';
         }
         if (material instanceof PaletteBasicMaterial) {
-            (mat as any).useVertexColorMult = true;
+            material.useVertexColorMult = true;
         }
         return material;
     }
-    public updateFromMeshes(meshes: any[]): void {
-        const attributes = this.geometry.attributes;
-        const positionAttr = attributes.position as THREE.BufferAttribute;
-        const uvAttr = attributes.uv as THREE.BufferAttribute;
-        const colorMultAttr = attributes.vertexColorMult as THREE.BufferAttribute;
-        const paletteOffsetAttr = attributes.vertexPaletteOffset as THREE.BufferAttribute;
-        const meshCount = meshes.length;
-        if (meshCount > this.maxInstances) {
+    /** The vertices are in world space already, whatever the parents are. */
+    updateMatrixWorld(): void { }
+    /** Takes over `count` meshes. Returns false when the picture stays the same. */
+    updateFromMeshes(meshes: readonly BatchedMesh[], start: number, count: number): boolean {
+        if (count > this.maxInstances) {
             throw new RangeError('Exceeded maximum number of instances');
         }
-        for (let i = 0; i < meshCount; i++) {
-            const vertexOffset = i * this.verticesPerItem;
-            const mesh = meshes[i];
-            this.setGeometryAt(vertexOffset, mesh.geometry, tempVector3.setFromMatrixPosition(mesh.matrixWorld), positionAttr, uvAttr);
-            const extraLight = mesh.getExtraLight();
-            if (colorMultAttr) {
-                this.setColorMultAt(vertexOffset, tempVector4.set(1 + extraLight.x, 1 + extraLight.y, 1 + extraLight.z, mesh.getOpacity()), colorMultAttr);
+        towardsViewer.makeRotationFromQuaternion(facing);
+        for (let i = 0; i < count; i++) {
+            const mesh = meshes[start + i], slot = this.slots[i];
+            this.setShape(i, slot, mesh);
+            if (this.colors) {
+                this.setColor(i, slot, mesh);
             }
-            if (paletteOffsetAttr) {
-                this.setPaletteIndexAt(vertexOffset, mesh.getPaletteIndex(), paletteOffsetAttr);
+            if (this.palettes) {
+                this.setPalette(i, slot, mesh.getPaletteIndex());
+            }
+            if (this.wears && !slot.wear.equals(mesh.wear)) {
+                slot.wear.copy(mesh.wear);
+                this.fill('wear', i, mesh.wear.toArray());
+                this.wears.touch(i);
             }
         }
-        this.geometry.setDrawRange(0, meshCount * (this.geometry.index ? this.indicesPerItem! : this.verticesPerItem));
-        for (const attribute of Object.values(attributes)) {
-            if ((attribute as any).usage === THREE.DynamicDrawUsage) {
-                const bufferAttr = attribute as THREE.BufferAttribute;
-                if (bufferAttr.updateRanges && bufferAttr.updateRanges.length > 0) {
-                    bufferAttr.updateRanges[0].count =
-                        meshCount < this.maxInstances
-                            ? meshCount * this.verticesPerItem * bufferAttr.itemSize
-                            : -1;
-                }
+        const { drawRange } = this.geometry;
+        const length = count * (this.indicesPerItem ?? this.verticesPerItem);
+        const isResized = drawRange.count !== length;
+        drawRange.count = length;
+        const isMoved = this.positions.flush(), isRedrawn = this.uvs.flush();
+        const isRecolored = this.colors?.flush(), isRepainted = this.palettes?.flush(), isWeathered = this.wears?.flush();
+        this.wearPlaces?.flush();
+        return Boolean(isResized || isMoved || isRedrawn || isRecolored || isRepainted || isWeathered);
+    }
+    /** Pictures of a sprite are never changed, only replaced. */
+    private setShape(index: number, slot: Slot, mesh: BatchedMesh): void {
+        const { geometry, matrixWorld, hiddenHeight } = mesh;
+        const x = Math.fround(matrixWorld.elements[12]), y = Math.fround(matrixWorld.elements[13]), z = Math.fround(matrixWorld.elements[14]);
+        const isReplaced = slot.geometry !== geometry, isBent = this.setLean(index, matrixWorld), isWading = slot.hiddenHeight > 0 || hiddenHeight > 0;
+        const isMoved = isReplaced || isBent || slot.x !== x || slot.y !== y || slot.z !== z || (isWading && slot.hiddenHeight !== hiddenHeight);
+        if (isMoved) {
+            slot.x = x;
+            slot.y = y;
+            slot.z = z;
+            const source = geometry.attributes.position.array, target = this.geometry.attributes.position.array;
+            const size = this.verticesPerItem * 3, first = index * size;
+            const lean = index * LEAN_SIZE, { leans } = this;
+            for (let i = 0; i < size; i += 3) {
+                const right = source[i], up = source[i + 1], ahead = source[i + 2];
+                target[first + i] = right * leans[lean] + up * leans[lean + 3] + ahead * leans[lean + 6] + x;
+                target[first + i + 1] = right * leans[lean + 1] + up * leans[lean + 4] + ahead * leans[lean + 7] + y;
+                target[first + i + 2] = right * leans[lean + 2] + up * leans[lean + 5] + ahead * leans[lean + 8] + z;
             }
+            this.positions.touch(index);
+        }
+        if (isReplaced || (isMoved && isWading)) {
+            const source = geometry.attributes.uv.array;
+            this.geometry.attributes.uv.array.set(source, index * source.length);
+            this.uvs.touch(index);
+        }
+        if (isMoved && hiddenHeight > 0) {
+            cutSprite(mesh, this.geometry.attributes.position.array, this.geometry.attributes.uv.array, index * this.verticesPerItem);
+        }
+        if (isReplaced) {
+            slot.geometry = geometry;
+            if (this.wearPlaces) {
+                const { array } = geometry.attributes.wearPlace;
+                this.geometry.attributes.wearPlace.array.set(array, index * array.length);
+                this.wearPlaces.touch(index);
+            }
+        }
+        slot.hiddenHeight = hiddenHeight;
+    }
+    /** The same numbers for all vertices of a slot. */
+    private fill(name: string, index: number, values: readonly number[]): void {
+        const { array } = this.geometry.attributes[name];
+        const size = this.verticesPerItem * values.length, first = index * size;
+        for (let i = 0; i < size; i++) {
+            array[first + i] = values[i % values.length];
         }
     }
-    private setGeometryAt(vertexOffset: number, sourceGeometry: THREE.BufferGeometry, worldPosition: THREE.Vector3, positionAttr: THREE.BufferAttribute, uvAttr: THREE.BufferAttribute): void {
-        const sourceAttributes = sourceGeometry.attributes;
-        const sourcePositions = sourceAttributes.position.array as Float32Array;
-        const targetPositions = positionAttr.array as Float32Array;
-        for (let i = 0; i < this.verticesPerItem; i++) {
-            const targetIndex = 3 * (vertexOffset + i);
-            const sourceIndex = 3 * i;
-            const x = Math.fround(sourcePositions[sourceIndex] + Math.fround(worldPosition.x));
-            const y = Math.fround(sourcePositions[sourceIndex + 1] + Math.fround(worldPosition.y));
-            const z = Math.fround(sourcePositions[sourceIndex + 2] + Math.fround(worldPosition.z));
-            if (x !== targetPositions[targetIndex] ||
-                y !== targetPositions[targetIndex + 1] ||
-                z !== targetPositions[targetIndex + 2]) {
-                targetPositions[targetIndex] = x;
-                targetPositions[targetIndex + 1] = y;
-                targetPositions[targetIndex + 2] = z;
-                positionAttr.needsUpdate = true;
-            }
+    /** Pictures are moved and bent. What else a matrix does belongs to the thing they are part of: they face the viewer all the same. Returns whether it changed. */
+    private setLean(index: number, { elements }: THREE.Matrix4): boolean {
+        const { leans } = this, first = index * LEAN_SIZE;
+        const isBent = elements[0] === 1 && elements[10] === 1, source = isBent ? elements : towardsViewer.elements;
+        let isChanged = false;
+        for (let i = 0; i < LEAN_SIZE; i++) {
+            const value = Math.fround(source[LEAN_ELEMENTS[i]]);
+            isChanged ||= leans[first + i] !== value;
+            leans[first + i] = value;
         }
-        const targetUVs = uvAttr.array as Float32Array;
-        const sourceUVs = sourceAttributes.uv.array as Float32Array;
-        const uvStartIndex = 2 * vertexOffset;
-        if (!arrayUtils.equals(Array.from(sourceUVs), Array.from(targetUVs.subarray(uvStartIndex, uvStartIndex + sourceUVs.length)))) {
-            targetUVs.set(sourceUVs, uvStartIndex);
-            uvAttr.needsUpdate = true;
+        return isChanged;
+    }
+    private setColor(index: number, slot: Slot, mesh: BatchedMesh): void {
+        const { x, y, z } = mesh.getExtraLight(), opacity = mesh.getOpacity();
+        if (slot.red !== x || slot.green !== y || slot.blue !== z || slot.opacity !== opacity) {
+            slot.red = x;
+            slot.green = y;
+            slot.blue = z;
+            slot.opacity = opacity;
+            const { array } = this.geometry.getAttribute(getColorAttribute(this.material)!);
+            const size = this.verticesPerItem * 4, first = index * size;
+            for (let i = first; i < first + size; i += 4) {
+                array[i] = 1 + x;
+                array[i + 1] = 1 + y;
+                array[i + 2] = 1 + z;
+                array[i + 3] = opacity;
+            }
+            this.colors!.touch(index);
         }
     }
-    private setColorMultAt(vertexOffset: number, colorMult: THREE.Vector4, colorMultAttr: THREE.BufferAttribute): void {
-        if (colorMultAttr.getX(vertexOffset) !== colorMult.x ||
-            colorMultAttr.getY(vertexOffset) !== colorMult.y ||
-            colorMultAttr.getZ(vertexOffset) !== colorMult.z ||
-            colorMultAttr.getW(vertexOffset) !== colorMult.w) {
-            colorMultAttr.needsUpdate = true;
-            for (let i = 0; i < this.verticesPerItem; i++) {
-                colorMultAttr.setXYZW(vertexOffset + i, colorMult.x, colorMult.y, colorMult.z, colorMult.w);
-            }
+    private setPalette(index: number, slot: Slot, palette: number): void {
+        if (slot.palette !== palette) {
+            slot.palette = palette;
+            const { array } = this.geometry.attributes.vertexPaletteOffset;
+            array.fill(palette, index * this.verticesPerItem, (index + 1) * this.verticesPerItem);
+            this.palettes!.touch(index);
         }
     }
-    private setPaletteIndexAt(vertexOffset: number, paletteIndex: number, paletteOffsetAttr: THREE.BufferAttribute): void {
-        if (paletteOffsetAttr.getX(vertexOffset) !== paletteIndex) {
-            paletteOffsetAttr.needsUpdate = true;
-            for (let i = 0; i < this.verticesPerItem; i++) {
-                paletteOffsetAttr.setX(vertexOffset + i, paletteIndex);
-            }
-        }
-    }
-    public dispose(): void {
+    dispose(): void {
         this.geometry.dispose();
-        (this.material as THREE.Material).dispose();
+        this.material.dispose();
     }
 }

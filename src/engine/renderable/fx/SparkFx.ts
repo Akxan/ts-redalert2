@@ -1,99 +1,39 @@
-import { Coords } from '@/game/Coords';
-import * as THREE from 'three';
-import SPE from './speRuntime';
-import { patchSpeGroup } from './speCompat';
-export class SparkFx {
-    private static readonly PARTICLE_LIFETIME = 1;
-    private static readonly MAX_PARTICLE_COUNT = 100;
-    private static sparkTex?: THREE.DataTexture;
-    private pos: THREE.Vector3;
-    private color: THREE.Color;
-    private spawnDurationSeconds: number;
-    private gameSpeed: {
-        value: number;
-    };
-    private totalDurationSeconds: number;
-    private container?: any;
-    private particleGroup?: SPE.Group;
-    private particleEmitter?: SPE.Emitter;
-    private firstUpdateMillis?: number;
-    private lastUpdateMillis?: number;
-    private timeLeft: number = 1;
-    constructor(pos: THREE.Vector3, color: THREE.Color, spawnDurationSeconds: number, gameSpeed: {
-        value: number;
-    }) {
-        this.pos = pos;
-        this.color = color;
-        this.spawnDurationSeconds = spawnDurationSeconds;
-        this.gameSpeed = gameSpeed;
-        this.totalDurationSeconds = spawnDurationSeconds + SparkFx.PARTICLE_LIFETIME;
+import { hash } from '@/engine/vfx/energy/beams';
+import type { PixelStrokes } from '@/engine/vfx/energy/PixelStrokes';
+import type { Point } from '@/engine/vfx/energy/ScreenLine';
+import { StrokeFx } from '@/engine/vfx/energy/StrokeFx';
+import { RAMPS } from '@/engine/vfx/core/VfxPalette';
+import { GRAVITY, PACE } from '@/engine/view3d/things/proportions';
+const SPARKS = 42;
+const LIFE_SECONDS = 0.55 / PACE;
+/** Seconds that a spark is seen as a streak. */
+const STREAK_SECONDS = 0.035 / PACE;
+/** White hot at first, then it cools down. */
+const COLORS = [RAMPS.fire[6], RAMPS.fire[5], RAMPS.fire[4], RAMPS.fire[3], RAMPS.fire[2]];
+/** Sparks of metal that is being cut or welded. */
+export class SparkFx extends StrokeFx {
+    private salt = Math.random() * 1000;
+    constructor(private pos: Point, private spawnSeconds: number) {
+        super('fx_spark', SPARKS);
     }
-    setContainer(container: any): void {
-        this.container = container;
-    }
-    create3DObject(): void {
-        if (!this.particleGroup) {
-            if (!SparkFx.sparkTex) {
-                SparkFx.sparkTex = new THREE.DataTexture(new Uint8Array(4).fill(255), 1, 1, THREE.RGBAFormat);
-                SparkFx.sparkTex.needsUpdate = true;
+    protected draw(strokes: PixelStrokes, seconds: number): boolean {
+        for (let spark = 0; spark < SPARKS; spark++) {
+            const age = seconds - hash(spark, this.salt) * this.spawnSeconds;
+            const life = LIFE_SECONDS * (0.4 + 0.6 * hash(spark, this.salt + 1));
+            if (age > 0 && age < life) {
+                const color = COLORS[Math.floor((age / life) * COLORS.length)];
+                const head = this.at(spark, age);
+                const tail = this.at(spark, Math.max(0, age - STREAK_SECONDS));
+                strokes.add(tail.x, tail.y, tail.z, head.x, head.y, head.z, 1, color, 1, 12);
             }
-            this.particleGroup = new SPE.Group({
-                texture: { value: SparkFx.sparkTex },
-                maxParticleCount: SparkFx.MAX_PARTICLE_COUNT,
-            });
-            patchSpeGroup(this.particleGroup);
-            this.particleGroup.mesh.name = "fx_spark";
-            this.particleGroup.mesh.frustumCulled = false;
-            this.particleEmitter = new SPE.Emitter({
-                maxAge: { value: SparkFx.PARTICLE_LIFETIME },
-                position: {
-                    value: this.pos,
-                    spread: new THREE.Vector3(10, 0, 10).multiplyScalar(Coords.ISO_WORLD_SCALE),
-                },
-                acceleration: {
-                    value: new THREE.Vector3(0, -50, 0).multiplyScalar(Coords.ISO_WORLD_SCALE),
-                    spread: new THREE.Vector3(0, 0, 0),
-                },
-                velocity: {
-                    value: new THREE.Vector3(0, 30, 0).multiplyScalar(Coords.ISO_WORLD_SCALE),
-                    spread: new THREE.Vector3(40, 5, 40).multiplyScalar(Coords.ISO_WORLD_SCALE),
-                },
-                color: { value: [this.color] },
-                opacity: { value: [1, 0.5] },
-                size: { value: 1 },
-                particleCount: SparkFx.MAX_PARTICLE_COUNT,
-            });
-            this.particleGroup.addEmitter(this.particleEmitter);
         }
+        return seconds < this.spawnSeconds + LIFE_SECONDS;
     }
-    get3DObject(): THREE.Object3D | undefined {
-        return this.particleGroup?.mesh;
-    }
-    update(timeMillis: number): void {
-        if (this.lastUpdateMillis) {
-            const deltaTime = timeMillis - this.lastUpdateMillis;
-            this.particleGroup?.tick((deltaTime / 1000) * this.gameSpeed.value);
-        }
-        else {
-            this.firstUpdateMillis = timeMillis;
-            this.particleGroup?.tick(0);
-        }
-        this.lastUpdateMillis = timeMillis;
-        if (this.particleEmitter?.alive &&
-            timeMillis - this.firstUpdateMillis! >=
-                (1000 * this.spawnDurationSeconds) / this.gameSpeed.value) {
-            this.particleEmitter.disable();
-        }
-        this.timeLeft = Math.max(0, 1 -
-            (timeMillis - this.firstUpdateMillis!) /
-                ((1000 * this.totalDurationSeconds) / this.gameSpeed.value));
-        if (!this.timeLeft) {
-            this.container?.remove(this);
-            this.dispose();
-        }
-    }
-    dispose(): void {
-        this.particleGroup?.mesh.geometry.dispose();
-        this.particleGroup?.mesh.material.dispose();
+    private at(spark: number, age: number): Point {
+        const angle = hash(spark, this.salt + 2) * Math.PI * 2;
+        const speed = PACE * (90 + hash(spark, this.salt + 3) * 260);
+        const rise = PACE * (180 + hash(spark, this.salt + 4) * 420);
+        const { x, y, z } = this.pos;
+        return { x: x + Math.cos(angle) * speed * age, y: y + rise * age - (GRAVITY * age * age) / 2, z: z + Math.sin(angle) * speed * age };
     }
 }

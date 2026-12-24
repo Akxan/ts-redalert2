@@ -42,6 +42,8 @@ export interface GameOpts {
     noDogEngiKills: boolean;
     /** v0.85 option: apply the official balance rules mixin. */
     balanceChanges?: boolean;
+    /** Trees catch fire and burn down. The original game cannot do that, so matches recorded without this option play without it. */
+    burningTrees?: boolean;
     mapName: string;
     mapTitle: string;
     mapDigest: string;

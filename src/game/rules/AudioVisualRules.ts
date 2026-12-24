@@ -29,6 +29,7 @@ export class AudioVisualRules {
     private messageDuration: number = 10;
     private metallicDebris: string[] = [];
     private nukeTakeOff: string = '';
+    private speakDelay: number = 2;
     private deadBodies: string[] = [];
     private wake: string = '';
     private parachute: string = '';
@@ -72,6 +73,7 @@ export class AudioVisualRules {
         this.messageDuration = ini.getNumber("MessageDuration", 10);
         this.metallicDebris = ini.getArray("MetallicDebris");
         this.nukeTakeOff = ini.getString("NukeTakeOff");
+        this.speakDelay = ini.getNumber("SpeakDelay", 2);
         this.deadBodies = ini.getArray("DeadBodies");
         this.wake = ini.getString("Wake");
         this.parachute = ini.getString("Parachute");

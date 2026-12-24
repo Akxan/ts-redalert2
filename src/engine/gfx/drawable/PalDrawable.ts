@@ -8,14 +8,10 @@ export class PalDrawable {
     draw(): RgbaBitmap {
         const size = this.pal.size;
         const bitmap = new RgbaBitmap(size, 1);
-        let dataIndex = 0;
-        for (let i = 0; i < size; i++) {
-            const color = this.pal.getColor(i);
-            bitmap.data[dataIndex] = color.r;
-            bitmap.data[dataIndex + 1] = color.g;
-            bitmap.data[dataIndex + 2] = color.b;
-            bitmap.data[dataIndex + 3] = i ? 255 : 0;
-            dataIndex += 4;
+        // The first color stands for nothing at all and stays empty.
+        for (let i = 1; i < size; i++) {
+            const { r, g, b } = this.pal.getColor(i);
+            bitmap.data.set([r, g, b, 255], i * 4);
         }
         return bitmap;
     }

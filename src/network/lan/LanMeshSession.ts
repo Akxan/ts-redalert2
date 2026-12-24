@@ -1,111 +1,58 @@
+import { asRecord, cleanPlayerName } from '@/network/online/gameOptions';
+import { cleanChat } from '@/network/online/protocol';
 import { EventDispatcher } from '@/util/event';
+import { createUuid } from '@/util/uuid';
+import { LanError } from './LanError';
 import {
-    decodeLanQrPacket,
-    encodeLanQrPacket,
-    LanInvitePacket,
-    LanJoinResponsePacket,
-    LanPeerIdentity,
-} from '@/network/lan/LanQrPayload';
-import { formatSdpCandidateSummary, getSdpCandidateWarning, summarizeSdpCandidates } from '@/network/lan/SdpCandidateDiagnostics';
+    cleanDescription, cleanPeer, decodeLanQrPacket, encodeLanQrPacket, type LanInvitePacket, type LanJoinResponsePacket,
+    type LanPeerIdentity,
+} from './LanQrPayload';
+import { findAddressProblem, type AddressProblem } from './SdpCandidateDiagnostics';
 
-type ControlEnvelope =
-    | {
-        type: 'hello';
-        roomId: string;
-        self: LanPeerIdentity;
-        members: LanPeerIdentity[];
-    }
-    | {
-        type: 'room-sync';
-        roomId: string;
-        members: LanPeerIdentity[];
-    }
-    | {
-        type: 'member-join';
-        roomId: string;
-        member: LanPeerIdentity;
-    }
-    | {
-        type: 'member-leave';
-        roomId: string;
-        peerId: string;
-        reason: 'left' | 'disconnect';
-    }
-    | {
-        type: 'mesh-connect-request';
-        roomId: string;
-        target: LanPeerIdentity;
-    }
-    | {
-        type: 'relay-signal';
-        roomId: string;
-        source: LanPeerIdentity;
-        targetPeerId: string;
-        signalType: 'offer' | 'answer';
-        description: RTCSessionDescriptionInit;
-    }
-    | {
-        type: 'chat';
-        roomId: string;
-        from: LanPeerIdentity;
-        text: string;
-        timestamp: number;
-    }
-    | {
-        type: 'app-message';
-        roomId: string;
-        from: LanPeerIdentity;
-        payload: unknown;
-    };
+type Envelope =
+    /** The first message on a new line, and again when the name changes. */
+    | { type: 'hello'; self: LanPeerIdentity }
+    | { type: 'leave' }
+    /** Asks the receiver to connect to the target as well. */
+    | { type: 'connect'; target: LanPeerIdentity }
+    /** Offer or answer of a connection, passed on by somebody both are connected to. */
+    | { type: 'signal'; source: LanPeerIdentity; targetPeerId: string; description: RTCSessionDescriptionInit }
+    | { type: 'chat'; text: string }
+    | { type: 'app'; payload: unknown };
 
-type LinkRole = 'inviter' | 'joiner' | 'mesh-offerer' | 'mesh-answerer';
-type LinkStatus = 'connecting' | 'connected' | 'closed';
-
-interface LinkContext {
-    key: string;
+interface Link {
+    readonly role: 'inviter' | 'joiner' | 'offerer' | 'answerer';
+    readonly pc: RTCPeerConnection;
     peer?: LanPeerIdentity;
-    pc: RTCPeerConnection;
     channel?: RTCDataChannel;
-    role: LinkRole;
-    status: LinkStatus;
+    isOpen: boolean;
+    /** Runs while it is open whether the line comes about or comes back. */
+    timer?: ReturnType<typeof setTimeout>;
 }
 
 interface PendingInvite {
     inviteId: string;
-    context: LinkContext;
-}
-
-interface ActiveQrPayload {
-    kind: 'invite' | 'join-response';
-    text: string;
-    title: string;
-    description: string;
+    link: Link;
 }
 
 export interface LanMemberSnapshot extends LanPeerIdentity {
     isSelf: boolean;
-    isDirect: boolean;
-    status: 'self' | 'known' | 'connected' | 'connecting';
+    isConnected: boolean;
 }
 
 export interface LanMeshSnapshot {
     self: LanPeerIdentity;
     roomId?: string;
     isInRoom: boolean;
-    roomReady: boolean;
     directPeerCount: number;
     members: LanMemberSnapshot[];
     activeQrPayloadText: string;
     activeQrPayloadKind?: 'invite' | 'join-response';
-    activeQrPayloadTitle?: string;
-    activeQrPayloadDescription?: string;
 }
 
-export interface LanMeshLogEntry {
-    level: 'info' | 'warn' | 'error';
-    text: string;
-    timestamp: number;
-}
+export type LanMeshNotice =
+    | { kind: 'joined' | 'left' | 'lost'; name: string }
+    | { kind: AddressProblem | 'no-answer' };
 
 export interface LanMeshChatEntry {
     from: LanPeerIdentity;
@@ -116,58 +63,52 @@ export interface LanMeshChatEntry {
 export interface LanMeshAppMessage {
     from: LanPeerIdentity;
     payload: unknown;
-    timestamp: number;
 }
 
-const ICE_GATHER_TIMEOUT_MILLIS = 10000;
+const GATHER_MILLIS = 10000;
+const CONNECT_MILLIS = 30000;
+/** Browsers report a line as disconnected after a few lost packets; mostly it comes back. */
+const DISCONNECT_GRACE_MILLIS = 10000;
+/** Lets the last messages out before the connection goes. */
+const CLOSE_MILLIS = 500;
+const MAX_MESSAGE_LENGTH = 256 * 1024;
 
-function generateId(): string {
-    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-        return crypto.randomUUID();
-    }
-    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-        const random = (Math.random() * 16) | 0;
-        const value = char === 'x' ? random : (random & 0x3) | 0x8;
-        return value.toString(16);
-    });
-}
-
-function generateShortCode(): string {
-    return generateId().replace(/-/g, '').slice(0, 6).toUpperCase();
-}
-
-function createPeerConnection(): RTCPeerConnection {
-    if (typeof RTCPeerConnection === 'undefined') {
-        throw new Error('当前浏览器不支持 WebRTC。');
-    }
-    return new RTCPeerConnection({
-        iceServers: [],
-    });
-}
-
+/**
+ * Direct connections between all computers of a room, without any server. The first one is made by hand with
+ * two codes, the others by themselves: whoever is connected to both passes their descriptions on. Members
+ * are those with a line to this computer. A message counts as coming from the other end of its line,
+ * whatever it says about its sender.
+ */
 export class LanMeshSession {
-    private readonly self: LanPeerIdentity = {
-        id: generateId(),
-        name: `玩家-${generateShortCode()}`,
-    };
-    private roomId?: string;
-    private readonly members = new Map<string, LanPeerIdentity>();
-    private readonly linksByKey = new Map<string, LinkContext>();
-    private readonly directLinks = new Map<string, LinkContext>();
-    private pendingInvite?: PendingInvite;
-    private activeQrPayload?: ActiveQrPayload;
+    readonly onSnapshotChange = new EventDispatcher<this, LanMeshSnapshot>();
+    readonly onNotice = new EventDispatcher<this, LanMeshNotice>();
+    readonly onChat = new EventDispatcher<this, LanMeshChatEntry>();
+    readonly onAppMessage = new EventDispatcher<this, LanMeshAppMessage>();
 
-    public readonly onSnapshotChange = new EventDispatcher<this, LanMeshSnapshot>();
-    public readonly onLog = new EventDispatcher<this, LanMeshLogEntry>();
-    public readonly onChat = new EventDispatcher<this, LanMeshChatEntry>();
-    public readonly onAppMessage = new EventDispatcher<this, LanMeshAppMessage>();
+    private self: LanPeerIdentity;
+    private roomId?: string;
+    private readonly links = new Set<Link>();
+    private readonly peers = new Map<string, Link>();
+    private pendingInvite?: PendingInvite;
+    private activeCode?: { kind: 'invite' | 'join-response'; text: string };
 
     constructor() {
-        this.members.set(this.self.id, this.self);
+        const id = createUuid();
+        this.self = { id, name: `Commander ${id.slice(0, 4).toUpperCase()}` };
+        globalThis.addEventListener?.('pagehide', () => this.leaveRoom());
     }
 
     getSnapshot(): LanMeshSnapshot {
-        return this.createSnapshot();
+        const others = [...this.peers.values()].map((link): LanMemberSnapshot => ({ ...link.peer!, isSelf: false, isConnected: link.isOpen }));
+        return {
+            self: this.getSelf(),
+            roomId: this.roomId,
+            isInRoom: this.roomId !== undefined,
+            directPeerCount: others.filter((member) => member.isConnected).length,
+            members: [{ ...this.self, isSelf: true, isConnected: true }, ...others],
+            activeQrPayloadText: this.activeCode?.text ?? '',
+            activeQrPayloadKind: this.activeCode?.kind,
+        };
     }
 
     getSelf(): LanPeerIdentity {
@@ -175,694 +116,419 @@ export class LanMeshSession {
     }
 
     ensureLocalRoom(): LanMeshSnapshot {
-        this.ensureRoom();
+        this.roomId ??= createUuid().slice(0, 6).toUpperCase();
         this.dispatchSnapshot();
-        return this.createSnapshot();
+        return this.getSnapshot();
     }
 
     updateSelfName(name: string): void {
-        const trimmed = name.trim();
-        if (!trimmed || trimmed === this.self.name) {
+        const cleaned = cleanPlayerName(name);
+        if (!cleaned || cleaned === this.self.name) {
             return;
         }
-        this.self.name = trimmed.slice(0, 24);
-        this.members.set(this.self.id, { ...this.self });
-        if (this.isInRoom()) {
-            this.broadcastRoomSync();
-        }
+        this.self = { ...this.self, name: cleaned };
+        this.broadcast({ type: 'hello', self: this.self });
         this.dispatchSnapshot();
+    }
+
+    isConnected(peerId: string): boolean {
+        return this.peers.get(peerId)?.isOpen ?? false;
+    }
+
+    /** What is still waiting on the line to this peer. */
+    getBufferedBytes(peerId: string): number {
+        return this.peers.get(peerId)?.channel?.bufferedAmount ?? 0;
     }
 
     async createRoomInvite(): Promise<void> {
-        this.ensureRoom();
-        this.disposePendingInvite();
-
-        const context = this.createOutgoingLink(undefined, 'inviter');
-        const inviteId = generateId();
-        this.pendingInvite = {
-            inviteId,
-            context,
-        };
-
-        this.log('info', '正在生成邀请二维码...');
-        await context.pc.setLocalDescription(await context.pc.createOffer());
-        await this.waitForIceGatheringComplete(context.pc);
-        this.logLinkDiagnostics(context, '邀请 Offer');
-
-        const packet: LanInvitePacket = {
-            version: 1,
-            kind: 'invite',
-            roomId: this.roomId!,
-            inviteId,
-            inviter: { ...this.self },
-            description: context.pc.localDescription!,
-        };
-
-        this.activeQrPayload = {
-            kind: 'invite',
-            text: await encodeLanQrPacket(packet),
-            title: '邀请二维码',
-            description: '让新玩家扫描这张二维码，加入当前房间。',
-        };
-        this.log('info', '邀请二维码已生成，等待对方回传加入响应。');
-        this.dispatchSnapshot();
+        this.ensureLocalRoom();
+        this.dropPendingInvite();
+        const link = this.createLink('inviter');
+        const inviteId = createUuid();
+        this.pendingInvite = { inviteId, link };
+        try {
+            await this.describe(link, 'offer');
+        }
+        catch (error) {
+            console.error('[LanMeshSession] No invitation', error);
+            this.close(link);
+            throw new LanError('unsupported');
+        }
+        if (this.pendingInvite?.link === link) {
+            this.showCode({
+                version: 1, kind: 'invite', roomId: this.roomId!, inviteId, inviter: this.self, description: plain(link.pc.localDescription),
+            });
+        }
     }
 
-    async importPayload(payloadText: string): Promise<void> {
-        const packet = await decodeLanQrPacket(payloadText);
-
+    async importPayload(text: string): Promise<void> {
+        const packet = decodeLanQrPacket(text);
         if (packet.kind === 'invite') {
             await this.acceptInvite(packet);
-            return;
         }
-
-        await this.acceptJoinResponse(packet);
+        else {
+            await this.acceptJoinResponse(packet);
+        }
     }
 
-    async sendChat(text: string): Promise<void> {
-        const normalizedText = text.trim();
-        if (!normalizedText) {
+    sendChat(text: string): void {
+        const cleaned = cleanChat(text);
+        if (!cleaned) {
             return;
         }
-        if (!this.directLinks.size) {
-            throw new Error('当前还没有直连玩家，无法发送房间消息。');
+        if (![...this.peers.values()].some((link) => link.isOpen)) {
+            throw new LanError('nobody-there');
         }
-
-        const envelope: ControlEnvelope = {
-            type: 'chat',
-            roomId: this.roomId!,
-            from: { ...this.self },
-            text: normalizedText,
-            timestamp: Date.now(),
-        };
-        this.broadcastEnvelope(envelope);
-        this.onChat.dispatch(this, {
-            from: { ...this.self },
-            text: normalizedText,
-            timestamp: envelope.timestamp,
-        });
+        this.broadcast({ type: 'chat', text: cleaned });
+        this.onChat.dispatch(this, { from: this.getSelf(), text: cleaned, timestamp: Date.now() });
     }
 
-    broadcastAppMessage(payload: unknown, excludedPeerId?: string): void {
-        if (!this.roomId) {
-            throw new Error('当前还没有局域网房间。');
-        }
-        const envelope: ControlEnvelope = {
-            type: 'app-message',
-            roomId: this.roomId,
-            from: { ...this.self },
-            payload,
-        };
-        this.broadcastEnvelope(envelope, excludedPeerId);
+    broadcastAppMessage(payload: unknown): void {
+        this.broadcast({ type: 'app', payload });
     }
 
     sendAppMessage(peerId: string, payload: unknown): void {
-        if (!this.roomId) {
-            throw new Error('当前还没有局域网房间。');
+        this.send(this.peers.get(peerId), { type: 'app', payload });
+    }
+
+    /** Asks one of two members who have no line to each other to connect to the other one. */
+    requestConnection(peerId: string, targetPeerId: string): void {
+        const target = this.peers.get(targetPeerId)?.peer;
+        if (target) {
+            this.send(this.peers.get(peerId), { type: 'connect', target });
         }
-        this.sendDirectEnvelope(peerId, {
-            type: 'app-message',
-            roomId: this.roomId,
-            from: { ...this.self },
-            payload,
-        });
     }
 
     leaveRoom(): void {
-        if (this.isInRoom()) {
-            this.broadcastEnvelope({
-                type: 'member-leave',
-                roomId: this.roomId!,
-                peerId: this.self.id,
-                reason: 'left',
-            });
-        }
+        this.broadcast({ type: 'leave' });
         this.reset();
     }
 
     reset(): void {
-        this.disposePendingInvite();
-        Array.from(this.linksByKey.values()).forEach((context) => this.disposeLink(context));
-        this.linksByKey.clear();
-        this.directLinks.clear();
+        this.pendingInvite = undefined;
+        [...this.links].forEach((link) => this.close(link));
         this.roomId = undefined;
-        this.members.clear();
-        this.members.set(this.self.id, { ...this.self });
-        this.activeQrPayload = undefined;
+        this.activeCode = undefined;
         this.dispatchSnapshot();
-    }
-
-    private isInRoom(): boolean {
-        return Boolean(this.roomId);
-    }
-
-    private ensureRoom(): void {
-        if (!this.roomId) {
-            this.roomId = generateShortCode();
-            this.members.set(this.self.id, { ...this.self });
-            this.log('info', `已创建局域网房间 ${this.roomId}。`);
-        }
-    }
-
-    private createSnapshot(): LanMeshSnapshot {
-        const members = Array.from(this.members.values())
-            .map((member) => {
-                const directLink = this.directLinks.get(member.id);
-                return {
-                    ...member,
-                    isSelf: member.id === this.self.id,
-                    isDirect: member.id === this.self.id || Boolean(directLink),
-                    status: member.id === this.self.id
-                        ? 'self'
-                        : !directLink
-                            ? 'known'
-                            : directLink.status === 'connected'
-                                ? 'connected'
-                                : 'connecting',
-                } satisfies LanMemberSnapshot;
-            })
-            .sort((left, right) => {
-                if (left.isSelf) {
-                    return -1;
-                }
-                if (right.isSelf) {
-                    return 1;
-                }
-                return left.name.localeCompare(right.name, 'zh-Hans-CN');
-            });
-
-        return {
-            self: { ...this.self },
-            roomId: this.roomId,
-            isInRoom: this.isInRoom(),
-            roomReady: this.directLinks.size > 0,
-            directPeerCount: Array.from(this.directLinks.values()).filter((context) => context.status === 'connected').length,
-            members,
-            activeQrPayloadText: this.activeQrPayload?.text ?? '',
-            activeQrPayloadKind: this.activeQrPayload?.kind,
-            activeQrPayloadTitle: this.activeQrPayload?.title,
-            activeQrPayloadDescription: this.activeQrPayload?.description,
-        };
-    }
-
-    private dispatchSnapshot(): void {
-        this.onSnapshotChange.dispatch(this, this.createSnapshot());
-    }
-
-    private createOutgoingLink(peer: LanPeerIdentity | undefined, role: LinkRole): LinkContext {
-        const context: LinkContext = {
-            key: generateId(),
-            peer,
-            pc: createPeerConnection(),
-            role,
-            status: 'connecting',
-        };
-        this.linksByKey.set(context.key, context);
-        if (peer) {
-            this.directLinks.set(peer.id, context);
-        }
-        this.bindPeerEvents(context);
-        this.attachDataChannel(context, context.pc.createDataChannel('ra2-lan-room', {
-            ordered: true,
-        }));
-        this.dispatchSnapshot();
-        return context;
-    }
-
-    private createIncomingLink(peer: LanPeerIdentity, role: LinkRole): LinkContext {
-        const context: LinkContext = {
-            key: generateId(),
-            peer,
-            pc: createPeerConnection(),
-            role,
-            status: 'connecting',
-        };
-        this.linksByKey.set(context.key, context);
-        this.directLinks.set(peer.id, context);
-        this.bindPeerEvents(context);
-        context.pc.ondatachannel = (event) => {
-            if (!this.linksByKey.has(context.key)) {
-                return;
-            }
-            this.attachDataChannel(context, event.channel);
-        };
-        this.dispatchSnapshot();
-        return context;
-    }
-
-    private bindPeerEvents(context: LinkContext): void {
-        const { pc } = context;
-
-        pc.addEventListener('connectionstatechange', () => {
-            if (!this.linksByKey.has(context.key)) {
-                return;
-            }
-            if (pc.connectionState === 'failed' || pc.connectionState === 'closed' || pc.connectionState === 'disconnected') {
-                this.handleLinkClosed(context, pc.connectionState === 'closed' ? 'left' : 'disconnect');
-                return;
-            }
-            this.dispatchSnapshot();
-        });
-        pc.addEventListener('icecandidateerror', (event) => {
-            if (!this.linksByKey.has(context.key)) {
-                return;
-            }
-            const address = 'address' in event && typeof event.address === 'string' ? ` ${event.address}` : '';
-            this.log('warn', `${context.peer?.name ?? '未知玩家'} 的 ICE 候选采集报错${address}：${event.errorText || 'unknown error'}。`);
-        });
-    }
-
-    private attachDataChannel(context: LinkContext, channel: RTCDataChannel): void {
-        context.channel = channel;
-        channel.binaryType = 'arraybuffer';
-
-        channel.addEventListener('open', () => {
-            if (!this.linksByKey.has(context.key)) {
-                return;
-            }
-            context.status = 'connected';
-            if (context.peer) {
-                this.members.set(context.peer.id, { ...context.peer });
-            }
-            this.handleLinkOpened(context);
-            this.dispatchSnapshot();
-        });
-
-        channel.addEventListener('close', () => {
-            if (!this.linksByKey.has(context.key)) {
-                return;
-            }
-            this.handleLinkClosed(context, 'disconnect');
-        });
-
-        channel.addEventListener('error', () => {
-            if (!this.linksByKey.has(context.key)) {
-                return;
-            }
-            this.log('error', `${context.peer?.name ?? '未知玩家'} 的数据通道发生错误。`);
-        });
-
-        channel.addEventListener('message', (event) => {
-            if (!this.linksByKey.has(context.key)) {
-                return;
-            }
-            this.handleChannelMessage(context, event.data);
-        });
     }
 
     private async acceptInvite(packet: LanInvitePacket): Promise<void> {
-        if (this.roomId && this.members.size > 1) {
-            throw new Error('你已经在一个局域网房间里，无法再扫描其他房间邀请码。');
+        if (this.peers.size) {
+            throw new LanError('already-in-room');
         }
-
         this.reset();
         this.roomId = packet.roomId;
-        this.members.set(this.self.id, { ...this.self });
-        this.members.set(packet.inviter.id, packet.inviter);
-
-        const context = this.createIncomingLink(packet.inviter, 'joiner');
-        this.log('info', `正在加入房间 ${packet.roomId}，等待生成响应二维码...`);
-
-        await context.pc.setRemoteDescription(packet.description);
-        await context.pc.setLocalDescription(await context.pc.createAnswer());
-        await this.waitForIceGatheringComplete(context.pc);
-        this.logLinkDiagnostics(context, '加入 Answer');
-
-        const response: LanJoinResponsePacket = {
-            version: 1,
-            kind: 'join-response',
-            roomId: packet.roomId,
-            inviteId: packet.inviteId,
-            inviterPeerId: packet.inviter.id,
-            joiner: { ...this.self },
-            description: context.pc.localDescription!,
-        };
-
-        this.activeQrPayload = {
-            kind: 'join-response',
-            text: await encodeLanQrPacket(response),
-            title: '加入响应二维码',
-            description: `让 ${packet.inviter.name} 扫描这张二维码，完成你的入房。`,
-        };
-        this.dispatchSnapshot();
+        const link = this.createLink('joiner', packet.inviter);
+        try {
+            await link.pc.setRemoteDescription(packet.description);
+            await this.describe(link, 'answer');
+        }
+        catch (error) {
+            console.error('[LanMeshSession] Invitation not accepted', error);
+            this.reset();
+            throw new LanError('unreadable');
+        }
+        if (this.links.has(link)) {
+            this.showCode({
+                version: 1, kind: 'join-response', roomId: packet.roomId, inviteId: packet.inviteId, inviterPeerId: packet.inviter.id,
+                joiner: this.self, description: plain(link.pc.localDescription),
+            });
+        }
     }
 
     private async acceptJoinResponse(packet: LanJoinResponsePacket): Promise<void> {
-        if (!this.pendingInvite) {
-            throw new Error('当前没有等待中的邀请二维码。');
+        const invite = this.pendingInvite;
+        if (!invite) {
+            throw new LanError('no-invitation');
         }
-        if (packet.inviterPeerId !== this.self.id || packet.inviteId !== this.pendingInvite.inviteId) {
-            throw new Error('这个加入响应不属于当前邀请二维码。');
+        if (packet.inviterPeerId !== this.self.id || packet.inviteId !== invite.inviteId) {
+            throw new LanError('other-invitation');
         }
-
-        const { context } = this.pendingInvite;
-        context.peer = packet.joiner;
-        this.directLinks.set(packet.joiner.id, context);
-        this.members.set(packet.joiner.id, packet.joiner);
-        this.log('info', `正在接入 ${packet.joiner.name}...`);
-        await context.pc.setRemoteDescription(packet.description);
+        if (packet.joiner.id === this.self.id || this.peers.has(packet.joiner.id)) {
+            throw new LanError('already-here');
+        }
+        const { link } = invite;
         this.pendingInvite = undefined;
-        this.activeQrPayload = undefined;
-        this.dispatchSnapshot();
-    }
-
-    private handleLinkOpened(context: LinkContext): void {
-        if (!context.peer || !this.roomId) {
-            return;
-        }
-
-        this.sendDirectEnvelope(context.peer.id, {
-            type: 'hello',
-            roomId: this.roomId,
-            self: { ...this.self },
-            members: this.getMemberList(),
-        });
-
-        if (context.role === 'inviter') {
-            this.log('info', `${context.peer.name} 已加入房间，正在补齐与其他成员的直连。`);
-            this.broadcastRoomSync();
-            Array.from(this.directLinks.values())
-                .filter((link) => link.peer && link.peer.id !== context.peer!.id && link.status === 'connected')
-                .forEach((link) => {
-                    this.sendDirectEnvelope(link.peer!.id, {
-                        type: 'member-join',
-                        roomId: this.roomId!,
-                        member: context.peer!,
-                    });
-                    this.sendDirectEnvelope(link.peer!.id, {
-                        type: 'mesh-connect-request',
-                        roomId: this.roomId!,
-                        target: context.peer!,
-                    });
-                });
-        }
-
-        if (context.role === 'joiner') {
-            this.activeQrPayload = undefined;
-            this.log('info', '已接入房间，等待其他成员自动补齐直连。');
-        }
-
-        if (context.role === 'mesh-offerer' || context.role === 'mesh-answerer') {
-            this.log('info', `已和 ${context.peer.name} 建立直连。`);
-            this.broadcastRoomSync();
-        }
-    }
-
-    private handleLinkClosed(context: LinkContext, reason: 'left' | 'disconnect'): void {
-        if (!this.linksByKey.has(context.key)) {
-            return;
-        }
-
-        this.linksByKey.delete(context.key);
-        context.status = 'closed';
-
-        if (context.peer) {
-            this.directLinks.delete(context.peer.id);
-            if (this.members.delete(context.peer.id)) {
-                this.log(reason === 'left' ? 'info' : 'warn', `${context.peer.name} 已离开房间。`);
-            }
-        }
-
-        this.disposeLink(context);
-        this.broadcastRoomSync();
-        this.dispatchSnapshot();
-    }
-
-    private handleChannelMessage(context: LinkContext, data: string | ArrayBuffer | Blob): void {
-        if (typeof data === 'string') {
-            this.handleEnvelopeText(context, data);
-            return;
-        }
-        if (data instanceof ArrayBuffer) {
-            this.handleEnvelopeText(context, new TextDecoder().decode(new Uint8Array(data)));
-            return;
-        }
-        if (typeof Blob !== 'undefined' && data instanceof Blob) {
-            data.text().then((text) => this.handleEnvelopeText(context, text)).catch((error) => {
-                this.log('warn', `读取联机消息失败：${(error as Error).message}`);
-            });
-        }
-    }
-
-    private handleEnvelopeText(context: LinkContext, text: string): void {
-        let payload: ControlEnvelope | undefined;
+        this.activeCode = undefined;
+        this.assign(link, packet.joiner);
         try {
-            payload = JSON.parse(text) as ControlEnvelope;
-        }
-        catch {
-            payload = undefined;
-        }
-
-        if (!payload || typeof payload !== 'object') {
-            this.log('warn', '收到了无法识别的房间消息。');
-            return;
-        }
-
-        switch (payload.type) {
-            case 'hello':
-                this.mergeMembers(payload.self, ...payload.members);
-                this.dispatchSnapshot();
-                return;
-            case 'room-sync':
-                this.mergeMembers(...payload.members);
-                this.dispatchSnapshot();
-                return;
-            case 'member-join':
-                this.members.set(payload.member.id, payload.member);
-                this.log('info', `${payload.member.name} 已进入房间。`);
-                this.dispatchSnapshot();
-                return;
-            case 'member-leave':
-                if (payload.peerId !== this.self.id) {
-                    this.removePeer(payload.peerId, payload.reason);
-                }
-                return;
-            case 'mesh-connect-request':
-                this.handleMeshConnectRequest(context, payload.target).catch((error) => {
-                    this.log('warn', `为 ${payload.target.name} 发起直连失败：${(error as Error).message}`);
-                });
-                return;
-            case 'relay-signal':
-                this.handleRelaySignal(context, payload).catch((error) => {
-                    this.log('warn', `处理转发信令失败：${(error as Error).message}`);
-                });
-                return;
-            case 'chat':
-                this.onChat.dispatch(this, {
-                    from: payload.from,
-                    text: payload.text,
-                    timestamp: payload.timestamp,
-                });
-                return;
-            case 'app-message':
-                this.onAppMessage.dispatch(this, {
-                    from: payload.from,
-                    payload: payload.payload,
-                    timestamp: Date.now(),
-                });
-                return;
-            default:
-                this.log('warn', '收到了未知类型的联机控制消息。');
-        }
-    }
-
-    private async handleMeshConnectRequest(relayContext: LinkContext, target: LanPeerIdentity): Promise<void> {
-        if (!relayContext.peer || target.id === this.self.id || this.directLinks.has(target.id)) {
-            return;
-        }
-
-        this.members.set(target.id, target);
-        const context = this.createOutgoingLink(target, 'mesh-offerer');
-        await context.pc.setLocalDescription(await context.pc.createOffer());
-        await this.waitForIceGatheringComplete(context.pc);
-        this.logLinkDiagnostics(context, `对 ${target.name} 的 mesh Offer`);
-
-        this.sendDirectEnvelope(relayContext.peer.id, {
-            type: 'relay-signal',
-            roomId: this.roomId!,
-            source: { ...this.self },
-            targetPeerId: target.id,
-            signalType: 'offer',
-            description: context.pc.localDescription!,
-        });
-    }
-
-    private async handleRelaySignal(relayContext: LinkContext, payload: Extract<ControlEnvelope, { type: 'relay-signal' }>): Promise<void> {
-        if (!relayContext.peer) {
-            return;
-        }
-
-        if (payload.targetPeerId !== this.self.id) {
-            this.sendDirectEnvelope(payload.targetPeerId, payload);
-            return;
-        }
-
-        this.members.set(payload.source.id, payload.source);
-
-        if (payload.signalType === 'offer') {
-            if (this.directLinks.has(payload.source.id)) {
-                return;
-            }
-            const context = this.createIncomingLink(payload.source, 'mesh-answerer');
-            await context.pc.setRemoteDescription(payload.description);
-            await context.pc.setLocalDescription(await context.pc.createAnswer());
-            await this.waitForIceGatheringComplete(context.pc);
-            this.logLinkDiagnostics(context, `对 ${payload.source.name} 的 mesh Answer`);
-
-            this.sendDirectEnvelope(relayContext.peer.id, {
-                type: 'relay-signal',
-                roomId: this.roomId!,
-                source: { ...this.self },
-                targetPeerId: payload.source.id,
-                signalType: 'answer',
-                description: context.pc.localDescription!,
-            });
-            return;
-        }
-
-        const existingLink = this.directLinks.get(payload.source.id);
-        if (!existingLink) {
-            throw new Error(`没有找到 ${payload.source.name} 的待完成直连。`);
-        }
-        await existingLink.pc.setRemoteDescription(payload.description);
-    }
-
-    private mergeMembers(...members: LanPeerIdentity[]): void {
-        members.forEach((member) => {
-            this.members.set(member.id, member);
-        });
-    }
-
-    private removePeer(peerId: string, reason: 'left' | 'disconnect'): void {
-        const member = this.members.get(peerId);
-        this.members.delete(peerId);
-        const link = this.directLinks.get(peerId);
-        if (link) {
-            this.linksByKey.delete(link.key);
-            this.directLinks.delete(peerId);
-            this.disposeLink(link);
-        }
-        if (member) {
-            this.log(reason === 'left' ? 'info' : 'warn', `${member.name} 已离开房间。`);
-        }
-        this.dispatchSnapshot();
-    }
-
-    private getMemberList(): LanPeerIdentity[] {
-        return Array.from(this.members.values()).map((member) => ({ ...member }));
-    }
-
-    private broadcastRoomSync(): void {
-        if (!this.roomId || !this.directLinks.size) {
-            this.dispatchSnapshot();
-            return;
-        }
-        this.broadcastEnvelope({
-            type: 'room-sync',
-            roomId: this.roomId,
-            members: this.getMemberList(),
-        });
-    }
-
-    private broadcastEnvelope(envelope: ControlEnvelope, excludedPeerId?: string): void {
-        Array.from(this.directLinks.values())
-            .filter((context) => context.peer && context.peer.id !== excludedPeerId && context.status === 'connected')
-            .forEach((context) => {
-                try {
-                    this.safeSend(context, envelope);
-                }
-                catch (error) {
-                    this.log('warn', `向 ${context.peer?.name ?? '未知玩家'} 发送联机消息失败：${(error as Error).message}`);
-                    this.handleLinkClosed(context, 'disconnect');
-                }
-            });
-    }
-
-    private sendDirectEnvelope(peerId: string, envelope: ControlEnvelope): void {
-        const context = this.directLinks.get(peerId);
-        if (!context) {
-            throw new Error(`没有到 ${peerId} 的直连通道。`);
-        }
-        try {
-            this.safeSend(context, envelope);
+            await link.pc.setRemoteDescription(packet.description);
         }
         catch (error) {
-            this.log('warn', `向 ${context.peer?.name ?? peerId} 发送联机消息失败：${(error as Error).message}`);
-            this.handleLinkClosed(context, 'disconnect');
-            throw error;
+            console.error('[LanMeshSession] Reply not accepted', error);
+            this.close(link);
+            throw new LanError('unreadable');
+        }
+        this.dispatchSnapshot();
+    }
+
+    private createLink(role: Link['role'], peer?: LanPeerIdentity): Link {
+        if (typeof RTCPeerConnection === 'undefined') {
+            throw new LanError('unsupported');
+        }
+        const link: Link = { role, pc: new RTCPeerConnection({ iceServers: [] }), isOpen: false };
+        this.links.add(link);
+        link.pc.addEventListener('connectionstatechange', () => this.watch(link));
+        if (role === 'inviter' || role === 'offerer') {
+            this.attach(link, link.pc.createDataChannel('ra2-lan-room', { ordered: true }));
+        }
+        else {
+            link.pc.addEventListener('datachannel', (event) => this.attach(link, event.channel));
+        }
+        if (peer) {
+            this.assign(link, peer);
+        }
+        this.dispatchSnapshot();
+        return link;
+    }
+
+    /** From now on the line belongs to this peer. Only a joiner waits for as long as his host needs to read the code. */
+    private assign(link: Link, peer: LanPeerIdentity): void {
+        link.peer = peer;
+        this.peers.set(peer.id, link);
+        if (link.role !== 'joiner') {
+            link.timer = setTimeout(() => this.lose(link), CONNECT_MILLIS);
         }
     }
 
-    private safeSend(context: LinkContext, envelope: ControlEnvelope): void {
-        if (!context.channel || context.channel.readyState !== 'open') {
-            throw new Error(`和 ${context.peer?.name ?? '未知玩家'} 的数据通道尚未打开。`);
-        }
-        context.channel.send(JSON.stringify(envelope));
+    private attach(link: Link, channel: RTCDataChannel): void {
+        link.channel = channel;
+        channel.addEventListener('open', () => this.handleOpen(link));
+        channel.addEventListener('close', () => this.lose(link));
+        channel.addEventListener('message', (event) => this.receive(link, event.data));
     }
 
-    private async waitForIceGatheringComplete(pc: RTCPeerConnection): Promise<void> {
-        if (pc.iceGatheringState === 'complete') {
+    private async describe(link: Link, type: 'offer' | 'answer'): Promise<void> {
+        await link.pc.setLocalDescription(type === 'offer' ? await link.pc.createOffer() : await link.pc.createAnswer());
+        await gatherAddresses(link.pc);
+    }
+
+    private showCode(packet: LanInvitePacket | LanJoinResponsePacket): void {
+        const problem = findAddressProblem(packet.description);
+        if (problem) {
+            this.onNotice.dispatch(this, { kind: problem });
+        }
+        this.activeCode = { kind: packet.kind, text: encodeLanQrPacket(packet) };
+        this.dispatchSnapshot();
+    }
+
+    private watch(link: Link): void {
+        const state = link.pc.connectionState;
+        if (!this.links.has(link)) {
             return;
         }
-
-        await new Promise<void>((resolve, reject) => {
-            const timeoutId = window.setTimeout(() => {
-                cleanup();
-                reject(new Error('ICE 候选收集超时，请稍后重试。'));
-            }, ICE_GATHER_TIMEOUT_MILLIS);
-
-            const handleChange = () => {
-                if (pc.iceGatheringState === 'complete') {
-                    cleanup();
-                    resolve();
-                }
-            };
-
-            const cleanup = () => {
-                clearTimeout(timeoutId);
-                pc.removeEventListener('icegatheringstatechange', handleChange);
-            };
-
-            pc.addEventListener('icegatheringstatechange', handleChange);
-        });
+        if (state === 'failed' || state === 'closed') {
+            this.lose(link);
+        }
+        else if (link.isOpen) {
+            clearTimeout(link.timer);
+            if (state === 'disconnected') {
+                link.timer = setTimeout(() => this.lose(link), DISCONNECT_GRACE_MILLIS);
+            }
+        }
     }
 
-    private disposePendingInvite(): void {
-        if (!this.pendingInvite) {
+    private handleOpen(link: Link): void {
+        if (!this.links.has(link) || !link.peer) {
             return;
         }
-        this.disposeLink(this.pendingInvite.context);
-        this.linksByKey.delete(this.pendingInvite.context.key);
+        clearTimeout(link.timer);
+        link.isOpen = true;
+        this.send(link, { type: 'hello', self: this.self });
+        if (link.role === 'inviter') {
+            this.peers.forEach((other) => other !== link && this.send(other, { type: 'connect', target: link.peer! }));
+        }
+        if (link.role === 'joiner') {
+            this.activeCode = undefined;
+        }
+        this.onNotice.dispatch(this, { kind: 'joined', name: link.peer.name });
+        this.dispatchSnapshot();
+    }
+
+    /** The line broke without a farewell, or never came about. */
+    private lose(link: Link): void {
+        if (!this.links.has(link)) {
+            return;
+        }
+        this.close(link);
+        if (link.isOpen) {
+            this.onNotice.dispatch(this, { kind: 'lost', name: link.peer!.name });
+        }
+        else if (link.role === 'inviter' || link.role === 'joiner') {
+            this.onNotice.dispatch(this, { kind: 'no-answer' });
+        }
+        if (link.role === 'joiner' && !link.isOpen) {
+            this.reset();
+        }
+        else {
+            this.dispatchSnapshot();
+        }
+    }
+
+    private close(link: Link): void {
+        clearTimeout(link.timer);
+        this.links.delete(link);
+        if (link.peer && this.peers.get(link.peer.id) === link) {
+            this.peers.delete(link.peer.id);
+        }
+        link.channel?.close();
+        setTimeout(() => link.pc.close(), CLOSE_MILLIS);
+    }
+
+    private dropPendingInvite(): void {
+        const link = this.pendingInvite?.link;
         this.pendingInvite = undefined;
-    }
-
-    private disposeLink(context: LinkContext): void {
-        try {
-            context.channel?.close();
-        }
-        catch {
-        }
-        try {
-            context.pc.close();
-        }
-        catch {
+        this.activeCode = undefined;
+        if (link) {
+            this.close(link);
         }
     }
 
-    private log(level: LanMeshLogEntry['level'], text: string): void {
-        this.onLog.dispatch(this, {
-            level,
-            text,
-            timestamp: Date.now(),
+    private receive(link: Link, data: unknown): void {
+        if (!this.links.has(link) || !link.peer) {
+            return;
+        }
+        try {
+            if (typeof data !== 'string' || data.length > MAX_MESSAGE_LENGTH) {
+                throw new Error('Not a text of a sensible length');
+            }
+            this.handle(link, link.peer, asRecord(JSON.parse(data)));
+        }
+        catch (error) {
+            console.error(`[LanMeshSession] Message of ${link.peer.name} ignored`, error);
+        }
+    }
+
+    private handle(link: Link, peer: LanPeerIdentity, message: Record<string, unknown>): void {
+        switch (message.type) {
+            case 'hello':
+                link.peer = { id: peer.id, name: cleanPeer(message.self).name };
+                this.dispatchSnapshot();
+                break;
+            case 'leave':
+                this.close(link);
+                this.onNotice.dispatch(this, { kind: 'left', name: peer.name });
+                this.dispatchSnapshot();
+                break;
+            case 'connect':
+                void this.offer(cleanPeer(message.target), link);
+                break;
+            case 'signal':
+                this.handleSignal(link, peer, message);
+                break;
+            case 'chat':
+                this.onChat.dispatch(this, { from: { ...peer }, text: cleanChat(message.text), timestamp: Date.now() });
+                break;
+            case 'app':
+                this.onAppMessage.dispatch(this, { from: { ...peer }, payload: message.payload });
+                break;
+        }
+    }
+
+    private handleSignal(link: Link, peer: LanPeerIdentity, message: Record<string, unknown>): void {
+        const source = cleanPeer(message.source);
+        const { targetPeerId } = message;
+        if (targetPeerId !== this.self.id) {
+            if (source.id === peer.id && typeof targetPeerId === 'string') {
+                this.send(this.peers.get(targetPeerId), message as Envelope);
+            }
+            return;
+        }
+        const existing = this.peers.get(source.id);
+        if (asRecord(message.description).type === 'answer') {
+            if (existing?.role === 'offerer' && existing.pc.signalingState === 'have-local-offer') {
+                existing.pc.setRemoteDescription(cleanDescription(message.description, 'answer')).catch((error) => this.giveUp(existing, error));
+            }
+            return;
+        }
+        // Both may have been asked to connect at the same time; then the offer of the smaller id counts.
+        if (source.id === this.self.id || existing?.isOpen || (existing?.role === 'offerer' && this.self.id < source.id)) {
+            return;
+        }
+        if (existing) {
+            this.close(existing);
+        }
+        void this.answer(source, cleanDescription(message.description, 'offer'), link);
+    }
+
+    private async offer(target: LanPeerIdentity, relay: Link): Promise<void> {
+        if (target.id === this.self.id || this.peers.has(target.id)) {
+            return;
+        }
+        const link = this.createLink('offerer', target);
+        try {
+            await this.describe(link, 'offer');
+            this.signal(link, relay);
+        }
+        catch (error) {
+            this.giveUp(link, error);
+        }
+    }
+
+    private async answer(source: LanPeerIdentity, description: RTCSessionDescriptionInit, relay: Link): Promise<void> {
+        const link = this.createLink('answerer', source);
+        try {
+            await link.pc.setRemoteDescription(description);
+            await this.describe(link, 'answer');
+            this.signal(link, relay);
+        }
+        catch (error) {
+            this.giveUp(link, error);
+        }
+    }
+
+    private signal(link: Link, relay: Link): void {
+        if (this.links.has(link)) {
+            this.send(relay, { type: 'signal', source: this.self, targetPeerId: link.peer!.id, description: plain(link.pc.localDescription) });
+        }
+    }
+
+    private giveUp(link: Link, error: unknown): void {
+        if (this.links.has(link)) {
+            console.error(`[LanMeshSession] No line to ${link.peer?.name}`, error);
+            this.close(link);
+            this.dispatchSnapshot();
+        }
+    }
+
+    private broadcast(message: Envelope): void {
+        this.peers.forEach((link) => this.send(link, message));
+    }
+
+    private send(link: Link | undefined, message: Envelope): void {
+        if (!link?.isOpen || link.channel?.readyState !== 'open') {
+            return;
+        }
+        try {
+            link.channel.send(JSON.stringify(message));
+        }
+        catch (error) {
+            console.error(`[LanMeshSession] Line to ${link.peer?.name} is of no use any more`, error);
+            this.lose(link);
+        }
+    }
+
+    private dispatchSnapshot(): void {
+        this.onSnapshotChange.dispatch(this, this.getSnapshot());
+    }
+}
+
+function plain(description: RTCSessionDescription | null): RTCSessionDescriptionInit {
+    return { type: description!.type, sdp: description!.sdp };
+}
+
+/** The codes carry all addresses at once. When the search takes too long, those found so far have to do. */
+async function gatherAddresses(pc: RTCPeerConnection): Promise<void> {
+    if (pc.iceGatheringState === 'complete') {
+        return;
+    }
+    await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, GATHER_MILLIS);
+        pc.addEventListener('icegatheringstatechange', () => {
+            if (pc.iceGatheringState === 'complete') {
+                clearTimeout(timer);
+                resolve();
+            }
         });
-    }
-
-    private logLinkDiagnostics(context: LinkContext, label: string): void {
-        const summary = summarizeSdpCandidates(context.pc.localDescription);
-        this.log('info', `${label} 候选情况：${formatSdpCandidateSummary(summary)}。`);
-        const warning = getSdpCandidateWarning(summary);
-        if (warning) {
-            this.log('warn', warning);
-        }
-    }
+    });
 }

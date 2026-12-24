@@ -6,6 +6,8 @@ import { NotifyOwnerChange } from "@/game/gameobject/trait/interface/NotifyOwner
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { NotifyTeleport } from "@/game/gameobject/trait/interface/NotifyTeleport";
 import { NotifyOrder } from "@/game/gameobject/trait/interface/NotifyOrder";
+/** Further ahead than anybody plans. Without an end one player could fill the memory of all others. */
+const MAX_WAITING_ORDERS = 128;
 interface GameObject {
     isSpawned: boolean;
     resetGuardModeToIdle(): void;
@@ -125,6 +127,9 @@ export class UnitOrderTrait implements NotifyTick, NotifyOwnerChange, NotifyTele
             this.clearOrders();
             this.tasks.length = 0;
         }
+    }
+    canQueueOrder(): boolean {
+        return this.orders.length < MAX_WAITING_ORDERS;
     }
     addOrder(order: Order, queued = false): void {
         const addResult = order.onAdd(this.tasks, queued);

@@ -400,6 +400,23 @@ export class Engine {
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
         return crc.get();
     }
+    /** Digests of the files that decide about the simulation, under the names in which players know them. */
+    static computeFileDigests(): Record<'rules' | 'art' | 'ai' | 'modes' | 'terrain', string> {
+        const theaters = this.theaterSettings.get(this.getActiveEngine()) ?? [];
+        const overrides = this.getMpModes().getAll().flatMap((mode) => mode.rulesOverride ?? []);
+        return {
+            rules: this.digestFiles([this.customRulesFileName, this.getFileNameVariant("rules.ini"), ...this.mixinRulesFileNames.values()]),
+            art: this.digestFiles([this.customArtFileName, this.getFileNameVariant("art.ini")]),
+            ai: this.digestFiles([this.getFileNameVariant("ai.ini")]),
+            modes: this.digestFiles([this.customMpModesFileName, ...overrides]),
+            terrain: this.digestFiles([this.shroudFileName, ...[...theaters].map((theater) => this.getFileNameVariant(theater.theaterIni))]),
+        };
+    }
+    private static digestFiles(fileNames: string[]): string {
+        const crc = new Crc32();
+        fileNames.forEach((fileName) => crc.append(this.vfs!.openFile(fileName).getBytes()));
+        return crc.get().toString(16);
+    }
     static getRules(): IniFile {
         if (!this.rules)
             throw new Error("Rules must be loaded first");
@@ -462,28 +479,25 @@ export class Engine {
         }
         const localMapList = new MapList(gameModes);
         if (this.rfs) {
-            const rootDir = this.rfs.getRootDirectory();
-            if (rootDir) {
-                const entries = await rootDir.listEntries();
-                for (const entryName of entries) {
-                    const lowerEntryName = entryName.toLowerCase();
-                    try {
-                        if (lowerEntryName.endsWith(".pkt")) {
-                            const fileData = await this.rfs.openFile(entryName, true);
-                            if (fileData) {
-                                localMapList.addFromIni(new IniFile(fileData));
-                            }
-                        }
-                        else if (this.supportedMapTypes.some((type) => lowerEntryName.endsWith("." + type))) {
-                            const fileData = await this.rfs.openFile(entryName, true);
-                            if (fileData) {
-                                localMapList.addFromMapFile(fileData);
-                            }
+            // Imported maps have a folder of their own.
+            for await (const entryName of this.rfs.getEntries()) {
+                const lowerEntryName = entryName.toLowerCase();
+                try {
+                    if (lowerEntryName.endsWith(".pkt")) {
+                        const fileData = await this.rfs.openFile(entryName, true);
+                        if (fileData) {
+                            localMapList.addFromIni(new IniFile(fileData));
                         }
                     }
-                    catch (e) {
-                        console.warn(`Couldn't read file "${entryName}" from RFS`, e);
+                    else if (this.supportedMapTypes.some((type) => lowerEntryName.endsWith("." + type))) {
+                        const fileData = await this.rfs.openFile(entryName, true);
+                        if (fileData) {
+                            localMapList.addFromMapFile(fileData);
+                        }
                     }
+                }
+                catch (e) {
+                    console.warn(`Couldn't read file "${entryName}" from RFS`, e);
                 }
             }
         }

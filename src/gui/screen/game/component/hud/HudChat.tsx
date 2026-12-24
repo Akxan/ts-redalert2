@@ -1,8 +1,8 @@
 import React from "react";
 import { ChatInput } from "@/gui/component/ChatInput";
 import { RECIPIENT_ALL, RECIPIENT_TEAM } from "@/network/gservConfig";
+import { toReadableColor } from "@/engine/gfx/pixel/readableColor";
 type HudChatProps = {
-    messageList: any;
     chatHistory: any;
     strings: any;
     onSubmit: (e: any) => void;
@@ -15,10 +15,10 @@ export const HudChat: React.FC<HudChatProps & {
             asHexString: () => string;
         };
     };
-}> = ({ messageList, chatHistory, strings, onSubmit, onCancel, isComposing, localPlayer, }) => {
+}> = ({ chatHistory, strings, onSubmit, onCancel, isComposing, localPlayer, }) => {
     if (!isComposing)
         return null;
-    const forceColor = localPlayer?.color.asHexString() ?? "white";
+    const forceColor = localPlayer ? toReadableColor(localPlayer.color.asHexString()) : "white";
     return (<ChatInput chatHistory={chatHistory} channels={[RECIPIENT_ALL, RECIPIENT_TEAM]} className="game-chat-input" forceColor={forceColor} noCycleHint={true} submitEmpty={true} strings={strings} onKeyDown={(e: React.KeyboardEvent<HTMLInputElement>) => {
             if (e.key === "Escape")
                 e.preventDefault();

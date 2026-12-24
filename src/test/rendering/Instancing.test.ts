@@ -11,6 +11,22 @@ import { WorldScene } from '../../engine/renderable/WorldScene';
 import { ShadowQuality } from '../../engine/renderable/entity/unit/ShadowQuality';
 import { BoxedVar } from '../../util/BoxedVar';
 
+/** Horizontal places of everything the batches draw. */
+function drawnPlaces(manager: MeshBatchManager): number[] {
+    const places: number[] = [];
+    manager.get3DObject()!.traverseVisible((object) => {
+        const { geometry } = object as THREE.Mesh<THREE.InstancedBufferGeometry>;
+        if (geometry?.isInstancedBufferGeometry) {
+            for (let i = 0; i < geometry.instanceCount; i++) places.push(geometry.attributes.instanceMatrix3.getX(i));
+        }
+        else if (geometry) {
+            geometry.computeBoundingBox();
+            places.push(geometry.boundingBox!.max.x - 1);
+        }
+    });
+    return places.sort((a, b) => a - b);
+}
+
 test('detects native WebGL2 instancing without requesting a WebGL1 extension', () => {
     const renderer = new Renderer(800, 600);
     assert.throws(() => renderer.supportsInstancing(), /not yet initialized/);
@@ -48,7 +64,7 @@ test('preserves world transforms under different parents, opacity and initial sh
     batch.setMeshes([source]);
     const instanced = batch.get3DObject()!.children[0] as THREE.Mesh;
     const attributes = instanced.geometry.attributes;
-    const values = [0, 1, 2, 3].flatMap(i => Array.from(attributes['instanceMatrix' + i].array).slice(0, 4));
+    const values = [0, 1, 2, 3].flatMap(i => new THREE.Vector4().fromBufferAttribute(attributes['instanceMatrix' + i] as THREE.BufferAttribute, 0).toArray());
     const renderedWorld = new THREE.Matrix4().multiplyMatrices(instanced.matrixWorld, new THREE.Matrix4().fromArray(values));
     source.matrixWorld.elements.forEach((value, i) => assert.ok(Math.abs(renderedWorld.elements[i] - value) < 0.00001));
     assert.equal(attributes.instanceOpacity.getX(0), 0.25);
@@ -86,19 +102,24 @@ test('culls distant instances, keeps padded edges and offscreen shadow casters',
         object.position.x = x; root.add(object);
         return object;
     }
-    const edge = mesh(420), outside = mesh(460), caster = mesh(550), distantCaster = mesh(650);
+    mesh(420); mesh(460);
+    const caster = mesh(550), distantCaster = mesh(650);
     caster.castShadow = distantCaster.castShadow = true;
-    const merging = mesh(10000, BatchMode.Merging), uncullable = mesh(10000);
+    mesh(10000, BatchMode.Merging);
+    const uncullable = mesh(20000);
     uncullable.frustumCulled = false;
     const hidden = mesh(0); hidden.visible = false;
     root.updateMatrixWorld(true);
     const manager = new MeshBatchManager(new RenderableContainer(root));
+    manager.create3DObject();
     manager.setCullingFrustums(view, shadow);
-    const retained = (manager as any).collectMeshes(root) as BatchedMesh[];
-    assert.deepEqual(retained, [edge, caster, merging, uncullable]);
-    assert.ok(!retained.includes(outside) && !retained.includes(distantCaster));
+    manager.updateMeshes();
+    assert.deepEqual(drawnPlaces(manager), [420, 550, 10000, 20000]);
     manager.setCullingFrustums(view);
-    assert.ok(!(manager as any).collectMeshes(root).includes(caster));
+    manager.updateMeshes();
+    assert.deepEqual(drawnPlaces(manager), [420, 10000, 20000]);
+    manager.dispose();
+    assert.deepEqual(drawnPlaces(manager), []);
     geometry.dispose(); material.dispose();
 });
 

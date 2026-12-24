@@ -1,12 +1,15 @@
 import { SoundKey } from "./SoundKey";
 import { ChannelType } from "./ChannelType";
-import { SoundSpecs, SoundType, SoundControl } from "./SoundSpecs";
-import { clamp, getRandomInt } from "../../util/math";
+import { SoundType, SoundControl, SoundPriority } from "./SoundSpecs";
+import { getVolumeShift } from "./volumeShift";
+import { clamp } from "../../util/math";
 import { rectEquals } from "../../util/geometry";
 import { ShroudType } from "../../game/map/MapShroud";
 import { Coords } from "../../game/Coords";
 import { isNotNullOrUndefined } from "../../util/typeGuard";
 import { isPerformanceFeatureEnabled, measurePerformanceFeature } from "@/performance/PerformanceRuntime";
+/** Sounds of the world that are heard at one time, loops not counted. Two big armies in one view ask for up to 90. */
+const MAX_SINGLE_SOUNDS = 96;
 interface WorldPosition {
     x: number;
     y: number;
@@ -23,6 +26,7 @@ interface SoundSpec {
     minVolume: number;
     type: SoundType[];
     control: Set<SoundControl>;
+    priority: SoundPriority;
     limit: number;
     loop?: number;
     range: number;
@@ -86,7 +90,6 @@ interface SoundInstance {
     spec: SoundSpec;
     gameObject?: GameObject;
     worldPos: WorldPosition;
-    player: Player;
     handle: PlaybackHandle;
     gain: number;
     volume: number;
@@ -100,6 +103,10 @@ export class WorldSound {
         SoundKey.BuildingRepairedSound,
         SoundKey.SpySatActivationSound,
         SoundKey.SpySatDeactivationSound,
+        SoundKey.CloakSound,
+        SoundKey.ChronoInSound,
+        SoundKey.ChronoOutSound,
+        SoundKey.ChuteSound,
     ];
     private sound: Sound;
     private localPlayer: Player;
@@ -166,6 +173,10 @@ export class WorldSound {
         this.renderer.onFrame.subscribe(this.handleFrame);
         this.world.onObjectRemoved.subscribe(this.handleObjectRemoved);
     }
+    /** Whether a recording of the surroundings that the map brings along can be heard right now. */
+    get hasAmbience(): boolean {
+        return this.soundInstances.some(({ spec, volume, gameObject }) => !gameObject && volume > 0 && spec.name.startsWith("_Amb_"));
+    }
     changeLocalPlayer(player: Player, shroud: Shroud): void {
         this.localPlayer = player;
         this.shroud = shroud;
@@ -191,7 +202,7 @@ export class WorldSound {
             const specCounts = new Map<SoundSpec, number>();
             for (const instance of this.soundInstances) {
                 const worldPos = instance.gameObject?.position.worldPosition ?? instance.worldPos;
-                let { volume, pan } = this.computeVolumeAndPan(instance.spec, worldPos, instance.player, instance.gain);
+                let { volume, pan } = this.computeVolumeAndPan(instance.spec, worldPos, instance.gain);
                 if (volume > 0) {
                     const count = specCounts.get(instance.spec) ?? 0;
                     if (instance.loop && count >= instance.spec.limit) {
@@ -206,9 +217,6 @@ export class WorldSound {
                 instance.volume = volume;
             }
         }
-        else {
-            console.warn("No tile found at viewport center. Can't update local sound positions.");
-        }
     }
     private updateOptimized(): void {
         const centerTile = this.mapTileIntersectHelper.getTileAtScreenPoint({
@@ -216,7 +224,6 @@ export class WorldSound {
             y: this.worldScene.viewport.y + this.worldScene.viewport.height / 2,
         });
         if (!centerTile) {
-            console.warn("No tile found at viewport center. Can't update local sound positions.");
             return;
         }
         this.tileAtViewportCenter = centerTile;
@@ -224,7 +231,7 @@ export class WorldSound {
         this.specCounts.clear();
         for (const instance of this.soundInstances) {
             const worldPos = instance.gameObject?.position.worldPosition ?? instance.worldPos;
-            let { volume, pan } = this.computeVolumeAndPan(instance.spec, worldPos, instance.player, instance.gain);
+            let { volume, pan } = this.computeVolumeAndPan(instance.spec, worldPos, instance.gain);
             if (volume > 0) {
                 const count = this.specCounts.get(instance.spec) ?? 0;
                 if (instance.loop && count >= instance.spec.limit) {
@@ -242,7 +249,15 @@ export class WorldSound {
     private cleanOldInstances(): void {
         this.soundInstances = this.soundInstances.filter((instance) => instance.handle.isPlaying());
     }
-    playEffect(key: SoundKey | string, target: GameObject | WorldPosition, player: Player, gain: number = 1, loopGain?: number): PlaybackHandle | undefined {
+    /** Of too many sounds the least important one gives way, or the oldest of these. */
+    private limitSingleSounds(): void {
+        this.cleanOldInstances();
+        const singles = this.soundInstances.filter((instance) => !instance.loop && instance.volume > 0);
+        if (singles.length > MAX_SINGLE_SOUNDS) {
+            singles.reduce((a, b) => (b.spec.priority < a.spec.priority ? b : a)).handle.stop();
+        }
+    }
+    playEffect(key: SoundKey | string, target: GameObject | WorldPosition, player: Player): PlaybackHandle | undefined {
         const spec = this.sound.getSoundSpec(key);
         if (!spec)
             return;
@@ -260,10 +275,8 @@ export class WorldSound {
         }
         const isLoop = spec.control.has(SoundControl.Loop) || spec.control.has(SoundControl.Ambient);
         const loops = isLoop ? spec.loop || Number.POSITIVE_INFINITY : 0;
-        if (isLoop && loopGain !== undefined) {
-            gain = loopGain;
-        }
-        let { volume, pan } = this.computeVolumeAndPan(spec, worldPos, player, gain);
+        const gain = getVolumeShift(spec);
+        let { volume, pan } = this.computeVolumeAndPan(spec, worldPos, gain);
         let limit = spec.limit;
         if (isLoop && spec.limit) {
             limit = 0;
@@ -285,33 +298,31 @@ export class WorldSound {
                 spec,
                 gameObject,
                 worldPos,
-                player,
                 handle,
                 gain,
                 volume,
                 loop: isLoop,
             });
+            this.limitSingleSounds();
         }
         return handle;
     }
-    private computeVolumeAndPan(spec: SoundSpec, worldPos: WorldPosition, player: Player, gain: number = 1): {
+    private computeVolumeAndPan(spec: SoundSpec, worldPos: WorldPosition, gain: number): {
         volume: number;
         pan: number;
     } {
-        let volume = spec.volume / 100;
+        let volume = (spec.volume / 100) * gain;
         let pan = 0;
-        if (spec.type.includes(SoundType.Global) && player !== this.localPlayer) {
-            volume = spec.minVolume / 100;
-        }
-        volume *= gain;
-        if (spec.type.includes(SoundType.Screen) || spec.type.includes(SoundType.Global)) {
+        const isGlobal = spec.type.includes(SoundType.Global);
+        if (spec.type.includes(SoundType.Screen) || isGlobal) {
             const distanceToCenter = this.worldViewportHelper.distanceToViewportCenter(worldPos);
             pan = clamp(distanceToCenter.x / (this.worldScene.viewport.width / 2), -1, 1);
-        }
-        if (spec.type.includes(SoundType.Screen)) {
             const distanceToViewport = this.worldViewportHelper.distanceToViewport(worldPos);
             const falloffDistance = (this.worldScene.viewport.height + this.worldScene.viewport.width) / 2 / 3;
             volume *= (window as any).THREE.MathUtils.lerp(1, 0, Math.min(1, distanceToViewport / falloffDistance));
+            if (isGlobal) {
+                volume = Math.max(volume, (spec.minVolume / 100) * gain);
+            }
         }
         else if (spec.type.includes(SoundType.Local)) {
             if (this.tileAtViewportCenter) {
@@ -321,9 +332,6 @@ export class WorldSound {
                     volume = 0;
                 }
                 else {
-                    if (spec.vShift) {
-                        volume *= getRandomInt(spec.vShift.min, spec.vShift.max) / 100;
-                    }
                     volume *= 1 - Math.min(1, (tileDistance / maxRange) ** 2);
                 }
             }
@@ -332,7 +340,7 @@ export class WorldSound {
             }
         }
         if (this.noShroudSpecs.includes(spec) &&
-            !spec.type.includes(SoundType.Global) &&
+            !isGlobal &&
             this.shroud?.getShroudTypeByTileCoords(Math.floor(worldPos.x / Coords.LEPTONS_PER_TILE), Math.floor(worldPos.z / Coords.LEPTONS_PER_TILE), Math.floor(Coords.worldToTileHeight(worldPos.y))) === ShroudType.Unexplored) {
             volume = 0;
         }

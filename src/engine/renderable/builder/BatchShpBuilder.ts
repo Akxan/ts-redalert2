@@ -2,7 +2,13 @@ import * as THREE from 'three';
 import { ShpTextureAtlas } from './ShpTextureAtlas';
 import { SpriteUtils } from '../../gfx/SpriteUtils';
 import { TextureUtils } from '../../gfx/TextureUtils';
+import { SlotUploads } from '../../gfx/batch/SlotUploads';
 import { PaletteBasicMaterial } from '../../gfx/material/PaletteBasicMaterial';
+import { SnowHold } from '../../gfx/material/snowCover';
+import type { Sway } from '../../gfx/sway/swayOf';
+import { SWAY_ROOM, toSwayPlace } from '../../gfx/sway/swayShader';
+import { setWearPlace } from '../../gfx/weathering/picturePlace';
+import { PLAIN_WEAR, type Wear } from '../../gfx/weathering/weathering';
 import { ShpFile } from '../../../data/ShpFile';
 interface BatchItem {
     [key: string]: any;
@@ -16,6 +22,64 @@ interface BatchItem {
         y: number;
     };
     lightMult?: THREE.Vector3;
+    /** Not for plants. */
+    wear?: Wear;
+    sway?: Sway;
+}
+/** Memory is taken in steps from here on, since few maps come close to `batchSize`. */
+const FIRST_CAPACITY = 256;
+/** The two halves of a sprite made by `SpriteUtils.createSpriteGeometry`. */
+const SPRITE_TRIANGLES = [0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5];
+const NEUTRAL_LIGHT = new THREE.Vector3(1, 1, 1);
+const FIRM: Sway = { x: 0, z: 0, give: 0 };
+/** One vertex attribute of all sprites in a batch. */
+class SpriteAttribute {
+    private readonly values: Float32Array;
+    /** Values of one sprite. */
+    private readonly size: number;
+    private readonly uploads: SlotUploads;
+    constructor(geometry: THREE.BufferGeometry, name: string, itemSize: number, capacity: number, previous?: SpriteAttribute) {
+        this.size = SpriteUtils.VERTICES_PER_SPRITE * itemSize;
+        this.values = new Float32Array(capacity * this.size);
+        if (previous) {
+            this.values.set(previous.values);
+        }
+        const attribute = new THREE.BufferAttribute(this.values, itemSize);
+        geometry.setAttribute(name, attribute);
+        this.uploads = new SlotUploads(attribute, this.size);
+    }
+    set(slot: number, values: ArrayLike<number>): void {
+        this.values.set(values, slot * this.size);
+        this.upload(slot);
+    }
+    /** For attributes with the same colour on all vertices. */
+    setColor(slot: number, { x, y, z }: THREE.Vector3): void {
+        const { values, size } = this, start = slot * size;
+        if (values[start] !== Math.fround(x) || values[start + 1] !== Math.fround(y) || values[start + 2] !== Math.fround(z)) {
+            for (let i = start; i < start + size; i += 3) {
+                values[i] = x;
+                values[i + 1] = y;
+                values[i + 2] = z;
+            }
+            this.upload(slot);
+        }
+    }
+    /** The same numbers for all vertices. */
+    setAll(slot: number, numbers: readonly number[]): void {
+        const { values, size } = this, start = slot * size;
+        for (let i = 0; i < size; i++) {
+            values[start + i] = numbers[i % numbers.length];
+        }
+        this.upload(slot);
+    }
+    clear(slot: number): void {
+        this.values.fill(0, slot * this.size, (slot + 1) * this.size);
+        this.upload(slot);
+    }
+    private upload(slot: number): void {
+        this.uploads.touch(slot);
+        this.uploads.flush();
+    }
 }
 export class BatchShpBuilder {
     private shpFile: ShpFile;
@@ -26,19 +90,23 @@ export class BatchShpBuilder {
     private transparent: boolean;
     private batchSize: number;
     private scale: number;
-    private specIndexes: Map<BatchItem, number | undefined>;
+    private snowHold: SnowHold;
+    /** Sprites are drawn in the order of their slots. They get one when the mesh is built. */
+    private slotByItem = new Map<BatchItem, number | undefined>();
+    private freeSlots: number[] = [];
+    private usedSlots: number = 0;
+    private capacity: number = 0;
     private atlas?: ShpTextureAtlas;
-    private mesh?: THREE.Mesh;
-    private positionAttribute?: THREE.BufferAttribute;
-    private colorMultAttribute?: THREE.BufferAttribute;
-    private firstFreeSpriteIdx: number = -1;
-    get verticesPerSprite(): number {
-        return SpriteUtils.VERTICES_PER_SPRITE;
-    }
-    get trianglesPerSprite(): number {
-        return SpriteUtils.TRIANGLES_PER_SPRITE;
-    }
-    constructor(shpFile: ShpFile, palette: any, camera: THREE.Camera, textureCache: Map<any, any>, opacity: number = 1, transparent: boolean = false, batchSize: number = 10000, scale: number = 1) {
+    private mesh?: THREE.Mesh<THREE.BufferGeometry, PaletteBasicMaterial>;
+    private positions!: SpriteAttribute;
+    private uvs!: SpriteAttribute;
+    private lights!: SpriteAttribute;
+    private wears?: SpriteAttribute;
+    private wearPlaces?: SpriteAttribute;
+    private swayPlaces?: SpriteAttribute;
+    private swayImages?: SpriteAttribute;
+    /** @param sways Some of the sprites have a `sway` */
+    constructor(shpFile: ShpFile, palette: any, camera: THREE.Camera, textureCache: Map<any, any>, opacity: number = 1, transparent: boolean = false, batchSize: number = 10000, scale: number = 1, snowHold: SnowHold = SnowHold.None, private readonly sways: boolean = false) {
         this.shpFile = shpFile;
         this.palette = palette;
         this.camera = camera;
@@ -47,7 +115,7 @@ export class BatchShpBuilder {
         this.transparent = transparent;
         this.batchSize = batchSize;
         this.scale = scale;
-        this.specIndexes = new Map();
+        this.snowHold = snowHold;
     }
     private initTexture(): void {
         if (this.textureCache.has(this.shpFile)) {
@@ -79,9 +147,7 @@ export class BatchShpBuilder {
     setPalette(palette: any): void {
         this.palette = palette;
         if (this.mesh) {
-            const paletteTexture = TextureUtils.textureFromPalette(palette);
-            let material = this.mesh.material as PaletteBasicMaterial;
-            material.palette = paletteTexture;
+            this.mesh.material.palette = TextureUtils.textureFromPalette(palette);
         }
     }
     build(): THREE.Mesh {
@@ -89,179 +155,139 @@ export class BatchShpBuilder {
             return this.mesh;
         }
         this.initTexture();
-        const paletteTexture = TextureUtils.textureFromPalette(this.palette);
-        let geometry = new THREE.BufferGeometry();
-        const vertexCount = this.batchSize * this.verticesPerSprite;
-        const positionAttribute = new THREE.BufferAttribute(new Float32Array(3 * vertexCount), 3);
-        geometry.setAttribute("position", positionAttribute);
-        this.positionAttribute = positionAttribute;
-        geometry.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(2 * vertexCount), 2));
-        if (SpriteUtils.USE_INDEXED_GEOMETRY) {
-            const indexCount = this.batchSize * this.trianglesPerSprite * 3;
-            geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(1 * indexCount), 1));
-        }
-        const colorMultAttribute = new THREE.BufferAttribute(new Float32Array(4 * vertexCount), 4);
-        geometry.setAttribute("vertexColorMult", colorMultAttribute);
-        this.colorMultAttribute = colorMultAttribute;
-        let spriteIndex = 0;
-        for (const item of this.specIndexes.keys()) {
-            this.specIndexes.set(item, spriteIndex);
-            this.setSpecGeometry(item, geometry, spriteIndex);
-            spriteIndex++;
-        }
-        this.firstFreeSpriteIdx = spriteIndex < this.batchSize ? spriteIndex : -1;
-        if (spriteIndex < this.batchSize) {
-            let posArray = positionAttribute.array as Float32Array;
-            for (let i = spriteIndex; i < this.batchSize - 1; i++) {
-                posArray[i * this.verticesPerSprite * 3] = i + 1;
-            }
-            posArray[(this.batchSize - 1) * this.verticesPerSprite * 3] = -1;
-        }
         const material = new PaletteBasicMaterial({
             map: this.atlas!.getTexture(),
-            palette: paletteTexture,
+            palette: TextureUtils.textureFromPalette(this.palette),
             alphaTest: this.transparent ? 0.05 : 0.5,
             flatShading: true,
             transparent: this.transparent,
             opacity: this.opacity,
             useVertexColorMult: true,
+            snowHold: this.snowHold,
+            sways: this.sways,
         });
-        let mesh = new THREE.Mesh(geometry, material);
+        const mesh = new THREE.Mesh(this.createGeometry(Math.max(FIRST_CAPACITY, this.slotByItem.size)), material);
         mesh.matrixAutoUpdate = false;
         mesh.frustumCulled = false;
+        mesh.visible = false;
         this.mesh = mesh;
+        for (const item of this.slotByItem.keys()) {
+            this.show(item);
+        }
         return mesh;
     }
+    private createGeometry(capacity: number): THREE.BufferGeometry {
+        this.capacity = Math.min(capacity, this.batchSize);
+        const geometry = new THREE.BufferGeometry();
+        this.positions = new SpriteAttribute(geometry, "position", 3, this.capacity, this.positions);
+        this.uvs = new SpriteAttribute(geometry, "uv", 2, this.capacity, this.uvs);
+        this.lights = new SpriteAttribute(geometry, "vertexColorMult", 3, this.capacity, this.lights);
+        if (this.snowHold !== SnowHold.None) {
+            this.wears = new SpriteAttribute(geometry, "wear", 4, this.capacity, this.wears);
+            this.wearPlaces = new SpriteAttribute(geometry, "wearPlace", 4, this.capacity, this.wearPlaces);
+        }
+        if (this.sways) {
+            this.swayPlaces = new SpriteAttribute(geometry, "swayPlace", 4, this.capacity, this.swayPlaces);
+            this.swayImages = new SpriteAttribute(geometry, "swayImage", 4, this.capacity, this.swayImages);
+        }
+        const triangles = SPRITE_TRIANGLES.length, vertices = SpriteUtils.VERTICES_PER_SPRITE;
+        const IndexArray = this.capacity * vertices > 65535 ? Uint32Array : Uint16Array;
+        const index = new IndexArray(this.capacity * triangles);
+        for (let i = 0; i < index.length; i++) {
+            index[i] = SPRITE_TRIANGLES[i % triangles] + Math.floor(i / triangles) * vertices;
+        }
+        geometry.setIndex(new THREE.BufferAttribute(index, 1));
+        return geometry;
+    }
+    private grow(mesh: THREE.Mesh): void {
+        const previous = mesh.geometry;
+        mesh.geometry = this.createGeometry(this.capacity * 2);
+        // Decides the drawing order between translucent meshes, which must not change on the way.
+        mesh.geometry.boundingSphere = previous.boundingSphere;
+        previous.dispose();
+    }
     add(item: BatchItem): void {
-        if (!this.specIndexes.has(item)) {
+        if (!this.slotByItem.has(item)) {
             if (this.isFull()) {
                 throw new Error("Batch is full");
             }
-            const geometry = this.mesh?.geometry;
-            if (geometry) {
-                const spriteIndex = this.firstFreeSpriteIdx;
-                if (spriteIndex === -1) {
-                    throw new Error("No free sprite index found");
-                }
-                this.specIndexes.set(item, spriteIndex);
-                const nextFreeIndex = (this.positionAttribute?.array as Float32Array)[spriteIndex * this.verticesPerSprite * 3];
-                this.setSpecGeometry(item, geometry, spriteIndex);
-                this.firstFreeSpriteIdx = nextFreeIndex;
-            }
-            else {
-                this.specIndexes.set(item, undefined);
+            this.slotByItem.set(item, undefined);
+            if (this.mesh) {
+                this.show(item);
             }
         }
     }
-    private setSpecGeometry(item: BatchItem, geometry: THREE.BufferGeometry, spriteIndex: number): void {
+    private show(item: BatchItem): void {
+        const mesh = this.mesh!;
+        const slot = this.freeSlots.pop() ?? this.usedSlots++;
+        if (slot >= this.capacity) {
+            this.grow(mesh);
+        }
+        this.slotByItem.set(item, slot);
+        mesh.geometry.setDrawRange(0, this.usedSlots * SPRITE_TRIANGLES.length);
+        mesh.visible = true;
+        this.setSprite(slot, item);
+    }
+    private setSprite(slot: number, item: BatchItem): void {
+        const { x, y, z } = item.position;
         const options = this.getSpriteGeometryOptions(item);
-        let spriteGeometry = SpriteUtils.createSpriteGeometry(options);
-        const position = item.position;
-        spriteGeometry.applyMatrix4(new THREE.Matrix4().makeTranslation(position.x, position.y, position.z));
-        const posAttr = geometry.getAttribute("position") as THREE.BufferAttribute;
-        const uvAttr = geometry.getAttribute("uv") as THREE.BufferAttribute;
-        const dstPosArray = posAttr.array as Float32Array;
-        const dstUvArray = uvAttr.array as Float32Array;
-        const srcPosAttr = spriteGeometry.getAttribute("position") as THREE.BufferAttribute;
-        const srcUvAttr = spriteGeometry.getAttribute("uv") as THREE.BufferAttribute;
-        if (srcPosAttr.count !== this.verticesPerSprite) {
-            throw new Error("Vertex count mismatch");
+        const geometry = SpriteUtils.createSpriteGeometry(item.sway ? withRoom(options) : options).translate(x, y, z);
+        this.positions.set(slot, geometry.attributes.position.array);
+        this.uvs.set(slot, geometry.attributes.uv.array);
+        if (this.wearPlaces) {
+            setWearPlace(geometry, options, item.wear && this.shpFile.getImage(item.frameNo), this.palette);
+            this.wearPlaces.set(slot, geometry.attributes.wearPlace.array);
+            this.wears!.setAll(slot, (item.wear ?? PLAIN_WEAR).toArray());
         }
-        for (let i = 0; i < this.verticesPerSprite; i++) {
-            const dstBase = (spriteIndex * this.verticesPerSprite + i) * 3;
-            dstPosArray[dstBase + 0] = srcPosAttr.getX(i);
-            dstPosArray[dstBase + 1] = srcPosAttr.getY(i);
-            dstPosArray[dstBase + 2] = srcPosAttr.getZ(i);
+        if (this.swayPlaces) {
+            const { x, y, width, height } = options.textureArea, { sway = FIRM } = item;
+            this.swayPlaces.setAll(slot, toSwayPlace(sway, -options.offset.x, -options.offset.y));
+            this.swayImages!.setAll(slot, [x, y, width, height]);
         }
-        if (srcUvAttr) {
-            for (let i = 0; i < this.verticesPerSprite; i++) {
-                const dstBase = (spriteIndex * this.verticesPerSprite + i) * 2;
-                dstUvArray[dstBase + 0] = srcUvAttr.getX(i);
-                dstUvArray[dstBase + 1] = srcUvAttr.getY(i);
-            }
-        }
-        if (SpriteUtils.USE_INDEXED_GEOMETRY && spriteGeometry.index) {
-            const dstIndex = geometry.getIndex();
-            if (dstIndex) {
-                const dstIndexArray = dstIndex.array as Uint32Array;
-                const srcIndexArray = spriteGeometry.index.array as Uint16Array | Uint32Array;
-                const base = spriteIndex * this.verticesPerSprite;
-                const offset = spriteIndex * spriteGeometry.index.count;
-                for (let i = 0; i < spriteGeometry.index.count; i++) {
-                    dstIndexArray[offset + i] = base + (srcIndexArray as any)[i];
-                }
-                dstIndex.needsUpdate = true;
-            }
-        }
-        const lightMult = item.lightMult ?? new THREE.Vector3(1, 1, 1);
-        this.setLightingAt(spriteIndex, lightMult, this.colorMultAttribute!.array as Float32Array);
-        this.setVisibilityAt(spriteIndex, true, this.colorMultAttribute!.array as Float32Array);
-        posAttr.needsUpdate = true;
-        uvAttr.needsUpdate = true;
+        this.setLight(slot, item);
+    }
+    private setLight(slot: number, { lightMult = NEUTRAL_LIGHT }: BatchItem): void {
+        this.lights.setColor(slot, lightMult);
     }
     has(item: BatchItem): boolean {
-        return this.specIndexes.has(item);
+        return this.slotByItem.has(item);
     }
     remove(item: BatchItem): void {
-        if (this.specIndexes.has(item)) {
-            if (this.mesh) {
-                const spriteIndex = this.specIndexes.get(item)!;
-                this.setVisibilityAt(spriteIndex, false, this.colorMultAttribute!.array as Float32Array);
-                this.colorMultAttribute!.needsUpdate = true;
-                let posArray = this.positionAttribute!.array as Float32Array;
-                posArray[spriteIndex * this.verticesPerSprite * 3] = this.firstFreeSpriteIdx;
-                this.firstFreeSpriteIdx = spriteIndex;
-            }
-            this.specIndexes.delete(item);
+        const slot = this.slotByItem.get(item);
+        this.slotByItem.delete(item);
+        if (slot !== undefined) {
+            // Without any area the sprite costs no pixels.
+            this.positions.clear(slot);
+            this.freeSlots.push(slot);
+            this.mesh!.visible = !this.isEmpty();
         }
     }
     update(item: BatchItem): void {
-        if (!this.specIndexes.has(item)) {
-            return;
-        }
-        const geometry = this.mesh?.geometry;
-        if (geometry) {
-            this.setSpecGeometry(item, geometry, this.specIndexes.get(item)!);
+        const slot = this.slotByItem.get(item);
+        if (slot !== undefined) {
+            this.setSprite(slot, item);
         }
     }
     isFull(): boolean {
-        return this.specIndexes.size === this.batchSize;
+        return this.slotByItem.size === this.batchSize;
     }
     isEmpty(): boolean {
-        return this.specIndexes.size === 0;
-    }
-    private setLightingAt(spriteIndex: number, lightMult: THREE.Vector3, array: Float32Array): void {
-        for (let i = 0; i < this.verticesPerSprite; i++) {
-            array[spriteIndex * this.verticesPerSprite * 4 + 4 * i] = lightMult.x;
-            array[spriteIndex * this.verticesPerSprite * 4 + 4 * i + 1] = lightMult.y;
-            array[spriteIndex * this.verticesPerSprite * 4 + 4 * i + 2] = lightMult.z;
-        }
-    }
-    private setVisibilityAt(spriteIndex: number, visible: boolean, array: Float32Array): void {
-        for (let i = 0; i < this.verticesPerSprite; i++) {
-            array[spriteIndex * this.verticesPerSprite * 4 + 4 * i + 3] = visible ? 1 : 0;
-        }
+        return this.slotByItem.size === 0;
     }
     updateLighting(): void {
-        if (this.mesh) {
-            let colorArray = this.colorMultAttribute!.array as Float32Array;
-            this.specIndexes.forEach((spriteIndex, item) => {
-                const lightMult = item.lightMult ?? new THREE.Vector3(1, 1, 1);
-                this.setLightingAt(spriteIndex!, lightMult, colorArray);
-            });
-            this.colorMultAttribute!.needsUpdate = true;
-        }
+        this.slotByItem.forEach((slot, item) => {
+            if (slot !== undefined) {
+                this.setLight(slot, item);
+            }
+        });
     }
     dispose(): void {
-        if (this.mesh) {
-            this.mesh.geometry.dispose();
-            const { material } = this.mesh;
-            if (Array.isArray(material)) {
-                material.forEach((entry) => entry.dispose());
-            }
-            else {
-                material.dispose();
-            }
-        }
+        this.mesh?.geometry.dispose();
+        this.mesh?.material.dispose();
     }
+}
+/** The same picture with room to bend on both sides. The shader leaves it empty. */
+function withRoom<T extends { textureArea: { x: number; y: number; width: number; height: number }; offset: { x: number; y: number } }>(options: T): T {
+    const { textureArea: area, offset } = options;
+    return { ...options, textureArea: { ...area, x: area.x - SWAY_ROOM, width: area.width + 2 * SWAY_ROOM }, offset: { x: offset.x - SWAY_ROOM, y: offset.y } };
 }

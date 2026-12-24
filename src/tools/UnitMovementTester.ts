@@ -46,6 +46,7 @@ import { MapPanningHelper } from "@/engine/util/MapPanningHelper";
 import { ResourceType } from "@/engine/resourceConfigs";
 import { SellTrait } from "@/game/trait/SellTrait";
 import { TestToolSupport, type TestToolRuntimeContext } from "@/tools/TestToolSupport";
+import { createToolButton } from '@/tools/ToolPanel';
 declare const THREE: any;
 export class UnitMovementTester {
     private static disposables = new CompositeDisposable();
@@ -58,7 +59,7 @@ export class UnitMovementTester {
     private static currentUnit?: any;
     private static currentVehicle?: any;
     private static currentAircraft?: any;
-    private static unitSwitchEl?: HTMLDivElement;
+    private static toolBar?: HTMLElement;
     private static selectBoxEl?: HTMLDivElement;
     private static dragStart?: {
         x: number;
@@ -76,8 +77,8 @@ export class UnitMovementTester {
     private static bodyMsUserSelectPrev?: string;
     private static canvas?: HTMLCanvasElement;
     static async main(mixFileLoader: any, gameMapFile: any, parentElement: HTMLElement, _strings: any, context: TestToolRuntimeContext = {}): Promise<void> {
-        await TestToolSupport.ensureTheater(TheaterType.Temperate, context.cdnResourceLoader, [ResourceType.UiAlly, ResourceType.Vxl, ResourceType.Anims]);
-        this.buildHomeButton();
+        await TestToolSupport.ensureTheater(TheaterType.Temperate, context.cdnResourceLoader, [ResourceType.UiAlly, ResourceType.BuildGen, ResourceType.Vxl, ResourceType.Anims]);
+        this.toolBar = TestToolSupport.addToolBar(context, 'TS:TestMovement', this.disposables);
         const hostElement = TestToolSupport.prepareHost(context, 800, 600);
         const renderer = (this.renderer = new Renderer(800, 600));
         renderer.init(hostElement);
@@ -88,7 +89,7 @@ export class UnitMovementTester {
         this.disposables.add(worldScene);
         IsoCoords.init({ x: 0, y: 0 });
         worldScene.create3DObject();
-        (worldScene.scene as any).background = new (THREE as any).Color(0xE0E0E0);
+        (worldScene.scene as any).background = new (THREE as any).Color(0x0b0e12);
         const rules = new Rules(Engine.getRules());
         const art = new Art(rules, Engine.getArt(), undefined, undefined);
         const theater = await Engine.loadTheater(TheaterType.Temperate);
@@ -285,12 +286,8 @@ export class UnitMovementTester {
         const ensureSelectBox = () => {
             if (!this.selectBoxEl) {
                 const el = document.createElement('div');
-                el.style.position = 'fixed';
-                el.style.border = '1px solid #4aa3ff';
-                el.style.background = 'rgba(74,163,255,0.15)';
-                el.style.pointerEvents = 'none';
+                el.className = 'tool-select-box';
                 el.style.display = 'none';
-                el.style.zIndex = '1002';
                 document.body.appendChild(el);
                 this.selectBoxEl = el;
                 this.disposables.add(() => el.remove());
@@ -680,79 +677,16 @@ export class UnitMovementTester {
             hasAircraft: Boolean(aircraft),
         });
     }
-    private static buildHomeButton(): void {
-        const homeButton = document.createElement('button');
-        homeButton.innerHTML = '点此返回主页';
-        homeButton.style.cssText = `
-      position: fixed;
-      left: 50%;
-      top: 10px;
-      transform: translateX(-50%);
-      padding: 10px 20px;
-      background-color: rgba(0, 0, 0, 0.8);
-      color: white;
-      border: 2px solid rgba(255, 255, 255, 0.3);
-      border-radius: 6px;
-      cursor: pointer;
-      font-size: 16px;
-      font-weight: bold;
-      z-index: 1000;
-      transition: all 0.3s ease;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-    `;
-        homeButton.onmouseover = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.95)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.6)';
-            homeButton.style.transform = 'translateX(-50%) translateY(-2px)';
-            homeButton.style.boxShadow = '0 4px 12px rgba(0, 0, 0, 0.4)';
-        };
-        homeButton.onmouseout = () => {
-            homeButton.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
-            homeButton.style.borderColor = 'rgba(255, 255, 255, 0.3)';
-            homeButton.style.transform = 'translateX(-50%) translateY(0)';
-            homeButton.style.boxShadow = '0 2px 8px rgba(0, 0, 0, 0.3)';
-        };
-        homeButton.onclick = () => {
-            window.location.hash = '/';
-        };
-        document.body.appendChild(homeButton);
-        this.disposables.add(() => homeButton.remove());
-    }
     private static buildUnitSwitchUI(handlers: {
         onSelectInfantry: () => void;
         onSelectVehicle: () => void;
         onSelectAircraft: () => void;
     }): void {
-        if (this.unitSwitchEl) {
-            this.unitSwitchEl.remove();
-        }
-        const box = (this.unitSwitchEl = document.createElement('div'));
-        box.style.cssText = `
-      position: fixed;
-      left: 10px;
-      top: 10px;
-      z-index: 1001;
-      background: rgba(255,255,255,0.8);
-      border: 1px solid #999;
-      padding: 8px;
-      border-radius: 4px;
-      display: flex;
-      gap: 6px;
-    `;
-        const btnInf = document.createElement('button');
-        btnInf.innerText = '步兵';
-        btnInf.onclick = handlers.onSelectInfantry;
-        const btnVeh = document.createElement('button');
-        btnVeh.innerText = '坦克';
-        btnVeh.onclick = handlers.onSelectVehicle;
-        const btnAir = document.createElement('button');
-        btnAir.innerText = '飞机';
-        btnAir.onclick = handlers.onSelectAircraft;
-        box.appendChild(btnInf);
-        box.appendChild(btnVeh);
-        box.appendChild(btnAir);
-        document.body.appendChild(box);
-        this.disposables.add(() => box.remove());
+        this.toolBar?.append(
+            createToolButton('TS:ToolInfantry', 'unitmovement-infantry', handlers.onSelectInfantry),
+            createToolButton('TS:ToolTank', 'unitmovement-vehicle', handlers.onSelectVehicle),
+            createToolButton('TS:ToolPlane', 'unitmovement-aircraft', handlers.onSelectAircraft),
+        );
     }
     static destroy(): void {
         TestToolSupport.clearState('unitmovement');

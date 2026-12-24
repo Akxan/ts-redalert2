@@ -1,0 +1,144 @@
+/* 8-bit field console: hud
+ *
+ * Everything in the DOM that lies on top of the battlefield: chat input, in-match menu labels, result banner, touch buttons.
+ * The sidebar itself is painted in WebGL. Colours come from the tokens of pixel-theme.css, with the same values as a fallback.
+ */
+
+/* ----------------------------------------------------------- In-match menu */
+
+#ra2web-root .hud-menu-button {
+    color: var(--fc-amber4, #ffd966);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .hud-menu-button:not(.disabled) {
+    cursor: pointer;
+}
+
+#ra2web-root .hud-menu-button.disabled {
+    color: var(--fc-steel2, #8f9ea3);
+    opacity: 1;
+}
+
+@media (hover: hover) {
+    #ra2web-root .hud-menu-button:not(.disabled):hover {
+        color: #ffffff;
+        --mark: var(--fc-amber3, #ffb42a);
+        background:
+            linear-gradient(var(--mark) 0 0) 4px 4px / 10px 2px,
+            linear-gradient(var(--mark) 0 0) 4px 4px / 2px 6px,
+            linear-gradient(var(--mark) 0 0) calc(100% - 4px) 4px / 10px 2px,
+            linear-gradient(var(--mark) 0 0) calc(100% - 4px) 4px / 2px 6px,
+            linear-gradient(var(--mark) 0 0) 4px calc(100% - 4px) / 10px 2px,
+            linear-gradient(var(--mark) 0 0) 4px calc(100% - 4px) / 2px 6px,
+            linear-gradient(var(--mark) 0 0) calc(100% - 4px) calc(100% - 4px) / 10px 2px,
+            linear-gradient(var(--mark) 0 0) calc(100% - 4px) calc(100% - 4px) / 2px 6px;
+        background-repeat: no-repeat;
+    }
+}
+
+/* -------------------------------------------------------------- Chat input */
+
+#ra2web-root .game-chat-input {
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    width: 440px;
+    max-width: calc(100vw - 180px);
+    height: 28px;
+    padding: 0 8px 0 10px;
+    font-size: 13px;
+    background:
+        linear-gradient(var(--fc-amber3, #ffb42a) 0 0) 0 2px / 3px calc(100% - 4px) no-repeat,
+        linear-gradient(var(--fc-steel0, #46545f) 0 0) 0 100% / 100% 2px no-repeat,
+        rgba(5, 6, 8, 0.88);
+}
+
+#ra2web-root .game-chat-input label {
+    flex: none;
+    margin-right: 6px;
+    white-space: nowrap;
+}
+
+#ra2web-root .game-chat-input input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font-size: 13px;
+    caret-color: var(--fc-amber3, #ffb42a);
+}
+
+/* ------------------------------------------------------------ Touch switch */
+
+.hud-touch-switch {
+    display: none;
+    position: absolute;
+    left: 8px;
+    z-index: 90;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+#ra2web-root[data-mobile-layout="true"] .hud-touch-switch.is-shown {
+    display: flex;
+}
+
+.hud-touch-switch canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+}
+
+.hud-touch-switch button {
+    position: relative;
+    flex: 1 1 50%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    touch-action: none;
+}
+
+/* ----------------------------------------------------------- Result banner */
+
+.hud-result {
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.hud-result canvas {
+    position: absolute;
+    image-rendering: pixelated;
+}
+
+.hud-result .hud-result-back {
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* ------------------------------------------------------ Performance panel */
+
+.performance-panel {
+    position: absolute;
+    z-index: 80;
+    margin: 0;
+    padding: 6px 9px;
+    border: 1px solid #2c4664;
+    background: rgba(9, 14, 24, 0.82);
+    color: #cfe0f2;
+    font: 12px/17px var(--fc-font-ui), monospace;
+    pointer-events: none;
+    white-space: pre;
+}

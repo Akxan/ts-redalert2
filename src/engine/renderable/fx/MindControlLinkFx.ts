@@ -1,98 +1,70 @@
-import { Coords } from '@/game/Coords';
 import * as THREE from 'three';
-export class MindControlLinkFx {
-    private sourcePos: THREE.Vector3;
-    private targetPos: THREE.Vector3;
-    private color: THREE.Color;
-    private heightTiles: number;
-    private colorAnimProgress: number = 0;
-    private container?: any;
-    private lineMesh?: THREE.Line;
-    private lastUpdate?: number;
-    constructor(sourcePos: THREE.Vector3, targetPos: THREE.Vector3, color: THREE.Color, heightTiles: number) {
-        this.sourcePos = sourcePos;
-        this.targetPos = targetPos;
-        this.color = color;
-        this.heightTiles = heightTiles;
+import { Coords } from '@/game/Coords';
+import { LineStyle, PixelLines } from '@/engine/gfx/pixel/PixelLines';
+import { isUiMotionOn } from '@/engine/gfx/pixel/UiMotion';
+import { LineEffect } from './LineEffect';
+const whiteColor = new THREE.Color(0xffffff);
+const SEGMENTS_PER_TILE = 3;
+const MIN_SEGMENTS = 8;
+const MAX_SEGMENTS = 64;
+const STEP_TIME = 50;
+/** Share of white in the light that runs along the arc, from its head to its tail. */
+const PULSE = [1, 0.8, 0.6, 0.35];
+/** Segments from one light to the next. */
+const PULSE_DISTANCE = 14;
+/** Link between a mind controller and its victim: an arc with lights that run towards the victim. */
+export class MindControlLinkFx extends LineEffect {
+    private needsUpdate = true;
+    private step?: number;
+    private readonly pulseColors: THREE.Color[];
+    private readonly points: THREE.Vector3[] = [];
+    constructor(private sourcePos: THREE.Vector3, private targetPos: THREE.Vector3, private readonly color: THREE.Color, private readonly heightTiles: number) {
+        super('fx_mclink');
+        this.pulseColors = PULSE.map((share) => color.clone().lerp(whiteColor, share));
     }
-    setContainer(container: any): void {
-        this.container = container;
-    }
-    get3DObject(): THREE.Line | undefined {
-        return this.lineMesh;
-    }
-    create3DObject(): void {
-        if (!this.lineMesh) {
-            this.lineMesh = this.createObject();
-            this.lineMesh.name = "fx_mclink";
-        }
+    protected createLines(): PixelLines {
+        return new PixelLines(2 * MIN_SEGMENTS, { renderOrder: 1000000, depthTest: true });
     }
     updateEndpoints(sourcePos: THREE.Vector3, targetPos: THREE.Vector3): void {
-        const hasChanged = !sourcePos.equals(this.sourcePos) || !targetPos.equals(this.targetPos);
+        this.needsUpdate ||= !sourcePos.equals(this.sourcePos) || !targetPos.equals(this.targetPos);
         this.sourcePos = sourcePos;
         this.targetPos = targetPos;
-        if (hasChanged && this.lineMesh) {
-            this.lineMesh.geometry.dispose();
-            this.lineMesh.geometry = this.createLineGeometry(this.sourcePos, this.targetPos, this.heightTiles, this.color, this.colorAnimProgress);
-        }
     }
-    update(timeMillis: number): void {
-        if (!this.lastUpdate) {
-            this.lastUpdate = timeMillis;
+    protected animate(lines: PixelLines, now: number): void {
+        const step = isUiMotionOn() ? Math.floor(now / STEP_TIME) % PULSE_DISTANCE : undefined;
+        if (!this.needsUpdate && step === this.step) {
+            return;
         }
-        this.colorAnimProgress += (timeMillis - this.lastUpdate) / 1000;
-        this.colorAnimProgress -= Math.floor(this.colorAnimProgress);
-        this.lastUpdate = timeMillis;
-        this.lineMesh!.geometry.dispose();
-        this.lineMesh!.geometry = this.createLineGeometry(this.sourcePos, this.targetPos, this.heightTiles, this.color, this.colorAnimProgress);
-    }
-    private createObject(): THREE.Line {
-        const geometry = this.createLineGeometry(this.sourcePos, this.targetPos, this.heightTiles, this.color, this.colorAnimProgress);
-        const material = new THREE.LineBasicMaterial({
-            vertexColors: true,
-            transparent: true
-        });
-        const line = new THREE.Line(geometry, material);
-        line.renderOrder = 1000000;
-        return line;
-    }
-    private createLineGeometry(source: THREE.Vector3, target: THREE.Vector3, heightTiles: number, color: THREE.Color, animProgress: number): THREE.BufferGeometry {
-        const white = new THREE.Color(0xFFFFFF);
-        const colorAnimPos = 1.5 * animProgress;
-        const distanceTiles = target.clone().sub(source).length() / Coords.LEPTONS_PER_TILE;
-        const numPoints = Math.max(2, Math.floor(15 * distanceTiles) + 1);
-        const positions = new Float32Array(3 * numPoints);
-        const colors = new Float32Array(3 * numPoints);
-        const tempVec = new THREE.Vector3();
-        for (let i = 0; i < numPoints; i++) {
-            const t = numPoints === 1 ? 0 : i / (numPoints - 1);
-            tempVec.lerpVectors(source, target, t);
-            tempVec.y += Coords.LEPTONS_PER_TILE / 4 +
-                heightTiles * Coords.LEPTONS_PER_TILE * Math.sin(t * Math.PI);
-            positions[3 * i] = tempVec.x;
-            positions[3 * i + 1] = tempVec.y;
-            positions[3 * i + 2] = tempVec.z;
-            let pointColor = color;
-            if (t < colorAnimPos && colorAnimPos - 0.5 <= t) {
-                pointColor = color.clone().lerp(white, (t - (colorAnimPos - 0.5)) / 0.5);
-            }
-            colors[3 * i] = pointColor.r;
-            colors[3 * i + 1] = pointColor.g;
-            colors[3 * i + 2] = pointColor.b;
+        this.needsUpdate = false;
+        this.step = step;
+        const { points } = this;
+        const count = this.updatePoints();
+        lines.begin();
+        for (let i = 0; i < count; i++) {
+            lines.addLine(points[i], points[i + 1], this.color, LineStyle.Rim);
         }
-        const geometry = new THREE.BufferGeometry();
-        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-        return geometry;
+        for (let i = 0; i < count; i++) {
+            lines.addLine(points[i], points[i + 1], this.getColor(i), LineStyle.Core);
+        }
+        lines.end();
+    }
+    private getColor(segment: number): THREE.Color {
+        const distance = this.step === undefined ? PULSE.length : (this.step - (segment % PULSE_DISTANCE) + PULSE_DISTANCE) % PULSE_DISTANCE;
+        return this.pulseColors[distance] ?? this.color;
+    }
+    private updatePoints(): number {
+        const { sourcePos, targetPos, points } = this;
+        const tiles = sourcePos.distanceTo(targetPos) / Coords.LEPTONS_PER_TILE;
+        const count = Math.min(MAX_SEGMENTS, Math.max(MIN_SEGMENTS, Math.round(tiles * SEGMENTS_PER_TILE)));
+        for (let i = 0; i <= count; i++) {
+            const point = (points[i] ??= new THREE.Vector3());
+            point.lerpVectors(sourcePos, targetPos, i / count);
+            point.y += Coords.LEPTONS_PER_TILE / 4 + this.heightTiles * Coords.LEPTONS_PER_TILE * Math.sin((i / count) * Math.PI);
+        }
+        return count;
     }
     removeAndDispose(): void {
-        this.container?.remove(this);
+        this.remove();
         this.dispose();
-    }
-    dispose(): void {
-        if (this.lineMesh) {
-            this.lineMesh.geometry.dispose();
-            (this.lineMesh.material as any).dispose();
-        }
     }
 }

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Application, SplashScreenUpdateCallback } from './Application';
 import SplashScreenComponent from './gui/component/SplashScreen';
+import { StartErrorBox } from './gui/component/StartErrorBox';
 import type { ComponentProps } from 'react';
 function App() {
     const appRef = useRef<Application | null>(null);
     const appInitialized = useRef<boolean>(false);
     const [splashScreenProps, setSplashScreenProps] = useState<ComponentProps<typeof SplashScreenComponent> | null>(null);
     const [showTestMode, setShowTestMode] = useState(false);
+    const [startFailed, setStartFailed] = useState(false);
     useEffect(() => {
         if (appInitialized.current) {
             return;
@@ -36,6 +38,8 @@ function App() {
                 }
                 catch (error) {
                     console.error("Error running Application.main():", error);
+                    setSplashScreenProps(null);
+                    setStartFailed(true);
                 }
             }
             else {
@@ -61,29 +65,19 @@ function App() {
     }, []);
     if (showTestMode) {
         return (<div className="App">
-        <div style={{
-                position: 'fixed',
-                top: '10px',
-                right: '10px',
-                zIndex: 1000
-            }}>
-          <button onClick={() => {
+        <div className="tool-bar">
+          <button className="tool-home" onClick={() => {
                 window.location.href = window.location.pathname;
-            }} style={{
-                background: '#6c757d',
-                color: 'white',
-                border: 'none',
-                padding: '8px 16px',
-                borderRadius: '4px',
-                cursor: 'pointer'
             }}>
             返回正常模式
           </button>
         </div>
       </div>);
     }
+    const failedRoot = startFailed && document.getElementById('ra2web-root');
     return (<div className="App">
       {splashScreenProps && splashScreenProps.parentElement && (<SplashScreenComponent {...splashScreenProps}/>)}
+      {failedRoot && <StartErrorBox parentElement={failedRoot}/>}
     </div>);
 }
 export default App;

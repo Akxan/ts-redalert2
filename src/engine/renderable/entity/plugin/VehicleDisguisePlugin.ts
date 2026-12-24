@@ -1,4 +1,7 @@
+import { SnowHold } from "@/engine/gfx/material/snowCover";
+import { PosingTree, type TreeLook } from "@/engine/renderable/entity/plugin/PosingTree";
 import { MapSpriteTranslation } from "@/engine/renderable/MapSpriteTranslation";
+import type { MapSpriteBatchLayer } from "@/engine/renderable/entity/map/MapSpriteBatchLayer";
 import { ShpRenderable } from "@/engine/renderable/ShpRenderable";
 import { ObjectType } from "@/engine/type/ObjectType";
 import * as THREE from "three";
@@ -29,6 +32,8 @@ export class VehicleDisguisePlugin {
     private disguisedAt?: number;
     private disguiseObj?: THREE.Object3D;
     private disguiseRenderable?: ShpRenderable;
+    private treeLook?: TreeLook;
+    private readonly posingTree: PosingTree;
 
     // Sequential fade state:
     // showingTree = which form is currently rendered
@@ -40,7 +45,7 @@ export class VehicleDisguisePlugin {
     private opacity: number = 1;
     private lastTime: number = 0;
 
-    constructor(gameObject: any, disguiseTrait: any, localPlayer: any, alliances: any, renderable: any, art: any, imageFinder: any, theater: any, camera: any, lighting: any, gameSpeed: any, useSpriteBatching: boolean) {
+    constructor(gameObject: any, disguiseTrait: any, localPlayer: any, alliances: any, renderable: any, art: any, imageFinder: any, theater: any, camera: any, lighting: any, gameSpeed: any, useSpriteBatching: boolean, terrainLayer?: MapSpriteBatchLayer) {
         this.gameObject = gameObject;
         this.disguiseTrait = disguiseTrait;
         this.localPlayer = localPlayer;
@@ -53,6 +58,7 @@ export class VehicleDisguisePlugin {
         this.lighting = lighting;
         this.gameSpeed = gameSpeed;
         this.useSpriteBatching = useSpriteBatching;
+        this.posingTree = new PosingTree(gameObject, terrainLayer);
     }
 
     onCreate(): void { }
@@ -138,11 +144,18 @@ export class VehicleDisguisePlugin {
             this.renderable.posObj.visible = this.canSeeThroughDisguise;
             if (this.disguiseObj) {
                 this.disguiseObj.visible = true;
-                this.disguiseRenderable?.setOpacity(this.opacity);
+                // Its own picture is for the moments of change, and for the mouse.
+                const isInLayer = this.opacity === 1 && !!this.treeLook && this.posingTree.show(this.treeLook);
+                if (!isInLayer) {
+                    this.posingTree.hide();
+                }
+                this.disguiseRenderable?.setOpacity(isInLayer ? 0 : this.opacity);
+                this.disguiseRenderable?.setShadowVisible(!isInLayer);
             }
             // Restore vehicle opacity in case it was faded
             this.setMainVehicleOpacity(1);
         } else {
+            this.posingTree.hide();
             // Tank form active
             if (this.renderable.mainObj) {
                 this.renderable.mainObj.visible = true;
@@ -172,6 +185,7 @@ export class VehicleDisguisePlugin {
         const disguise = this.disguiseTrait.getDisguise();
         if (!disguise || disguise.rules.type !== ObjectType.Terrain) return;
         const terrainArt = this.art.getObject(disguise.rules.name, ObjectType.Terrain);
+        this.treeLook = { rules: disguise.rules, art: terrainArt };
         this.disguiseObj = this.createDisguiseObj(terrainArt);
         this.renderable.get3DObject().add(this.disguiseObj);
     }
@@ -204,6 +218,8 @@ export class VehicleDisguisePlugin {
         const palette = this.theater.getPalette(disguise.paletteType, disguise.customPaletteName);
         const renderable = ShpRenderable.factory(images, palette, this.camera, spriteOffset, disguise.hasShadow);
         renderable.setBatched(this.useSpriteBatching);
+        // Like the real trees around it, otherwise the snow gives it away.
+        renderable.setSnowHold(SnowHold.Leaves);
         if (this.useSpriteBatching) {
             renderable.setBatchPalettes([palette]);
         }
@@ -230,6 +246,7 @@ export class VehicleDisguisePlugin {
     }
 
     onRemove(): void {
+        this.posingTree.hide();
         this.setMainVehicleOpacity(1);
         if (this.disguiseObj) {
             this.renderable.get3DObject().remove(this.disguiseObj);

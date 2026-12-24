@@ -480,11 +480,19 @@ export class GameRes {
             ["ra2.mix", ["E7BA3BE", "5DC70844", "D48F0E34"]],
             ["multi.mix", ["984EFDB6", "3CDB648F"]],
         ]);
+        // Reading 300 MB again at every start would take longer than everything else.
+        const checkedBefore = this.localPrefs.getItem(StorageKey.CheckedMixes)?.split("\n");
+        const checked: string[] = [];
         for (const [mixName, expectedCrcs] of mixesToVerify.entries()) {
             let file: File;
             let buffer: ArrayBuffer;
             try {
                 file = await rfsDir.getRawFile(mixName, true);
+                const stamp = [mixName, file.size, file.lastModified].join(" ");
+                checked.push(stamp);
+                if (checkedBefore?.includes(stamp)) {
+                    continue;
+                }
                 buffer = await file.arrayBuffer();
             }
             catch (e: any) {
@@ -504,6 +512,7 @@ export class GameRes {
                     `Checksum "${calculatedCrc.toString(16).toUpperCase()}" doesn't match known values: ${expectedCrcs.join(', ')}`, mixName);
             }
         }
+        this.localPrefs.setItem(StorageKey.CheckedMixes, checked.join("\n"));
     }
     private async loadCustomMix(vfs: VirtualFileSystem): Promise<void> {
         const resourceLoader = new ResourceLoader(this.appResPath);

@@ -6,6 +6,8 @@ import { ResourceType, theaterSpecificResources } from '@/engine/resourceConfigs
 import { TheaterType } from '@/engine/TheaterType';
 import { MapFileLoader } from '@/gui/screen/game/MapFileLoader';
 import { Renderer } from '@/engine/gfx/Renderer';
+import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
+import { getTestMenuRoute } from '@/gui/screen/mainMenu/main/testTools';
 
 type CdnLoader = {
     loadResources: (resources: ResourceType[], cancellationToken?: any, onProgress?: (progress: number) => void) => Promise<any>;
@@ -16,20 +18,30 @@ type MapResourceLoader = {
     loadBinary: (fileName: string, cancellationToken?: any) => Promise<ArrayBuffer>;
 };
 
+type ToolStrings = {
+    get: (key: string) => string;
+};
+
 export interface TestToolRuntimeContext {
     cdnResourceLoader?: CdnLoader;
     mapResourceLoader?: MapResourceLoader;
     rootElement?: HTMLElement;
+    strings?: ToolStrings;
 }
+
+const TOOL_BAR_SIZE = 34;
+/** The application follows the same events and gives the root element the size of its own screens. The page has the last word. */
+const STAGE_EVENTS = ['resize', 'orientationchange', 'fullscreenchange'];
 
 export class TestToolSupport {
     private static panel?: HTMLDivElement;
     private static panelBody?: HTMLPreElement;
     private static activeTool?: string;
     private static fallbackHost?: HTMLDivElement;
-    private static readonly panelBackground = 'linear-gradient(180deg, rgba(120, 8, 8, 0.94), rgba(50, 0, 0, 0.94))';
-    private static readonly panelBorder = '1px solid #ff6400';
-    private static readonly panelTextColor = '#ffd84a';
+    private static strings?: ToolStrings;
+    private static stage?: { element: HTMLElement; width: number; height: number; fillsWindow: boolean; };
+    /** Backdrop of the pages that show a single model: dark enough for the interface, light enough for shadows. */
+    static readonly stageColor = 0x66767f;
 
     static async ensureResourceTypes(resourceTypes: ResourceType[], cdnResourceLoader?: CdnLoader): Promise<string[]> {
         if (!Engine.vfs) {
@@ -96,19 +108,19 @@ export class TestToolSupport {
         return fileNames.filter((fileName) => Engine.vfs?.fileExists(fileName));
     }
 
-    static prepareHost(context: TestToolRuntimeContext, width: number, height: number): HTMLElement {
+    static prepareHost(context: TestToolRuntimeContext, width: number, height: number, fillsWindow: boolean = false): HTMLElement {
+        this.strings = context.strings;
         const rootElement = context.rootElement;
         if (rootElement) {
             rootElement.replaceChildren();
+            rootElement.classList.add('tool-stage');
             rootElement.style.position = 'relative';
-            rootElement.style.width = `${width}px`;
-            rootElement.style.height = `${height}px`;
             rootElement.style.display = 'block';
             rootElement.style.overflow = 'visible';
-            rootElement.style.transform = '';
             rootElement.style.transformOrigin = '';
             rootElement.style.willChange = '';
             rootElement.style.flex = '0 0 auto';
+            this.fitStage(rootElement, width, height, fillsWindow);
             return rootElement;
         }
         if (!this.fallbackHost) {
@@ -127,6 +139,94 @@ export class TestToolSupport {
         return this.fallbackHost;
     }
 
+    /**
+     * Size of a page that fills the window. Small windows get a page of at least the given size, which is then scaled down.
+     * Even numbers keep the tiles of a map on whole pixels.
+     */
+    static getWindowStage(minWidth: number, minHeight: number): { width: number; height: number; } {
+        const scale = Math.min(1, window.innerWidth / minWidth, window.innerHeight / minHeight) || 1;
+        const roundToEven = (value: number) => 2 * Math.floor(value / 2);
+        return {
+            width: Math.max(minWidth, roundToEven(window.innerWidth / scale)),
+            height: Math.max(minHeight, roundToEven(window.innerHeight / scale)),
+        };
+    }
+
+    /**
+     * Gives the page its size and scales it down in windows that are smaller, now and after every resize.
+     * Pages that do not fill the window leave a corner free for the tool bar.
+     */
+    static fitStage(element: HTMLElement, width: number, height: number, fillsWindow: boolean = false): void {
+        if (!this.stage) {
+            STAGE_EVENTS.forEach((type) => window.addEventListener(type, this.updateStage));
+            window.visualViewport?.addEventListener('resize', this.updateStage);
+        }
+        this.stage = { element, width, height, fillsWindow };
+        this.updateStage();
+    }
+
+    private static readonly updateStage = (): void => {
+        if (!this.stage) {
+            return;
+        }
+        const { element, width, height, fillsWindow } = this.stage;
+        const fit = (left: number, above: number) => Math.min((window.innerWidth - 2 * left) / width, (window.innerHeight - 2 * above) / height);
+        let scale = fit(0, 0);
+        if (scale < 1 && !fillsWindow) {
+            scale = Math.max(fit(TOOL_BAR_SIZE, 0), fit(0, TOOL_BAR_SIZE));
+        }
+        element.style.width = `${width}px`;
+        element.style.height = `${height}px`;
+        element.style.transform = scale < 1 ? `scale(${scale})` : '';
+    };
+
+    private static releaseStage(): void {
+        if (!this.stage) {
+            return;
+        }
+        STAGE_EVENTS.forEach((type) => window.removeEventListener(type, this.updateStage));
+        window.visualViewport?.removeEventListener('resize', this.updateStage);
+        this.stage.element.classList.remove('tool-stage');
+        this.stage.element.style.overflow = '';
+        this.stage = undefined;
+    }
+
+    /** Names of the engine have no colon and stay as they are. */
+    static text(key: string): string {
+        return key.includes(':') ? this.strings?.get(key) ?? key : key;
+    }
+
+    /** Name of the page and the way back, in the corner of the window. */
+    static addToolBar(context: TestToolRuntimeContext, titleKey: string, disposables: CompositeDisposable): HTMLElement {
+        this.strings = context.strings;
+        const bar = document.createElement('div');
+        bar.className = 'tool-bar';
+        const menuRoute = getTestMenuRoute(window.location.hash.slice(1));
+        if (menuRoute) {
+            bar.append(this.createLink('tool-back', this.text('TS:TestBack'), menuRoute));
+        }
+        bar.append(this.createLink('tool-home', this.text('TS:BackToMenu'), '/'));
+        const title = document.createElement('span');
+        title.className = 'tool-title';
+        title.textContent = this.text(titleKey);
+        bar.append(title);
+        document.body.appendChild(bar);
+        disposables.add(() => bar.remove());
+        return bar;
+    }
+
+    private static createLink(name: string, label: string, route: string): HTMLButtonElement {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = name;
+        button.dataset.testid = name;
+        button.textContent = button.title = label;
+        button.addEventListener('click', () => {
+            window.location.hash = route;
+        });
+        return button;
+    }
+
     static placeRendererCanvas(renderer: Renderer, left: number = 0, top: number = 0): HTMLCanvasElement {
         const canvas = renderer.getCanvas();
         canvas.style.position = 'absolute';
@@ -134,75 +234,6 @@ export class TestToolSupport {
         canvas.style.top = `${top}px`;
         canvas.style.display = 'block';
         return canvas;
-    }
-
-    static applyPanelTheme(panel: HTMLElement): void {
-        panel.style.background = this.panelBackground;
-        panel.style.border = this.panelBorder;
-        panel.style.color = this.panelTextColor;
-        panel.style.boxShadow = '0 10px 24px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 120, 0, 0.18)';
-        panel.querySelectorAll('button').forEach((button) => this.applyButtonTheme(button as HTMLButtonElement));
-        panel.querySelectorAll('select').forEach((select) => this.applySelectTheme(select as HTMLSelectElement));
-        panel.querySelectorAll('a').forEach((link) => this.applyLinkTheme(link as HTMLAnchorElement));
-        panel.querySelectorAll('input').forEach((input) => this.applyInputTheme(input as HTMLInputElement));
-        panel.querySelectorAll('hr').forEach((line) => {
-            const hr = line as HTMLHRElement;
-            hr.style.border = '0';
-            hr.style.height = '1px';
-            hr.style.background = 'rgba(255, 184, 74, 0.28)';
-        });
-    }
-
-    static applyHomeButtonTheme(button: HTMLButtonElement): void {
-        button.style.backgroundColor = '#7f0909';
-        button.style.color = this.panelTextColor;
-        button.style.border = '2px solid #ff6400';
-        button.style.textShadow = '0 1px 0 rgba(0, 0, 0, 0.55)';
-        button.style.boxShadow = '0 3px 10px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 190, 90, 0.14)';
-    }
-
-    private static applyButtonTheme(button: HTMLButtonElement): void {
-        button.style.background = 'linear-gradient(180deg, #a10d0d, #6b0000)';
-        button.style.color = this.panelTextColor;
-        button.style.border = '1px solid #ff6400';
-        button.style.borderRadius = '2px';
-        button.style.textShadow = '0 1px 0 rgba(0, 0, 0, 0.55)';
-        button.style.boxShadow = 'inset 0 1px 0 rgba(255, 204, 96, 0.12)';
-        button.style.minHeight = '24px';
-        button.style.padding = button.style.padding || '2px 8px';
-        if (!button.disabled) {
-            button.style.cursor = 'pointer';
-        }
-    }
-
-    private static applySelectTheme(select: HTMLSelectElement): void {
-        select.style.background = '#4a0000';
-        select.style.color = this.panelTextColor;
-        select.style.border = '1px solid #ff6400';
-        select.style.borderRadius = '2px';
-        select.style.minHeight = '24px';
-    }
-
-    private static applyLinkTheme(link: HTMLAnchorElement): void {
-        link.style.color = this.panelTextColor;
-        link.style.background = 'rgba(110, 6, 6, 0.72)';
-        link.style.border = '1px solid rgba(255, 100, 0, 0.55)';
-        link.style.borderRadius = '2px';
-        link.style.padding = '4px 6px';
-        link.style.marginBottom = '4px';
-        link.style.textDecoration = 'none';
-        link.style.cursor = 'pointer';
-    }
-
-    private static applyInputTheme(input: HTMLInputElement): void {
-        if (input.type === 'checkbox' || input.type === 'radio' || input.type === 'range') {
-            input.style.accentColor = '#ff6400';
-            return;
-        }
-        input.style.background = '#4a0000';
-        input.style.color = this.panelTextColor;
-        input.style.border = '1px solid #ff6400';
-        input.style.borderRadius = '2px';
     }
 
     static setState(tool: string, state: Record<string, unknown>): void {
@@ -247,6 +278,7 @@ export class TestToolSupport {
             this.panelBody = undefined;
             this.activeTool = undefined;
         }
+        this.releaseStage();
     }
 
     private static getResourceFileName(resourceType: ResourceType): string {

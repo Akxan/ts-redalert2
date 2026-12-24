@@ -10,6 +10,14 @@ import { LazyResourceCollection } from '../../../engine/LazyResourceCollection';
 import { MessageBoxApi } from '../../component/MessageBoxApi';
 import { Config } from '../../../Config';
 import { browserFileSystemAccess } from '../../../engine/gameRes/browserFileSystemAccess';
+import { PregameController } from './lobby/PregameController';
+import type { OnlineLobby } from './online/OnlineLobby';
+import { ErrorHandler } from '../../../ErrorHandler';
+import { Rules } from '../../../game/rules/Rules';
+import { MapFileLoader } from '../game/MapFileLoader';
+import { Engine } from '../../../engine/Engine';
+import { ResourceLoader } from '../../../engine/ResourceLoader';
+import { RealFileSystemDir } from '../../../data/vfs/RealFileSystemDir';
 export interface UiScene {
     menuViewport: {
         x: number;
@@ -28,6 +36,7 @@ export interface UiScene {
 }
 export class MainMenuRootScreen extends RootScreen {
     private subScreens: Map<MainMenuScreenType, any>;
+    private rules?: Rules;
     private uiScene: UiScene;
     private strings: Strings;
     private images: LazyResourceCollection<ShpFile>;
@@ -44,9 +53,12 @@ export class MainMenuRootScreen extends RootScreen {
     private keyBinds?: any;
     private rootController?: any;
     private config: Config;
+    private onlineLobby?: OnlineLobby;
     private mainMenu?: MainMenu;
     private mainMenuCtrl?: MainMenuController;
-    constructor(subScreens: Map<MainMenuScreenType, any>, uiScene: UiScene, strings: Strings, images: LazyResourceCollection<ShpFile>, jsxRenderer: JsxRenderer, messageBoxApi: MessageBoxApi, appVersion: string, config: Config, videoSrc?: string | File, sound?: any, music?: any, generalOptions?: any, localPrefs?: any, fullScreen?: any, mixer?: any, keyBinds?: any, rootController?: any) {
+    private lanSetupScreen?: any;
+    private onlineScreen?: any;
+    constructor(subScreens: Map<MainMenuScreenType, any>, uiScene: UiScene, strings: Strings, images: LazyResourceCollection<ShpFile>, jsxRenderer: JsxRenderer, messageBoxApi: MessageBoxApi, appVersion: string, config: Config, videoSrc?: string | File, sound?: any, music?: any, generalOptions?: any, localPrefs?: any, fullScreen?: any, mixer?: any, keyBinds?: any, rootController?: any, onlineLobby?: OnlineLobby) {
         super();
         this.subScreens = subScreens;
         this.uiScene = uiScene;
@@ -65,12 +77,19 @@ export class MainMenuRootScreen extends RootScreen {
         this.mixer = mixer;
         this.keyBinds = keyBinds;
         this.rootController = rootController;
+        this.onlineLobby = onlineLobby;
     }
     createView(): void {
         console.log('[MainMenuRootScreen] Creating view');
         console.log('[MainMenuRootScreen] Using menuViewport:', this.uiScene.menuViewport);
         console.log('[MainMenuRootScreen] Full viewport:', this.uiScene.viewport);
-        this.mainMenu = new MainMenu(this.uiScene.menuViewport, this.images, this.jsxRenderer, this.videoSrc as string);
+        this.mainMenu = new MainMenu(this.uiScene.menuViewport, this.images, this.jsxRenderer, this.videoSrc, {
+            strings: this.strings,
+            prefs: this.localPrefs,
+            graphics: this.generalOptions?.graphics,
+            audio: this.sound?.audioSystem,
+            sound: this.sound,
+        });
     }
     createViewAndController(): MainMenuController {
         console.log('[MainMenuRootScreen] Creating view and controller');
@@ -128,13 +147,7 @@ export class MainMenuRootScreen extends RootScreen {
     }
     private async createScreen(screenType: MainMenuScreenType, screenClass: any, _controller: any): Promise<any> {
         let screen: any;
-        if (screenType === MainMenuScreenType.InfoAndCredits) {
-            screen = new screenClass(this.strings, this.messageBoxApi);
-        }
-        else if (screenType === MainMenuScreenType.Credits) {
-            screen = new screenClass(this.strings, this.jsxRenderer);
-        }
-        else if (screenType === MainMenuScreenType.Options) {
+        if (screenType === MainMenuScreenType.Options) {
             screen = new screenClass(this.strings, this.jsxRenderer, this.generalOptions, this.localPrefs, this.fullScreen, false, true);
         }
         else if (screenType === MainMenuScreenType.OptionsSound) {
@@ -145,13 +158,8 @@ export class MainMenuRootScreen extends RootScreen {
         }
         else if (screenType === MainMenuScreenType.Skirmish) {
             console.log('[MainMenuRootScreen] Creating SkirmishScreen with real dependencies');
-            const { ErrorHandler } = await import('../../../ErrorHandler.js');
-            const { Rules } = await import('../../../game/rules/Rules.js');
-            const { MapFileLoader } = await import('../game/MapFileLoader.js');
-            const { Engine } = await import('../../../engine/Engine.js');
             const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
-            const rules = new Rules(Engine.getRules());
-            const { ResourceLoader } = await import('../../../engine/ResourceLoader.js');
+            const rules = this.getRules();
             const mapResourceLoader = new ResourceLoader(this.config.mapsBaseUrl ?? '');
             const mapFileLoader = new MapFileLoader(mapResourceLoader, Engine.vfs);
             const mapList = Engine.getMapList();
@@ -160,11 +168,7 @@ export class MainMenuRootScreen extends RootScreen {
         }
         else if (screenType === MainMenuScreenType.MapSelection) {
             console.log('[MainMenuRootScreen] Creating MapSelScreen with real dependencies');
-            const { ErrorHandler } = await import('../../../ErrorHandler.js');
-            const { MapFileLoader } = await import('../game/MapFileLoader.js');
-            const { Engine } = await import('../../../engine/Engine.js');
             const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
-            const { ResourceLoader } = await import('../../../engine/ResourceLoader.js');
             const mapResourceLoader = new ResourceLoader(this.config.mapsBaseUrl ?? '');
             const mapFileLoader = new MapFileLoader(mapResourceLoader, Engine.vfs);
             const mapList = Engine.getMapList();
@@ -173,7 +177,6 @@ export class MainMenuRootScreen extends RootScreen {
             try {
                 const mapDirHandle = await Engine.getMapDir();
                 if (mapDirHandle) {
-                    const { RealFileSystemDir } = await import('../../../data/vfs/RealFileSystemDir.js');
                     mapDir = new RealFileSystemDir(mapDirHandle);
                 }
             }
@@ -188,48 +191,46 @@ export class MainMenuRootScreen extends RootScreen {
             screen = new screenClass(this.strings, this.jsxRenderer, (this as any).wolService);
         }
         else if (screenType === MainMenuScreenType.ReplaySelection) {
-            const { ErrorHandler } = await import('../../../ErrorHandler.js');
-            const { Rules } = await import('../../../game/rules/Rules.js');
-            const { Engine } = await import('../../../engine/Engine.js');
             const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
-            const rules = new Rules(Engine.getRules());
+            const rules = this.getRules();
             const replayManager = (this as any).replayManager;
             const engineVersion = Engine.getVersion();
             const engineModHash = String(Engine.getModHash());
-            screen = new screenClass(engineVersion, engineModHash, undefined, undefined, this.rootController, this.strings, this.jsxRenderer, errorHandler, this.messageBoxApi, replayManager, undefined, rules);
+            screen = new screenClass(engineVersion, engineModHash, undefined, undefined, this.rootController, this.strings, this.jsxRenderer, errorHandler, this.messageBoxApi, replayManager, this.uiScene, rules);
         }
         else if (screenType === MainMenuScreenType.LanSetup) {
-            const { ErrorHandler } = await import('../../../ErrorHandler.js');
-            const { Rules } = await import('../../../game/rules/Rules.js');
-            const { MapFileLoader } = await import('../game/MapFileLoader.js');
-            const { Engine } = await import('../../../engine/Engine.js');
-            const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
-            const rules = new Rules(Engine.getRules());
-            const { ResourceLoader } = await import('../../../engine/ResourceLoader.js');
+            // The connections of a room last longer than the menu, which is built anew after every match.
+            if (this.lanSetupScreen) {
+                return this.lanSetupScreen;
+            }
+            const rules = this.getRules();
             const mapResourceLoader = new ResourceLoader(this.config.mapsBaseUrl ?? '');
             const mapFileLoader = new MapFileLoader(mapResourceLoader, Engine.vfs);
             const mapList = Engine.getMapList();
             const gameModes = Engine.getMpModes();
-            let mapDir: any = undefined;
-            try {
-                const mapDirHandle = await Engine.getMapDir();
-                if (mapDirHandle) {
-                    const { RealFileSystemDir } = await import('../../../data/vfs/RealFileSystemDir.js');
-                    mapDir = new RealFileSystemDir(mapDirHandle);
-                }
+            screen = this.lanSetupScreen = new screenClass(this.rootController, this.strings, this.jsxRenderer, rules, mapFileLoader, mapList, gameModes, this.localPrefs, this.messageBoxApi);
+        }
+        else if (screenType === MainMenuScreenType.Online) {
+            // Goes on after a match with the rules its player has set up.
+            if (this.onlineScreen) {
+                return this.onlineScreen;
             }
-            catch (error) {
-                console.error("[MainMenuRootScreen] Couldn't get map dir for LAN setup", error);
-            }
-            screen = new screenClass(this.rootController, this.strings, this.jsxRenderer, rules, mapFileLoader, mapList, gameModes, this.localPrefs, this.messageBoxApi, mapDir);
+            const mapFileLoader = new MapFileLoader(new ResourceLoader(this.config.mapsBaseUrl ?? ''), Engine.vfs);
+            const gameModes = Engine.getMpModes();
+            const createPregame = () => new PregameController(this.strings, this.getRules(), mapFileLoader, Engine.getMapList(), gameModes, this.localPrefs, this.onlineLobby!.name);
+            screen = this.onlineScreen = new screenClass(this.onlineLobby, this.strings, this.jsxRenderer, gameModes, this.messageBoxApi, createPregame);
         }
         else if (screenType === MainMenuScreenType.Home) {
-            screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, false, false, this.fullScreen);
+            screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, false, false, this.fullScreen, this.onlineLobby);
         }
         else {
             screen = new screenClass(this.strings, this.messageBoxApi, this.appVersion, false, false);
         }
         return screen;
+    }
+    /** One for all screens: they only look things up, and it takes a while to build. */
+    private getRules(): Rules {
+        return this.rules ??= new Rules(Engine.getRules());
     }
     async onLeave(): Promise<void> {
         console.log('[MainMenuRootScreen] Leaving main menu root screen');
@@ -260,6 +261,7 @@ export class MainMenuRootScreen extends RootScreen {
     }
     destroy(): void {
         console.log('[MainMenuRootScreen] Destroying');
+        this.lanSetupScreen?.dispose();
         if (this.mainMenuCtrl) {
             this.mainMenuCtrl.destroy();
         }

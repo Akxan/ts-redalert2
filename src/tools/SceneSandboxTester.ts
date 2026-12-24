@@ -56,6 +56,7 @@ type SpawnPreset = {
     label: string;
     kind: SpawnKind;
     name: string;
+    side?: 'allied' | 'soviet';
 };
 
 type SandboxState = {
@@ -201,19 +202,18 @@ export class SceneSandboxTester {
         YAGNTC: '基因突变器',
     };
 
-    static async main(_mixFileLoader: any, gameMapFile: any, parentElement: HTMLElement, strings: StringsLike, context: TestToolRuntimeContext = {}, options: SceneSandboxOptions = {}): Promise<void> {
+    static async main(_mixFileLoader: any, gameMapFile: any, _parentElement: HTMLElement, strings: StringsLike, context: TestToolRuntimeContext = {}, options: SceneSandboxOptions = {}): Promise<void> {
         const theaterType = gameMapFile.theaterType ?? TheaterType.Temperate;
         await TestToolSupport.ensureTheater(theaterType, context.cdnResourceLoader, [
             ResourceType.UiAlly,
+            ResourceType.BuildGen,
             ResourceType.Vxl,
             ResourceType.Anims,
         ]);
 
         const viewport = this.getViewport();
-        const host = TestToolSupport.prepareHost(context, viewport.width, viewport.height);
-        host.style.background = '#0f1416';
+        const host = TestToolSupport.prepareHost(context, viewport.width, viewport.height, true);
         host.style.overflow = 'hidden';
-        parentElement.style.background = '#0f1416';
 
         const renderer = (this.renderer = new Renderer(viewport.width, viewport.height));
         renderer.init(host);
@@ -716,60 +716,52 @@ export class SceneSandboxTester {
     private static buildControlPanel(host: HTMLElement, catalog: Record<SpawnKind, string[]>, mapName: string): HTMLDivElement {
         const panel = document.createElement('div');
         panel.dataset.testid = 'scene-sandbox-panel';
-        panel.style.cssText = `
-            position: absolute;
-            left: 12px;
-            top: 56px;
-            width: 340px;
-            z-index: 1001;
-            padding: 10px;
-            font: 13px/1.35 Arial, sans-serif;
-            box-sizing: border-box;
-        `;
+        panel.className = 'fc-plate tool-sandbox';
 
         const header = document.createElement('div');
-        header.style.cssText = 'display: flex; align-items: center; gap: 6px;';
-        const title = document.createElement('div');
-        title.style.cssText = 'font-weight: bold; font-size: 15px; flex: 1;';
+        header.className = 'fc-titlebar tool-sandbox-title';
+        const title = document.createElement('span');
         title.textContent = '场景沙盒';
-        header.appendChild(title);
         const homeButton = this.createButton('主页', () => {
             window.location.hash = '/';
         });
         homeButton.dataset.testid = 'sandbox-home';
-        homeButton.style.width = '58px';
-        header.appendChild(homeButton);
         const collapseButton = this.createButton('收起', () => {
             this.state.panelCollapsed = !this.state.panelCollapsed;
             this.syncControls();
         });
         collapseButton.dataset.testid = 'sandbox-collapse';
-        collapseButton.style.width = '68px';
-        header.appendChild(collapseButton);
+        header.append(title, homeButton, collapseButton);
         panel.appendChild(header);
 
         const body = document.createElement('div');
+        body.className = 'tool-sandbox-body';
         body.dataset.testid = 'sandbox-panel-body';
         panel.appendChild(body);
 
-        const mapLine = document.createElement('div');
-        mapLine.style.cssText = 'opacity: 0.9; margin-bottom: 8px;';
-        mapLine.textContent = `地图：${mapName}`;
-        body.appendChild(mapLine);
-
         const row = (label: string, control: HTMLElement) => {
             const wrap = document.createElement('label');
-            wrap.style.cssText = 'display: block; margin: 7px 0;';
-            const caption = document.createElement('div');
+            wrap.className = 'tool-row';
+            const caption = document.createElement('span');
+            caption.className = 'tool-label';
             caption.textContent = label;
-            caption.style.cssText = 'margin-bottom: 3px;';
             wrap.append(caption, control);
             body.appendChild(wrap);
         };
+        const heading = (text: string) => {
+            const line = document.createElement('div');
+            line.className = 'list-title';
+            line.textContent = text;
+            body.appendChild(line);
+        };
+
+        const mapLine = document.createElement('b');
+        mapLine.className = 'tool-value';
+        mapLine.textContent = mapName;
+        row('地图', mapLine);
 
         const kindSelect = document.createElement('select');
         kindSelect.dataset.testid = 'sandbox-kind';
-        kindSelect.style.width = '100%';
         [
             ['vehicle', '载具'],
             ['naval', '船只'],
@@ -794,7 +786,6 @@ export class SceneSandboxTester {
 
         const objectSelect = document.createElement('select');
         objectSelect.dataset.testid = 'sandbox-object';
-        objectSelect.style.width = '100%';
         objectSelect.onchange = () => {
             this.state.objectName = objectSelect.value;
             objectSelect.blur();
@@ -804,7 +795,6 @@ export class SceneSandboxTester {
 
         const ownerSelect = document.createElement('select');
         ownerSelect.dataset.testid = 'sandbox-owner';
-        ownerSelect.style.width = '100%';
         [
             ['local', '沙盒玩家'],
             ['enemy', '目标方'],
@@ -823,7 +813,6 @@ export class SceneSandboxTester {
 
         const veteranSelect = document.createElement('select');
         veteranSelect.dataset.testid = 'sandbox-veteran';
-        veteranSelect.style.width = '100%';
         [
             [VeteranLevel.None, '普通'],
             [VeteranLevel.Veteran, '老兵'],
@@ -843,7 +832,6 @@ export class SceneSandboxTester {
 
         const healthSelect = document.createElement('select');
         healthSelect.dataset.testid = 'sandbox-health';
-        healthSelect.style.width = '100%';
         [
             ['full', '满血'],
             ['half', '半血'],
@@ -867,7 +855,6 @@ export class SceneSandboxTester {
         countInput.min = '1';
         countInput.max = '100';
         countInput.value = String(this.state.count);
-        countInput.style.width = '100%';
         countInput.onchange = () => {
             this.state.count = Math.max(1, Math.min(100, Math.floor(Number(countInput.value) || 1)));
             countInput.value = String(this.state.count);
@@ -876,7 +863,7 @@ export class SceneSandboxTester {
         row('数量', countInput);
 
         const speedWrap = document.createElement('div');
-        speedWrap.style.cssText = 'display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 7px 0;';
+        speedWrap.className = 'tool-choice';
         for (const multiplier of this.tickMultipliers) {
             const button = this.createButton(`${multiplier}x`, () => {
                 this.state.tickMultiplier = multiplier;
@@ -890,37 +877,36 @@ export class SceneSandboxTester {
         row('速度', speedWrap);
 
         const actions = document.createElement('div');
-        actions.style.cssText = 'display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;';
+        actions.className = 'tool-keys';
         const placeButton = this.createButton('进入放置模式（Shift）', () => this.setPlacementActive(!this.state.placementActive));
         placeButton.dataset.testid = 'sandbox-place';
         const demolitionButton = this.createButton('拆除建筑（C）', () => this.setDemolitionActive(!this.state.demolitionActive));
+        placeButton.classList.add('wide');
         demolitionButton.dataset.testid = 'sandbox-demolish';
         const clearButton = this.createButton('清空生成物', () => this.clearSpawnedObjects());
         clearButton.dataset.testid = 'sandbox-clear';
-        clearButton.style.gridColumn = '1 / -1';
         actions.append(placeButton, demolitionButton, clearButton);
         body.appendChild(actions);
 
         const superWeaponSelect = document.createElement('select');
         superWeaponSelect.dataset.testid = 'sandbox-superweapon';
-        superWeaponSelect.style.width = '100%';
         superWeaponSelect.onchange = () => {
             this.state.activeSuperWeaponName = superWeaponSelect.value;
             this.updateSuperWeaponPointer();
             superWeaponSelect.blur();
             this.syncState();
         };
-        row('已拥有超级武器', superWeaponSelect);
+        row('超级武器', superWeaponSelect);
 
         const superWeaponButton = this.createButton('触发超级武器（W）', () => {
             this.setSuperWeaponTargetingActive(!this.state.superWeaponTargetingActive);
         });
         superWeaponButton.dataset.testid = 'sandbox-fire-superweapon';
-        superWeaponButton.style.marginTop = '2px';
+        superWeaponButton.dataset.uiSide = 'soviet';
         body.appendChild(superWeaponButton);
 
         const quickWrap = document.createElement('div');
-        quickWrap.style.cssText = 'display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;';
+        quickWrap.className = 'tool-keys';
         this.getQuickPresets(catalog).forEach((preset) => {
             const button = this.createButton(preset.label, () => {
                 this.state.kind = preset.kind;
@@ -928,17 +914,19 @@ export class SceneSandboxTester {
                 this.syncControls();
             });
             button.dataset.quickKind = preset.kind;
+            if (preset.side) {
+                button.dataset.uiSide = preset.side;
+            }
             quickWrap.appendChild(button);
         });
+        heading('快速选择');
         body.appendChild(quickWrap);
 
         const status = document.createElement('div');
         status.dataset.testid = 'sandbox-status';
-        status.style.cssText = 'margin-top: 9px; white-space: pre-wrap; min-height: 38px;';
+        status.className = 'fc-well tool-status';
         body.appendChild(status);
 
-        TestToolSupport.applyPanelTheme(panel);
-        this.applyQuickPresetButtonTheme(panel);
         host.appendChild(panel);
         return panel;
     }
@@ -946,8 +934,8 @@ export class SceneSandboxTester {
     private static createButton(label: string, onClick: () => void): HTMLButtonElement {
         const button = document.createElement('button');
         button.type = 'button';
+        button.className = 'fc-key';
         button.textContent = label;
-        button.style.width = '100%';
         button.onclick = onClick;
         return button;
     }
@@ -961,33 +949,6 @@ export class SceneSandboxTester {
         return !!element?.closest?.('input, textarea, [contenteditable="true"]');
     }
 
-    private static applyQuickPresetButtonTheme(panel: HTMLElement): void {
-        const themedButtons = [
-            {
-                kind: 'building',
-                background: 'linear-gradient(180deg, #17633d, #0a3324)',
-                border: '#39d482',
-                color: '#e8fff0',
-            },
-            {
-                kind: 'superweapon',
-                background: 'linear-gradient(180deg, #4b2877, #25103f)',
-                border: '#ba8cff',
-                color: '#f4eaff',
-            },
-        ];
-        for (const theme of themedButtons) {
-            const button = panel.querySelector(`[data-quick-kind="${theme.kind}"]`) as HTMLButtonElement | null;
-            if (!button) {
-                continue;
-            }
-            button.style.background = theme.background;
-            button.style.borderColor = theme.border;
-            button.style.color = theme.color;
-            button.style.boxShadow = `inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 1px ${theme.border}33`;
-        }
-    }
-
     private static getQuickPresets(catalog: Record<SpawnKind, string[]>): SpawnPreset[] {
         const pick = (kind: SpawnKind, names: string[]) => names.find((name) => catalog[kind].includes(name)) ?? catalog[kind][0];
         const presets: SpawnPreset[] = [
@@ -995,8 +956,8 @@ export class SceneSandboxTester {
             { label: '主战坦克', kind: 'vehicle', name: pick('vehicle', ['MTNK', 'HTNK', 'APOC']) },
             { label: '船只', kind: 'naval', name: pick('naval', ['LCRF', 'SAPC', 'DEST']) },
             { label: '飞行器', kind: 'aircraft', name: pick('aircraft', ['ORCA', 'BEAG', 'ZEP']) },
-            { label: '基础建筑', kind: 'building', name: pick('building', ['GAPOWR', 'NAPOWR', 'GAREFN', 'GAWEAP']) },
-            { label: '超级武器', kind: 'superweapon', name: pick('superweapon', ['NAMISL', 'NAMSLO', 'NAIRON', 'GACSPH', 'GAWEAT', 'YAPPET']) },
+            { label: '基础建筑', kind: 'building', name: pick('building', ['GAPOWR', 'NAPOWR', 'GAREFN', 'GAWEAP']), side: 'allied' },
+            { label: '超级武器', kind: 'superweapon', name: pick('superweapon', ['NAMISL', 'NAMSLO', 'NAIRON', 'GACSPH', 'GAWEAT', 'YAPPET']), side: 'soviet' },
         ];
         return presets.filter((preset) => !!preset.name);
     }
@@ -1018,7 +979,6 @@ export class SceneSandboxTester {
         const superWeaponSelect = panel.querySelector('[data-testid="sandbox-superweapon"]') as HTMLSelectElement;
         const superWeaponButton = panel.querySelector('[data-testid="sandbox-fire-superweapon"]') as HTMLButtonElement;
         const collapseButton = panel.querySelector('[data-testid="sandbox-collapse"]') as HTMLButtonElement;
-        const body = panel.querySelector('[data-testid="sandbox-panel-body"]') as HTMLDivElement;
         const speedButtons = [...panel.querySelectorAll('[data-testid="sandbox-speed"]')] as HTMLButtonElement[];
 
         const catalog = runtime?.catalog ?? {
@@ -1048,7 +1008,8 @@ export class SceneSandboxTester {
         countInput.value = String(this.state.count);
         placeButton.textContent = this.state.placementActive ? '退出放置模式（Shift）' : '进入放置模式（Shift）';
         demolitionButton.textContent = this.state.demolitionActive ? '退出拆除建筑（C）' : '拆除建筑（C）';
-        demolitionButton.style.outline = this.state.demolitionActive ? '2px solid #ffd84a' : '';
+        placeButton.setAttribute('aria-pressed', String(this.state.placementActive));
+        demolitionButton.setAttribute('aria-pressed', String(this.state.demolitionActive));
         const superWeapons = this.getAvailableSuperWeapons();
         if (!superWeapons.some((superWeapon) => superWeapon.name === this.state.activeSuperWeaponName)) {
             this.state.activeSuperWeaponName = superWeapons[0]?.name ?? '';
@@ -1064,13 +1025,11 @@ export class SceneSandboxTester {
         superWeaponSelect.disabled = !superWeapons.length;
         superWeaponButton.disabled = !superWeapons.length;
         superWeaponButton.textContent = this.state.superWeaponTargetingActive ? '取消超级武器（W）' : '触发超级武器（W）';
+        superWeaponButton.setAttribute('aria-pressed', String(this.state.superWeaponTargetingActive));
         collapseButton.textContent = this.state.panelCollapsed ? '展开' : '收起';
-        body.style.display = this.state.panelCollapsed ? 'none' : 'block';
-        panel.style.width = this.state.panelCollapsed ? '214px' : '340px';
+        panel.dataset.collapsed = String(this.state.panelCollapsed);
         for (const button of speedButtons) {
-            const active = Number(button.dataset.speed) === this.state.tickMultiplier;
-            button.style.fontWeight = active ? 'bold' : 'normal';
-            button.style.outline = active ? '2px solid #ffd84a' : '';
+            button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === this.state.tickMultiplier));
         }
         this.updateStatus();
         this.syncState();
@@ -1872,12 +1831,7 @@ export class SceneSandboxTester {
     }
 
     private static getViewport(): { x: number; y: number; width: number; height: number } {
-        return {
-            x: 0,
-            y: 0,
-            width: Math.max(1024, window.innerWidth || 1024),
-            height: Math.max(700, window.innerHeight || 700),
-        };
+        return { x: 0, y: 0, ...TestToolSupport.getWindowStage(1024, 700) };
     }
 
     private static findNamedIndex(values: string[], preferred: string[]): string {

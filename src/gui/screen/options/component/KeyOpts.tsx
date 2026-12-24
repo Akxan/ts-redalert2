@@ -42,6 +42,11 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
         ? (typeof selectedCommandDesc === "function" ? selectedCommandDesc(strings) : strings.get(selectedCommandDesc))
         : undefined;
     const currentHotKey = selectedCommand ? keyBinds.getHotKey(selectedCommand) : undefined;
+    const renderKeyCap = (commandType: KeyCommandType) => {
+        const hotKey = keyBinds.getHotKey(commandType);
+        const text = hotKey && getHumanReadableKey(hotKey);
+        return text && <span className="key-cap">{text}</span>;
+    };
     return (<div className="opts key-opts">
       <div className="key-opts-list">
         <div className="key-opts-left">
@@ -52,7 +57,8 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
                 setInputKey(inputKey + 1);
                 setErrorMessage(undefined);
             }}>
-                {getLabel(label)}
+                <span className="key-label">{getLabel(label)}</span>
+                {renderKeyCap(commandType)}
               </ListItem>))}
           </List>
         </div>
@@ -71,7 +77,7 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
             <div className="key-opts-cur-assign-label">
               {strings.get("GUI:CurrentShortcut")}
             </div>
-            <div className="key-opts-cur-assign-value">
+            <div className="key-opts-cur-assign-value fc-well fc-readout">
               {currentHotKey && getHumanReadableKey(currentHotKey)}
             </div>
           </div>

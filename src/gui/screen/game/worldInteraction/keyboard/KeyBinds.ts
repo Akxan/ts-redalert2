@@ -51,6 +51,7 @@ export class KeyBinds {
             this.loadHotKeys(iniFile);
         }
         this.addHotKey(KeyCommandType.Scoreboard, 9);
+        this.addMissingHotKey(KeyCommandType.ToggleControlHints, "I".charCodeAt(0));
     }
     async saveIni(iniFile: any): Promise<void> {
         await this.configDir?.writeFile(new VirtualFile(new DataStream().writeString(iniFile.toString()), this.persistFileName));
@@ -88,6 +89,12 @@ export class KeyBinds {
     }
     addHotKey(commandType: string, keyCode: number | KeyboardEvent): void {
         this.hotKeys.set(typeof keyCode === "number" ? keyCode : this.getHotKeyCode(keyCode), commandType);
+    }
+    /** For commands that neither the game files nor older settings know. Never takes a key away from another command. */
+    private addMissingHotKey(commandType: string, keyCode: number): void {
+        if (!this.hotKeys.has(keyCode) && ![...this.hotKeys.values()].includes(commandType)) {
+            this.addHotKey(commandType, keyCode);
+        }
     }
     changeHotKey(commandType: string, keyCode: number): void {
         for (const hotKeyCode of [...this.hotKeys.entries()]

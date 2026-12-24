@@ -1,0 +1,518 @@
+import * as THREE from "three";
+import { MURK, MURKY_DEPTH, type BodyType } from "./BodyPool";
+import { CellIndex } from "./CellIndex";
+import type { GroundModel } from "./GroundModel";
+import type { LightGrid } from "./LightGrid";
+import { Footing } from "./pieces/Footing";
+import type { LoosePiece, PieceModel } from "./pieces/LoosePiece";
+import type { PieceMaker } from "./pieces/PieceMaker";
+import { NEARER_PER_DEPTH, SpriteFlag, type SpriteBatch } from "./SpriteBatch";
+import type { SpriteRef } from "./SpriteBank";
+export interface DecalOptions {
+    sprite: SpriteRef;
+    image: number;
+    palette: number;
+    x: number;
+    y: number;
+    z: number;
+    size?: number;
+    rotation?: number;
+    coverage?: number;
+    flags?: number;
+    squashY?: number;
+    /** Disappears after this many seconds. Without it, it stays until its slot is needed, or for some minutes if it is loose. */
+    seconds?: number;
+    /** An explosion can throw it into the air again, and units kick it aside. */
+    loose?: BodyType;
+    /** Its model in the 3D view, lying as it came to rest. Without one a loose thing gets its own. */
+    piece?: LoosePiece;
+    /** Such a piece reaches as deep into the ground as it is now, instead of lying on it. */
+    isSunk?: boolean;
+    /** What stands there in the 3D view, one of these. For things that are not loose, such as heaps and stumps. */
+    models?: readonly PieceModel[];
+    /** How such a model is turned, in radians around the upright axis. Any way if left out. */
+    turn?: number;
+    /** It lies on one of its sides instead of standing as it was built. */
+    isFallen?: boolean;
+    /** Seconds in which such a model grows out of the ground. */
+    rise?: number;
+    /** Share of its height that is in the ground. */
+    deep?: number;
+}
+/** Takes over a loose piece that leaves the ground, and its model with it. */
+type Launch = (type: BodyType, image: number, palette: number, x: number, y: number, z: number, rotation: number, piece?: LoosePiece) => void;
+/** How a model lies or stands. */
+interface Lying {
+    piece: LoosePiece;
+    /** Slope of the ground below it. */
+    normal: THREE.Vector3;
+    /** Of its centre above the ground. 0 for what stands, that is placed by its foot. */
+    lift: number;
+    /** How much deeper it has sunk in. */
+    sunk: number;
+    /** From the ground to its top. */
+    tall: number;
+    /** Radians around the upright axis if it stands. */
+    turn?: number;
+    /** World units per second at which it still grows. */
+    rise?: number;
+    /** When the weather was last added to it. */
+    seen: number;
+}
+interface Decal {
+    x: number;
+    y: number;
+    z: number;
+    coverage: number;
+    expires: number;
+    loose?: BodyType;
+    palette: number;
+    image: number;
+    rotation: number;
+    alive: boolean;
+    /** Height above the ground, or undefined on bridges and roofs, where nothing changes below it. */
+    above?: number;
+    /** False for marks on water or on a wall. */
+    isSupported: boolean;
+    nearer: number;
+    flags: number;
+    /** Share that water and snow leave visible. */
+    shown: number;
+    /** Share that snow covers. */
+    buried: number;
+    /** `fallen` when it was placed. */
+    since: number;
+    /** Grows with every new mark. */
+    born: number;
+    models?: readonly PieceModel[];
+    turn?: number;
+    isFallen?: boolean;
+    deep: number;
+    lying?: Lying;
+}
+const FADE_SECONDS = 2;
+const FADE_STEP = 0.125;
+/** Snow that covers about two thirds of a thing falls in this time when it snows hard. */
+const SNOW_SECONDS = 75;
+/** Seconds in which water, snow and craters are looked at once for every mark. */
+const REFRESH_SECONDS = 1.2;
+const GROUNDED = 24;
+/** This much below the bank of a crater and it hides a mark. */
+const HIDDEN = 14;
+/** Loose pieces lie for about this long. They go one after the other, not all at once. */
+const LITTER_SECONDS = 165;
+const LITTER_SPREAD = 45;
+/** Models do not fade, they sink into the ground in this time. */
+const LEAVE_SECONDS = 6;
+/** When so many places of all are taken, the oldest loose things begin to go before their place is needed. */
+const CROWDED = 0.86;
+/** World units per second at which a model sinks into soft ground, and into a hole that opens below it. */
+const SINK_SPEED = 9;
+const DROP_SPEED = 260;
+/** Fresh snow covers this share of the height of a thing at most, and no more than so many world units. */
+const SNOWED = 0.7;
+const SNOW_DEPTH = 22;
+/** World units of water in which something gets wet. */
+const SHALLOW = 3;
+const IN_WATER = { isInWater: true };
+/** The ground has to be steeper by this much, as the cosine of the angle, before a model turns with it. */
+const TURNED = 0.9986;
+const CELL = 128;
+const COVERAGE_STEP = 1 / 16;
+/** Marks and remains on the ground. They cost next to nothing once they are placed. */
+export class DecalPool {
+    /** Snow that comes down and lies, 0 to 1. */
+    weather = { snowfall: 0, snow: 0 };
+    /** Called for loose pieces whose bridge or roof is gone. */
+    onFall?: Launch;
+    private decals: Decal[] = [];
+    /** Slots whose mark is gone. */
+    private free: number[] = [];
+    private next = 0;
+    private limit: number;
+    private time = 0;
+    private fadeClock = 0;
+    private timed = new Set<number>();
+    private loose = new CellIndex(CELL);
+    private lightVersion = 0;
+    private cursor = 0;
+    /** Snow that came down since the start, and what of it was gone when the ground was last bare. */
+    private fallen = 0;
+    private melted = 0;
+    private born = 0;
+    private taken = 0;
+    /** Models on their way down. */
+    private readonly moving = new Set<number>();
+    /** Of the models. */
+    private version = 0;
+    private readonly footing: Footing;
+    constructor(private batch: SpriteBatch, private light: LightGrid, private ground: GroundModel, private maker?: PieceMaker,
+        terrain?: ConstructorParameters<typeof Footing>[1]) {
+        this.limit = batch.capacity;
+        this.version = maker?.version ?? 0;
+        this.lightVersion = light.version;
+        this.footing = new Footing(ground, terrain);
+    }
+    get count(): number {
+        return this.taken;
+    }
+    /** The model that lies in a slot. */
+    pieceOf(index: number): LoosePiece | undefined {
+        return this.decals[index]?.lying?.piece;
+    }
+    setLimit(limit: number): void {
+        this.limit = Math.min(limit, this.batch.capacity);
+        if (this.decals.length > this.limit) {
+            for (let index = this.limit; index < this.decals.length; index++) {
+                this.forget(index);
+            }
+            this.decals.length = this.limit;
+            this.free = this.free.filter((index) => index < this.limit);
+            this.batch.show(this.limit);
+            for (const index of this.timed) {
+                if (index >= this.limit) {
+                    this.timed.delete(index);
+                }
+            }
+        }
+        this.next %= Math.max(1, this.limit);
+    }
+    add(options: DecalOptions): number {
+        if (!this.limit) {
+            options.piece?.remove();
+            return -1;
+        }
+        const index = this.takeSlot();
+        this.forget(index);
+        const { sprite, image, palette, x, y, z, size = 1, rotation = 0, coverage = 1, flags = SpriteFlag.None, squashY = 1, loose } = options;
+        const seconds = options.seconds ?? (loose && LITTER_SECONDS + ((index * 7) % LITTER_SPREAD));
+        const height = sprite.h[image] * size * (flags & SpriteFlag.Ground ? 0.5 : 1);
+        const nearer = height * 0.5 + 1;
+        const floor = this.ground.groundY(x, z);
+        const above = y - floor - (loose?.floats ? this.ground.poolDepth(x, z, floor) : 0);
+        const decal: Decal = {
+            x, y, z, coverage, palette, image, rotation, alive: true, loose, nearer, flags, shown: 1, buried: 0, since: this.fallen,
+            above: above > -GROUNDED && above < GROUNDED ? above : undefined, isSupported: true,
+            expires: seconds === undefined ? Infinity : this.time + seconds, born: this.born++, models: options.models, turn: options.turn,
+            isFallen: options.isFallen, deep: options.deep ?? 0,
+        };
+        this.lay(decal, options.piece, options.rise, options.isSunk);
+        decal.isSupported = this.hasSupport(decal);
+        decal.shown = this.getShown(decal);
+        this.batch.set(index, sprite, image, palette, x, y, z, size, rotation, decal.lying ? 0 : coverage * decal.shown,
+            this.light.tintAt(x, z), nearer + this.ground.depthBelow(x, y, z) * NEARER_PER_DEPTH, flags, 1, squashY);
+        this.decals[index] = decal;
+        this.taken++;
+        if (decal.lying) {
+            this.moving.add(index);
+        }
+        if (loose) {
+            this.loose.add(index, x, z);
+        }
+        if (seconds === undefined) {
+            this.timed.delete(index);
+        }
+        else {
+            this.timed.add(index);
+        }
+        this.batch.show(Math.max(this.batch.count, index + 1));
+        this.batch.upload(index, 1);
+        if (this.taken > this.limit * CROWDED) {
+            this.sendOff();
+        }
+        return index;
+    }
+    remove(index: number): void {
+        const decal = this.decals[index];
+        if (decal?.alive) {
+            this.forget(index);
+            decal.loose = undefined;
+            this.free.push(index);
+            this.timed.delete(index);
+            this.batch.setCoverage(index, 0);
+            this.batch.upload(index, 1);
+        }
+    }
+    /**
+     * Takes loose pieces within a radius off the ground and hands them to `launch`.
+     * @param isWanted Leaves the others where they are
+     */
+    lift(x: number, y: number, z: number, radius: number, launch: Launch, isWanted?: (type: BodyType) => boolean): void {
+        for (const index of this.loose.near(x, z, radius)) {
+            const decal = this.decals[index];
+            const { loose } = decal;
+            if (loose && Math.abs(decal.y - y) < radius && (decal.x - x) ** 2 + (decal.z - z) ** 2 < radius * radius && (!isWanted || isWanted(loose))) {
+                this.launch(index, launch);
+            }
+        }
+    }
+    /** Takes away all loose pieces of some kinds. */
+    clear(isUnwanted: (type: BodyType) => boolean): void {
+        this.decals.forEach(({ loose }, index) => {
+            if (loose && isUnwanted(loose)) {
+                this.remove(index);
+            }
+        });
+    }
+    update(dt: number): void {
+        if (this.maker && this.version !== this.maker.version) {
+            this.changeView();
+        }
+        this.time += dt;
+        this.fadeClock += dt;
+        this.fallen += (this.weather.snowfall * dt) / SNOW_SECONDS;
+        if (this.weather.snow < 0.02) {
+            this.melted = this.fallen;
+        }
+        this.refresh(Math.ceil((this.decals.length * dt) / REFRESH_SECONDS));
+        if (this.fadeClock > FADE_SECONDS * FADE_STEP) {
+            this.fadeClock = 0;
+            for (const index of this.timed) {
+                this.fade(index);
+            }
+        }
+        for (const index of this.moving) {
+            this.move(index, dt);
+        }
+        if (this.lightVersion !== this.light.version) {
+            this.lightVersion = this.light.version;
+            this.decals.forEach((decal, index) => this.batch.setTint(index, this.light.tintAt(decal.x, decal.z)));
+            this.batch.upload(0, this.decals.length);
+        }
+    }
+    /** The slot of a mark that is gone, or else the oldest one. */
+    private takeSlot(): number {
+        const free = this.free.pop();
+        if (free !== undefined) {
+            return free;
+        }
+        const index = this.next;
+        this.next = (index + 1) % this.limit;
+        return index;
+    }
+    /** The slot is needed for something else, or its piece is gone. */
+    private forget(index: number): void {
+        const decal = this.decals[index];
+        if (decal?.alive) {
+            decal.alive = false;
+            this.taken--;
+            decal.lying?.piece.remove();
+            decal.lying = undefined;
+            this.moving.delete(index);
+            if (decal.loose) {
+                this.loose.remove(index, decal.x, decal.z);
+            }
+        }
+    }
+    private launch(index: number, launch?: Launch): void {
+        const decal = this.decals[index];
+        const { loose, image, palette, x, y, z, rotation, lying } = decal;
+        // The model goes on with whoever takes the piece over.
+        decal.lying = undefined;
+        this.remove(index);
+        if (loose && launch) {
+            launch(loose, image, palette, x, y, z, rotation, lying?.piece);
+        }
+        else {
+            lying?.piece.remove();
+        }
+    }
+    /** Lets the oldest loose thing go, so that there is a place when it is needed. */
+    private sendOff(): void {
+        let oldest: Decal | undefined;
+        for (const decal of this.decals) {
+            if (decal.alive && decal.loose && decal.expires > this.time + LEAVE_SECONDS && (!oldest || decal.born < oldest.born)) {
+                oldest = decal;
+            }
+        }
+        if (oldest) {
+            oldest.expires = this.time + (oldest.lying ? LEAVE_SECONDS : FADE_SECONDS);
+        }
+    }
+    /** Puts the model of a thing where it lies or stands. */
+    private lay(decal: Decal, piece?: LoosePiece, rise = 0, isSunk = false): void {
+        const { x, z, loose, image, palette, rotation, models, isFallen } = decal, { ground, maker } = this;
+        const isNew = !piece;
+        piece ??= loose ? maker?.make(loose, Math.floor(image / loose.sprite.frames), palette) : models && maker?.pick(models, palette);
+        if (!piece) {
+            return;
+        }
+        const normal = this.footing.read(x, z, decal.y).normal.clone();
+        if (models && !isFallen) {
+            decal.turn ??= maker!.random.next() * Math.PI * 2;
+            const tall = piece.height, sunk = rise ? tall : decal.deep * tall;
+            decal.lying = { piece, normal, lift: 0, sunk, tall, turn: decal.turn, rise: rise ? tall / rise : undefined, seen: this.time };
+            this.show(decal, decal.lying, decal.y - sunk);
+            piece.press(x, z);
+            return;
+        }
+        const lift = isNew ? piece.lay(maker!.random, rotation, normal) : piece.tumbler.reach(normal) / normal.y;
+        decal.lying = { piece, normal, lift, sunk: 0, tall: 2 * lift, seen: this.time };
+        const floor = ground.groundY(x, z), roof = ground.roofY(x, z);
+        const base = isSunk ? ground.floorY(x, z, decal.y) : !isNew ? decal.y - lift : decal.y > roof - GROUNDED && roof > floor ? roof : ground.floorY(x, z, decal.y);
+        const swims = !!loose?.floats && ground.poolDepth(x, z, floor) > lift, top = decal.y;
+        decal.y = swims ? floor + ground.poolDepth(x, z, floor) : base + lift;
+        decal.above = swims ? 0 : Math.abs(base - floor) < GROUNDED ? base - floor : undefined;
+        if (isSunk && lift > 0) {
+            decal.lying.sunk = Math.max(0, decal.y - top);
+            decal.deep = decal.lying.sunk / decal.lying.tall;
+        }
+        piece.show(x, decal.y - decal.lying.sunk, z);
+        piece.press(x, z);
+    }
+    private show({ x, z }: Decal, { piece, normal, turn }: Lying, y: number): void {
+        if (turn === undefined) {
+            piece.show(x, y, z);
+        }
+        else {
+            piece.stand(x, y, z, turn, normal);
+        }
+    }
+    /** The 3D view has come or gone: models take the place of pictures or give it back. */
+    private changeView(): void {
+        this.version = this.maker!.version;
+        this.decals.forEach((decal, index) => {
+            if (decal.alive && (decal.loose?.looks || decal.models || decal.lying)) {
+                decal.lying?.piece.remove();
+                decal.lying = undefined;
+                this.lay(decal);
+                if (decal.lying) {
+                    this.moving.add(index);
+                }
+                this.batch.setCoverage(index, decal.lying ? 0 : decal.coverage * decal.shown);
+            }
+        });
+        this.batch.upload(0, this.decals.length);
+    }
+    /** A model sinks in, moves with the ground and the water below it, and goes into the ground for good. */
+    private move(index: number, dt: number): void {
+        const decal = this.decals[index], { x, z, lying, above, loose } = decal, { ground } = this;
+        if (!lying) {
+            this.moving.delete(index);
+            return;
+        }
+        const { piece, lift, tall, turn } = lying, left = (decal.expires - this.time) / LEAVE_SECONDS;
+        if (left <= 0) {
+            this.remove(index);
+            return;
+        }
+        let goal = decal.y, soft = 0;
+        if (above !== undefined) {
+            const floor = ground.groundY(x, z) + above, depth = loose?.floats ? ground.poolDepth(x, z, floor) : 0;
+            const swims = depth > lift;
+            goal = swims ? floor + depth : floor + lift;
+            soft = swims || turn !== undefined ? 0 : this.footing.read(x, z, decal.y).give;
+        }
+        const sunk = Math.max(soft * tall, decal.deep * tall, decal.buried * Math.min(SNOWED * tall, SNOW_DEPTH)), speed = (lying.rise ?? SINK_SPEED) * dt;
+        lying.sunk += Math.max(-speed, Math.min(speed, sunk - lying.sunk));
+        decal.y = Math.max(goal, decal.y - DROP_SPEED * dt);
+        const gone = left < 1 ? 1 - left : 0;
+        if (Math.abs(sunk - lying.sunk) < 0.01) {
+            lying.rise = undefined;
+            if (!gone && decal.y === goal) {
+                this.moving.delete(index);
+            }
+        }
+        piece.mud = soft > 0.12 ? soft * 0.35 : 0;
+        this.show(decal, lying, decal.y - lying.sunk - gone * gone * (tall + 3));
+    }
+    private hasSupport({ x, y, z, above, lying }: Decal): boolean {
+        const { ground } = this;
+        return above === undefined ? y - (lying?.lift ?? 0) - Math.max(ground.floorY(x, z, y), ground.roofY(x, z)) < GROUNDED : !ground.isWater(x, z, y);
+    }
+    private fade(index: number): void {
+        const decal = this.decals[index];
+        if (decal.lying) {
+            if (decal.expires - this.time < LEAVE_SECONDS) {
+                this.moving.add(index);
+            }
+            return;
+        }
+        const left = (decal.expires - this.time) / FADE_SECONDS;
+        if (left <= 0) {
+            this.remove(index);
+        }
+        else if (left < 1) {
+            this.batch.setCoverage(index, decal.coverage * decal.shown * left);
+            this.batch.upload(index, 1);
+        }
+    }
+    /** Lets marks sink into new craters, swim up with the water and disappear below snow. */
+    private refresh(count: number): void {
+        for (let n = 0; n < count; n++) {
+            this.cursor = (this.cursor + 1) % this.decals.length;
+            const decal = this.decals[this.cursor];
+            if (!decal?.alive) {
+                continue;
+            }
+            if (decal.isSupported && !this.hasSupport(decal)) {
+                this.launch(this.cursor, this.onFall);
+                continue;
+            }
+            if (decal.lying) {
+                this.expose(decal, decal.lying);
+            }
+            if (decal.above === undefined) {
+                continue;
+            }
+            if (decal.lying) {
+                this.settle(this.cursor, decal.lying);
+                continue;
+            }
+            const { x, z } = decal;
+            const floor = this.ground.groundY(x, z) + decal.above;
+            const depth = decal.loose?.floats ? this.ground.poolDepth(x, z, floor) : 0;
+            const y = depth > 1 ? floor + depth : Math.min(decal.y, floor);
+            const moved = Math.abs(y - decal.y) > 2;
+            if (moved) {
+                this.batch.lift(this.cursor, y - decal.y, decal.nearer + this.ground.depthBelow(x, y, z) * NEARER_PER_DEPTH);
+                decal.y = y;
+            }
+            const shown = this.getShown(decal);
+            const changed = Math.abs(shown - decal.shown) * decal.coverage >= COVERAGE_STEP || (shown !== decal.shown && (shown === 0 || shown === 1));
+            if (changed) {
+                decal.shown = shown;
+                this.batch.setFlags(this.cursor, decal.buried > 0.05 ? decal.flags | SpriteFlag.Snowed : decal.flags);
+                this.batch.setCoverage(this.cursor, decal.coverage * shown * Math.min(1, (decal.expires - this.time) / FADE_SECONDS));
+            }
+            if (moved || changed) {
+                this.batch.upload(this.cursor, 1);
+            }
+        }
+    }
+    /** Snow, ice, water and dust on a model since it was last looked at. */
+    private expose({ x, y, z, above }: Decal, lying: Lying): void {
+        lying.piece.expose(this.time - lying.seen, above !== undefined && this.ground.poolDepth(x, z, y) > SHALLOW ? IN_WATER : undefined);
+        lying.seen = this.time;
+    }
+    /** The ground below a model may have changed. */
+    private settle(index: number, { piece, normal }: Lying): void {
+        const decal = this.decals[index], { x, y, z } = decal;
+        const now = this.footing.read(x, z, y).normal;
+        if (now.dot(normal) < TURNED) {
+            piece.tumbler.follow(normal, now);
+            normal.copy(now);
+        }
+        decal.buried = piece.buried;
+        piece.press(x, z);
+        this.moving.add(index);
+    }
+    private getShown(decal: Decal): number {
+        if (decal.above === undefined) {
+            return 1;
+        }
+        const { x, y, z } = decal;
+        if (y + HIDDEN < this.ground.bankY(x, z)) {
+            return 0;
+        }
+        decal.buried = this.getBuried(decal);
+        const covered = this.ground.groundY(x, z) + this.ground.poolDepth(x, z, y) + decal.above - y;
+        const shown = (1 - decal.buried) * (1 - MURK * Math.min(1, Math.max(0, covered - 2) / MURKY_DEPTH));
+        return shown < 0.08 ? 0 : shown;
+    }
+    /** Share of it that fresh snow covers. */
+    private getBuried({ since }: Decal): number {
+        const snowed = this.fallen - Math.max(since, this.melted);
+        return snowed > 0 ? (1 - Math.exp(-snowed)) * Math.min(1, this.weather.snow * 2) : 0;
+    }
+}

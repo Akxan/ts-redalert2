@@ -1,139 +1,121 @@
 import React from "react";
-import { CompositeDisposable } from "../../../../util/disposable/CompositeDisposable";
-const mimeTypeMap = new Map([
+const MIME_TYPES = new Map([
     ["mp4", "video/mp4"],
     ["webm", "video/webm"],
 ]);
+const BUFFER_AHEAD = 10;
 interface MenuVideoProps {
     src: string | File | undefined;
+    width: number;
+    height: number;
 }
-interface MenuVideoState {
-}
-export class MenuVideo extends React.Component<MenuVideoProps, MenuVideoState> {
-    private el: HTMLDivElement | null = null;
-    private disposables: CompositeDisposable = new CompositeDisposable();
-    private disposed: boolean = false;
-    private timeoutId?: number;
-    constructor(props: MenuVideoProps) {
-        super(props);
+/** The original menu video in an endless loop. */
+export class MenuVideo extends React.Component<MenuVideoProps> {
+    private readonly video = React.createRef<HTMLVideoElement>();
+    private readonly urls: string[] = [];
+    private timer = 0;
+    private disposed = false;
+    componentDidMount(): void {
+        this.load();
     }
-    render() {
-        const src = this.props.src;
-        let url: string;
-        let mimeType: string;
-        if (typeof src === "string") {
-            url = src;
-            mimeType = mimeTypeMap.get(src.split("?")[0].split(".").pop() ?? "") ?? "video/webm";
+    componentDidUpdate(previous: MenuVideoProps): void {
+        if (previous.src !== this.props.src) {
+            this.release();
+            this.load();
         }
-        else if (src) {
-            url = URL.createObjectURL(src);
-            mimeType = src.type;
-            this.disposables.add(() => {
-                URL.revokeObjectURL(url);
-            });
-        }
-        else {
-            url = "";
-            mimeType = "video/webm";
-        }
-        return React.createElement("div", {
-            className: "video-wrapper",
-            ref: (ref) => (this.el = ref as HTMLDivElement),
-            dangerouslySetInnerHTML: {
-                __html: `
-          <video style="outline: none;" loop playsinline muted autoplay>
-              <source src="${url}" type="${mimeType}" />
-          </video>
-        `,
-            },
-        });
     }
-    componentDidMount() {
-        const src = this.props.src;
-        const video = this.el?.querySelector("video");
-        const logo = this.el?.querySelector("div");
-        if (!src || !video || !logo) {
-            console.log('[MenuVideo] No video source provided or elements not found');
+    componentWillUnmount(): void {
+        this.disposed = true;
+        this.video.current?.pause();
+        this.release();
+    }
+    private load(): void {
+        const { src } = this.props;
+        const video = this.video.current;
+        if (!src || !video) {
             return;
         }
-        if (src instanceof File && window.MediaSource) {
-            const errorHandler = async () => {
-                console.log('[MenuVideo] Video source error, trying MediaSource fallback');
-                this.applyMediaSourceFallback(video, await src.arrayBuffer());
-            };
-            const source = video.querySelector("source");
-            if (source) {
-                source.addEventListener("error", errorHandler, { once: true });
-                video.addEventListener("loadeddata", () => {
-                    source.removeEventListener("error", errorHandler);
-                    console.log('[MenuVideo] Video loaded successfully');
-                });
+        const source = document.createElement("source");
+        if (typeof src === "string") {
+            source.src = src;
+            source.type = MIME_TYPES.get(src.split("?")[0].split(".").pop() ?? "") ?? "video/webm";
+        }
+        else {
+            source.src = this.createUrl(src);
+            source.type = src.type;
+            if ("MediaSource" in window) {
+                // Imported files may lack the header data that players need to seek and loop.
+                source.addEventListener("error", () => void this.streamFile(video, src), { once: true });
             }
         }
-        video.addEventListener("loadeddata", () => {
-            logo.style.opacity = "";
-            console.log('[MenuVideo] Video data loaded, showing logo');
-        });
-        video.addEventListener("error", (e) => {
-            console.error('[MenuVideo] Video error:', e);
-        });
+        video.replaceChildren(source);
+        video.load();
+        video.play().catch(() => undefined);
     }
-    private async applyMediaSourceFallback(video: HTMLVideoElement, buffer: ArrayBuffer): Promise<void> {
-        if (!this.disposed) {
-            const mediaSource = new MediaSource();
-            mediaSource.addEventListener("sourceopen", () => {
+    private createUrl(source: Blob | MediaSource): string {
+        const url = URL.createObjectURL(source);
+        this.urls.push(url);
+        return url;
+    }
+    private release(): void {
+        window.clearTimeout(this.timer);
+        this.urls.splice(0).forEach((url) => URL.revokeObjectURL(url));
+    }
+    private async streamFile(video: HTMLVideoElement, file: File): Promise<void> {
+        try {
+            const bytes = await file.arrayBuffer();
+            if (this.disposed) {
+                return;
+            }
+            const media = new MediaSource();
+            media.addEventListener("sourceopen", () => {
                 try {
-                    const sourceBuffer = mediaSource.addSourceBuffer('video/webm; codecs="vp8"');
-                    sourceBuffer.mode = "sequence";
-                    sourceBuffer.appendBuffer(buffer);
-                    this.timeoutId = setTimeout(() => this.processNextSegment(sourceBuffer, video, buffer), 1000);
-                    this.disposables.add(() => {
-                        if (this.timeoutId) {
-                            clearTimeout(this.timeoutId);
-                        }
-                    });
+                    const buffer = media.addSourceBuffer('video/webm; codecs="vp8"');
+                    buffer.mode = "sequence";
+                    buffer.appendBuffer(bytes);
+                    this.feed(buffer, video, bytes);
                 }
                 catch (error) {
                     if ((error as Error).name !== "NotSupportedError") {
-                        console.error(error);
+                        console.error("The menu video cannot be played", error);
                     }
-                    return;
                 }
-            });
-            const objectUrl = (video.src = URL.createObjectURL(mediaSource));
-            this.disposables.add(() => {
-                URL.revokeObjectURL(objectUrl);
-            });
-        }
-    }
-    private processNextSegment(sourceBuffer: SourceBuffer, video: HTMLVideoElement, buffer: ArrayBuffer): void {
-        try {
-            if (this.disposed || !sourceBuffer || sourceBuffer.updating) {
-                return;
-            }
-            if (!sourceBuffer.buffered) {
-                console.warn('[MenuVideo] SourceBuffer has been removed from MediaSource');
-                return;
-            }
-            if (sourceBuffer.buffered.length > 0) {
-                if (sourceBuffer.buffered.end(sourceBuffer.buffered.length - 1) - video.currentTime < 10) {
-                    sourceBuffer.appendBuffer(buffer);
-                }
-                if (video.paused) {
-                    video.play()?.catch((error) => console.error(error));
-                }
-            }
+            }, { once: true });
+            video.src = this.createUrl(media);
         }
         catch (error) {
-            console.error('[MenuVideo] Error in processNextSegment:', error);
-            return;
-        }
-        if (!this.disposed) {
-            this.timeoutId = setTimeout(() => this.processNextSegment(sourceBuffer, video, buffer), 1000);
+            console.error("The menu video cannot be read", error);
         }
     }
-    componentWillUnmount() {
-        this.disposables.dispose();
-        this.disposed = true;
+    /** Appends the file again and again, because a stream has no loop. */
+    private feed(buffer: SourceBuffer, video: HTMLVideoElement, bytes: ArrayBuffer): void {
+        this.timer = window.setTimeout(() => {
+            if (this.disposed) {
+                return;
+            }
+            try {
+                if (!buffer.updating && buffer.buffered.length > 0) {
+                    if (buffer.buffered.end(buffer.buffered.length - 1) - video.currentTime < BUFFER_AHEAD) {
+                        buffer.appendBuffer(bytes);
+                    }
+                    if (video.paused) {
+                        video.play().catch(() => undefined);
+                    }
+                }
+            }
+            catch (error) {
+                console.error("The menu video has stopped", error);
+                return;
+            }
+            this.feed(buffer, video, bytes);
+        }, 1000);
+    }
+    render(): React.ReactNode {
+        const { width, height } = this.props;
+        return (
+            <div className="video-wrapper" style={{ width, height }}>
+                <video ref={this.video} style={{ width, height, outline: "none" }} loop playsInline muted autoPlay />
+            </div>
+        );
     }
 }

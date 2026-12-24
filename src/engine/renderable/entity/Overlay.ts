@@ -1,3 +1,5 @@
+import { SnowHold } from "@/engine/gfx/material/snowCover";
+import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import { ShpFile } from "@/data/ShpFile";
 import { Coords } from "@/game/Coords";
 import { WithPosition } from "@/engine/renderable/WithPosition";
@@ -10,7 +12,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { BoxIntersectObject3D } from "@/engine/renderable/entity/BoxIntersectObject3D";
 import { MathUtils as EngineMathUtils } from "@/engine/gfx/MathUtils";
-import { MapSurface, MAGIC_OFFSET } from "@/engine/renderable/entity/map/MapSurface";
+import { createShadowMaterial, MapSurface, MAGIC_OFFSET } from "@/engine/renderable/entity/map/MapSurface";
 import { wallTypes } from "@/game/map/wallTypes";
 import * as THREE from "three";
 interface GameObject {
@@ -80,6 +82,8 @@ interface MapOverlayLayer {
 interface TransientAnimCreator {
     createTransientAnim(animName: string, callback: (anim: any) => void): void;
 }
+/** How burnt a shot wall looks, 0 to 1. */
+const WALL_SOOT = 0.6;
 export class Overlay {
     private gameObject: GameObject;
     private rules: Rules;
@@ -157,6 +161,7 @@ export class Overlay {
             Number(isDamaged);
         if (overlayHash !== this.lastOverlayHash) {
             this.lastOverlayHash = overlayHash;
+            wearOf(this.gameObject).body.z = isDamaged ? WALL_SOOT : 0;
             const frame = this.computeFrame(isDamaged);
             if (this.mainRenderable) {
                 if (frame < this.mainRenderable.frameCount) {
@@ -331,10 +336,7 @@ export class Overlay {
         geometry.applyMatrix4(new THREE.Matrix4()
             .makeTranslation(width / 2, MAGIC_OFFSET, height / 2)
             .multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
-        const material = new THREE.ShadowMaterial();
-        material.transparent = true;
-        material.opacity = 0.5;
-        const mesh = new THREE.Mesh(geometry, material);
+        const mesh = new THREE.Mesh(geometry, createShadowMaterial());
         mesh.receiveShadow = true;
         mesh.renderOrder = 5;
         return mesh;
@@ -354,6 +356,8 @@ export class Overlay {
         const hasShadow = this.objectArt.hasShadow && !this.gameObject.isLowBridge() && !this.gameObject.isHighBridge();
         const renderable = ShpRenderable.factory(imageSource, this.palette, this.camera, drawOffset, hasShadow, heightOffset, isWall);
         renderable.setBatched(this.useSpriteBatching);
+        renderable.setSnowHold(this.objectRules.tiberium ? SnowHold.None : this.gameObject.isBridge() ? SnowHold.Road : SnowHold.Roofs);
+        renderable.setWear(wearOf(this.gameObject).body);
         if (this.useSpriteBatching) {
             renderable.setBatchPalettes([this.palette]);
         }

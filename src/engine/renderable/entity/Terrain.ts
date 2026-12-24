@@ -1,8 +1,11 @@
+import { SnowHold } from "@/engine/gfx/material/snowCover";
+import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import { WithPosition } from "@/engine/renderable/WithPosition";
 import { ImageFinder } from "@/engine/ImageFinder";
 import { DebugUtils } from "@/engine/gfx/DebugUtils";
 import { MapSpriteTranslation } from "@/engine/renderable/MapSpriteTranslation";
 import { ShpRenderable } from "@/engine/renderable/ShpRenderable";
+import { isManMade } from "@/engine/renderable/entity/map/manMade";
 import { TiberiumTreeTrait, SpawnStatus } from "@/game/gameobject/trait/TiberiumTreeTrait";
 import { SimpleRunner } from "@/engine/animation/SimpleRunner";
 import { AnimProps } from "@/engine/AnimProps";
@@ -136,6 +139,8 @@ export class Terrain {
             const offset = spriteOffset.clone().add(this.objectArt.getDrawOffset());
             const shpRenderable = ShpRenderable.factory(image, this.palette, this.camera, offset, this.objectArt.hasShadow);
             shpRenderable.setBatched(this.useSpriteBatching);
+            shpRenderable.setSnowHold(isManMade(this.gameObject.name) ? SnowHold.Roofs : SnowHold.Leaves);
+            shpRenderable.setWear(wearOf(this.gameObject).body);
             if (this.useSpriteBatching) {
                 shpRenderable.setBatchPalettes([this.palette]);
             }

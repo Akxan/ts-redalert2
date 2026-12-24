@@ -158,6 +158,7 @@ export class MapSelScreen extends MainMenuScreen {
     private handleSelectGameMode: (gameMode: GameMode) => void;
     private handleSelectSort: (sortType: SortType) => void;
     onEnter({ gameOpts, usedSlots, lobbyType }: MapSelScreenParams): void {
+        this.changedMapFile = undefined;
         this.updateMapsAndModes();
         this.selectedGameMode = this.availableGameModes!.find((mode) => mode.id === gameOpts.gameMode)!;
         this.selectedMapName = gameOpts.mapName;
@@ -185,6 +186,8 @@ export class MapSelScreen extends MainMenuScreen {
     }
     private initForm(): void {
         this.controller.setMainComponent(this.jsxRenderer.render(jsx(HtmlView, {
+            width: "100%",
+            height: "100%",
             innerRef: (ref: any) => (this.form = ref),
             component: MapSel,
             props: {

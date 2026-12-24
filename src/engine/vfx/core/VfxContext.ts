@@ -1,0 +1,109 @@
+import type * as THREE from "three";
+import type { BoxedVar } from "@/util/BoxedVar";
+import type { EventType } from "@/game/event/EventType";
+import type { PixelFilter, QualityProfile, WeatherMode } from "@/performance/quality/VisualQuality";
+import type { TheaterType } from "@/engine/TheaterType";
+import type { BodyPool } from "./BodyPool";
+import type { DecalPool } from "./DecalPool";
+import type { GroundMap, GroundModel } from "./GroundModel";
+import type { LightGrid, LightSource } from "./LightGrid";
+import type { ParticlePool, Wind } from "./ParticlePool";
+import type { SceneScan } from "./SceneScan";
+import type { SpriteBank } from "./SpriteBank";
+import type { Terrain } from "./Terrain";
+import type { VfxKit } from "./VfxKit";
+import type { VfxPalette } from "./VfxPalette";
+import type { VfxRandom } from "./VfxRandom";
+import type { VfxSignals, WeatherState } from "./VfxSignals";
+import type { ViewWindow } from "./ViewWindow";
+export interface VfxSettings {
+    weather: BoxedVar<WeatherMode>;
+    gore: BoxedVar<boolean>;
+    screenShake: BoxedVar<boolean>;
+    pixelFilter: BoxedVar<PixelFilter>;
+}
+/** What the effects need from the place they run in, a match or the test page. */
+export interface VfxSource {
+    map: GroundMap;
+    theater: TheaterType;
+    lighting: LightSource;
+    /** `camera` and `viewport` of the world scene. */
+    scene: { camera: THREE.OrthographicCamera; viewport: { x: number; y: number; width: number; height: number } };
+    /** Match speed, 2 is the usual one and almost 0 means paused. */
+    speed: { readonly value: number };
+    settings: VfxSettings;
+}
+/** Tools shared by all effect modules. */
+export interface VfxContext {
+    readonly source: VfxSource;
+    /** Never use the random source of the match. */
+    readonly random: VfxRandom;
+    readonly palette: VfxPalette;
+    readonly sprites: SpriteBank;
+    readonly ground: GroundModel;
+    /** Craters, tracks, puddles, snow cover, blood. `ground` already contains its craters. */
+    readonly terrain: Terrain;
+    readonly light: LightGrid;
+    readonly view: ViewWindow;
+    /** World units per second. The weather sets it, particles with `wind` follow it. */
+    readonly wind: Wind;
+    readonly particles: ParticlePool;
+    readonly bodies: BodyPool;
+    readonly decals: DecalPool;
+    /** Ready-made sprites and particle types. */
+    readonly kit: VfxKit;
+    /** Messages between modules, so that they need not know each other. */
+    readonly signals: VfxSignals;
+    readonly weather: WeatherState;
+    /** Parent for meshes of a module. */
+    readonly root: THREE.Object3D;
+    readonly quality: QualityProfile;
+    /** How many of `count` things to spawn on this device right now. */
+    amount(count: number): number;
+}
+export interface VfxFrame {
+    /** Seconds since the last frame at match speed, 0 while paused. */
+    readonly dt: number;
+    /** Sum of all `dt`. */
+    readonly time: number;
+    /** Real seconds since the last frame. */
+    readonly realDt: number;
+}
+/** The match as effects may see it: look, do not touch. */
+export interface VfxWorld {
+    readonly game: any;
+    readonly theater: any;
+    readonly localPlayer: any;
+    readonly renderer: any;
+    readonly worldScene: any;
+    readonly lighting: any;
+    readonly lightingDirector: any;
+    readonly renderableManager: any;
+    readonly mapRenderable: any;
+    readonly worldSound: any;
+    readonly sound: any;
+    readonly imageFinder: any;
+    readonly palettes: any;
+    readonly voxels: any;
+    /** Units and buildings on the screen. */
+    readonly scan: SceneScan;
+    /** Subscribes to a match event. An error in the handler switches the module off, never the match. */
+    on(type: EventType, handler: (event: any) => void): void;
+    /** Wraps any other callback in the same way. */
+    guard<T extends unknown[]>(handler: (...args: T) => void): (...args: T) => void;
+    /** Runs when the match view is closed. */
+    onDispose(cleanup: () => void): void;
+    /** False where the local player sees only shroud. */
+    isRevealed(x: number, z: number): boolean;
+}
+export interface VfxModule {
+    readonly name: string;
+    /** Draw sprites, define types. Runs in a match and on the test page. */
+    init(ctx: VfxContext): void;
+    /** Subscribe to the events of a match. Not called on the test page. */
+    connect?(world: VfxWorld): void;
+    /** Runs before particles and bodies move. */
+    update?(frame: VfxFrame): void;
+    onQualityChange?(profile: QualityProfile): void;
+    dispose?(): void;
+}

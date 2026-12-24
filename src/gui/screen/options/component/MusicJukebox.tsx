@@ -6,9 +6,10 @@ interface Strings {
 }
 interface PlaylistItem {
     name: string;
+    label?: string;
 }
 interface Music {
-    getCurrentPlaylistItem(): PlaylistItem;
+    getCurrentPlaylistItem(): PlaylistItem | undefined;
     getPlaylist(): PlaylistItem[];
     getShuffleMode(): boolean;
     setShuffleMode(enabled: boolean): void;
@@ -22,10 +23,17 @@ interface MusicJukeboxProps {
     strings: Strings;
 }
 export const MusicJukebox: React.FC<MusicJukeboxProps> = ({ music, strings }) => {
-    const [selectedItem, setSelectedItem] = useState<PlaylistItem>(() => music.getCurrentPlaylistItem());
-    return (<div className="music-jukebox">
+    const [selectedItem, setSelectedItem] = useState(() => music.getCurrentPlaylistItem());
+    return (<fieldset className="music-jukebox">
+      <legend>{strings.get("TS:JukeboxOpts")}</legend>
       <div className="jukebox-content">
         <div className="controls">
+          <button className="dialog-button" onClick={() => selectedItem && music.selectPlaylistItem(selectedItem)}>
+            {strings.get("GUI:Play")}
+          </button>
+          <button className="dialog-button" onClick={() => music.stopPlaying()}>
+            {strings.get("GUI:Stop")}
+          </button>
           <div>
             <label>
               <input type="checkbox" defaultChecked={music.getShuffleMode()} onChange={(e) => music.setShuffleMode(e.target.checked)}/>
@@ -43,17 +51,9 @@ export const MusicJukebox: React.FC<MusicJukeboxProps> = ({ music, strings }) =>
           {music
             .getPlaylist()
             .map((item, index) => (<ListItem key={item.name} selected={item === selectedItem} onClick={() => setSelectedItem(item)}>
-                {pad(index + 1, "00")} - {strings.get(item.name)}
+                {pad(index + 1, "00")} - {item.label ?? strings.get(item.name)}
               </ListItem>))}
         </List>
       </div>
-      <div className="jukebox-footer">
-        <button className="dialog-button" onClick={() => selectedItem && music.selectPlaylistItem(selectedItem)}>
-          {strings.get("GUI:Play")}
-        </button>
-        <button className="dialog-button" onClick={() => music.stopPlaying()}>
-          {strings.get("GUI:Stop")}
-        </button>
-      </div>
-    </div>);
+    </fieldset>);
 };
