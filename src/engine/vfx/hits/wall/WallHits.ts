@@ -1,4 +1,5 @@
 import type { VfxFrame } from "../../core/VfxContext";
+import { ironclad } from "../../iron/ironclad";
 import { getDustRow, getFabricTypes, getMaterial } from "../../wreck/death/fabric";
 import { getFabric } from "../../wreck/match/describe";
 import { Condition, isFlat, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
@@ -128,6 +129,9 @@ export class WallHits {
         const { ctx, types } = this.tools;
         const { target, force, isBlocked, source } = blow;
         if (!target.isSpawned) {
+            return;
+        }
+        if (isBlocked && ironclad.repel(this.tools, struck, blow, row)) {
             return;
         }
         const { x, y, z } = struck;

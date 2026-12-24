@@ -1,5 +1,6 @@
 import type { VfxFrame } from "../../core/VfxContext";
 import { viewFrame } from "../../core/ViewFrame";
+import { ironclad } from "../../iron/ironclad";
 import { Condition, isFlat, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
 import { HitSource } from "../HitSource";
 import type { Struck } from "../HitSurfaces";
@@ -85,7 +86,8 @@ export class HullHits {
     /** Draws the marks and lets a damaged hull smoke, spark and burn where it was hit. Call it once per frame. */
     update(target: HitTarget, state: TargetState, { dt }: VfxFrame): void {
         const { surfaces, hits, ctx, coats } = this.tools;
-        this.decay.update(target, state, target.warpedOutTrait?.isActive() ? 0 : dt);
+        // Below a shell of iron nothing smokes or leaks.
+        this.decay.update(target, state, target.warpedOutTrait?.isActive() || ironclad.has(target) ? 0 : dt);
         if (target.warpedOutTrait?.isActive()) {
             return;
         }
@@ -113,6 +115,9 @@ export class HullHits {
         const { target, force, isBlocked } = blow;
         const struck = target.isSpawned && surfaces.show(target, point);
         if (!struck) {
+            return;
+        }
+        if (isBlocked && ironclad.repel(this.tools, struck, blow, row)) {
             return;
         }
         this.announce(struck, blow, row);

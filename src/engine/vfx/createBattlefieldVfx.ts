@@ -7,6 +7,7 @@ import { FireModule } from "./fire/FireModule";
 import { GoreModule } from "./gore/GoreModule";
 import { HitsModule } from "./hits/HitsModule";
 import { HitSurfaces } from "./hits/HitSurfaces";
+import { IronModule } from "./iron/IronModule";
 import { LifeModule } from "./life/LifeModule";
 import { MotionModule } from "./motion/MotionModule";
 import { OutdoorsModule } from "./outdoors/OutdoorsModule";
@@ -30,6 +31,7 @@ function createModules(): VfxModule[] {
         new CombatModule(surfaces),
         new WreckModule(),
         new FireModule(),
+        new IronModule(),
         new GoreModule(),
         new SeaModule(),
         new TrafficModule(),

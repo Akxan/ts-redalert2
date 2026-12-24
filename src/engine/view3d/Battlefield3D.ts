@@ -84,6 +84,7 @@ export class Battlefield3D {
         worldScene.throwsShadows = false;
         viewFrame.isSolid = true;
         viewFrame.surfaces = pipeline.surfaceUniforms;
+        viewFrame.stage = pipeline;
         this.applyQuality();
         this.quality.profile.onChange.subscribe(this.applyQuality);
         shadows.onChange.subscribe(this.applyQuality);
@@ -113,6 +114,7 @@ export class Battlefield3D {
         worldScene.throwsShadows = true;
         viewFrame.isSolid = false;
         viewFrame.surfaces = undefined;
+        viewFrame.stage = undefined;
         worldScene.rig.look(0);
     }
     private readonly applyQuality = (): void => {

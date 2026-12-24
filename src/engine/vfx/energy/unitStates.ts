@@ -3,6 +3,8 @@ import { AttackState } from "@/game/gameobject/trait/AttackTrait";
 import { getDrawnPlace, toDrawnMuzzle } from "../core/drawnPlace";
 import { PIXEL_RISE } from "../core/SpriteBatch";
 import type { VfxWorld } from "../core/VfxContext";
+import { viewFrame } from "../core/ViewFrame";
+import type { IronContext } from "../iron/IronContext";
 import { ELECTRIC, getBeamColors, type BeamColors } from "./beamColors";
 import { CoilAfterglow, drawCoilCharge, drawPrismCharge } from "./charging";
 import { strokeCrackle } from "./electricity";
@@ -126,6 +128,10 @@ export class UnitStates {
         const { stage } = this;
         const isErased = object.warpedOutTrait?.isActive();
         if (!isErased && !object.invulnerableTrait?.isActive()) {
+            return false;
+        }
+        if (!isErased && viewFrame.isSolid && (stage.ctx as IronContext).models.find(object)) {
+            // Its model wears a shell of iron.
             return false;
         }
         const base = getDrawnPlace(this.world, object);

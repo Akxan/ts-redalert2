@@ -33,7 +33,7 @@ export class LandAir {
     /** Nobody asks for it in the classic view. */
     isUsed = false;
     readonly uniforms = {
-        /** Place on the ground, radius, strength 0..1. The ring of a blast has a negative strength. */
+        /** Place on the ground, radius, strength 0..1. The ring of a blast has a negative strength, what pulls a negative radius. */
         uRushes: { value: Array.from({ length: MOST_RUSHES }, () => new Vector4()) },
         uRushCount: { value: 0 },
     };
@@ -54,6 +54,10 @@ export class LandAir {
         else if (this.isUsed && washes.size < MOST_KEPT) {
             washes.set(source, { x, z, radius, strength: 0, goal: strength, silence: 0, reach: 0 });
         }
+    }
+    /** The same for something that pulls everything towards itself, such as a magnet. */
+    pull(source: object, x: number, z: number, radius: number, strength: number): void {
+        this.wash(source, x, z, -radius, strength);
     }
     /** @param radius Of the hole that the explosion makes, in world units */
     blast(x: number, z: number, radius: number): void {
@@ -118,6 +122,11 @@ vec2 rushAt(vec2 p) {
             // The front of a blast throws everything outwards, behind it the air is sucked back a little.
             float behind = (rush.z - far) / (46.0 + 0.22 * rush.z);
             sum += outward * (behind > -0.35 && behind < 2.4 ? smoothstep(-0.35, 0.1, behind) * (1.0 - smoothstep(0.2, 1.0, behind)) - 0.22 * smoothstep(0.7, 1.3, behind) * (1.0 - smoothstep(1.4, 2.4, behind)) : 0.0) * -rush.w;
+            continue;
+        }
+        if (rush.z < 0.0) {
+            float near = max(0.0, 1.0 + far / rush.z);
+            sum += (vec2(-outward.y, outward.x) * 0.55 - outward * (0.8 + 0.2 * sin(far * 0.03 + uTime * 21.0))) * rush.w * smoothstep(0.0, 0.35, near) * smoothstep(0.0, 60.0, far);
             continue;
         }
         if (far > rush.z) {

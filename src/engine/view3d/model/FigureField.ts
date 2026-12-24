@@ -18,6 +18,8 @@ const COATED = 40;
 const NO_COATS: readonly LoadedModel[] = [];
 interface ModelEntry {
     batches: Map<string, FigureBatch>;
+    /** The same for figures below a shell of iron. */
+    ironed: Map<string, FigureBatch>;
     /** Pose at rest, shared by all figures that do not move their parts. */
     restSlot: number;
     centre: THREE.Vector3;
@@ -33,9 +35,12 @@ export class FigureField {
     private readonly materials = new Map<LoadedPack, SolidMaterial>();
     /** For pieces that were cut out of the models of a pack: they show their inside too. */
     private readonly pieceMaterials = new Map<LoadedPack, SolidMaterial>();
-    /** What lies on figures like paint, and its materials by picture. */
+    private readonly ironMaterials = new Map<LoadedPack, SolidMaterial>();
+    /** What lies on figures like paint, and its materials by picture. Both once more for what iron hides. */
     private readonly coats = new Map<LoadedModel, FigureBatch>();
     private readonly coatMaterials = new Map<THREE.Texture, SolidMaterial>();
+    private readonly hiddenCoats = new Map<LoadedModel, FigureBatch>();
+    private readonly hiddenCoatMaterials = new Map<THREE.Texture, SolidMaterial>();
     private readonly poses = new PoseTexture();
     private readonly centre = new THREE.Vector3();
     private nextId = 0;
@@ -81,11 +86,14 @@ export class FigureField {
         const entry = this.entries.get(model);
         if (entry) {
             entry.batches.forEach((batch) => batch.dispose());
+            entry.ironed.forEach((batch) => batch.dispose());
             this.poses.release(entry.restSlot, model.def.parts.length);
             this.entries.delete(model);
         }
-        this.coats.get(model)?.dispose();
-        this.coats.delete(model);
+        for (const coats of [this.coats, this.hiddenCoats]) {
+            coats.get(model)?.dispose();
+            coats.delete(model);
+        }
     }
     /** Shows only the big shapes of all models. For weak devices. */
     get simple(): boolean {
@@ -94,40 +102,47 @@ export class FigureField {
     set simple(isSimple: boolean) {
         if (isSimple !== this.usesCore) {
             this.usesCore = isSimple;
-            for (const [model, { batches }] of this.entries) {
-                batches.forEach((batch, state) => batch.setRange(model.range(state, isSimple ? 'core' : 'detail')));
+            for (const [model, { batches, ironed }] of this.entries) {
+                const setRange = (batch: FigureBatch, state: string) => batch.setRange(model.range(state, isSimple ? 'core' : 'detail'));
+                batches.forEach(setRange);
+                ironed.forEach(setRange);
             }
         }
     }
     update(area: ViewArea, zoom: number): void {
-        for (const { batches } of this.entries.values()) {
+        for (const { batches, ironed } of this.entries.values()) {
             batches.forEach((batch) => batch.begin());
+            ironed.forEach((batch) => batch.begin());
         }
         this.coats.forEach((coat) => coat.begin());
+        this.hiddenCoats.forEach((coat) => coat.begin());
         for (const figure of this.figures) {
             const entry = this.entries.get(figure.model) ?? this.createEntry(figure.model);
             figure.isInView = figure.isVisible && !figure.isReplaced && this.isNear(figure, entry, area);
             if (figure.isInView) {
                 const state = figure.model.def.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
                 const reach = (figure.reach ?? entry.radius * figure.scale) * zoom, hasLine = reach > LINED;
-                this.getBatch(figure.model, entry, state).push(figure, slot, hasLine);
-                for (const coat of reach > COATED && figure.coats || NO_COATS) {
-                    this.getCoat(coat).push(figure, slot, hasLine);
+                this.getBatch(figure.model, entry, state, !!figure.iron).push(figure, slot, hasLine);
+                for (const coat of reach > COATED && !figure.iron?.isClosed && figure.coats || NO_COATS) {
+                    this.getCoat(coat, !!figure.iron).push(figure, slot, hasLine);
                 }
             }
         }
-        for (const { batches } of this.entries.values()) {
+        for (const { batches, ironed } of this.entries.values()) {
             batches.forEach((batch) => batch.end());
+            ironed.forEach((batch) => batch.end());
         }
         this.coats.forEach((coat) => coat.end());
+        this.hiddenCoats.forEach((coat) => coat.end());
         this.poses.flush();
     }
     handleContextRestored(): void {
         this.poses.invalidate();
     }
     dispose(): void {
-        for (const { batches } of this.entries.values()) {
+        for (const { batches, ironed } of this.entries.values()) {
             batches.forEach((batch) => batch.dispose());
+            ironed.forEach((batch) => batch.dispose());
         }
         this.entries.clear();
         this.materials.forEach((material, { picture }) => {
@@ -135,10 +150,14 @@ export class FigureField {
             this.library.release(picture);
         });
         this.materials.clear();
-        this.pieceMaterials.forEach((material) => material.dispose());
-        this.pieceMaterials.clear();
-        this.coats.forEach((coat) => coat.dispose());
-        this.coats.clear();
+        for (const materials of [this.pieceMaterials, this.ironMaterials, this.hiddenCoatMaterials]) {
+            materials.forEach((material: SolidMaterial) => material.dispose());
+            materials.clear();
+        }
+        for (const coats of [this.coats, this.hiddenCoats]) {
+            coats.forEach((coat) => coat.dispose());
+            coats.clear();
+        }
         this.coatMaterials.forEach((material, picture) => {
             material.dispose();
             picture.dispose();
@@ -170,7 +189,7 @@ export class FigureField {
     private createEntry(model: LoadedModel): ModelEntry {
         const { bounds: [x0, y0, z0, x1, y1, z1], parts } = model.def;
         const entry: ModelEntry = {
-            batches: new Map(), restSlot: this.poses.allocate(parts.length),
+            batches: new Map(), ironed: new Map(), restSlot: this.poses.allocate(parts.length),
             centre: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
             radius: Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, height: y1 - y0,
         };
@@ -178,30 +197,42 @@ export class FigureField {
         this.entries.set(model, entry);
         return entry;
     }
-    private getBatch(model: LoadedModel, entry: ModelEntry, state: string): FigureBatch {
-        let batch = entry.batches.get(state);
+    private getBatch(model: LoadedModel, { batches, ironed }: ModelEntry, state: string, hasIron: boolean): FigureBatch {
+        const known = hasIron ? ironed : batches;
+        let batch = known.get(state);
         if (!batch) {
-            batch = new FigureBatch(model.source, model.range(state, this.usesCore ? 'core' : 'detail'), this.getMaterial(model.source));
-            entry.batches.set(state, batch);
+            batch = new FigureBatch(model.source, model.range(state, this.usesCore ? 'core' : 'detail'), hasIron ? this.getIronMaterial(model.source) : this.getMaterial(model.source), true, hasIron);
+            known.set(state, batch);
             this.group.add(batch.mesh);
         }
         return batch;
     }
-    private getCoat(model: LoadedModel): FigureBatch {
-        let coat = this.coats.get(model);
+    /** @param isHidden Wherever there is iron */
+    private getCoat(model: LoadedModel, isHidden: boolean): FigureBatch {
+        const coats = isHidden ? this.hiddenCoats : this.coats, materials = isHidden ? this.hiddenCoatMaterials : this.coatMaterials;
+        let coat = coats.get(model);
         if (!coat) {
             const { source, def } = model;
-            let material = this.coatMaterials.get(source.picture);
+            let material = materials.get(source.picture);
             if (!material) {
-                this.coatMaterials.set(source.picture, (material = this.createMaterial(source.picture)));
+                materials.set(source.picture, (material = this.createMaterial(source.picture, isHidden ? { defines: { IRON: '', COAT: '' } } : undefined)));
             }
-            coat = new FigureBatch(source, def.range, material, false);
+            coat = new FigureBatch(source, def.range, material, false, isHidden);
             // What lies below it is drawn first.
             coat.mesh.renderOrder = 1;
-            this.coats.set(model, coat);
+            coats.set(model, coat);
             this.group.add(coat.mesh);
         }
         return coat;
+    }
+    private getIronMaterial(pack: LoadedPack): SolidMaterial {
+        const source = pack.base ?? pack;
+        let material = this.ironMaterials.get(source);
+        if (!material) {
+            // Figures of iron break, and show their inside then.
+            this.ironMaterials.set(source, (material = this.createMaterial(source.picture, { defines: { IRON: '' }, side: THREE.DoubleSide })));
+        }
+        return material;
     }
     private getMaterial(pack: LoadedPack): SolidMaterial {
         const source = pack.base ?? pack, materials = pack.base ? this.pieceMaterials : this.materials;

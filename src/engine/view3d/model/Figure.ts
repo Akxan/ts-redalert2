@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PlacedModel } from '@/engine/vfx/core/ModelPlaces';
+import type { IronShell } from './IronShell';
 import type { LoadedModel } from './ModelLibrary';
 import { Pose } from './Pose';
 /** One thing on the map that is drawn as a model. Change the fields at any time, the next frame shows them. */
@@ -42,6 +43,10 @@ export class Figure implements PlacedModel {
     reach?: number;
     /** What lies on it like paint, such as the marks of hits: models whose vertices belong to the parts of this one. */
     coats?: readonly LoadedModel[];
+    /** Covers it as long as it is set. */
+    iron?: IronShell;
+    /** Has the last word on where its parts are, as long as it is set: for effects that know more about a building than its model. */
+    guide?: (pose: Pose) => void;
     /** Was the thing or its shadow in the picture in the last frame? */
     isInView = false;
     /** First part in the pose texture. */

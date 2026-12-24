@@ -156,6 +156,7 @@ export class BuildingSkin extends FigureSkin {
             pose.animate({ time: moment.time, way: 0 }, (name) =>
                 !isRuin && (figure.hasPower || FREE.test(name)) && (isWorking || !WORK.test(name)));
             this.openDoors(def, figure);
+            figure.guide?.(pose);
         }
         def.parts.forEach(({ name }, part) => name === GARRISON && pose.show(part, isManned));
         if (unit.turretTrait) {

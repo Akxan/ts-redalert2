@@ -1,3 +1,4 @@
+import { IRON_CORNER, IRON_RUST, IRON_SHELL, IRON_VERTEX } from '../material/ironShell.glsl';
 import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
@@ -16,6 +17,9 @@ import { POSITION_STEP } from './ModelPack';
  * With PIECE it draws pieces that were cut out of a model. The last byte of `aPart` says what they show there:
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
  * The last number of `aLook` is then how hot the piece is and the share that a fire has eaten.
+ *
+ * With IRON it draws things below a shell of iron, see `IronShell`: `aIron` and `aRipple` tell how far that has closed. With COAT
+ * as well it draws marks on such things, which are hidden wherever there is iron.
  *
  * Whatever goes from the corners to the pixels costs as much as reading a picture, so all that is the same for a whole part
  * travels in `vMarks`, a byte for each, lowest first:
@@ -47,6 +51,9 @@ flat out uvec4 vMarks;
 #ifdef PIECE
 /** What it shows there, half of its heat, and the share that a fire has eaten, a byte for each. */
 flat out uint vPiece;
+#endif
+#ifdef IRON
+${IRON_VERTEX}
 #endif
 /** Two shares in one number, or what lies on everything that has always stood here. */
 vec2 unpack(float both, vec2 around) {
@@ -101,6 +108,9 @@ void main() {
     vMarks.y = four(vec4(unpack(aWear.w, vec2(uClimate.x, uFrost.x)) * vec2(0.5, 1.0), unpack(aMore.w, vec2(uClimate.y, uFrost.y))));
     vMarks.w = four(vec4(folded(turned(aTurn, vec3(a.x, b.x, c.x))), folded(turned(aTurn, vec3(a.y, b.y, c.y)))));
 #endif
+#ifdef IRON
+${IRON_CORNER}
+#endif
     // A part that is switched off has an empty matrix.
     gl_Position = dot(a.xyz, a.xyz) < 0.001 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(place, 1.0);
 }`;
@@ -141,6 +151,9 @@ float weakness(vec3 p) {
     return clamp((body(p / 17.0) * 0.62 + body(p / 6.0 + 9.0) * 0.38 - 0.5) * 1.45 + 0.5, 0.02, 1.0);
 }
 #endif
+#ifdef IRON
+${IRON_RUST}
+#endif
 #ifndef SHADOW
 ${WEATHERING}
 ${SURFACE_DETAIL}
@@ -161,6 +174,10 @@ vec3 unfolded(vec2 shares) {
 vec4 weigh(vec2 share) {
     return vec4(1.0 - share.x, share.x, 1.0 - share.x, share.x) * vec4(1.0 - share.yy, share.yy);
 }
+#ifdef IRON
+uniform float uTime;
+${IRON_SHELL}
+#endif
 #endif
 void main() {
     // Texels that a pixel covers along both edges of the picture.
@@ -183,6 +200,11 @@ void main() {
     if (index == 0 || ((bits & 4u) != 0u && vPlace.w < -1.0)) {
         discard;
     }
+#ifdef IRON
+    if (isCrumbled(vPlace)) {
+        discard;
+    }
+#endif
 #ifdef PIECE
     // What it shows, its heat, and the share that a fire has eaten.
     vec4 piece = bytes(vPiece);
@@ -250,9 +272,41 @@ void main() {
     }
     more = texelFetch(uPalette, ivec2(index, 1), 0);
 #endif
+    vec4 wear = bytes(vMarks.x);
+#ifdef IRON
+    if (isBall(index)) {
+#ifdef COAT
+        discard;
+#else
+        writeSurface(ballOf(normal), normal, 0.0, 0.9, number);
+        return;
+#endif
+    }
+    vec4 turnedAxes = bytes(vMarks.w);
+    vec3 ironX = unfolded(turnedAxes.xy), ironY = unfolded(turnedAxes.zw), ironZ = cross(ironX, ironY);
+    vec3 facing = vec3(dot(normal, ironX), dot(normal, ironY), dot(normal, ironZ));
+    float plateSize = floor(vIron.w);
+    Plate plate = plateAt(vPlace.xyz, facing, vPlace.w, plateSize);
+    if (closedBy(plate, plateSize) > 0.0 && plate.second > vIron.y) {
+#ifdef COAT
+        discard;
+#else
+        // Neither snow nor mud nor the marks of older hits show through it.
+        Iron iron = ironOf(color, index >= 16 && index < 32, plate, plateSize, normal, facing, ironX, ironY, ironZ, open, float(number), isHollow() ? wear.x : 0.0);
+        vec3 ironColor = mix(iron.color, vec3(1.0, 0.98, 0.92), wear.w);
+        if (max(iron.glow, wear.w) > 0.04) {
+            writeSurface(ironColor, normal, iron.gloss, max(iron.glow, wear.w * 0.8), number);
+        }
+        else {
+            writeSeams(ironColor, normal, iron.gloss, iron.seams, number);
+        }
+        return;
+#endif
+    }
+#endif
     // No two things have the same marks on them.
     vec3 own = vPlace.xyz + vec3(float(number) * 37.0, 0.0, float(number) * 23.0);
-    vec4 wear = bytes(vMarks.x), cover = bytes(vMarks.y) * vec4(2.0, 1.0, 1.0, 1.0);
+    vec4 cover = bytes(vMarks.y) * vec4(2.0, 1.0, 1.0, 1.0);
     Detail fine = Detail(0.0, vec3(0.0), 0.0);
     if (fabric > 0 && uPixel3.x < TOO_FINE) {
         vec4 axes = bytes(vMarks.w);
@@ -286,6 +340,12 @@ void main() {
     }
 #endif
     seen.color = mix(seen.color, vec3(1.0, 0.98, 0.92), wear.w);
+#ifdef IRON
+    if (vIron.x < BARE && max(seen.glow, wear.w) <= 0.04) {
+        writeSeams(seen.color, normal, seen.gloss, 5.0 * vIron.z * (0.4 + 0.7 * wandering(float(number))), number);
+        return;
+    }
+#endif
     writeSurface(seen.color, normal, seen.gloss, max(seen.glow, wear.w * 0.8), number);
 #endif
 }`;

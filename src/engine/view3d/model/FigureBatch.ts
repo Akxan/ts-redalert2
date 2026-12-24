@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { IRON_FIELDS } from '../material/ironShell.glsl';
 import { createSolidMesh, skipMeasuring, type SolidMaterial } from '../material/SolidMaterial';
 import type { Figure } from './Figure';
 import type { LoadedPack } from './ModelLibrary';
 import type { Range } from './ModelPack';
-const FLOATS = 20;
 const FIRST_ROOM = 8;
 const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore'];
+const shell = new Float32Array(IRON_FIELDS.length * 4);
 /** Steps of two values that share a number: small enough for the eye, and few enough that a slow change is no work in every frame. */
 const COARSE = 128;
 const FINE = 64;
@@ -25,8 +26,14 @@ export class FigureBatch {
     private lastCount = 0;
     /** Was it cut out of another model? */
     private readonly isPiece: boolean;
-    constructor(private readonly source: LoadedPack, private range: Range, material: SolidMaterial, castsShadow = true) {
+    private readonly fields: readonly string[];
+    /** Of one figure. */
+    private readonly floats: number;
+    /** @param hasIron Do shells of iron cover its figures? */
+    constructor(private readonly source: LoadedPack, private range: Range, material: SolidMaterial, castsShadow = true, private readonly hasIron = false) {
         this.isPiece = !!source.base;
+        this.fields = hasIron ? [...FIELDS, ...IRON_FIELDS] : FIELDS;
+        this.floats = this.fields.length * 4;
         this.mesh = createSolidMesh(new THREE.BufferGeometry(), material, castsShadow);
         this.reserve(FIRST_ROOM);
     }
@@ -42,19 +49,24 @@ export class FigureBatch {
             this.reserve(this.room * 2);
         }
         const { place, turn } = figure;
-        let at = this.count++ * FLOATS;
+        let at = this.count++ * this.floats;
         at = this.put(at, place.x, place.y, place.z, figure.scale);
         at = this.put(at, turn.x, turn.y, turn.z, turn.w);
         at = this.put(at, figure.rust, figure.soot, figure.mud, packShares(figure.snow, figure.ice));
         at = this.put(at, figure.team, hasLine ? figure.id : 0, figure.flash, this.isPiece ? packShares(figure.heat, figure.eaten) : figure.built);
-        this.put(at, figure.opacity, figure.hasPower ? 1 : 0, slot, packShares(figure.wet, figure.dust));
+        at = this.put(at, figure.opacity, figure.hasPower ? 1 : 0, slot, packShares(figure.wet, figure.dust));
+        if (this.hasIron) {
+            figure.iron?.write(shell, 0);
+            at = this.put(at, shell[0], shell[1], shell[2], shell[3]);
+            this.put(at, shell[4], shell[5], shell[6], shell[7]);
+        }
     }
     /** Hands over what has changed since the last frame. */
     end(): void {
         const { mesh, count, buffer } = this;
         if (this.hasChanged) {
             buffer.clearUpdateRanges();
-            buffer.addUpdateRange(0, count * FLOATS);
+            buffer.addUpdateRange(0, count * this.floats);
             buffer.needsUpdate = true;
             this.hasChanged = false;
         }
@@ -86,18 +98,18 @@ export class FigureBatch {
         return at + 4;
     }
     private reserve(room: number): void {
-        const values = new Float32Array(room * FLOATS);
+        const values = new Float32Array(room * this.floats);
         values.set(this.values);
         this.values = values;
         this.room = room;
-        this.buffer = new THREE.InstancedInterleavedBuffer(values, FLOATS, 1);
+        this.buffer = new THREE.InstancedInterleavedBuffer(values, this.floats, 1);
         this.buffer.setUsage(THREE.DynamicDrawUsage);
         const geometry = skipMeasuring(new THREE.InstancedBufferGeometry());
         geometry.setIndex(this.source.index);
         for (const [name, attribute] of Object.entries(this.source.attributes)) {
             geometry.setAttribute(name, attribute);
         }
-        FIELDS.forEach((name, i) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
+        this.fields.forEach((name, i) => geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
         geometry.setDrawRange(...this.range);
         geometry.instanceCount = this.lastCount;
         const old = this.mesh.geometry;

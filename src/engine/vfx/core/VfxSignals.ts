@@ -50,6 +50,8 @@ export interface Strike {
     /** It glances off, the weapon can do nothing to its target. */
     isBlocked: boolean;
 }
+/** What the iron curtain does. The iron rises and slams together, its device shoots or fails for lack of power, shells crack, rain hisses on them, people freeze, fall and break. */
+export type IronEvent = "rise" | "slam" | "shot" | "fail" | "arc" | "ricochet" | "crack" | "hiss" | "freeze" | "fall" | "break";
 /** The war beyond the edge of the map: one sees its light and hears it, but never gets there. */
 export interface FarAction {
     /** A gun fires, or a formation of planes sets out to cross the map high above. */
@@ -90,6 +92,8 @@ export class VfxSignals {
     readonly roll = new Signal<Rolling>();
     /** Something happens to a unit on the screen that drives over rough ground. */
     readonly jolt = new Signal<Jolt>();
+    /** `strength` 0 to 1. */
+    readonly iron = new Signal<Place & { kind: IronEvent; strength: number }>();
     clear(): void {
         this.blast.clear();
         this.ruin.clear();
@@ -108,6 +112,7 @@ export class VfxSignals {
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();
+        this.iron.clear();
     }
 }
 /** What the weather does to the ground right now. The weather module writes it, everyone may read it. */

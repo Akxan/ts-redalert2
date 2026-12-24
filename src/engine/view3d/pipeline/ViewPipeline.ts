@@ -127,6 +127,10 @@ export class ViewPipeline implements ScenePipeline {
     private definePresent(): void {
         this.present.defines = { ...this.hasShroud && { SHROUD: '' }, ...this.tier > EffectsQuality.Low && { SMOOTH: '' } };
     }
+    /** Somebody has put things here whose shaders are new, and shows them later: the card gets the time to build them. */
+    prepareShaders(): void {
+        this.hasNewShaders = true;
+    }
     /** Once per frame before the things are updated: where the camera looks. */
     follow(): void {
         const { camera } = this.view;

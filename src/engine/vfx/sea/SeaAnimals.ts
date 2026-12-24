@@ -5,6 +5,7 @@ import { BatchMode, PIXEL_RISE, SpriteBatch, SpriteFlag } from "../core/SpriteBa
 import type { VfxContext, VfxWorld } from "../core/VfxContext";
 import { CasualtyReader, type Attacker, type Soldier } from "../gore/readCasualty";
 import { SoldierArt } from "../gore/SoldierArt";
+import { petrified } from "../iron/petrified";
 import { AnimalArt, SIDES, type AnimalPictures } from "./animalArt";
 import { DyingSwimmer } from "./DyingSwimmer";
 import type { SeaFx } from "./SeaFx";
@@ -94,7 +95,7 @@ export class SeaAnimals {
         this.world = world;
         this.reader = new CasualtyReader(world, this.ctx.ground);
         world.on(EventType.ObjectDestroy, ({ target, attackerInfo }: { target: SeaAnimal; attackerInfo?: Attacker }) => {
-            if (this.isAtSea(target) && target.isSpawned && target.deathType !== DeathType.Temporal && target.deathType !== DeathType.None) {
+            if (this.isAtSea(target) && target.isSpawned && target.deathType !== DeathType.Temporal && target.deathType !== DeathType.None && !petrified.has(target)) {
                 this.kill(target, attackerInfo);
             }
         });

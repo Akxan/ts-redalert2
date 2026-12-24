@@ -1,4 +1,5 @@
 import { PIXEL_RISE } from "../core/SpriteBatch";
+import { viewFrame } from "../core/ViewFrame";
 import { ELECTRIC, RED, type BeamColors } from "./beamColors";
 import { SkyBolt, type Anchor } from "./electricity";
 import { CurtainFall } from "./ironCurtain";
@@ -63,9 +64,12 @@ export class SuperWeapons {
         kit.burst(kinds.melt, ctx.amount(8), x, y + 20, z, 420, 800);
         particles.spawn(kinds.glint, x, y + 30, z, 0, 0, 0, 2);
     }
-    /** Protects an area of three by three tiles. */
+    /** Protects an area of three by three tiles. In the 3D view `IronModule` shows it. */
     ironCurtain(center: Point): void {
         const { stage } = this;
+        if (viewFrame.isSolid) {
+            return;
+        }
         stage.add(new CurtainFall(center, 2.6 * TILE, 1.7 * TILE));
         stage.add(new RingWave(center, 3 * TILE, 1.4 * TILE, 0.9, CURTAIN, 2, 0.35));
         stage.add(new Later(14, () => stage.ctx.kit.flash(center.x, center.y, center.z, 1.7 * TILE, "blood", 0.6, 1)));

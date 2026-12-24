@@ -19,6 +19,7 @@ import { EmptyChutes } from "./EmptyChutes";
 import { DeathFx } from "./dying/DeathFx";
 import { Dying } from "./dying/Dying";
 import { FigureArt } from "./dying/FigureArt";
+import { petrified } from "../iron/petrified";
 import { findFooting } from "./footing";
 import { Fragments } from "./Fragments";
 import { defineGoreSprites } from "./goreSprites";
@@ -108,6 +109,9 @@ export class GoreModule implements VfxModule {
         this.preparation = new Preparation(this.art, new LimbPieces(this.ctx), CREW_MODELS, (soldier) => reader.readLook(soldier));
         this.crews.connect(world, reader);
         world.on(EventType.ObjectDestroy, ({ target, attackerInfo }: { target: Soldier; attackerInfo?: Attacker }) => {
+            if (petrified.has(target)) {
+                return;
+            }
             const casualty = target.isInfantry() && this.waiting.length < MAX_WAITING ? reader.read(target, attackerInfo) : undefined;
             if (casualty) {
                 (this.takeOver(target, casualty) ? this.taken : this.waiting).push(casualty);

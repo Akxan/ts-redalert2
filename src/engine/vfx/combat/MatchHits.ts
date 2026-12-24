@@ -1,6 +1,7 @@
 import { EventType } from "@/game/event/EventType";
 import { WeaponType } from "@/game/WeaponType";
 import type { VfxContext, VfxWorld } from "../core/VfxContext";
+import { ironclad } from "../iron/ironclad";
 import { getHitRise } from "../energy/weaponEnergy";
 import { NUKE_POWER, classifyBlast, estimateDamage, type BlastClass } from "./blastClass";
 import type { CombatModule } from "./CombatModule";
@@ -21,6 +22,8 @@ const VIEW_MARGIN = 60;
 const SCATTER = 32;
 /** Bullets at a man who flies higher than this do not hit the ground. */
 const FLYING_HEIGHT = 80;
+/** What is not stronger than this glances off the iron of the curtain and does not blow up. */
+const GLANCES_OFF = 0.9;
 /** Bullets of one shot that are seen to hit. */
 const BULLETS: Partial<Record<WeaponClass, number>> = { [WeaponClass.Rifle]: 2, [WeaponClass.MachineGun]: 3 };
 /** Shows what the shots of a match hit and what explodes. */
@@ -109,6 +112,9 @@ export class MatchHits {
         const flight = this.describeFlight(at, projectile!);
         const { dx, dz } = flight;
         const hit = this.hits.findOnce(projectile!, flight);
+        if (ironclad.has(target) && hit.material !== HitMaterial.Ground) {
+            hit.material = HitMaterial.Metal;
+        }
         // The match knows no craters: whoever stands in one is at the height of the map.
         const floor = ctx.ground.floorY(at.x, at.z, at.y) - ctx.terrain.reliefAt(at.x, at.z);
         if (hit.material === HitMaterial.Ground && at.y > floor + FLYING_HEIGHT) {
@@ -142,6 +148,12 @@ export class MatchHits {
         const flight = this.describeFlight(at, projectile);
         const { dx, dz } = flight;
         const hit = this.hits.findOnce(projectile ?? event, flight);
+        if (power < GLANCES_OFF && hit.material !== HitMaterial.Ground && ironclad.has(projectile?.target?.obj)) {
+            if (combat.isWatched && this.world.isRevealed(hit.x, hit.z)) {
+                combat.impacts.hit(hit.x, hit.y, hit.z, HitMaterial.Metal, dx, dz);
+            }
+            return;
+        }
         combat.explode(hit.x, hit.y, hit.z, power, kind, hit.material);
         if (hit.tree && combat.isWatched && this.world.isRevealed(hit.x, hit.z)) {
             combat.impacts.hitTree(hit.x, hit.y, hit.z, dx, dz, 4 + Math.round(power * 4));
