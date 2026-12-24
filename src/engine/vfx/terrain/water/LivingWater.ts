@@ -27,14 +27,18 @@ const MAX_POWER = 4;
 export class LivingWater {
     /** Missing on a map without water. */
     layer?: WaterLayer;
-    /** The 3D view draws the water with the values of the layer. It needs them on every device. */
-    isDrawnIn3D = false;
+    private isIn3D = false;
     private sources?: RippleSources;
     private world?: VfxWorld;
     /** Kept until the layer is made of them. */
     private parts?: TileParts;
     /** @param ground Parent of the meshes */
     constructor(private ctx: VfxContext, private ground: THREE.Object3D) { }
+    /** The 3D view draws the water with the values of the layer. It needs them on every device, and asks for them right after this. */
+    set isDrawnIn3D(isDrawnIn3D: boolean) {
+        this.isIn3D = isDrawnIn3D;
+        this.run(() => this.prepare());
+    }
     /** Whether the water is painted, so that nobody else needs to draw on it. */
     get isShown(): boolean {
         return !!this.layer && this.detail > 0;
@@ -55,7 +59,7 @@ export class LivingWater {
             if (!layer) {
                 return;
             }
-            layer.root.visible = detail > 0 && !this.isDrawnIn3D;
+            layer.root.visible = detail > 0 && !this.isIn3D;
             if (detail > 0) {
                 layer.setDetail(detail);
                 layer.update(dt, time);
@@ -73,7 +77,7 @@ export class LivingWater {
         }
     }
     private get detail(): number {
-        return Math.max(this.isDrawnIn3D ? 1 : 0, DETAILS[this.ctx.quality.tier]);
+        return Math.max(this.isIn3D ? 1 : 0, DETAILS[this.ctx.quality.tier]);
     }
     /** Slow devices are spared the work as long as nobody sees the result. */
     private prepare(): void {

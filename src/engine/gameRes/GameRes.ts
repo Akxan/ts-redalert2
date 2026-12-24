@@ -19,6 +19,7 @@ import { RgbaBitmap } from '../../data/Bitmap';
 import { CanvasUtils } from '../gfx/CanvasUtils';
 import { GameResBoxApi } from '../../gui/component/GameResBoxApi';
 import { GameResSource } from './GameResSource';
+import { ServerMaps } from '../ServerMaps';
 import { RealFileSystem } from '../../data/vfs/RealFileSystem';
 import { ResourceType, resourcesForPrefetch, theaterSpecificResources } from '../resourceConfigs';
 import { CdnResourceLoader } from './CdnResourceLoader';
@@ -432,6 +433,7 @@ export class GameRes {
             throw new Error("GameResConfig source is undefined before initializing game resource source in Engine.");
         }
         Engine.initGameResSource(config.source);
+        const serverMaps = ServerMaps.load(this.appConfig.mapsBaseUrl, config.isCdn());
         let cdnLoader: CdnResourceLoader | undefined;
         if (config.isCdn()) {
             const cdnBaseUrl = config.getCdnBaseUrl();
@@ -450,6 +452,8 @@ export class GameRes {
                 console.warn("Cache directory handle not available, CDN resources might not be cached effectively.");
             }
             cdnLoader = new CdnResourceLoader(cdnBaseUrl, manifest, cacheDirHandle, rfs || new RealFileSystem());
+            // New maps with the old pictures of the ground would leave holes, so both have to be of the same age.
+            cdnLoader.setVersions((await serverMaps)?.archives ?? {});
         }
         else {
             if (!rfs) {
@@ -471,7 +475,7 @@ export class GameRes {
         await vfs.loadExtraMixFiles(Engine.getActiveEngine());
         await this.loadCustomMix(vfs);
         await this.loadMixes(config, cdnLoader, vfs, onProgress);
-        await Engine.loadMapList();
+        await Engine.loadMapList(await serverMaps);
         await this.initUiCssVariables(this.rootEl);
         return cdnLoader;
     }

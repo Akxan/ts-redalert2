@@ -52,6 +52,10 @@ export class MapList {
         this.dedupeEntries();
         return this;
     }
+    /** Takes everything else out of the list. */
+    keep(isWanted: (manifest: MapManifest) => boolean): void {
+        this.manifests = this.manifests.filter(isWanted);
+    }
     private dedupeEntries(): void {
         this.manifests = [
             ...new Map(this.manifests.map((manifest) => [manifest.fileName.toLowerCase(), manifest])).values(),
