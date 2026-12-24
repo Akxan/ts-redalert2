@@ -24,12 +24,12 @@ export class Trees {
             }
         }
     }
-    /** A gust shakes a tree somewhere in the view. */
-    blowAt(strength: number): void {
+    /** A gust shakes a tree somewhere in the view. @param when Seconds until it gets there */
+    blowAt(strength: number, when?: (tree: Place) => number): void {
         const { view, random } = this.tools.ctx;
         const tree = this.find(() => pickPlace(view, random, 1));
         if (tree) {
-            this.rustle(tree, strength, 0.6);
+            this.rustle(tree, strength, 0.6, when ? Math.max(0, when(tree)) : 0);
         }
     }
     /** The trunk bursts and the tree comes down. */
@@ -39,10 +39,10 @@ export class Trees {
         voices.play("treeFall", { x, y, z });
     }
     /** Snow slides off its branches, or leaves come down. */
-    private rustle({ x, z }: Place, loudness: number, delay: number): void {
+    private rustle({ x, z }: Place, loudness: number, delay: number, wait = 0): void {
         const { voices, ctx: { ground, terrain, random } } = this.tools;
         const isSnowy = ground.isSnowy || terrain.snowAt(x, z) > SNOWY;
-        voices.play(isSnowy ? "snowSlide" : "leaves", { x, y: ground.groundY(x, z) + CROWN, z }, loudness, { delay: random.next() * delay });
+        voices.play(isSnowy ? "snowSlide" : "leaves", { x, y: ground.groundY(x, z) + CROWN, z }, loudness, { delay: wait + random.next() * delay });
     }
     private find(pick: () => Place): (Place & { y: number }) | undefined {
         const { ground, source: { map } } = this.tools.ctx;

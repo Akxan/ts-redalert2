@@ -13,6 +13,8 @@ const SPACING = 66;
 const AHEAD = 60;
 /** Angles in which it tries to pass a wall, in radians. */
 const DETOURS = [0.7, -0.7, 1.4, -1.4];
+/** World units of an explosion that pushes as much air, for the speed of the dust and the size of the place. */
+const BELLOWS = 0.0085;
 interface Front {
     x: number;
     z: number;
@@ -45,7 +47,9 @@ export class DustFronts {
         return this.fronts.length;
     }
     spread({ x, z, width, depth, speed, count, size, row }: DustRing): void {
-        const { random, quality, amount } = this.ctx;
+        const { random, quality, amount, air, ground } = this.ctx;
+        // The falling floors press out the air of the whole house, that carries the dust and hardly comes back.
+        air.blast(x, ground.groundY(x, z) + 20, z, BELLOWS * speed * Math.sqrt(width + depth), 0.4);
         const start = random.next() * Math.PI * 2;
         const wanted = Math.min(amount(count), LIMITS[quality.tier] - this.fronts.length);
         for (let i = 0; i < wanted; i++) {

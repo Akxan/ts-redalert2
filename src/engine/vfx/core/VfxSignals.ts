@@ -84,6 +84,8 @@ export class VfxSignals {
     readonly farAction = new Signal<FarAction>();
     /** A heavy gun fired and shakes what hangs loose around it. `strength` 1 = like the explosion of a tank. */
     readonly shock = new Signal<{ x: number; y: number; z: number; strength: number }>();
+    /** A rocket rises from its place: its fire hits the ground. `strength` 1 = one that carries a warhead as heavy as a man. */
+    readonly launch = new Signal<{ x: number; y: number; z: number; strength: number }>();
     /** Somebody on the screen makes a step. */
     readonly step = new Signal<Footfall>();
     /** A unit on the screen drives or swims. Comes about five times a second as long as it moves. */
@@ -105,10 +107,18 @@ export class VfxSignals {
         this.surge.clear();
         this.farAction.clear();
         this.shock.clear();
+        this.launch.clear();
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();
     }
+}
+/** A tornado: everything within `radius` world units is drawn to it. `strength` 0 to 1. */
+export interface Whirl {
+    readonly x: number;
+    readonly z: number;
+    readonly radius: number;
+    readonly strength: number;
 }
 /** What the weather does to the ground right now. The weather module writes it, everyone may read it. */
 export interface WeatherState {
@@ -123,4 +133,17 @@ export interface WeatherState {
     wetness: number;
     /** 0 to 1, fallen snow. */
     snow: number;
+    /** 0 to 1, hail that falls right now. */
+    hail: number;
+    /** 0 to 1, ice on everything after freezing rain. */
+    ice: number;
+    /** 0 to 1, heat that lets the air above the ground waver. */
+    heat: number;
+    /** 0 to 1, how dry the ground has become. */
+    parched: number;
+    /** 0 to 1, how much of what lies loose the wind takes along. */
+    gale: number;
+    whirl?: Whirl;
+    /** 0 to 1, how far a gust has built up at a place. */
+    gustAt?: (x: number, z: number) => number;
 }

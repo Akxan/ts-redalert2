@@ -41,7 +41,7 @@ interface SoundSpec {
 interface AudioSystem {
     initialize(): void;
     dispose(): void;
-    playWavFile(file: any, channel: ChannelType, volume?: number, pan?: number, delay?: number, rate?: number, loop?: boolean): any;
+    playWavFile(file: any, channel: ChannelType, volume?: number, pan?: number, delay?: number, rate?: number, loop?: boolean, tone?: number): any;
     playWavSequence(files: any[], channel: ChannelType, volume?: number, pan?: number, delay?: number, rate?: number): any;
     playWavLoop(files: any[], channel: ChannelType, volume?: number, pan?: number, delayMs?: {
         min: number;
@@ -151,7 +151,8 @@ export class Sound {
             return this.playWithOptions(spec, channel, (spec.volume / 100) * getVolumeShift(spec), 0, spec.limit, loops);
         }
     }
-    private playWithOptions(spec: SoundSpec, channel: ChannelType, volume: number, pan: number, limit: number, loops: number): PlaybackHandle | undefined {
+    /** @param way Seconds until a single sound arrives, and hertz above which nothing is left of it */
+    private playWithOptions(spec: SoundSpec, channel: ChannelType, volume: number, pan: number, limit: number, loops: number, way?: { delay: number; tone?: number }): PlaybackHandle | undefined {
         if (!spec.sounds.length)
             return;
         this.cleanOldHandles();
@@ -181,9 +182,9 @@ export class Sound {
             handle = this.audioSystem.playWavLoop(wavFiles, channel, volume, pan, spec.delay, rate, hasAttack, hasDecay, loops);
         }
         else {
-            let delay = 0;
+            let delay = (way?.delay ?? 0) * 1000;
             if (spec.delay) {
-                delay = getRandomInt(spec.delay.min, spec.delay.max);
+                delay += getRandomInt(spec.delay.min, spec.delay.max);
             }
             if (hasAttack || hasDecay) {
                 const sequence = this.buildAttackDecaySequence(spec, hasAttack, hasDecay, false);
@@ -196,7 +197,7 @@ export class Sound {
                 const wavFile = this.getWavFile(this.pickSound(spec));
                 if (!wavFile)
                     return;
-                handle = this.audioSystem.playWavFile(wavFile, channel, volume, pan, delay, rate, loops !== 0);
+                handle = this.audioSystem.playWavFile(wavFile, channel, volume, pan, delay, rate, loops !== 0, way?.tone);
             }
         }
         if (handle) {

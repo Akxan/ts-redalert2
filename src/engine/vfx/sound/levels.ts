@@ -1,4 +1,5 @@
 import { ChannelType } from "@/engine/sound/ChannelType";
+import { AIR_LOOP_SPECS, AIR_SINGLE_SPECS } from "./air/airLevels";
 import { LOOPS, SINGLES, type Take } from "./library";
 import type { Bus } from "./SoundDesk";
 export type LoopName = keyof typeof LOOPS;
@@ -127,6 +128,7 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     frostCrack: sky(-35, 8),
     tinTick: small(-39, 1.5),
     hotDrop: small(-34, 0.25),
+    ...AIR_SINGLE_SPECS,
 };
 export interface LoopSpec {
     bus: Bus;
@@ -187,6 +189,7 @@ export const LOOP_SPECS: Readonly<Record<LoopName, LoopSpec>> = {
     whirlFar: around(-22),
     whirlDebris: around(-26),
     rollIce: things(-29),
+    ...AIR_LOOP_SPECS,
 };
 /** The recordings that one part of the game plays, and their place in the mixture. */
 export interface SoundBook<Single extends string, Loop extends string> {

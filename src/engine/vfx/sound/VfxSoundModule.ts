@@ -3,6 +3,8 @@ import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, WeatherMode, type QualityProfile, type QualityTier } from "@/performance/quality/VisualQuality";
 import type { Signal } from "../core/Signal";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { viewFrame } from "../core/ViewFrame";
+import { AirSound } from "./air/AirSound";
 import { Blows } from "./Blows";
 import { Fires } from "./Fires";
 import { Gusts } from "./Gusts";
@@ -30,7 +32,7 @@ const BACKGROUND = 1500;
 /** Seconds after which the match has settled and sounds that will surely be needed are loaded. */
 const PRELOAD_DELAY = 3;
 const LIKELY: readonly SingleName[] = [
-    "stepPaved", "stepRock", "brassOnStone", "brassOnSoil", "magazineClick", "breechClack", "stoneSmall", "metalPlate", "metalPipe", "metalSoft", "flesh",
+    "stepPaved", "stepRock", "brassOnStone", "brassOnSoil", "magazineClick", "breechClack", "stoneSmall", "metalPlate", "metalPipe", "metalSoft", "flesh", "airPush", "airPull",
 ];
 const LIKELY_ON_SNOW: readonly SingleName[] = ["stepSnow", "snowPuff", ...LIKELY];
 const LIKELY_ON_SAND: readonly SingleName[] = ["stepSand", "sandPuff", ...LIKELY];
@@ -73,6 +75,7 @@ export class VfxSoundModule implements VfxModule {
     private trees!: Trees;
     private fires!: Fires;
     private nature!: Nature;
+    private air!: AirSound;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
     private isOver = false;
@@ -96,6 +99,7 @@ export class VfxSoundModule implements VfxModule {
         this.blows = new Blows(tools);
         this.fires = new Fires(tools);
         this.nature = new Nature(tools);
+        this.air = new AirSound(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
         globalThis.document?.addEventListener("visibilitychange", this.handleVisibility);
@@ -104,6 +108,11 @@ export class VfxSoundModule implements VfxModule {
         const { listener } = this.tools;
         this.desk.connect(world.sound?.audioSystem);
         this.rare.connect(world);
+        this.air.connect(world);
+        if (world.worldSound) {
+            world.worldSound.throughAir = ({ x, z }: { x: number; z: number }) => this.air.getWay(x, z);
+            world.onDispose(() => world.worldSound.throughAir = undefined);
+        }
         listener.isRevealed = world.isRevealed;
         this.nature.connect(world.sound);
         this.nature.isCovered = () => !!world.worldSound?.hasAmbience;
@@ -134,8 +143,15 @@ export class VfxSoundModule implements VfxModule {
             this.gusts.update(dt);
             this.thunder.update(dt);
         }
+        this.weather.windPan = this.rare.windPan = this.air.windPan;
+        this.weather.windWave = this.air.windWave;
+        this.weather.windShare = this.air.windShare;
         this.weather.update(realDt);
         this.rare.update(dt, realDt, this.hasWeather);
+        this.air.update(dt, realDt, this.hasWeather);
+        if (this.air.isStartling) {
+            this.nature.frighten(0);
+        }
         this.steps.update(dt);
         this.impacts.update(dt);
         this.blows.update(dt);
@@ -148,7 +164,7 @@ export class VfxSoundModule implements VfxModule {
         const { voices, beds, grounds, variety, room } = LIMITS[tier];
         Object.assign(this.tools.voices, { limit: voices, variety });
         this.tools.masking.limit = beds;
-        this.rolling.limit = grounds;
+        this.rolling.limit = this.air.limit = grounds;
         this.bank.room = room * 1e6;
         this.bank.isMono = tier <= EffectsQuality.Low;
     }
@@ -156,7 +172,7 @@ export class VfxSoundModule implements VfxModule {
         this.isOver = true;
         globalThis.document?.removeEventListener("visibilitychange", this.handleVisibility);
         this.tools?.voices.stop();
-        [this.weather, this.rare, this.rolling, this.fires, this.nature].forEach((loops) => loops?.stop());
+        [this.weather, this.rare, this.rolling, this.fires, this.nature, this.air].forEach((loops) => loops?.stop());
         this.desk.dispose();
     }
     private listen(): void {
@@ -171,6 +187,9 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
         this.hear(signals.fire, ({ x, y, z, seconds, size }) => this.fires.burn(x, y, z, seconds, size));
+        this.hear(signals.shock, (gun) => this.air.shoot(gun, gun.strength));
+        this.hear(signals.launch, (rocket) => this.air.launch(rocket, rocket.strength));
+        this.hear(signals.ruin, (ruin) => this.air.ruin(ruin));
         this.hear(signals.lightning, ({ x, z, strength }) => {
             if (this.hasWeather) {
                 this.thunder.strike(x, z, strength);
@@ -179,7 +198,10 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.blast, (blast) => {
             this.impacts.blast(blast);
             this.fires.blast(blast);
-            this.trees.shake(blast.x, blast.z, blast.power);
+            this.air.blast(blast);
+            if (!viewFrame.isSolid) {
+                this.trees.shake(blast.x, blast.z, blast.power);
+            }
             this.nature.frighten(blast.power);
             this.rare.blast(blast);
         });

@@ -19,6 +19,9 @@ const DEEPEST = 6;
 const LISTEN_SECONDS = 0.05;
 /** Milliseconds until everything has faded out. */
 const LAST_SOUNDS = 400;
+/** Hertz that are left of the surroundings for ears that a blast has just hit, and seconds until these close. */
+const DEAF = 420;
+const CLOSING = 0.03;
 /** Changes of a volume below this cannot be heard. */
 const STEP = 0.01;
 /**
@@ -34,6 +37,9 @@ export class SoundDesk {
     private samples = new Float32Array(1024);
     private clock = 0;
     private duck = 1;
+    /** Between the surroundings and their channel while the ears recover, and for how many seconds it is still needed. */
+    private numbness?: BiquadFilterNode;
+    private numb = 0;
     constructor(private audio?: AudioOutput) { }
     /** Uses the audio of the match unless there is one already. */
     connect(audio: AudioOutput | undefined): void {
@@ -63,8 +69,32 @@ export class SoundDesk {
             this.duck = Math.pow(10, -Math.min(DEEPEST, Math.max(0, this.measure() - LOUD) * DUCK_SHARE) / 20);
         }
         this.fade(ChannelType.Effect, isAudible ? 1 : 0, isAudible ? FADE_IN : FADE_OUT);
+        if (this.numbness && (this.numb -= seconds) <= 0) {
+            this.recover();
+        }
         const isRising = this.duck > this.levels.get(ChannelType.Ambient)!;
         this.fade(ChannelType.Ambient, isAudible ? this.duck : 0, !isAudible ? FADE_OUT : isRising ? RECOVER : DUCK);
+    }
+    /** A heavy blast has hit the ears: all that surrounds one is dull at once and comes back slowly. @param seconds Until everything is as before */
+    deafen(seconds: number): void {
+        const { wired } = this;
+        if (!wired) {
+            return;
+        }
+        if (!this.numbness) {
+            const input = this.inputs.get(ChannelType.Ambient)!, channel = this.audio!.getInput(ChannelType.Ambient)!;
+            // As long as it lets everything pass nobody hears that it is there.
+            this.numbness = new BiquadFilterNode(wired, { frequency: wired.sampleRate / 2, Q: 0 });
+            this.numbness.connect(channel);
+            input.connect(this.numbness);
+            input.disconnect(channel);
+        }
+        const { frequency } = this.numbness, { currentTime } = wired;
+        frequency.cancelScheduledValues(currentTime);
+        frequency.setTargetAtTime(DEAF, currentTime, CLOSING);
+        frequency.setValueAtTime(DEAF, currentTime + 0.25 * seconds);
+        frequency.exponentialRampToValueAtTime(wired.sampleRate / 2, currentTime + seconds);
+        this.numb = 1.1 * seconds;
     }
     /** Fades out until the next `update`, which does not come while the tab is in the background. */
     mute(): void {
@@ -96,7 +126,17 @@ export class SoundDesk {
             this.ears.set(input, ear);
         }
     }
+    /** The way is short again. */
+    private recover(): void {
+        const input = this.inputs.get(ChannelType.Ambient)!;
+        input.connect(this.audio!.getInput(ChannelType.Ambient)!);
+        input.disconnect(this.numbness!);
+        this.numbness!.disconnect();
+        this.numbness = undefined;
+        this.numb = 0;
+    }
     private unwire(): void {
+        this.numbness = undefined;
         this.ears.forEach((ear, channel) => channel.disconnect(ear));
         this.ears.clear();
         this.inputs.clear();
