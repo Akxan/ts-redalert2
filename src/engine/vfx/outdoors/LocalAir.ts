@@ -1,5 +1,6 @@
 import type { Wind } from "../core/ParticlePool";
 import type { VfxContext } from "../core/VfxContext";
+import { landAir } from "../terrain/paint/LandAir";
 import { describeAir } from "../weather/climate";
 import { toPlace, type Place } from "../weather/places";
 import type { WeatherKind } from "../WeatherInfo";
@@ -28,7 +29,7 @@ export interface Eddy {
     /** World units per second at half the radius, below 0 it turns to the left. */
     speed: number;
 }
-/** The air at a place: gusts arrive one place after the other, a tornado and corners between walls turn it. */
+/** The air at a place: gusts arrive one place after the other, a tornado and corners between walls turn it, rotors drive it apart. */
 export class LocalAir {
     readonly eddies: Eddy[] = [];
     private kind?: WeatherKind;
@@ -64,6 +65,9 @@ export class LocalAir {
             target.x *= rest;
             target.z *= rest;
             turn(x - eddy.x, z - eddy.z, eddy.radius / 2, eddy.radius, eddy.speed, INFLOW, target);
+        }
+        if (landAir.isBlowing) {
+            landAir.blowAlong(x, this.ctx.ground.groundY(x, z), z, target);
         }
         return target;
     }
