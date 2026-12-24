@@ -1,5 +1,5 @@
 import type { TerrainGrid } from "../TerrainGrid";
-import { Bed, CELL } from "../TerrainPage";
+import { Bed, CELL, type TerrainPage } from "../TerrainPage";
 import { layerAt, LEAST_GRIT, MATERIALS, MAX_DEPTH } from "./strata";
 import { Patch } from "./Patch";
 /** Passes over all cells per match second. A crater comes to rest after about half a second. */
@@ -122,11 +122,11 @@ export class Landslides {
         const { patch } = slide;
         const { width, size } = patch;
         makeRoom(size);
-        patch.load(grid, (page) => page.relief, relief);
-        patch.load(grid, (page) => page.firm, firm);
-        patch.load(grid, (page) => page.grit, grit);
-        patch.load(grid, (page) => page.base, level);
-        patch.load(grid, (page) => page.bed, bed, Bed.Drain);
+        patch.load(grid, getRelief, relief);
+        patch.load(grid, getFirm, firm);
+        patch.load(grid, getGrit, grit);
+        patch.load(grid, getBase, level);
+        patch.load(grid, getBed, bed, Bed.Drain);
         for (let i = 0; i < size; i++) {
             level[i] += relief[i];
             // The outermost cells have no neighbours to compare with.
@@ -138,13 +138,18 @@ export class Landslides {
         const { wetness, mud, frozen } = grid.climate;
         const softness = frozen ? 1 : 1 - SOFTENING * Math.max(wetness, mud);
         let sum = 0;
+        let all = 0;
         for (let pass = 0; pass < passes; pass++) {
             sum = this.pass(slide, softness);
+            all += sum;
         }
-        patch.store(grid, (page) => page.relief, relief);
-        patch.store(grid, (page) => page.firm, firm);
-        patch.store(grid, (page) => page.grit, grit);
-        this.bare(slide);
+        // Most of what drives past a crater moves nothing there.
+        if (all) {
+            patch.store(grid, getRelief, relief);
+            patch.store(grid, getFirm, firm);
+            patch.store(grid, getGrit, grit);
+            this.bare(slide);
+        }
         return sum;
     }
     /** Every cell gives earth to its lowest neighbour if the way down is too steep. */
@@ -213,9 +218,17 @@ export class Landslides {
         const { patch, isLoaded } = slide;
         let place = -1;
         let most = 2;
+        let left = patch.width, top = patch.height, right = -1, bottom = -1;
         patch.forRows(this.grid, (page, from, count, at) => {
             for (let k = 0; k < count; k++) {
                 const amount = moved[at + k];
+                if (amount > 0) {
+                    const column = (at + k) % patch.width, row = Math.floor((at + k) / patch.width);
+                    left = Math.min(left, column);
+                    right = Math.max(right, column);
+                    top = Math.min(top, row);
+                    bottom = Math.max(bottom, row);
+                }
                 if (amount > 0.4) {
                     const share = Math.min(1, amount / 3);
                     page.soil[from + k] = Math.max(page.soil[from + k], share);
@@ -232,9 +245,9 @@ export class Landslides {
                 }
             }
         });
-        patch.forPages(this.grid, (page) => {
+        new Patch(patch.left + left, patch.top + top, patch.left + right, patch.top + bottom).forPages(this.grid, (page, box) => {
             page.moving = true;
-            this.grid.touch(page);
+            this.grid.touch(page, box);
         });
         if (place >= 0 && this.active.includes(slide)) {
             const column = patch.left + (place % patch.width);
@@ -243,6 +256,11 @@ export class Landslides {
         }
     }
 }
+const getRelief = (page: TerrainPage): Float32Array => page.relief;
+const getFirm = (page: TerrainPage): Float32Array => page.firm;
+const getGrit = (page: TerrainPage): Float32Array => page.grit;
+const getBase = (page: TerrainPage): Float32Array => page.base;
+const getBed = (page: TerrainPage): Uint8Array => page.bed;
 function makeRoom(cells: number): void {
     if (cells > room) {
         room = cells;

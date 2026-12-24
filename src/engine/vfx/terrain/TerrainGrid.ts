@@ -7,13 +7,15 @@ import { Digging } from "./crater/Digging";
 import { fillUp } from "./crater/foothold";
 import { Landslides } from "./crater/Landslides";
 import { createOutline } from "./crater/outline";
-import { stepPits } from "./crater/pitFlow";
 import { PoolWaves } from "./crater/PoolWaves";
 import { packDown } from "./crater/trench";
 import type { GroundLook } from "./GroundLook";
 import { getMud, LIP_CELLS, RUT_SOIL, sinkIn, squeezeOut, SOFT } from "./MudFlow";
-import { getPuddleDepth, getPuddleLevel, stepPage, type Climate } from "./TerrainFlow";
-import { Bed, CELL, getTileBit, PAGE, PAGE_SIZE, PAGE_TILES, reachesSide, SIDES, STRIDE, TerrainPage, TILE_CELLS, type Side } from "./TerrainPage";
+import { look } from "./noticing";
+import { BLOCK, BLOCK_CELLS, BLOCK_COUNT, BLOCK_OF, BLOCKS, notes, PIECES_OF, SHORTEST, turns, type CellBox } from "./PageWork";
+import { stepBlocks } from "./stepBlocks";
+import { getPuddleDepth, getPuddleLevel, type Climate } from "./TerrainFlow";
+import { Bed, CELL, getTileBit, PAGE, PAGE_SIZE, PAGE_TILES, SIDES, STRIDE, TerrainPage, TILE_CELLS, type Side } from "./TerrainPage";
 import { hollowNoise } from "./terrainNoise";
 import { getPartKind, type TileParts } from "./TileParts";
 const TILE = 256;
@@ -23,15 +25,20 @@ const SLOPE_FIRMNESS = 0.45;
 const POOL = 22;
 /** Height of the bumps in flat ground. */
 const BUMPS = 9;
-/** Match seconds between two steps of a page where liquids run, and of one that only dries and fades. */
-const FLOW_SECONDS = 0.16;
-const FADE_SECONDS = 1.4;
+/** Match seconds by which a page that nobody sees may be late. */
+const HIDDEN_DELAY = 4;
+/** Match seconds until ground that wheels have pressed gets a step: more of them follow, and nothing runs there. */
+const PRESS_PAUSE = 0.5;
+/** Rank of the pages that one sees among all that wait for a step. */
+const SEEN = 1e6;
+/** What has run into another page counts, even if nobody can see it. */
+const MOMENT = 1e-6;
 /** Liquid that has to cross the edge of a page to open the next one. */
 const SPILL = 0.8;
-/** Sum over the outermost cells of a side that has to change before the neighbour is drawn again. */
-const SEAM = 0.4;
 /** Work of a step that does not depend on the number of cells, in cells. */
-const STEP_COST = 250;
+const STEP_COST = 100;
+/** Share of the usual work that hits, wheels and spills may use to bring the blocks below them up to date. */
+const CATCH_UP = 0.5;
 /** Cells of sliding earth per cell of the usual work. They cost less than flowing water. */
 const SLIDE_WORK = 1.5;
 /** Depth of a crater in a picture without depth, how much of what is deeper is left, and water that counts as such in any case. */
@@ -58,6 +65,9 @@ type Stamp = (page: TerrainPage, index: number, x: number, z: number) => void;
 /** Height field with water, snow, blood and dirt, stored in pages where the ground was changed. */
 export class TerrainGrid implements TerrainSurface {
     readonly pages = new Map<number, TerrainPage>();
+    /** The same pages one after the other, and by place. */
+    readonly list: TerrainPage[] = [];
+    private places: (TerrainPage | undefined)[];
     readonly climate: Climate = { rain: 0, snowfall: 0, wetness: 0, snow: 0, mud: 0, frozen: false, heat: 0, parched: 0, gale: 0 };
     /** Match seconds. */
     time = 0;
@@ -76,12 +86,20 @@ export class TerrainGrid implements TerrainSurface {
     private freeSlots: number[] = [];
     private pagesWide: number;
     private pagesHigh: number;
-    private cursor = 0;
+    /** Number of the last change of the outermost cells of any page. */
+    private changes = 0;
+    /** Cells that may still be brought up to date before something new comes to them. */
+    private spare = 0;
+    /** What falls from the sky, and roughly how wet, white and muddy the land is. */
+    private sky = 0;
+    private land = 0;
+    /** Part of a page that is worked on. */
+    private box: CellBox = { left: 0, right: 0, top: 0, bottom: 0 };
     private groundVersion: number;
-    private recent?: TerrainPage;
     constructor(private ground: GroundModel, private random: VfxRandom, readonly maxPages: number) {
         this.pagesWide = Math.ceil(ground.width / PAGE_TILES) + 1;
         this.pagesHigh = Math.ceil(ground.height / PAGE_TILES) + 1;
+        this.places = new Array(this.pagesWide * this.pagesHigh).fill(undefined);
         this.groundVersion = ground.version;
         this.digging = new Digging(this, random);
         this.slides = new Landslides(this);
@@ -182,7 +200,7 @@ export class TerrainGrid implements TerrainSurface {
             if (mud > SOFT) {
                 sinkIn(page, i, mud, pressure);
             }
-        });
+        }, PRESS_PAUSE);
     }
     burden(x: number, z: number, radius: number, weight: number): void {
         if (this.iceAt(x, z) === 1) {
@@ -194,7 +212,7 @@ export class TerrainGrid implements TerrainSurface {
     }
     wade(x: number, z: number, radius: number, depth: number): void {
         const page = this.pageAt(x, z);
-        if (page && sample(page, x, z, page.water) > 1) {
+        if (page && this.sample(page, x, z, page.water) > 1) {
             this.waves.wade(x, z, radius, depth);
             this.churn(x, z, radius * CLOUDS, SILT * depth);
         }
@@ -241,7 +259,7 @@ export class TerrainGrid implements TerrainSurface {
         this.parts = parts;
         for (const page of this.pages.values()) {
             this.readMap(page);
-            page.dirty = true;
+            this.touch(page);
         }
     }
     /** What the ground is made of at a place, also in the middle of a tile. */
@@ -252,12 +270,12 @@ export class TerrainGrid implements TerrainSurface {
     /** Level of the earth itself, without snow and ice on it. */
     dugAt(x: number, z: number): number {
         const page = this.pageAt(x, z);
-        return page ? sample(page, x, z, page.relief) : 0;
+        return page ? this.sample(page, x, z, page.relief) : 0;
     }
     reliefAt(x: number, z: number): number {
         const page = this.pageAt(x, z);
-        const ice = page && this.climate.frozen && !this.isCoast(page, x, z) ? sample(page, x, z, page.water) : 0;
-        return page ? this.show(sample(page, x, z, page.relief) + sample(page, x, z, page.fill) + ice) : 0;
+        const ice = page && this.climate.frozen && !this.isCoast(page, x, z) ? this.sample(page, x, z, page.water) : 0;
+        return page ? this.show(this.sample(page, x, z, page.relief) + this.sample(page, x, z, page.fill) + ice) : 0;
     }
     waterAt(x: number, z: number): number {
         const page = this.pageAt(x, z);
@@ -265,14 +283,14 @@ export class TerrainGrid implements TerrainSurface {
         if (frozen && !(page && this.isCoast(page, x, z))) {
             return 0;
         }
-        const relief = page ? sample(page, x, z, page.relief) : 0;
+        const relief = page ? this.sample(page, x, z, page.relief) : 0;
         const puddle = frozen ? 0 : getPuddleDepth(getPuddleLevel(this.climate), this.hollowAt(x, z), relief);
-        const water = page ? Math.max(sample(page, x, z, page.water), puddle) : puddle;
+        const water = page ? Math.max(this.sample(page, x, z, page.water), puddle) : puddle;
         return this.isFlat ? Math.max(Math.min(water, WET), this.show(relief + water) - this.show(relief)) : water;
     }
     iceAt(x: number, z: number): number {
         const page = this.climate.frozen ? this.pageAt(x, z) : undefined;
-        return page && !this.isCoast(page, x, z) ? Math.min(1, sample(page, x, z, page.water) / CARRYING) : 0;
+        return page && !this.isCoast(page, x, z) ? Math.min(1, this.sample(page, x, z, page.water) / CARRYING) : 0;
     }
     private isCoast(page: TerrainPage, x: number, z: number): boolean {
         return (page.coast & getTileBit(Math.floor(x / CELL) - page.px * PAGE + 1, Math.floor(z / CELL) - page.pz * PAGE + 1)) !== 0;
@@ -286,20 +304,20 @@ export class TerrainGrid implements TerrainSurface {
         if (this.climate.frozen || (!this.climate.mud && !page)) {
             return 0;
         }
-        return getMud(this.climate.mud, this.firmnessAt(x, z), page ? sample(page, x, z, page.soil) : 0, page ? sample(page, x, z, page.mire) : 0);
+        return getMud(this.climate.mud, this.firmnessAt(x, z), page ? this.sample(page, x, z, page.soil) : 0, page ? this.sample(page, x, z, page.mire) : 0);
     }
     snowAt(x: number, z: number): number {
         const page = this.pageAt(x, z);
         const own = this.surfaceAt(x, z) === Surface.Snow ? 1 : this.climate.snow;
-        return Math.min(1, own * (page ? sample(page, x, z, page.cover) : 1));
+        return Math.min(1, own * (page ? this.sample(page, x, z, page.cover) : 1));
     }
     bloodAt(x: number, z: number): number {
         const page = this.pageAt(x, z);
-        return page ? Math.min(1, sample(page, x, z, page.blood) + sample(page, x, z, page.redSnow) * 0.5) : 0;
+        return page ? Math.min(1, this.sample(page, x, z, page.blood) + this.sample(page, x, z, page.redSnow) * 0.5) : 0;
     }
     soilAt(x: number, z: number): number {
         const page = this.pageAt(x, z);
-        return page ? Math.min(1, sample(page, x, z, page.soil)) : 0;
+        return page ? Math.min(1, this.sample(page, x, z, page.soil)) : 0;
     }
     /** What most of a tile is. */
     kindOf(index: number): Surface {
@@ -308,30 +326,42 @@ export class TerrainGrid implements TerrainSurface {
     /** Whether a shell has torn up the ground, in contrast to wheels. */
     isDug(x: number, z: number): boolean {
         const page = this.pageAt(x, z);
-        return page !== undefined && sample(page, x, z, page.soil) > 0.85;
+        return page !== undefined && this.sample(page, x, z, page.soil) > 0.85;
     }
     /** Lets time pass. `budget` is the number of cells that may be worked on. */
     update(dt: number, budget: number, isVisible: (page: TerrainPage) => boolean): void {
+        const { list } = this;
         this.time += dt;
         this.followMap();
-        const all = [...this.pages.values()];
-        for (const page of all) {
+        this.followWeather();
+        for (const page of list) {
             page.moving = false;
         }
-        if (all.length && this.climate.rain && !this.climate.frozen && this.random.chance(this.climate.rain * SLIPS * dt)) {
-            this.slip(this.random.pick(all));
+        if (list.length && this.climate.rain && !this.climate.frozen && this.random.chance(this.climate.rain * SLIPS * dt)) {
+            this.slip(this.random.pick(list));
         }
         this.slides.update(dt, budget * SLIDE_WORK);
-        this.waves.update(dt);
-        for (let checked = 0; checked < all.length && budget > 0; checked++) {
-            this.cursor = (this.cursor + 1) % all.length;
-            const page = all[this.cursor];
-            const age = this.time - page.steppedAt;
-            if (page.lively && age >= (page.flowing && isVisible(page) ? FLOW_SECONDS : FADE_SECONDS)) {
-                budget -= STEP_COST + (page.right - page.left + 3) * (page.bottom - page.top + 3);
-                this.step(page, Math.min(2 * FADE_SECONDS, age));
-            }
+        this.waves.update(dt, isVisible);
+        this.spare = budget * CATCH_UP;
+        for (const page of list) {
+            page.work.rank = page.work.next <= this.time ? this.getRank(page, isVisible) : 0;
         }
+        for (let page = this.findNext(); page && budget > 0; page = this.findNext()) {
+            page.work.rank = 0;
+            budget -= STEP_COST + this.step(page);
+        }
+    }
+    /** What one sees comes first, and then what has waited longest compared with how long it could. */
+    private getRank(page: TerrainPage, isVisible: (page: TerrainPage) => boolean): number {
+        const { work } = page;
+        return isVisible(page) ? SEEN + work.urgencyAt(this.time) : this.time - work.next > HIDDEN_DELAY ? work.urgencyAt(this.time) / SEEN : 0;
+    }
+    private findNext(): TerrainPage | undefined {
+        let next: TerrainPage | undefined;
+        for (const page of this.list) {
+            next = page.work.rank > (next?.work.rank ?? 0) ? page : next;
+        }
+        return next;
     }
     private followMap(): void {
         if (this.ground.version !== this.groundVersion) {
@@ -339,8 +369,23 @@ export class TerrainGrid implements TerrainSurface {
             for (const page of this.pages.values()) {
                 if (PROBES.some((i) => page.bed[i] !== this.getBed(page, i))) {
                     this.readBeds(page);
+                    page.work.wake(this.time, this.climate.mud, false);
                 }
             }
+        }
+    }
+    /** Whatever rests or waits has to notice that the weather has changed. */
+    private followWeather(): void {
+        const { rain, snowfall, wetness, snow, mud, frozen } = this.climate;
+        const sky = (rain > 0.01 ? 1 : 0) + (snowfall > 0.01 ? 2 : 0) + (frozen ? 4 : 0);
+        const land = Math.round(wetness * 8) + 16 * Math.round(snow * 8) + 256 * Math.round(mud * 8);
+        if (sky !== this.sky || land !== this.land) {
+            for (const { work } of this.list) {
+                // What has just begun to fall did not do so before.
+                work.wake(this.time, mud, sky !== this.sky);
+            }
+            this.sky = sky;
+            this.land = land;
         }
     }
     /** Soaked walls stand less steep than dry ones. */
@@ -350,56 +395,68 @@ export class TerrainGrid implements TerrainSurface {
             this.slides.start(page.px * PAGE_SIZE + random.range(page.left, page.right) * CELL, page.pz * PAGE_SIZE + random.range(page.top, page.bottom) * CELL, SLIP_REACH);
         }
     }
-    /** Weather that changes the ground wakes up all pages. */
+    /** Lets all pages look at what the weather does to them, now. */
     wake(): void {
-        for (const page of this.pages.values()) {
-            this.stir(page);
+        for (const { work } of this.list) {
+            work.wake(this.time, this.climate.mud, false);
         }
     }
-    step(page: TerrainPage, dt: number): void {
-        page.steppedAt = this.time;
-        this.pullBorder(page);
-        stepPage(page, dt, this.climate);
-        stepPits(page, dt, this.climate);
-        this.pushBorder(page);
-        page.dirty = true;
-        for (let side = 0; side < 4; side++) {
-            const { dx, dz } = SIDES[side];
-            const sum = reachesSide(page, dx, dz) ? sumSide(page, SIDES[side]) : 0;
-            if (Math.abs(sum - page.sideSums[side]) > SEAM) {
-                page.sideSums[side] = sum;
-                const other = this.neighbour(page, SIDES[side]);
-                if (other) {
-                    other.seamDirty = true;
-                }
-            }
-        }
-        if (!page.lively && page.isUntouched) {
+    /** Gives the blocks of a page a step whose turn it is. Returns how much work that was, in cells. */
+    step(page: TerrainPage): number {
+        const cells = this.stepBlocks(page, page.work.choose(this.time));
+        if (page.isUntouched) {
             this.remove(page);
         }
+        return cells;
     }
-    /** Copies the outermost cells of the neighbours, so that liquids and the picture have no seams. */
-    pullBorder(page: TerrainPage): void {
-        for (let s = 0; s < SIDES.length; s++) {
-            const { dx, dz, start, step, count, shift } = SIDES[s];
-            const other = this.neighbour(page, SIDES[s]);
-            const filled = other !== undefined && reachesSide(other, -dx, -dz);
-            if (!filled && !(page.filledSides & (1 << s))) {
-                continue;
+    /** @param count Number of the blocks in `turns` */
+    private stepBlocks(page: TerrainPage, count: number): number {
+        this.pullBorder(page, count);
+        const cells = stepBlocks(page, count, this.time, this.climate);
+        if (notes.arrived[BLOCK_COUNT]) {
+            this.pushBorder(page);
+        }
+        for (let b = 0; b < BLOCK_COUNT; b++) {
+            if (notes.moved[b]) {
+                this.passOn(page, b);
             }
-            page.filledSides = filled ? page.filledSides | (1 << s) : page.filledSides & ~(1 << s);
-            for (let f = 0; f < page.fields.length; f++) {
-                const field = page.fields[f];
-                const neutral = field === page.cover ? 1 : 0;
-                const source = filled ? other.fields[f] : undefined;
-                for (let k = 0, i = start; k < count; k++, i += step) {
-                    field[i] = source ? source[i + shift] : neutral;
+        }
+        return cells;
+    }
+    /** Notes that the cells of a block have changed, for the neighbour who looks at them. */
+    private passOn(page: TerrainPage, block: number): void {
+        const pieces = PIECES_OF[block];
+        for (let k = 0; k < pieces.length; k++) {
+            page.work.edges[pieces[k]] = ++this.changes;
+        }
+    }
+    /** Copies the cells on the other side of the border next to the blocks in `turns` where they have changed, so that liquids find their way. */
+    pullBorder(page: TerrainPage, count: number): void {
+        const { work, shared } = page;
+        for (let k = 0; k < count; k++) {
+            const pieces = PIECES_OF[turns[k]];
+            for (let n = 0; n < pieces.length; n++) {
+                const piece = pieces[n];
+                const side = SIDES[piece >> 3];
+                const other = this.neighbour(page, side);
+                const change = other ? other.work.edges[piece ^ BLOCKS] : 0;
+                if (change === work.copied[piece]) {
+                    continue;
+                }
+                work.copied[piece] = change;
+                const first = side.start + (piece & 7) * BLOCK * side.step;
+                for (let f = 0; f < shared.length; f++) {
+                    const field = shared[f];
+                    const source = other?.shared[f];
+                    for (let i = first; i < first + BLOCK * side.step; i += side.step) {
+                        field[i] = source ? source[i + side.shift] : 0;
+                    }
                 }
             }
         }
     }
     neighbour(page: TerrainPage, side: Side): TerrainPage | undefined {
-        return this.pages.get(this.key(page.px + side.dx, page.pz + side.dz));
+        return this.pageOf(page.px + side.dx, page.pz + side.dz);
     }
     isInside(page: TerrainPage, x: number, z: number): boolean {
         return Math.floor(x / PAGE_SIZE) === page.px && Math.floor(z / PAGE_SIZE) === page.pz;
@@ -413,15 +470,10 @@ export class TerrainGrid implements TerrainSurface {
         return this.freeSlots.length;
     }
     pageAt(x: number, z: number): TerrainPage | undefined {
-        const px = Math.floor(x / PAGE_SIZE);
-        const pz = Math.floor(z / PAGE_SIZE);
-        // Particles and bodies ask for places close to each other.
-        if (this.recent?.px === px && this.recent.pz === pz) {
-            return this.recent;
-        }
-        const page = this.pages.get(this.key(px, pz));
-        this.recent = page ?? this.recent;
-        return page;
+        return this.pageOf(Math.floor(x / PAGE_SIZE), Math.floor(z / PAGE_SIZE));
+    }
+    private pageOf(px: number, pz: number): TerrainPage | undefined {
+        return px >= 0 && pz >= 0 && px < this.pagesWide && pz < this.pagesHigh ? this.places[px + pz * this.pagesWide] : undefined;
     }
     private surfaceAt(x: number, z: number): Surface {
         const index = this.ground.indexAt(x, z);
@@ -448,8 +500,8 @@ export class TerrainGrid implements TerrainSurface {
     private key(px: number, pz: number): number {
         return px < 0 || pz < 0 || px >= this.pagesWide || pz >= this.pagesHigh ? -1 : px + pz * this.pagesWide;
     }
-    /** Calls `stamp` for all cells around a place and creates missing pages. */
-    stamp(x: number, z: number, reach: number, stamp: Stamp): void {
+    /** Calls `stamp` for all cells around a place and creates missing pages. @param pause Match seconds until dry ground there gets a step */
+    stamp(x: number, z: number, reach: number, stamp: Stamp, pause: number = SHORTEST): void {
         this.followMap();
         const x0 = Math.floor((x - reach) / CELL);
         const x1 = Math.floor((x + reach) / CELL);
@@ -470,33 +522,45 @@ export class TerrainGrid implements TerrainSurface {
                 const c1 = Math.min(x1, left + PAGE - 1);
                 const r0 = Math.max(z0, top);
                 const r1 = Math.min(z1, top + PAGE - 1);
+                const { box } = this;
+                box.left = c0 - left + 1;
+                box.right = c1 - left + 1;
+                box.top = r0 - top + 1;
+                box.bottom = r1 - top + 1;
+                this.catchUp(page, box);
                 for (let row = r0; row <= r1; row++) {
                     for (let column = c0; column <= c1; column++) {
                         stamp(page, column - left + 1 + (row - top + 1) * STRIDE, (column + 0.5) * CELL, (row + 0.5) * CELL);
                     }
                 }
-                page.include(c0 - left + 1, r0 - top + 1, c1 - left + 1, r1 - top + 1);
-                this.touch(page);
+                page.include(box.left, box.top, box.right, box.bottom);
+                this.touch(page, box, pause);
             }
         }
     }
-    private stir(page: TerrainPage): void {
-        if (!page.lively) {
-            page.steppedAt = this.time;
+    /** What lies in a box has to go through what it has waited for before something new comes to it. */
+    private catchUp(page: TerrainPage, box: CellBox): void {
+        const { work } = page;
+        const count = work.chooseBehind(box, this.time);
+        if (count * BLOCK_CELLS > this.spare) {
+            work.skip(count, this.time, this.climate.mud);
         }
-        page.lively = page.flowing = true;
+        else if (count) {
+            this.spare -= STEP_COST + this.stepBlocks(page, count);
+        }
     }
-    /** Something outside of the steps changed a page. */
-    touch(page: TerrainPage): void {
-        this.stir(page);
+    /** Something outside of the steps changed a page, or a part of it. @param pause Match seconds until dry ground there gets a step */
+    touch(page: TerrainPage, box: CellBox = page, pause: number = SHORTEST): void {
         page.touchedAt = this.time;
-        page.dirty = true;
-        for (const side of SIDES) {
-            if (reachesSide(page, side.dx, side.dz)) {
-                const other = this.neighbour(page, side);
-                if (other) {
-                    other.seamDirty = true;
-                }
+        page.work.disturb(box, this.time, this.climate.mud, pause);
+        page.work.mark(box);
+        if (box.left > 1 && box.top > 1 && box.right < PAGE && box.bottom < PAGE) {
+            return;
+        }
+        const last = (box.right - 1) >> 3;
+        for (let row = (box.top - 1) >> 3; row <= (box.bottom - 1) >> 3; row++) {
+            for (let b = ((box.left - 1) >> 3) + row * BLOCKS; b <= last + row * BLOCKS; b++) {
+                this.passOn(page, b);
             }
         }
     }
@@ -513,9 +577,11 @@ export class TerrainGrid implements TerrainSurface {
         }
         const page = new TerrainPage(px, pz);
         page.slot = slot;
-        page.steppedAt = page.touchedAt = this.time;
+        page.touchedAt = this.time;
         this.readMap(page);
         this.pages.set(key, page);
+        this.list.push(page);
+        this.places[key] = page;
         this.onPage?.(page, true);
         return page;
     }
@@ -546,8 +612,10 @@ export class TerrainGrid implements TerrainSurface {
         return this.freeSlots.pop();
     }
     private remove(page: TerrainPage): void {
-        this.pages.delete(this.key(page.px, page.pz));
-        this.recent = undefined;
+        const key = this.key(page.px, page.pz);
+        this.pages.delete(key);
+        this.list.splice(this.list.indexOf(page), 1);
+        this.places[key] = undefined;
         this.freeSlots.push(page.slot);
         this.onPage?.(page, false);
     }
@@ -567,6 +635,7 @@ export class TerrainGrid implements TerrainSurface {
         for (let i = 0; i < page.bed.length; i++) {
             page.bed[i] = this.getBed(page, i);
         }
+        page.isSnowy = page.bed.includes(Bed.Snowy);
     }
     private getBed(page: TerrainPage, i: number): Bed {
         const x = page.px * PAGE_SIZE + ((i % STRIDE) - 0.5) * CELL;
@@ -591,70 +660,91 @@ export class TerrainGrid implements TerrainSurface {
     /** What flowed over the edge belongs to the neighbour. */
     private pushBorder(page: TerrainPage): void {
         for (let s = 0; s < 4; s++) {
-            const side = SIDES[s];
-            const { dx, dz, start, step, count, shift } = side;
-            if (!reachesSide(page, dx, dz)) {
-                continue;
-            }
-            let other = this.neighbour(page, side);
+            const { dx, dz } = SIDES[s];
+            let other = this.neighbour(page, SIDES[s]);
             if (!other) {
                 let spilled = 0;
-                for (const fluid of page.fluids) {
-                    for (let k = 0, i = start; k < count; k++, i += step) {
-                        spilled += fluid[i];
-                    }
-                }
-                if (!spilled) {
-                    continue;
+                for (let n = 0; n < BLOCKS; n++) {
+                    spilled += notes.stepped[getOutermost(s, n)] ? sumPiece(page, SIDES[s], n) : 0;
                 }
                 other = spilled > SPILL ? this.open(page.px + dx, page.pz + dz) : undefined;
             }
-            let moved = false;
-            for (let f = 0; f < page.fluids.length; f++) {
-                const fluid = page.fluids[f];
-                const target = other?.fluids[f];
-                for (let k = 0, i = start; k < count; k++, i += step) {
-                    if (target) {
-                        moved ||= target[i + shift] !== fluid[i];
-                        target[i + shift] = fluid[i];
-                    }
-                    else {
-                        // Not worth a new page yet, so it stays where it came from.
-                        fluid[i - dx - dz * STRIDE] += fluid[i];
-                        fluid[i] = 0;
-                    }
+            for (let n = 0; n < BLOCKS; n++) {
+                // Only next to a block that had its turn the border is up to date.
+                if (notes.stepped[getOutermost(s, n)]) {
+                    this.pushPiece(page, other, SIDES[s], n);
                 }
-            }
-            if (other && moved) {
-                other.include(dx < 0 ? PAGE : 1, dz < 0 ? PAGE : 1, dx > 0 ? 1 : PAGE, dz > 0 ? 1 : PAGE);
-                other.dirty = true;
-                this.stir(other);
             }
         }
     }
+    private pushPiece({ fluids }: TerrainPage, other: TerrainPage | undefined, { dx, dz, start, step, shift }: Side, piece: number): void {
+        const first = start + piece * BLOCK * step;
+        const water = other?.water;
+        let most = 0;
+        for (let f = 0; f < fluids.length; f++) {
+            const fluid = fluids[f];
+            const target = other?.fluids[f];
+            for (let i = first; i < first + BLOCK * step; i += step) {
+                const amount = fluid[i];
+                if (target && water) {
+                    if (amount !== target[i + shift]) {
+                        most = Math.max(most, MOMENT, Math.abs(look(f, amount, water[i + shift]) - look(f, target[i + shift], water[i + shift])));
+                        target[i + shift] = amount;
+                    }
+                }
+                else if (amount) {
+                    // Not worth a new page yet, so it stays where it came from.
+                    fluid[i - dx - dz * STRIDE] += amount;
+                    fluid[i] = 0;
+                }
+            }
+        }
+        if (other && most) {
+            const block = BLOCK_OF[first + shift];
+            other.work.receive(block, most, this.time, this.climate.mud);
+            other.fit();
+            this.passOn(other, block);
+        }
+    }
+    /** Interpolates between cell centres, like the texture unit does. */
+    private sample(page: TerrainPage, x: number, z: number, field: Float32Array): number {
+        const u = x / CELL - page.px * PAGE + 0.5;
+        const v = z / CELL - page.pz * PAGE + 0.5;
+        const column = Math.floor(u);
+        const row = Math.floor(v);
+        const fx = u - column;
+        const fy = v - row;
+        const i = column + row * STRIDE;
+        if (column < 1 || row < 1 || column >= PAGE || row >= PAGE) {
+            const f = page.fields.indexOf(field);
+            return (this.cellAt(page, i, f) * (1 - fx) + this.cellAt(page, i + 1, f) * fx) * (1 - fy) +
+                (this.cellAt(page, i + STRIDE, f) * (1 - fx) + this.cellAt(page, i + STRIDE + 1, f) * fx) * fy;
+        }
+        return (field[i] * (1 - fx) + field[i + 1] * fx) * (1 - fy) + (field[i + STRIDE] * (1 - fx) + field[i + STRIDE + 1] * fx) * fy;
+    }
+    /** A cell of a page or, beyond its sides, of the next one. @param f Number of the field */
+    private cellAt(page: TerrainPage, i: number, f: number): number {
+        const dx = i % STRIDE < 1 ? -1 : i % STRIDE > PAGE ? 1 : 0;
+        const dz = i < STRIDE ? -1 : i >= STRIDE * (PAGE + 1) ? 1 : 0;
+        const other = dx || dz ? this.pageOf(page.px + dx, page.pz + dz) : page;
+        return other ? other.fields[f][i - (dx + dz * STRIDE) * PAGE] : page.fields[f] === page.cover ? 1 : 0;
+    }
 }
-/** How easily puddles form on flat ground of a kind, 0 to 1. */
-export function getPuddleShare(surface: Surface): number {
-    return surface === Surface.Hard ? 1 : surface === Surface.Soil ? 1 : surface === Surface.Grass ? 0.7 : 0;
+/** The block next to a piece of a side. */
+function getOutermost(side: number, piece: number): number {
+    return side < 2 ? piece * BLOCKS + (side ? BLOCKS - 1 : 0) : piece + (side > 2 ? BLOCK_COUNT - BLOCKS : 0);
 }
-function sumSide(page: TerrainPage, { start, step, count, dx, dz }: Side): number {
+/** Liquid that has run over a piece of a side of a page. */
+function sumPiece({ fluids }: TerrainPage, { start, step }: Side, piece: number): number {
     let sum = 0;
-    const inwards = -dx - dz * STRIDE;
-    for (const field of page.fields) {
-        for (let k = 0, i = start + inwards; k < count; k++, i += step) {
-            sum += field[i];
+    for (const fluid of fluids) {
+        for (let k = 0, i = start + piece * BLOCK * step; k < BLOCK; k++, i += step) {
+            sum += fluid[i];
         }
     }
     return sum;
 }
-/** Interpolates between cell centres, like the texture unit does. */
-function sample(page: TerrainPage, x: number, z: number, field: Float32Array): number {
-    const u = x / CELL - page.px * PAGE + 0.5;
-    const v = z / CELL - page.pz * PAGE + 0.5;
-    const column = Math.floor(u);
-    const row = Math.floor(v);
-    const fx = u - column;
-    const fy = v - row;
-    const i = column + row * STRIDE;
-    return (field[i] * (1 - fx) + field[i + 1] * fx) * (1 - fy) + (field[i + STRIDE] * (1 - fx) + field[i + STRIDE + 1] * fx) * fy;
+/** How easily puddles form on flat ground of a kind, 0 to 1. */
+export function getPuddleShare(surface: Surface): number {
+    return surface === Surface.Hard ? 1 : surface === Surface.Soil ? 1 : surface === Surface.Grass ? 0.7 : 0;
 }

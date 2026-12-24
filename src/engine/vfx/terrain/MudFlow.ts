@@ -54,9 +54,9 @@ export class MudFlow {
     begin(page: TerrainPage, dt: number, { mud, rain, snowfall, frozen }: Climate): void {
         this.page = page;
         this.climateMud = mud;
-        // A new page knows nothing yet, and nothing has dried there.
-        this.lastMud = page.mud ?? mud;
-        page.mud = mud;
+        const { work } = page;
+        this.lastMud = work.mud[work.block];
+        work.mud[work.block] = mud;
         this.wetting = frozen ? 0 : (rain * dt) / WETTING_SECONDS;
         // Earth stays wet as long as the ground around it is.
         this.drying = frozen || rain || snowfall ? 0 : ((1 - mud) ** 2 * dt) / DRYING_SECONDS;

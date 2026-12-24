@@ -50,7 +50,6 @@ export class TerrainModule implements VfxModule {
     private renderer?: { getWebGLRenderer?(): THREE.WebGLRenderer };
     private pitFx!: PitFx;
     private detail!: Detail;
-    private lastWeather = "";
     private lastLight = 0;
     /** The 3D view draws the ground. */
     private isHidden = false;
@@ -180,12 +179,6 @@ export class TerrainModule implements VfxModule {
         snowCover.value = snow;
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;
-        // Pages at rest have to notice that something changes.
-        const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8)].join();
-        if (state !== this.lastWeather) {
-            this.lastWeather = state;
-            this.grid.wake();
-        }
     }
     private handleOccupation = ({ type, tiles, object }: OccupationChange): void => {
         if (type === "added" && object.isBuilding()) {

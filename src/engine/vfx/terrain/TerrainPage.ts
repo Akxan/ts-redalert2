@@ -1,3 +1,4 @@
+import { BLOCK, BLOCK_COUNT, BLOCKS, PageWork, type CellBox } from "./PageWork";
 /** Edge length of a grid cell in world units: about 4x2 screen pixels. */
 export const CELL = 16;
 /** Cells along one side of a page. */
@@ -25,7 +26,7 @@ export enum Bed {
     Built = 5
 }
 /** A square piece of changed ground. Only places where something happened have one. */
-export class TerrainPage {
+export class TerrainPage implements CellBox {
     /** Dug or raised by this many world units. */
     readonly relief = new Float32Array(CELLS);
     /** Snow that lies in a hollow and makes it shallower. */
@@ -72,40 +73,32 @@ export class TerrainPage {
     readonly bed = new Uint8Array(CELLS);
     /** Tiles near open water, one bit each: the sea fills their hollows and does not freeze there. */
     coast = 0;
+    /** Has ground that is always covered with snow. */
+    isSnowy = false;
     /** Layer of the textures. */
     slot = -1;
-    /** Changed since the last upload, itself or in the cells it repeats from its neighbours. */
-    dirty = true;
-    seamDirty = false;
-    /** Liquids, snow or fading marks change by themselves. */
-    lively = true;
-    /** Something runs or rises right now. Otherwise things only dry and fade slowly. */
-    flowing = true;
+    /** What is to be done here, and when. */
+    readonly work = new PageWork();
     /** Earth slides or waves run: the picture has to keep up. */
     moving = false;
     /** Has a crater. Such pages are kept longer. */
     dug = false;
-    /** `Climate.mud` at the last flow step. */
-    mud?: number;
-    /** Match seconds of the last flow step and of the last change from outside. */
-    steppedAt = 0;
+    /** Match seconds of the last change from outside. */
     touchedAt = 0;
     /** Everything that differs from untouched ground lies in this box, columns and rows count from 1 to PAGE. */
     left = PAGE + 1;
     right = 0;
     top = PAGE + 1;
     bottom = 0;
-    /** Sides whose border cells hold something of the neighbour, one bit each. */
-    filledSides = 0;
-    /** Sum of the outermost cells per side, to notice changes that the neighbour has to repeat. */
-    readonly sideSums = [0, 0, 0, 0];
     constructor(readonly px: number, readonly pz: number) { }
-    /** All fields that are shared across the border. */
+    /** All that can be changed. */
     readonly fields = [
         this.relief, this.fill, this.water, this.blood, this.oil, this.stain, this.soot, this.soil, this.mire, this.crust,
         this.cover, this.redSnow, this.buried, this.firm, this.grit, this.stir, this.damp, this.packed, this.swell,
     ];
-    /** Those that can run over the border. */
+    /** Those that a step looks at on the other side of the border. */
+    readonly shared = [this.relief, this.fill, this.water, this.blood, this.oil, this.redSnow];
+    /** Those that can run over it. */
     readonly fluids = [this.water, this.blood, this.oil, this.redSnow];
     get isUntouched(): boolean {
         return this.left > this.right;
@@ -115,6 +108,18 @@ export class TerrainPage {
         this.top = Math.min(this.top, Math.max(1, top));
         this.right = Math.max(this.right, Math.min(PAGE, right));
         this.bottom = Math.max(this.bottom, Math.min(PAGE, bottom));
+    }
+    /** Draws the box around what is left in the blocks. */
+    fit(): void {
+        this.left = this.top = PAGE + 1;
+        this.right = this.bottom = 0;
+        for (let b = 0; b < BLOCK_COUNT; b++) {
+            if (this.work.used[b]) {
+                const left = (b % BLOCKS) * BLOCK + 1;
+                const top = Math.floor(b / BLOCKS) * BLOCK + 1;
+                this.include(left, top, left + BLOCK - 1, top + BLOCK - 1);
+            }
+        }
     }
 }
 /** Bit of the tile that a cell belongs to, 0 outside of the page. */
@@ -132,7 +137,7 @@ export interface Side {
     count: number;
     shift: number;
 }
-/** Left, right, up, down, then the corners. */
+/** Left, right, up, down, then the corners. The opposite of the first four differs in the last bit, see also `PIECES`. */
 export const SIDES: readonly Side[] = [
     { dx: -1, dz: 0, start: STRIDE, step: STRIDE, count: PAGE, shift: PAGE },
     { dx: 1, dz: 0, start: PAGE + 1 + STRIDE, step: STRIDE, count: PAGE, shift: -PAGE },
@@ -142,7 +147,3 @@ export const SIDES: readonly Side[] = [
         dx, dz, start: (dx < 0 ? 0 : PAGE + 1) + (dz < 0 ? 0 : PAGE + 1) * STRIDE, step: 1, count: 1, shift: -dx * PAGE - dz * PAGE * STRIDE,
     })),
 ];
-/** Whether a page has something in its outermost cells that the page on this side of it repeats. */
-export function reachesSide(page: TerrainPage, dx: number, dz: number): boolean {
-    return (dx >= 0 || page.left === 1) && (dx <= 0 || page.right === PAGE) && (dz >= 0 || page.top === 1) && (dz <= 0 || page.bottom === PAGE);
-}

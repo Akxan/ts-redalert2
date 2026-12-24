@@ -9,12 +9,13 @@ import { BREAK_BITS, PLAIN_BIT } from "./paint/landKinds";
 import { createLandMap } from "./paint/landMap";
 import { createLandTones } from "./paint/landTones";
 import { LandWind } from "./paint/LandWind";
+import { type PageView, PageWriter, RIM_CELLS } from "./PageWriter";
 import { ShaderSwap, type Defines } from "./ShaderSwap";
 import { getPuddleLevel } from "./TerrainFlow";
 import type { TerrainGrid } from "./TerrainGrid";
-import { CELL, getTileBit, PAGE, PAGE_SIZE, PAGE_TILES, SIDES, STRIDE, type Side, type TerrainPage } from "./TerrainPage";
+import { CELL, PAGE, PAGE_SIZE, PAGE_TILES, SIDES, STRIDE, type Side, type TerrainPage } from "./TerrainPage";
 import { getTerrainNoise, NOISE_SIZE } from "./terrainNoise";
-import { COVER_FULL, FLUID_SCALE, OVERLAP, RED_SCALE, RELIEF_ZERO, TERRAIN_FRAGMENT_SHADER, TERRAIN_VERTEX_SHADER, WATER_SCALE } from "./terrainShader";
+import { OVERLAP, RELIEF_ZERO, TERRAIN_FRAGMENT_SHADER, TERRAIN_VERTEX_SHADER } from "./terrainShader";
 import { createToneTable, TONE_STEPS } from "./terrainTones";
 import { PART_CELLS, PART_COLUMNS, type TileParts } from "./TileParts";
 const TILE = 256;
@@ -27,14 +28,18 @@ const THIN = 8;
 const CHUNK = 32;
 const PAGE_BYTES = STRIDE * STRIDE * 4;
 const MUD_BYTES = STRIDE * STRIDE * 2;
-/** Real seconds between two uploads of the same page while liquids run, while things fade, and for its seams. */
+/** Real seconds between two uploads of the same page while liquids run, and while things fade. */
 const FLOW_UPLOAD = 0.12;
 const FADE_UPLOAD = 0.4;
 /** The same while earth slides or waves run, in the rhythm of the match. */
 const MOVING_UPLOAD = 0.064;
-const SEAM_UPLOAD = 0.5;
-/** The highest rim is seen this many cells further up the screen, the bottom of the deepest hole as many further down. */
-const RIM_CELLS = 3;
+/** A page that nobody sees is written again after so many real seconds, when there is time. */
+const HIDDEN_UPLOAD = 4;
+/** What it takes to send a layer of a texture, in cells that are written. */
+const LAYER_COST = 400;
+/** Snow on the ground from which on it can be seen that tracks have less of it. */
+const LEAST_SNOW = 0.003;
+/** The bottom of the deepest hole is seen this many cells further down the screen. */
 const PIT_CELLS = 14;
 /** Rows of a chunk that get their light worked out again per frame. */
 const LIGHT_ROWS = 14;
@@ -45,27 +50,6 @@ const origin = new THREE.Vector3();
 /** Heights of the corners of a tile, and of its neighbour. */
 const corners = [0, 0, 0, 0];
 const others = [0, 0, 0, 0];
-/** Filled while the cells of a page are written: changed tiles, deepest and highest place, whether shells have dug there. */
-const found = { mask: 0, lowest: 0, highest: 0, isDug: false };
-interface Upload {
-    at: number;
-    /** Box of the page as it was sent, see `TerrainPage`. */
-    left: number;
-    right: number;
-    top: number;
-    bottom: number;
-    /** One bit per changed tile, depth of the deepest and height of the highest place. */
-    mask: number;
-    depth: number;
-    rim: number;
-    isDug: boolean;
-}
-/** What the ground grid may know about mud. */
-interface Muddy {
-    mud?: number;
-    mire?: Float32Array;
-    crust?: Float32Array;
-}
 /** How much work the layer puts into its picture. */
 export interface PictureDetail {
     /** Samples along a line of sight, 0 = craters without depth. */
@@ -91,6 +75,8 @@ export class TerrainPicture {
     /** Extra water in churned earth, and crust. */
     private muds: THREE.DataArrayTexture;
     private pits: PitLayer;
+    /** All of these, in the order of `ALL_LAYERS`. */
+    private layers: THREE.DataArrayTexture[];
     private pages: THREE.DataTexture;
     private tiles: THREE.DataTexture;
     private noise: THREE.DataTexture;
@@ -111,9 +97,8 @@ export class TerrainPicture {
     /** Light at a fixed place. Tiles store their light compared with it, so that a flash reaches all of them at once. */
     private reference: { x: number; z: number };
     private ambient = NEUTRAL_TINT;
-    private uploads = new Map<TerrainPage, Upload>();
+    private writer: PageWriter;
     private entriesOutdated = false;
-    private cursor = 0;
     private clock = 0;
     private frame = -1;
     constructor(private grid: TerrainGrid, private ground: GroundModel, private light: LightGrid, private view: ViewWindow, private detail: PictureDetail) {
@@ -132,6 +117,8 @@ export class TerrainPicture {
         this.marks = layer();
         this.muds = layer(MUD_BYTES, THREE.RGFormat);
         this.pits = new PitLayer(grid.maxPages);
+        this.layers = [this.grounds, this.marks, this.muds, this.pits.texture];
+        this.writer = new PageWriter(grid, this.grounds, this.marks, this.muds, this.pits);
         this.pages = createTable(new Uint8Array(this.pagesWide * 2 * this.pagesHigh * 4), this.pagesWide * 2, this.pagesHigh);
         this.tiles = createTable(new Uint8Array(width * height * 4).fill(128), width, height);
         this.noise = createTable(getTerrainNoise(), NOISE_SIZE, NOISE_SIZE);
@@ -257,12 +244,13 @@ export class TerrainPicture {
     }
     addPage(page: TerrainPage, exists: boolean): void {
         if (exists) {
-            this.clearLayer(page.slot);
+            this.writer.add(page);
         }
         else {
-            this.uploads.delete(page);
-            this.entriesOutdated = true;
+            this.writer.remove(page);
+            this.writeEntry(page);
         }
+        this.outdate(page);
     }
     isVisible = (page: TerrainPage): boolean => {
         const x = (page.px + 0.5) * PAGE_SIZE;
@@ -288,7 +276,7 @@ export class TerrainPicture {
         const { climate } = this.grid;
         const { uWeather, uMud, uFrozen, uParched, uTime, uWaves, uAmbient } = this.uniforms;
         uWeather.value.set(climate.wetness * (1 - climate.snow), climate.snow, getPuddleLevel(climate), climate.rain);
-        uMud.value = (climate as Muddy).mud ?? 0;
+        uMud.value = climate.mud;
         uFrozen.value = climate.frozen ? 1 : 0;
         uParched.value = climate.parched;
         // Small numbers keep the animation smooth in the shader.
@@ -325,130 +313,98 @@ export class TerrainPicture {
         return [...this.layers as unknown as THREE.DataTexture[], this.pages, this.tiles, this.noise, this.tones, this.partNumbers, this.parts,
             this.landMap, this.landTones];
     }
-    /** Textures with one layer per page. */
-    private get layers(): THREE.DataArrayTexture[] {
-        return [this.grounds, this.marks, this.muds, this.pits.texture];
-    }
     private uploadPages(budget: number): void {
-        const pages = [...this.grid.pages.values()];
-        for (let checked = 0; checked < pages.length; checked++) {
-            this.cursor = (this.cursor + 1) % pages.length;
-            const page = pages[this.cursor];
-            const last = this.uploads.get(page);
-            if (!page.dirty && !page.seamDirty) {
-                continue;
+        const { list } = this.grid;
+        const isWhite = this.grid.climate.snow > LEAST_SNOW;
+        for (const page of list) {
+            this.writer.views[page.slot]!.rank = this.getRank(page, isWhite);
+        }
+        for (let page = this.findNext(); page && budget > 0; page = this.findNext()) {
+            const view = this.writer.views[page.slot]!;
+            // At most one that nobody sees, when nothing else is left to do.
+            budget = view.rank < 1 ? 0 : budget;
+            view.rank = 0;
+            budget -= this.writer.write(page, isWhite) + this.send(page, view);
+            view.writtenAt = this.clock;
+        }
+        for (const page of list) {
+            const view = this.writer.views[page.slot]!;
+            if (view.isStale && view.sum()) {
+                this.outdate(page);
             }
-            if (last) {
-                const wait = page.moving ? MOVING_UPLOAD : !page.dirty ? SEAM_UPLOAD : page.flowing ? FLOW_UPLOAD : FADE_UPLOAD;
-                if (budget <= 0 || this.clock - last.at < wait || !this.isVisible(page)) {
-                    continue;
-                }
-                budget--;
-            }
-            this.grid.pullBorder(page);
-            this.writePage(page, last);
-            page.dirty = page.seamDirty = false;
         }
         if (this.entriesOutdated) {
             this.entriesOutdated = false;
             this.writeEntries();
         }
     }
-    private clearLayer(slot: number): void {
-        const grounds = this.grounds.image.data as Uint8Array;
-        const marks = this.marks.image.data as Uint8Array;
-        (this.muds.image.data as Uint8Array).fill(0, slot * MUD_BYTES, (slot + 1) * MUD_BYTES);
-        for (let at = slot * PAGE_BYTES; at < (slot + 1) * PAGE_BYTES; at += 4) {
-            grounds[at] = RELIEF_ZERO;
-            grounds[at + 1] = grounds[at + 2] = grounds[at + 3] = 0;
-            marks[at] = marks[at + 1] = marks[at + 3] = 0;
-            marks[at + 2] = COVER_FULL;
+    /** How long a page has waited, compared with how long it should before it is written. Below 1 if nobody sees it, 0 if it is not its turn. */
+    private getRank(page: TerrainPage, isWhite: boolean): number {
+        const { work } = page;
+        const view = this.writer.views[page.slot]!;
+        if (!work.isDirty && !view.isOwed(isWhite)) {
+            return 0;
         }
-        this.pits.clear(slot);
+        const waited = this.clock - view.writtenAt;
+        const wait = page.moving ? MOVING_UPLOAD : work.isHasty ? FLOW_UPLOAD : FADE_UPLOAD;
+        return waited < wait ? 0 : this.isVisible(page) ? waited / wait : waited > HIDDEN_UPLOAD ? 0.9 - HIDDEN_UPLOAD / waited / 2 : 0;
     }
-    private writePage(page: TerrainPage, last?: Upload): void {
-        // What was sent before and has gone since then has to be wiped out too.
-        const left = Math.min(page.left, last?.left ?? page.left);
-        const right = Math.max(page.right, last?.right ?? page.right);
-        const top = Math.min(page.top, last?.top ?? page.top);
-        const bottom = Math.max(page.bottom, last?.bottom ?? page.bottom);
-        found.mask = found.lowest = found.highest = 0;
-        found.isDug = false;
-        for (let row = top; row <= bottom; row++) {
-            this.writeCells(page, left, right, row);
-        }
-        for (const side of SIDES) {
-            const column = side.start % STRIDE;
-            const row = Math.floor(side.start / STRIDE);
-            if (side.dz || side.count === 1) {
-                this.writeCells(page, column, column + side.count - 1, row);
+    private findNext(): TerrainPage | undefined {
+        let next: TerrainPage | undefined;
+        let highest = 0;
+        for (const page of this.grid.list) {
+            const { rank } = this.writer.views[page.slot]!;
+            if (rank > highest) {
+                highest = rank;
+                next = page;
             }
-            else {
-                for (let k = 0; k < side.count; k++) {
-                    this.writeCells(page, column, column, row + k);
+        }
+        return next;
+    }
+    /** Sends the layers of a page that have changed. Returns what that costs, in cells. */
+    private send(page: TerrainPage, view: PageView): number {
+        const owed = view.settle();
+        let cost = 0;
+        for (let n = 0; n < this.layers.length; n++) {
+            if ((owed >> n) & 1) {
+                const texture = this.layers[n];
+                // Before the first upload the whole texture is sent anyway, single layers would replace that.
+                if (this.isUploaded(texture)) {
+                    texture.addLayerUpdate(page.slot);
                 }
+                texture.needsUpdate = true;
+                cost += LAYER_COST;
             }
         }
-        this.uploads.set(page, {
-            at: this.clock, left: page.left, right: page.right, top: page.top, bottom: page.bottom,
-            mask: found.mask, depth: Math.ceil(-found.lowest), rim: Math.ceil(found.highest), isDug: found.isDug,
-        });
-        this.entriesOutdated = true;
-        for (const texture of this.layers) {
-            // Before the first upload the whole texture is sent anyway, single layers would replace that.
-            if (this.isUploaded(texture)) {
-                texture.addLayerUpdate(page.slot);
-            }
-            texture.needsUpdate = true;
-        }
+        return cost;
     }
-    private writeCells(page: TerrainPage, from: number, to: number, row: number): void {
-        const { relief, fill, water, blood, oil, stain, soot, soil, cover, redSnow, grit } = page;
-        this.pits.write(page, from, to, row);
-        const grounds = this.grounds.image.data as Uint8Array;
-        const marks = this.marks.image.data as Uint8Array;
-        const muds = this.muds.image.data as Uint8Array;
-        const { mire, crust } = page as Muddy;
-        let at = page.slot * PAGE_BYTES + (from + row * STRIDE) * 4;
-        for (let column = from; column <= to; column++, at += 4) {
-            const i = column + row * STRIDE;
-            const level = relief[i] + fill[i];
-            const red = redSnow[i];
-            const lies = Math.min(1, cover[i]);
-            grounds[at] = Math.max(0, Math.min(255, RELIEF_ZERO + level + 0.5));
-            grounds[at + 1] = Math.min(255, water[i] * WATER_SCALE + 0.4);
-            grounds[at + 2] = Math.min(255, soil[i] * 255);
-            grounds[at + 3] = Math.min(255, soot[i] * 255);
-            marks[at] = Math.min(255, blood[i] * FLUID_SCALE);
-            marks[at + 1] = Math.min(255, oil[i] * FLUID_SCALE);
-            marks[at + 2] = red > 0.02 ? COVER_FULL + 1 + Math.min(COVER_FULL, red * RED_SCALE) : lies * COVER_FULL;
-            marks[at + 3] = Math.min(255, stain[i] * 255);
-            const mud = mire?.[i] ?? 0;
-            const dried = crust?.[i] ?? 0;
-            muds[at / 2] = Math.min(255, mud * 255);
-            muds[at / 2 + 1] = Math.min(255, dried * 255);
-            if (level || lies < 0.98 || water[i] > 0.1 || soil[i] > 0.02 || soot[i] > 0.02 || stain[i] > 0.02 || blood[i] > 0.01 ||
-                oil[i] > 0.02 || red > 0.01 || mud > 0.02 || dried > 0.02) {
-                found.isDug ||= grit[i] > 0;
-                found.lowest = Math.min(found.lowest, level);
-                found.highest = Math.max(found.highest, level + water[i]);
-                // The rim of a crater is seen a little further up the screen.
-                found.mask |= getTileBit(column, row) | getTileBit(column - RIM_CELLS, row - RIM_CELLS);
+    /** The entry of a page, and with it those of its neighbours, have to be written again. */
+    private outdate(page: TerrainPage): void {
+        this.entriesOutdated = true;
+        for (let s = -1; s < SIDES.length; s++) {
+            const other = s < 0 ? page : this.grid.neighbour(page, SIDES[s]);
+            const view = other && this.writer.views[other.slot];
+            if (view) {
+                view.isOutdated = true;
             }
         }
     }
     /** Tells the shader where the pages are, how deep and high the ground is that is seen in their tiles, and whether anything dug is. */
     private writeEntries(): void {
-        const data = this.pages.image.data as Uint8Array, isTurning = !this.root.visible;
-        data.fill(0);
-        this.uploads.forEach(({ mask, depth, rim, isDug }, page) => {
-            if (page.px >= this.pagesWide || page.pz >= this.pagesHigh) {
-                return;
+        const isTurning = !this.root.visible;
+        for (const page of this.grid.list) {
+            const view = this.writer.views[page.slot]!;
+            // A page without anything on the graphics card yet has no entry.
+            if (!view.isOutdated || view.writtenAt === -Infinity) {
+                continue;
             }
+            view.isOutdated = false;
+            let { depth, rim, isDug } = view;
             // Lines of sight go on into the pages behind this one, and pass over the rims of those in front of it. The 3D view looks from any side.
             for (const side of SIDES) {
                 const { dx, dz } = side;
-                const other = this.uploads.get(this.grid.neighbour(page, side)!);
+                const neighbour = this.grid.neighbour(page, side);
+                const other = neighbour && this.writer.views[neighbour.slot];
                 if (other && (isTurning || (dx <= 0 && dz <= 0)) && isNear(other, side, PIT_CELLS)) {
                     depth = Math.max(depth, other.depth);
                     isDug ||= other.isDug;
@@ -457,15 +413,31 @@ export class TerrainPicture {
                     rim = Math.max(rim, other.rim);
                 }
             }
-            const entry = [page.slot + 1, Math.min(255, depth), Math.min(255, rim), isDug ? 255 : 0, mask & 255, mask >> 8, page.coast & 255, page.coast >> 8];
-            data.set(entry, (page.px + page.pz * this.pagesWide) * 8);
-        });
+            this.writeEntry(page, page.slot + 1, depth, rim, isDug, view.mask);
+        }
+    }
+    /** Without anything but the page: there is none any more. */
+    private writeEntry({ px, pz, coast }: TerrainPage, layer = 0, depth = 0, rim = 0, isDug = false, mask = 0): void {
+        if (px >= this.pagesWide || pz >= this.pagesHigh) {
+            return;
+        }
+        const data = this.pages.image.data as Uint8Array;
+        const at = (px + pz * this.pagesWide) * 8;
+        data[at] = layer;
+        data[at + 1] = Math.min(255, depth);
+        data[at + 2] = Math.min(255, rim);
+        data[at + 3] = isDug ? 255 : 0;
+        data[at + 4] = mask & 255;
+        data[at + 5] = mask >> 8;
+        data[at + 6] = layer ? coast & 255 : 0;
+        data[at + 7] = layer ? coast >> 8 : 0;
         this.pages.needsUpdate = true;
     }
     /** Leaves the drawing to the 3D view, which goes on working with the textures. */
     set isDrawnIn3D(isDrawnIn3D: boolean) {
         this.root.visible = !isDrawnIn3D;
         this.entriesOutdated = true;
+        this.writer.views.forEach((view) => view && (view.isOutdated = true));
     }
     /** Whether shells have dug in a square of tiles, or so near that it is seen in one of them. */
     hasPits(left: number, top: number, size: number): boolean {
@@ -709,8 +681,8 @@ export class TerrainPicture {
         }
     }
 }
-/** Whether what has changed in a page is less than some cells away from the one that has it at this side. */
-function isNear({ left, right, top, bottom }: Upload, { dx, dz }: Side, cells: number): boolean {
+/** Whether what is seen of a page is less than some cells away from the one that has it at this side. */
+function isNear({ left, right, top, bottom }: PageView, { dx, dz }: Side, cells: number): boolean {
     return (!dx || (dx < 0 ? right > PAGE - cells : left <= cells)) && (!dz || (dz < 0 ? bottom > PAGE - cells : top <= cells));
 }
 /** Whether a tile with these corners is less than two pixels high on the screen, although it is thirty when it is level. */

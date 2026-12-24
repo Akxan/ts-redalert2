@@ -52,7 +52,7 @@ export function fillUp(grid: TerrainGrid, x: number, z: number): void {
             }
         }
     });
-    patch.forPages(grid, (page) => grid.touch(page));
+    patch.forPages(grid, (page, box) => grid.touch(page, box));
 }
 /** @param way World units to the ground that holds */
 function getLowest(way: number, x: number, z: number): number {

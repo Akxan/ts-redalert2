@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import { BLOCK } from "../PageWork";
 import { STRIDE, type TerrainPage } from "../TerrainPage";
 import { HIGHEST_WAVE } from "./PoolWaves";
-const LAYER_BYTES = STRIDE * STRIDE * 4;
+const LAYER_CELLS = STRIDE * STRIDE;
 /** Loose earth of this thickness fills the byte. */
 const LOOSE_FULL = 16;
 /** A wave of height 0. */
@@ -13,28 +14,61 @@ const DRY = 0.5;
 /** Texture with what is special about dug ground: loose earth and where it comes from, how fresh and damp it is, waves or tracks. One layer per page. */
 export class PitLayer {
     readonly texture: THREE.DataArrayTexture;
-    private data: Uint8Array;
+    /** The four bytes of a cell at once, little end first. */
+    private data: Int32Array;
     constructor(pages: number) {
-        this.data = new Uint8Array(LAYER_BYTES * pages);
-        this.texture = new THREE.DataArrayTexture(this.data, STRIDE, STRIDE, pages);
+        const bytes = new Uint8Array(LAYER_CELLS * pages * 4);
+        this.data = new Int32Array(bytes.buffer);
+        this.texture = new THREE.DataArrayTexture(bytes, STRIDE, STRIDE, pages);
         this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter;
         this.texture.needsUpdate = true;
     }
-    clear(slot: number): void {
-        const at = slot * LAYER_BYTES;
-        this.data.fill(0, at, at + LAYER_BYTES);
-        for (let i = at + 3; i < at + LAYER_BYTES; i += 4) {
-            this.data[i] = WAVE_ZERO;
-        }
+    /** Untouched ground in all cells from one to another one. */
+    clear(from: number, to: number): void {
+        this.data.fill(WAVE_ZERO << 24, from, to);
     }
-    write({ slot, relief, firm, grit, stir, damp, packed, water, swell }: TerrainPage, from: number, to: number, row: number): void {
-        let at = slot * LAYER_BYTES + (from + row * STRIDE) * 4;
-        for (let i = from + row * STRIDE; i <= to + row * STRIDE; i++, at += 4) {
-            this.data[at] = Math.max(0, Math.min(255, ((relief[i] - firm[i]) * 255) / LOOSE_FULL));
-            this.data[at + 1] = grit[i] * 255;
-            // Damp earth in the lower half, a fresh hit in the upper one.
-            this.data[at + 2] = stir[i] > 0 ? 128 + stir[i] * 127 : damp[i] * 127;
-            this.data[at + 3] = WAVE_ZERO + (water[i] > DRY ? swell[i] * WAVE_SCALE : packed[i] * PACKED_SCALE);
+    /** Writes the cells of a block. @param shift First cell of the page. Returns whether any of them has changed. */
+    write({ relief, firm, grit, stir, damp, packed, water, swell }: TerrainPage, shift: number, first: number): boolean {
+        const { data } = this;
+        let isNew = false;
+        for (let row = 0; row < BLOCK; row++) {
+            for (let i = first + row * STRIDE; i < first + BLOCK + row * STRIDE; i++) {
+                // Damp earth in the lower half, a fresh hit in the upper one.
+                const moist = stir[i] > 0 ? 128 + stir[i] * 127 : damp[i] * 127;
+                const surface = WAVE_ZERO + (water[i] > DRY ? swell[i] * WAVE_SCALE : packed[i] * PACKED_SCALE);
+                const value = Math.max(0, Math.min(255, ((relief[i] - firm[i]) * 255) / LOOSE_FULL)) | ((grit[i] * 255) << 8) | (moist << 16) | (surface << 24);
+                if (data[shift + i] !== value) {
+                    data[shift + i] = value;
+                    isNew = true;
+                }
+            }
         }
+        return isNew;
+    }
+    /** The same if only the waves have moved. */
+    writeWaves({ water, swell }: TerrainPage, shift: number, first: number): boolean {
+        const { data } = this;
+        let isNew = false;
+        for (let row = 0; row < BLOCK; row++) {
+            for (let i = first + row * STRIDE; i < first + BLOCK + row * STRIDE; i++) {
+                if (water[i] > DRY) {
+                    const value = (data[shift + i] & 0xffffff) | ((WAVE_ZERO + swell[i] * WAVE_SCALE) << 24);
+                    if (data[shift + i] !== value) {
+                        data[shift + i] = value;
+                        isNew = true;
+                    }
+                }
+            }
+        }
+        return isNew;
+    }
+    /** Copies a cell to the border of another page. Returns whether it was different there. */
+    repeat(from: number, to: number): boolean {
+        const { data } = this;
+        if (data[from] === data[to]) {
+            return false;
+        }
+        data[to] = data[from];
+        return true;
     }
 }
