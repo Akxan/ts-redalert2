@@ -127,6 +127,26 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     frostCrack: sky(-35, 8),
     tinTick: small(-39, 1.5),
     hotDrop: small(-34, 0.25),
+    riftOpen: big(-20, 0.4),
+    riftClap: big(-13, 0.3, 0.05),
+    riftBurst: big(-15, 0.3, 0.05),
+    timeJump: big(-20, 0.12),
+    timeLand: big(-21, 0.12),
+    timeErase: big(-21, 0.2),
+    cubeTick: small(-34, 0.05, 0.16),
+    arcSnap: small(-32, 0.12, 0.14),
+    skyCrack: big(-13, 0.12, 0.07),
+    steamBurst: small(-24, 0.4),
+    machineFire: big(-17, 1, 0.04),
+    stormThrow: big(-16, 1, 0.04),
+    mirageShift: small(-27, 0.15),
+    mindTake: big(-22, 0.4),
+    mindBreak: small(-25, 0.3),
+    sensePulse: small(-29, 1.2),
+    grind: small(-26, 0.3, 0.12),
+    chuteOpen: small(-23, 0.15, 0.1),
+    chuteFall: small(-31, 0.3, 0.1),
+    tentacleSlap: big(-22, 0.2, 0.1),
 };
 export interface LoopSpec {
     bus: Bus;
@@ -187,6 +207,14 @@ export const LOOP_SPECS: Readonly<Record<LoopName, LoopSpec>> = {
     whirlFar: around(-22),
     whirlDebris: around(-26),
     rollIce: things(-29),
+    chronoHum: things(-33),
+    riftField: things(-22),
+    timeRay: things(-28),
+    stormCell: around(-20),
+    stormBrew: things(-32),
+    weldArc: things(-34),
+    mindHold: things(-34),
+    gapDrone: things(-35),
 };
 /** The recordings that one part of the game plays, and their place in the mixture. */
 export interface SoundBook<Single extends string, Loop extends string> {

@@ -6,6 +6,7 @@ import { SparkFx } from "@/engine/renderable/fx/SparkFx";
 import { TeslaFx } from "@/engine/renderable/fx/TeslaFx";
 import { GameSpeed } from "@/game/GameSpeed";
 import { toDrawn, toDrawnGround, toDrawnMuzzle, type DrawnWorld } from "../core/drawnPlace";
+import { beamView } from "../beams/Beams";
 import { viewFrame } from "../core/ViewFrame";
 import { SonicFx } from "./SonicFx";
 import type { StrokeFx } from "./StrokeFx";
@@ -30,6 +31,10 @@ export function createWeaponFx(projectile: any, rules: FxRules, palette: BoltPal
     const weapon = fromWeapon.rules;
     const kind = getEnergyKind(weapon, fromWeapon.warhead?.rules);
     if (kind === undefined || kind === EnergyKind.Sonic) {
+        return undefined;
+    }
+    // `Shots` makes them of light in the air.
+    if (beamView.isOn && (kind === EnergyKind.Laser || kind === EnergyKind.Electric || kind === EnergyKind.Chrono)) {
         return undefined;
     }
     const seconds = Math.min(MAX_SECONDS, 1 / speed);
@@ -70,6 +75,9 @@ export function createWeaponFx(projectile: any, rules: FxRules, palette: BoltPal
 export function createTravelFx(projectile: any, getObject: () => THREE.Object3D | undefined, speed: number): TravelFx | undefined {
     const { fromWeapon, art } = projectile;
     if (fromWeapon.rules.isSonic) {
+        if (beamView.isOn) {
+            return undefined;
+        }
         const { x, y, z } = projectile.position.worldPosition;
         return new SonicFx({ x, y, z }, getObject);
     }

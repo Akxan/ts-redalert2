@@ -1,4 +1,6 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import { getGlowColor } from "../beams/HotSpot";
+import { Mirage } from "../beams/Mirage";
 import { PIXEL_RISE } from "../core/SpriteBatch";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import type { BeamColors } from "./beamColors";
@@ -52,6 +54,14 @@ export class EnergyModule implements VfxModule {
     }
     /** Something hides, shows itself or changes its look. */
     shimmer(anchor: Anchor, shape: ObjectShape, appears: boolean, colors: BeamColors): void {
+        const { stage: { beams }, ctx: { random, signals } } = this, place = anchor();
+        if (beams.isOn) {
+            beams.add(new Mirage(anchor, 60 + shape.width * 2.6, 60 + shape.height * 5, appears, getGlowColor(colors.bright), random.range(1, 90)));
+            if (place) {
+                signals.energy.emit({ x: place.x, y: place.y + 60, z: place.z, noise: "mirageShift", strength: 1 });
+            }
+            return;
+        }
         this.stage.add(new Sweep(anchor, shape, appears, colors));
     }
     /** The canopy opens with a jerk and presses the air out below its rim. */

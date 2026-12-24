@@ -189,6 +189,7 @@ export const dragUnder: Fate = (ship) => {
         { delay: 0, fill: 1.2, pitch: down * random.range(0.25, 0.4), roll: random.pick([-1, 1]) * random.range(0.45, 0.7), settle: 24, holds, dive: 74 }, {},
         { heaveSpeed: -30 },
     );
+    ctx.signals.founder.emit({ x: ship.death.x, z: ship.death.z, hull: hulk.place, seconds: holds });
     for (const seconds of [0.5, 1.1, 1.7]) {
         ship.after(seconds, () => ship.slideOff(hulk, size, 0.7 * size));
     }

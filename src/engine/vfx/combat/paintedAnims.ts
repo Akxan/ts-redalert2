@@ -1,6 +1,7 @@
 import { viewFrame } from "../core/ViewFrame";
 /** Flat pictures of explosions, hits, splashes and muzzle flashes in the game files. */
 const PAINTED = new RegExp(`^(${[
+    "WARP(IN|OUT|AWAY)", "CHRONO(FD|TG|AR|SK)", "WCCLOUD\\d", "WCLBOLT\\d", "EXPLOLB",
     "TWLT\\d+", "S_(BANG|BRNL|CLSN|TUMU)\\d+", "EXPLO(SML|MED|LRG)", "XGRY(SML|MED)\\d", "PIFF(PIFF)?", "H2O_EXP\\d", "RING1", "SMKPUFF", "HTRKPUFF",
     "VTEXPLOD", "BRRLEXP\\d", "K?TSTLEXP", "GTPOWEXP", "DEMTEXP", "CRIVEXP", "APOCEXP", "MININUKE", "NUKEANIM", "NUKETO", "V3TAKOFF",
     "GUNFIRE", "MGUN-[NESW]+", "(VT|GC|AP)MUZZLE", "UCFLASH",

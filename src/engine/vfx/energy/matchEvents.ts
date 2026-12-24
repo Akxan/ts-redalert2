@@ -2,6 +2,7 @@ import { EventType } from "@/game/event/EventType";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { SuperWeaponType } from "@/game/type/SuperWeaponType";
+import { findNeighbours } from "../beams/Bolt";
 import { getDrawnPlace, getWorldPlace, toDrawnGround, toDrawnMuzzle, toWorldPlace } from "../core/drawnPlace";
 import type { VfxWorld } from "../core/VfxContext";
 import { ELECTRIC, GOLD, TOXIC } from "./beamColors";
@@ -93,6 +94,7 @@ export class MatchEvents {
             const { x, y, z } = ends.target;
             ends.target = { x, y: ground.shownY(x, z, y), z };
         }
+        const { rules } = fromWeapon, { stage } = this.energy;
         const shot: Shot = {
             ...ends,
             hit: obj && {
@@ -102,10 +104,12 @@ export class MatchEvents {
         };
         switch (kind) {
             case EnergyKind.Electric:
-                shots.electric({ ...shot, power: getElectricPower(projectile) }, getBoltColor(fromWeapon.rules, this.boltPalette));
+                shots.electric({ ...shot, power: getElectricPower(projectile), seconds: stage.secondsOf(TICKS_PER_SECOND), others: this.findOthers(obj, shot.target, warhead) },
+                    getBoltColor(rules, this.boltPalette));
                 break;
             case EnergyKind.Laser:
-                shots.laser({ ...shot, power: getLaserPower(projectile) }, getLaserColor(fromWeapon.rules, projectile.fromPlayer));
+                shots.laser({ ...shot, power: getLaserPower(projectile), seconds: stage.secondsOf(rules.laserDuration || TICKS_PER_SECOND), isPrism: !!rules.isHouseColor },
+                    getLaserColor(rules, projectile.fromPlayer));
                 break;
             case EnergyKind.Radiation:
                 shots.radiation(shot);
@@ -114,11 +118,16 @@ export class MatchEvents {
                 shots.chrono(shot);
                 break;
             case EnergyKind.Sonic:
-                shots.sonic(this.follow(projectile));
+                shots.sonic(copy(start), this.follow(projectile));
                 break;
             case EnergyKind.Weld:
                 shots.weld(copy(start));
         }
+    }
+    /** People and vehicles so near to the target that they are hit as well. */
+    private findOthers(target: any, place: Point, warhead: any): Anchor[] {
+        const { scan } = this.world, reach = (warhead?.cellSpread ?? 0) * TILE;
+        return reach > 0 && this.energy.stage.beams.isOn ? findNeighbours([scan.infantry, scan.vehicles], target, place, Math.min(330, reach), 4, (object) => this.follow(object)) : [];
     }
     private handleSuperWeapon({ target: type, atTile, atTile2 }: any): void {
         const { superWeapons } = this.energy;

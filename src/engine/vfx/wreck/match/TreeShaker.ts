@@ -20,7 +20,9 @@ export class TreeShaker {
     private map: any;
     constructor(private world: VfxWorld, private tools: WreckTools, private module: WreckModule) {
         this.map = world.game.map;
-        tools.ctx.signals.blast.on(world.guard((blast: Blast) => this.feel(blast)));
+        const feel = world.guard((blast: Blast) => this.feel(blast));
+        tools.ctx.signals.blast.on(feel);
+        tools.ctx.signals.gust.on(feel);
     }
     update(dt: number): void {
         this.credit = Math.min(MAX_TREES * 2, this.credit + dt * MAX_TREES);

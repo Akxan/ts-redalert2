@@ -46,6 +46,8 @@ interface RenderableManager {
     getRenderableContainer: () => {
         remove: (anim: any) => void;
     } | undefined;
+    isPainted?: (name: string) => boolean;
+    choice?: { place: any; picture: any };
 }
 interface LightingDirector {
     addEffect: (effect: any) => void;
@@ -108,10 +110,14 @@ export class SuperWeaponFxHandler {
         }));
     }
     createChronoSphereAnim(tile: Tile): void {
-        this.chronoSphereAnim = this.renderableManager.createAnim(this.game.rules.audioVisual.chronoPlacement, (anim) => {
+        const { renderableManager, game: { rules: { audioVisual: { chronoPlacement } } } } = this;
+        this.chronoSphereAnim = renderableManager.createAnim(chronoPlacement, (anim) => {
             const elevation = this.game.map.tileOccupation.getBridgeOnTile(tile)?.tileElevation ?? 0;
             const pos = Coords.tile3dToWorld(tile.rx + 0.5, tile.ry + 0.5, tile.z + elevation);
             anim.setPosition(pos);
+            // The effects of the 3D view mark the place in their own way.
+            anim.isOnlyHeard = renderableManager.isPainted?.(chronoPlacement) ?? false;
+            renderableManager.choice = { place: pos, picture: anim };
         });
     }
     disposeChronoSphereAnim(): void {
@@ -119,7 +125,7 @@ export class SuperWeaponFxHandler {
         if (anim) {
             this.renderableManager.getRenderableContainer()?.remove(anim);
             anim.dispose();
-            this.chronoSphereAnim = undefined;
+            this.chronoSphereAnim = this.renderableManager.choice = undefined;
         }
     }
     dispose(): void {

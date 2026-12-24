@@ -1,3 +1,4 @@
+import type { Matrix4 } from "three";
 import type { WeatherKind } from "../WeatherInfo";
 import type { Surface } from "./GroundModel";
 import { Signal } from "./Signal";
@@ -59,8 +60,13 @@ export interface FarAction {
     /** 0 to 1. */
     strength: number;
 }
+/** Time opens, claps shut, bursts open, lets a single thing jump and land; pieces come loose; bolts, machines, rays and foreign wills; canopies that open and fall together; the arms of a squid. */
+export type EnergyNoise = "riftOpen" | "riftClap" | "riftBurst" | "timeJump" | "timeLand" | "timeErase" | "cubeTick" | "arcSnap" | "skyCrack" | "steamBurst" | "machineFire" | "stormThrow"
+    | "mirageShift" | "mindTake" | "mindBreak" | "sensePulse" | "grind" | "chuteOpen" | "chuteFall" | "tentacleSlap";
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
+    /** The air claps together or bursts apart. It pushes and shakes like an explosion, but nothing burns and nobody is hurt. */
+    readonly gust = new Signal<Blast>();
     /** Not every vehicle that dies tells how, some just explode. */
     readonly ruin = new Signal<Ruin>();
     readonly clatter = new Signal<Clatter>();
@@ -70,8 +76,10 @@ export class VfxSignals {
     readonly splash = new Signal<{ x: number; y: number; z: number; size: number }>();
     /** A weapon was reloaded. `heavy`: a gun breech instead of a magazine. */
     readonly reload = new Signal<{ x: number; y: number; z: number; heavy: boolean }>();
-    /** A bolt from the sky, not from a weapon. `strength` 0 to 1. */
-    readonly lightning = new Signal<{ x: number; z: number; strength: number }>();
+    /** A bolt from the sky, not from a weapon. `strength` 0 to 1. `isMade`: by a machine, it thunders when there is no weather as well. */
+    readonly lightning = new Signal<{ x: number; z: number; strength: number; isMade?: boolean }>();
+    /** `strength` 0 to 1. */
+    readonly energy = new Signal<Place & { noise: EnergyNoise; strength: number }>();
     /** Something on the ground begins to burn for some seconds. `size` 1 = a tank. Oil and rubber smoke black. */
     readonly fire = new Signal<{ x: number; y: number; z: number; seconds: number; size: number; isOily?: boolean }>();
     readonly strike = new Signal<Strike>();
@@ -81,6 +89,10 @@ export class VfxSignals {
     readonly mend = new Signal<{ x: number; y: number; z: number; material: Material }>();
     /** Current runs through everything around a place: lights flicker. `radius` in world units. */
     readonly surge = new Signal<{ x: number; z: number; radius: number; seconds: number }>();
+    /** Something that lives in the sea pulls a ship down. `hull`: from the space of the ship to the world, moves on with it. `seconds` until its last air is gone. */
+    readonly founder = new Signal<{ x: number; z: number; hull: Matrix4; seconds: number }>();
+    /** A bolt has gone into a tree of the match and killed it. `x` and `z`: where it went in. */
+    readonly cleave = new Signal<{ tree: object; x: number; z: number }>();
     readonly farAction = new Signal<FarAction>();
     /** A heavy gun fired and shakes what hangs loose around it. `strength` 1 = like the explosion of a tank. */
     readonly shock = new Signal<{ x: number; y: number; z: number; strength: number }>();
@@ -92,17 +104,21 @@ export class VfxSignals {
     readonly jolt = new Signal<Jolt>();
     clear(): void {
         this.blast.clear();
+        this.gust.clear();
         this.ruin.clear();
         this.clatter.clear();
         this.ripple.clear();
         this.splash.clear();
         this.reload.clear();
         this.lightning.clear();
+        this.energy.clear();
         this.fire.clear();
         this.strike.clear();
         this.creak.clear();
         this.mend.clear();
         this.surge.clear();
+        this.founder.clear();
+        this.cleave.clear();
         this.farAction.clear();
         this.shock.clear();
         this.step.clear();

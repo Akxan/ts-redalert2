@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PlacedModel } from '@/engine/vfx/core/ModelPlaces';
+import type { Phase } from '../phase/Phase';
 import type { LoadedModel } from './ModelLibrary';
 import { Pose } from './Pose';
 /** One thing on the map that is drawn as a model. Change the fields at any time, the next frame shows them. */
@@ -34,6 +35,8 @@ export class Figure implements PlacedModel {
     isReplaced = false;
     /** Less than 1: one can look through it, without a shadow. */
     opacity = 1;
+    /** On its way through time it falls into cubes, as long as this is set. */
+    phase?: Phase;
     /** Share of it that a fire has eaten, in holes that grow. Only pieces that were cut out of another model can have them. */
     eaten = 0;
     /** How much the hot places of such a piece glow, 0..1. */

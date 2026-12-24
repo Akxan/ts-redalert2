@@ -3,6 +3,7 @@ import { ELECTRIC, RED, type BeamColors } from "./beamColors";
 import { SkyBolt, type Anchor } from "./electricity";
 import { CurtainFall } from "./ironCurtain";
 import { Launch } from "./launch";
+import { viewFrame } from "../core/ViewFrame";
 import type { Point } from "./ScreenLine";
 import type { Act, Stage } from "./Stage";
 import { StormCell, addStormPalettes, strikeGround, type StormPalettes } from "./StormCell";
@@ -45,10 +46,17 @@ export class SuperWeapons {
      * @param ticks Match time until it falls apart
      */
     openStorm(center: Point, cloudY: number, ticks: number): void {
+        if (viewFrame.isSolid) {
+            // `StormModule` shows it, and its bolts.
+            return;
+        }
         this.storms = [...this.storms.slice(1 - MAX_STORMS), new StormCell(center, cloudY, ticks, this.shade, this.palettes)];
     }
     /** A bolt of the storm hits the ground. */
     strike(target: Point): void {
+        if (viewFrame.isSolid) {
+            return;
+        }
         const { stage } = this;
         const { ctx, kinds } = stage;
         const { random, kit, particles } = ctx;
@@ -70,8 +78,11 @@ export class SuperWeapons {
         stage.add(new RingWave(center, 3 * TILE, 1.4 * TILE, 0.9, CURTAIN, 2, 0.35));
         stage.add(new Later(14, () => stage.ctx.kit.flash(center.x, center.y, center.z, 1.7 * TILE, "blood", 0.6, 1)));
     }
-    /** @param ticks Match time until the things at `source` arrive at `target` */
+    /** In the 3D view `ChronoModule` shows this, the jumps and what is erased. @param ticks Match time until the things at `source` arrive at `target` */
     chronoshift(source: Point | undefined, target: Point | undefined, ticks: number): void {
+        if (viewFrame.isSolid) {
+            return;
+        }
         const { stage } = this;
         const { kit, palette } = stage.ctx;
         if (source) {
@@ -92,6 +103,9 @@ export class SuperWeapons {
     }
     /** One thing jumps through time: a miner, a legionnaire, a unit in the chronosphere. */
     jump(from: Point | undefined, to: Point | undefined, shape: ObjectShape, arrived: Anchor): void {
+        if (viewFrame.isSolid) {
+            return;
+        }
         const { stage } = this;
         const { ctx, kinds } = stage;
         for (const place of [from, to]) {
@@ -107,6 +121,9 @@ export class SuperWeapons {
     }
     /** Something is gone from time for good: the gap closes and pulls in the air around it. */
     erase(place: Point, shape: ObjectShape): void {
+        if (viewFrame.isSolid) {
+            return;
+        }
         const { stage } = this;
         const { ctx, kinds } = stage;
         const { x, y, z } = place;

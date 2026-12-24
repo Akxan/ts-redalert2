@@ -1,6 +1,9 @@
+import { ChronoModule } from "./chrono/ChronoModule";
 import { CombatModule } from "./combat/CombatModule";
 import type { VfxModule, VfxSettings } from "./core/VfxContext";
 import { VfxSystem, type MatchView } from "./core/VfxSystem";
+import { DropModule } from "./drop/DropModule";
+import { GripModule } from "./grip/GripModule";
 import { EnergyModule } from "./energy/EnergyModule";
 import { ExposureModule } from "./exposure/ExposureModule";
 import { FireModule } from "./fire/FireModule";
@@ -14,6 +17,7 @@ import { PatinaModule } from "./patina/PatinaModule";
 import { ScreenModule } from "./screen/ScreenModule";
 import { SeaModule } from "./sea/SeaModule";
 import { VfxSoundModule } from "./sound/VfxSoundModule";
+import { StormModule } from "./storm/StormModule";
 import { TerrainModule } from "./terrain/TerrainModule";
 import { TrafficModule } from "./traffic/TrafficModule";
 import { WarModule } from "./war/WarModule";
@@ -34,9 +38,13 @@ function createModules(): VfxModule[] {
         new SeaModule(),
         new TrafficModule(),
         new EnergyModule(),
+        new ChronoModule(),
+        new StormModule(),
         motion,
         new HitsModule(surfaces, motion),
         new ExposureModule(),
+        new DropModule(),
+        new GripModule(),
         new LifeModule(),
         new OutdoorsModule(),
         new WarModule(),

@@ -2,6 +2,7 @@ import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SUN_DIRECTION } from '../light/Sun';
+import { PHASE_CORNER, PHASE_LOOK, PHASE_VERTEX } from '../phase/phase.glsl';
 import { RAMP_START } from './MasterPalette';
 import { POSITION_STEP } from './ModelPack';
 /**
@@ -16,6 +17,8 @@ import { POSITION_STEP } from './ModelPack';
  * With PIECE it draws pieces that were cut out of a model. The last byte of `aPart` says what they show there:
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
  * The last number of `aLook` is then how hot the piece is and the share that a fire has eaten.
+ *
+ * With PHASE it draws things on their way through time, see `Phase`.
  *
  * Whatever goes from the corners to the pixels costs as much as reading a picture, so all that is the same for a whole part
  * travels in `vMarks`, a byte for each, lowest first:
@@ -39,6 +42,9 @@ uniform float uTime;
 uniform vec4 uWind;
 uniform vec4 uClimate;
 uniform vec2 uFrost;
+#ifdef PHASE
+${PHASE_VERTEX}
+#endif
 out vec2 vTexel;
 /** Place on the part in world units, and the height in the model. */
 out vec4 vPlace;
@@ -82,6 +88,9 @@ void main() {
         place.y += sin(uTime * 5.1 + place.x * 0.05 + place.z * 0.04) * sway * 3.0 * uWind.z;
     }
     vTexel = aTexel;
+#ifdef PHASE
+${PHASE_CORNER}
+#endif
     // Patterns move with the part that they are on.
     vPlace = vec4(own.xyz * aPlace.w, local.y);
     // Snow piles up around the feet of what stands. What was thrown over has none.
@@ -120,6 +129,9 @@ const float COARSER = 1.8;
 vec4 bytes(uint four) {
     return vec4((uvec4(four) >> uvec4(0u, 8u, 16u, 24u)) & 255u) / 255.0;
 }
+#ifdef PHASE
+${PHASE_LOOK}
+#endif
 #ifdef PIECE
 flat in uint vPiece;
 float corner(vec3 cell) {
@@ -177,6 +189,18 @@ void main() {
     vec2 c = texelFetch(uPicture, texel + ivec2(0, 1), level).rg, d = texelFetch(uPicture, texel + 1, level).rg;
     ivec4 indices = ivec4(vec4(a.x, b.x, c.x, d.x) * 255.0 + 0.5);
     int index = between.y < 0.5 ? (between.x < 0.5 ? indices.x : indices.y) : (between.x < 0.5 ? indices.z : indices.w);
+#endif
+#ifdef PHASE
+    vec3 cube = floor(vWhole / vPhase.y);
+    float stays = stayOf(cube, vPhase.y, vSpan, vPhase.z);
+#ifdef SHADOW
+    bool isAway = vPhase.w > 0.0 || stays < vPhase.x;
+#else
+    bool isAway = vPhase.w > 0.0 ? !isEchoed() : stays < vPhase.x;
+#endif
+    if (isAway) {
+        discard;
+    }
 #endif
     uint bits = vMarks.z >> 24;
     // What is still below the ground during construction stays invisible.
@@ -284,6 +308,9 @@ void main() {
         vec3 ember = heat < 0.35 ? vec3(0.42, 0.07, 0.03) : heat < 0.6 ? vec3(0.88, 0.27, 0.05) : heat < 0.82 ? vec3(1.0, 0.58, 0.14) : vec3(1.0, 0.86, 0.5);
         seen = Weathered(mix(seen.color, ember, smoothstep(0.12, 0.3, heat)), 0.0, max(seen.glow, heat), 0.0);
     }
+#endif
+#ifdef PHASE
+    phaseSurface(cube, stays, uPixel3.x, !gl_FrontFacing, seen.color, seen.gloss, seen.glow);
 #endif
     seen.color = mix(seen.color, vec3(1.0, 0.98, 0.92), wear.w);
     writeSurface(seen.color, normal, seen.gloss, max(seen.glow, wear.w * 0.8), number);

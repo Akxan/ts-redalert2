@@ -16,6 +16,8 @@ const USUAL_HEIGHT = 50;
 const PUSH = { weak: [0.4, 0.8], hard: [0.9, 1.6] } as const;
 /** Share of the fire that is over when an explosion of fire kills a tree at once. */
 const FLARE = 0.3;
+/** Seconds until wood that a bolt has gone through is not hotter than the fire. */
+const COOLS = 5;
 /** A tree that fire has touched or that was felled, with what is needed to draw it. */
 export interface TreeFigure {
     /** In the match. */
@@ -33,6 +35,10 @@ export interface TreeFigure {
     /** The model that stood there when it began, and the view that it belongs to. */
     readonly standing?: Figure;
     readonly version: number;
+    /** The half of a tree that lost its stump when a bolt tore it apart. It has only its model, no picture of its own. */
+    readonly isTorn?: boolean;
+    /** What the bolt has left in the broken wood, 1 to 0. */
+    heat?: number;
 }
 /** What tells the drawing that something has happened. */
 export interface TreeFireEvents {
@@ -65,6 +71,15 @@ export class TreeFires {
     at(rx: number, ry: number): TreeFigure | undefined {
         return this.figures.get(rx + ry * ROW);
     }
+    /** Nothing but a half of a tree that falls, the other one falls to the other side. @param standing Its model as it stood, with the place of the whole tree */
+    tear(half: TreeFigure, standing: Figure): void {
+        const { random, models } = this.ctx, { object, picture, tree: { rx, ry, x, y, z, height, fallX, fallZ, burnt } } = half, tree = new BurningTree(rx, ry, x, y, z, height);
+        tree.flareUp(burnt);
+        tree.topple(-fallX, -fallZ, PACE * random.range(...PUSH.hard));
+        half.heat = 1;
+        // The whole tree has the number of its cell.
+        this.figures.set(-1 - rx - ry * ROW, { object, tree, picture, phase: random.next(), flared: half.flared, rings: Infinity, isElsewhere: false, standing, version: models.version, isTorn: true, heat: 1 });
+    }
     /** Tells how far a standing tree has burnt in the match. @param pictures Leave out if nobody looks */
     burn(object: MatchObject, share: number, pictures?: TreePictures): void {
         const known = this.find(object);
@@ -94,6 +109,7 @@ export class TreeFires {
     }
     update(dt: number): void {
         for (const [key, figure] of this.figures) {
+            figure.heat = figure.heat && Math.max(0, figure.heat - dt / COOLS);
             if (figure.tree.update(dt) && !figure.isElsewhere) {
                 this.events.landed(figure);
             }

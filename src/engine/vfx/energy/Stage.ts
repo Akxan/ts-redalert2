@@ -9,6 +9,7 @@ import { defineEnergySprites, type EnergySprites } from "./energySprites";
 import { createPuffMaterial } from "./PixelPuffs";
 import { getStrokeMaterial, PixelStrokes } from "./PixelStrokes";
 import { createPrimer } from "./shaderPrimer";
+import { Beams } from "../beams/Beams";
 import { STROKE_ORDER } from "./StrokeFx";
 import type { Point } from "./ScreenLine";
 /** Something that lives for a while and is drawn anew in every frame. */
@@ -42,6 +43,8 @@ export class Stage {
     readonly front = new PixelStrokes(FRONT_CAPACITY, STROKE_ORDER);
     /** Lines on the ground, units stand on top of them. */
     readonly floor = new PixelStrokes(FLOOR_CAPACITY, -0.4, true);
+    /** Light in the air of the 3D view, where flat lines do not belong. */
+    readonly beams: Beams;
     readonly sprites: EnergySprites;
     readonly kinds: EnergyParticles;
     /** Match time in ticks, stands still while the match is paused. */
@@ -56,11 +59,14 @@ export class Stage {
     private puffMaterial = createPuffMaterial();
     private primers = [getStrokeMaterial(false), this.puffMaterial].map(createPrimer);
     private acts: Act[] = [];
+    /** Ticks of the match per second of the effects. */
+    private pace = 2 * TICKS_PER_SECOND;
     constructor(readonly ctx: VfxContext) {
         this.sprites = defineEnergySprites(ctx.sprites);
         this.kinds = createParticles(ctx, this.sprites);
         this.solid = new SpriteBatch(SPRITE_CAPACITY, ctx.sprites, ctx.palette, BatchMode.Solid, 4);
         this.glow = new SpriteBatch(SPRITE_CAPACITY, ctx.sprites, ctx.palette, BatchMode.Glow, 8);
+        this.beams = new Beams(ctx);
         ctx.root.add(this.front.mesh, this.floor.mesh, this.solid.mesh, this.glow.mesh, ...this.primers);
         this.setQuality(ctx.quality);
     }
@@ -75,6 +81,11 @@ export class Stage {
         const share = Math.min(1, profile.tier / EffectsQuality.High);
         this.front.limit = Math.round(FRONT_CAPACITY * share);
         this.floor.limit = Math.round(FLOOR_CAPACITY * share);
+        this.beams.onQualityChange();
+    }
+    /** How long a number of ticks of the match lasts for effects. */
+    secondsOf(ticks: number): number {
+        return ticks / this.pace;
     }
     /** The oldest act makes room when there are too many. */
     add(act: Act): void {
@@ -84,12 +95,16 @@ export class Stage {
         this.acts.push(act);
     }
     begin({ dt, time, realDt }: VfxFrame): void {
-        const speed = this.ctx.source.speed.value;
-        this.ticks += dt > 0 ? realDt * TICKS_PER_SECOND * speed : 0;
+        const ticks = dt > 0 ? realDt * TICKS_PER_SECOND * this.ctx.source.speed.value : 0;
+        this.ticks += ticks;
+        if (ticks) {
+            this.pace = Math.min(90, Math.max(5, ticks / dt));
+        }
         this.beat = Math.floor(time * TICKS_PER_SECOND);
         for (const batch of [this.front, this.floor, this.solid, this.glow]) {
             batch.begin();
         }
+        this.beams.begin(time);
     }
     play(dt: number): void {
         let kept = 0;
@@ -100,8 +115,10 @@ export class Stage {
             }
         }
         this.acts.length = kept;
+        this.beams.play(dt);
     }
     end(): void {
+        this.beams.end();
         for (const batch of [this.front, this.floor, this.solid, this.glow]) {
             batch.end();
         }
@@ -114,6 +131,7 @@ export class Stage {
     }
     dispose(): void {
         this.acts.length = 0;
+        this.beams.dispose();
         for (const batch of [this.front, this.floor, this.solid, this.glow]) {
             batch.mesh.removeFromParent();
             batch.dispose();

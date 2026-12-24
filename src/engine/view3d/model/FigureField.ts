@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { PaletteTexture } from '../material/PaletteTexture';
 import { SolidMaterial, type SolidShader } from '../material/SolidMaterial';
+import { PhasedFigures } from '../phase/PhasedFigures';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
 import { Figure } from './Figure';
 import { FigureBatch } from './FigureBatch';
@@ -36,12 +37,14 @@ export class FigureField {
     /** What lies on figures like paint, and its materials by picture. */
     private readonly coats = new Map<LoadedModel, FigureBatch>();
     private readonly coatMaterials = new Map<THREE.Texture, SolidMaterial>();
+    private readonly phased: PhasedFigures;
     private readonly poses = new PoseTexture();
     private readonly centre = new THREE.Vector3();
     private nextId = 0;
     private usesCore = false;
     constructor(private readonly library: ModelLibrary, private readonly palette: PaletteTexture, private readonly uniforms: ViewUniforms) {
         this.group.matrixAutoUpdate = false;
+        this.phased = new PhasedFigures(this.group, (picture) => this.createMaterial(picture, { side: THREE.DoubleSide, defines: { PHASE: '' } }));
     }
     get size(): number {
         return this.figures.size;
@@ -100,6 +103,7 @@ export class FigureField {
         }
     }
     update(area: ViewArea, zoom: number): void {
+        this.phased.begin();
         for (const { batches } of this.entries.values()) {
             batches.forEach((batch) => batch.begin());
         }
@@ -107,7 +111,11 @@ export class FigureField {
         for (const figure of this.figures) {
             const entry = this.entries.get(figure.model) ?? this.createEntry(figure.model);
             figure.isInView = figure.isVisible && !figure.isReplaced && this.isNear(figure, entry, area);
-            if (figure.isInView) {
+            if (figure.phase) {
+                const state = figure.model.def.states?.[figure.state] ? figure.state : '';
+                this.phased.push(figure, figure.phase, this.findSlot(figure, entry), state, entry.radius * figure.scale * zoom > LINED ? figure.id : 0);
+            }
+            else if (figure.isInView) {
                 const state = figure.model.def.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
                 const reach = (figure.reach ?? entry.radius * figure.scale) * zoom, hasLine = reach > LINED;
                 this.getBatch(figure.model, entry, state).push(figure, slot, hasLine);
@@ -120,6 +128,7 @@ export class FigureField {
             batches.forEach((batch) => batch.end());
         }
         this.coats.forEach((coat) => coat.end());
+        this.phased.end(this.usesCore);
         this.poses.flush();
     }
     handleContextRestored(): void {
@@ -130,6 +139,7 @@ export class FigureField {
             batches.forEach((batch) => batch.dispose());
         }
         this.entries.clear();
+        this.phased.dispose();
         this.materials.forEach((material, { picture }) => {
             material.dispose();
             this.library.release(picture);

@@ -84,6 +84,7 @@ export class Battlefield3D {
         worldScene.throwsShadows = false;
         viewFrame.isSolid = true;
         viewFrame.surfaces = pipeline.surfaceUniforms;
+        viewFrame.stage = pipeline;
         this.applyQuality();
         this.quality.profile.onChange.subscribe(this.applyQuality);
         shadows.onChange.subscribe(this.applyQuality);
@@ -113,6 +114,7 @@ export class Battlefield3D {
         worldScene.throwsShadows = true;
         viewFrame.isSolid = false;
         viewFrame.surfaces = undefined;
+        viewFrame.stage = undefined;
         worldScene.rig.look(0);
     }
     private readonly applyQuality = (): void => {
@@ -157,7 +159,10 @@ export class Battlefield3D {
     private updateSky(dt: number): void {
         const { weather, ground, wind } = this.parts.vfx.ctx, { lightState, uniforms } = this.view.pipeline, { around, wardrobe: { climate } } = this;
         this.wardrobe.night = applyDayTime(lightState, this.terrain.picture.uniforms.uAmbient.value);
-        lightState.overcast = (OVERCAST[weather.kind] ?? 0) * weather.intensity;
+        lightState.overcast = Math.max((OVERCAST[weather.kind] ?? 0) * weather.intensity, lightState.gloom);
+        // Below the clouds of a storm it is dark as in the evening, whatever the hour.
+        lightState.sun.multiplyScalar(1 - 0.5 * lightState.gloom);
+        lightState.shade.multiplyScalar(1 - 0.28 * lightState.gloom);
         readClimate(climate, weather, ground.isSnowy, weather.kind === WeatherKind.Sand ? weather.intensity : 0, lightState.overcast, Math.hypot(wind.x, wind.z), dt);
         around.update(dt);
         uniforms.uClimate.value.set(around.snow, around.wet, weather.rain, weather.snowfall);
