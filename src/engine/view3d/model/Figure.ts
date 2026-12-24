@@ -29,6 +29,8 @@ export class Figure implements PlacedModel {
     /** Share that is built, 1 = finished. What is not built yet lies below the ground. */
     built = 1;
     hasPower = true;
+    /** Swims, hovers or flies: no snow piles up at its feet. */
+    isAfloat = false;
     isVisible = true;
     /** An effect shows another model in its place. */
     isReplaced = false;

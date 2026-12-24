@@ -84,8 +84,8 @@ void main() {
     vTexel = aTexel;
     // Patterns move with the part that they are on.
     vPlace = vec4(own.xyz * aPlace.w, local.y);
-    // Snow piles up around the feet of what stands. What was thrown over has none.
-    uint bits = (aMore.y > 0.5 ? 1u : 0u) | (aTurn.x * aTurn.x + aTurn.z * aTurn.z < 0.1 ? 2u : 0u);
+    // Snow piles up around the feet of what stands. What was thrown over has none, and neither has what swims or flies: signTurn has marked it.
+    uint bits = (aMore.y > 0.5 ? 1u : 0u) | (aTurn.x * aTurn.x + aTurn.z * aTurn.z < 0.1 && aTurn.w > 0.0 ? 2u : 0u);
 #ifdef PIECE
     vec2 fire = unpack(aLook.w, vec2(0.0));
     vPiece = four(vec4(float(aPart.w) / 255.0, fire.x * 0.5, fire.y, 0.0));

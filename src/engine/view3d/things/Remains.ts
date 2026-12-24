@@ -1,3 +1,5 @@
+import type { TerrainSurface } from '@/engine/vfx/core/Terrain';
+import { getMuddy } from '@/engine/vfx/core/pieces/mire';
 import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
 import type { PressField } from '../ground/PressField';
 import type { Figure } from '../model/Figure';
@@ -11,6 +13,7 @@ interface Body {
     player?: ClipPlayer;
     /** Snow falls on it until it is hidden, rain makes it wet. */
     cover?: Cover;
+    isBurnt: boolean;
     /** Seconds until the ground takes it in. */
     left: number;
 }
@@ -24,20 +27,26 @@ const SINKING = 5;
 const DEPTH = 34;
 /** Of a body on the ground, in world units. */
 const LENGTH = 92;
+/** Soot on somebody who dies in a fire, and seconds until all of it is there. */
+const BURNT = 0.8;
+const CHARRING = 1.6;
+export function char(soot: number, dt: number): number {
+    return Math.max(soot, Math.min(BURNT, soot + dt / CHARRING));
+}
 /** The dead lie where they fell for a while. Then the ground takes them in, so that a long match stays fluent. */
 export class Remains {
     private readonly bodies: Body[] = [];
     private most = MOST[EffectsQuality.High];
-    constructor(private readonly figures: FigureField, private readonly press: Pick<PressField, 'press'>) { }
+    constructor(private readonly figures: FigureField, private readonly press: Pick<PressField, 'press'>, private readonly terrain?: Pick<TerrainSurface, 'mudAt'>) { }
     set quality({ tier }: QualityProfile) {
         this.most = MOST[tier];
     }
     /** Takes over a figure that nobody moves any more. */
-    add(figure: Figure, player?: ClipPlayer, seconds = SECONDS, cover?: Cover): void {
+    add(figure: Figure, player?: ClipPlayer, seconds = SECONDS, cover?: Cover, isBurnt = false): void {
         if (cover) {
             cover.most = MOST_SNOW;
         }
-        this.bodies.push({ figure, player, cover, left: seconds });
+        this.bodies.push({ figure, player, cover, isBurnt, left: seconds });
         // The oldest ones go first.
         for (let i = 0; i < this.bodies.length - this.most; i++) {
             this.bodies[i].left = Math.min(this.bodies[i].left, SINKING);
@@ -50,6 +59,10 @@ export class Remains {
             if (cover) {
                 cover.update(dt);
                 cover.apply(figure);
+                figure.mud = getMuddy(figure.mud, this.terrain?.mudAt(figure.place.x, figure.place.z) ?? 0, dt);
+            }
+            if (body.isBurnt) {
+                figure.soot = char(figure.soot, dt);
             }
             if (player) {
                 player.step(dt, 0);

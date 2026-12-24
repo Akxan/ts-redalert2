@@ -7,6 +7,7 @@ import type { BodyPool } from "./BodyPool";
 import type { DecalPool } from "./DecalPool";
 import type { GroundMap, GroundModel } from "./GroundModel";
 import type { LightGrid, LightSource } from "./LightGrid";
+import type { ModelPlaces } from "./ModelPlaces";
 import type { ParticlePool, Wind } from "./ParticlePool";
 import type { SceneScan } from "./SceneScan";
 import type { SpriteBank } from "./SpriteBank";
@@ -16,6 +17,7 @@ import type { VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
 import type { VfxSignals, WeatherState } from "./VfxSignals";
 import type { ViewWindow } from "./ViewWindow";
+import type { WeatherCovers } from "./WeatherCover";
 export interface VfxSettings {
     weather: BoxedVar<WeatherMode>;
     gore: BoxedVar<boolean>;
@@ -44,6 +46,9 @@ export interface VfxContext {
     /** Craters, tracks, puddles, snow cover, blood. `ground` already contains its craters. */
     readonly terrain: Terrain;
     readonly light: LightGrid;
+    /** The models that stand for things of the match, and what the weather has left on them. Only the 3D view has them. */
+    readonly models: ModelPlaces;
+    covers?: WeatherCovers;
     readonly view: ViewWindow;
     /** World units per second. The weather sets it, particles with `wind` follow it. */
     readonly wind: Wind;

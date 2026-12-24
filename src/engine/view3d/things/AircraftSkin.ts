@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 import { Coords } from '@/game/Coords';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
+import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import type { Figure } from '../model/Figure';
 import type { Cover } from './Cover';
+import { Grime } from './Grime';
 import { hideFire, Wear } from './look';
 import { findAircraftScale } from './proportions';
 import { findRotors, type RotorDrive } from './Rotors';
@@ -20,6 +22,7 @@ export class AircraftSkin extends FigureSkin {
     private readonly roll = new TickValue(360);
     private readonly wear = new Wear();
     private readonly cover: Cover;
+    private readonly grime = new Grime();
     private readonly image: string;
     /** How far the undercarriage is drawn in, 0..1. */
     private lift?: number;
@@ -29,6 +32,7 @@ export class AircraftSkin extends FigureSkin {
         super(wardrobe);
         this.image = unit.art.imageName.toUpperCase();
         this.cover = wardrobe.expose(unit, false, 0.85);
+        wardrobe.covers.resume(unit, this.wear);
     }
     override dispose(): void {
         this.wardrobe.forget(this.unit, this.cover);
@@ -47,14 +51,17 @@ export class AircraftSkin extends FigureSkin {
         const { unit, drawn } = this;
         // A wreck shows it while it falls.
         figure.isVisible = drawn.get3DObject().visible && drawn.poseObj.visible;
+        this.cover.update(moment.dt, unit.zone === ZoneType.Air ? { speed: Infinity, warmth: 0.3 } : undefined);
         if (!figure.isVisible) {
             return;
         }
         figure.opacity = unit.warpedOutTrait.isActive() || unit.cloakableTrait?.isCloaked() ? 0.5 : 1;
         figure.team = this.wardrobe.figures.team(this.color);
+        figure.isAfloat = true;
         const health = unit.healthTrait?.health ?? 100;
         this.wear.update(figure, health, moment, this.cover);
-        this.cover.update(moment.dt, unit.zone === ZoneType.Air ? { speed: Infinity, warmth: 0.3 } : undefined);
+        figure.mud = dirtOf(unit);
+        this.grime.soften(figure, moment.dt);
         this.cover.apply(figure);
         figure.state = health <= 50 ? 'damaged' : '';
         const { poseObj } = drawn;

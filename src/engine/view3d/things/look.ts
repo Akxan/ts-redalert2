@@ -1,6 +1,8 @@
 import type { Figure } from '../model/Figure';
 import type { Cover } from './Cover';
 import type { Moment } from './Skin';
+/** Steps of rust that the shader can tell apart. What grows for an hour must not be handed over in every frame. */
+const RUST_STEPS = 255;
 /** Seconds of the match until bare metal has rusted as far as it does without rain. */
 const RUST_TIME = 1500;
 const DRY_RUST = 0.45;
@@ -17,7 +19,7 @@ export class Wear {
     /** Goes up with everything that has hit it, and down when it is repaired. */
     private soot = 0;
     /** @param age Seconds it has stood there before the match began */
-    constructor(private readonly age = 0) { }
+    constructor(public age = 0) { }
     /** @param health 0..100 @param cover What lies on it, a hit shakes some of it off */
     update(figure: Figure, health: number, { time, dt }: Moment, cover?: Cover): void {
         this.born ??= time - this.age;
@@ -30,8 +32,14 @@ export class Wear {
         const scars = Math.min(1, Math.max(0, (92 - health) / 80));
         this.soot += (scars - this.soot) * Math.min(1, dt * 2);
         figure.soot = this.soot;
-        figure.rust = Math.min(1, DRY_RUST * (1 - Math.exp(-(time - this.born) / RUST_TIME)) + this.soot * 0.25);
+        figure.rust = Math.round(Math.min(1, DRY_RUST * (1 - Math.exp(-(time - this.born) / RUST_TIME)) + this.soot * 0.25) * RUST_STEPS) / RUST_STEPS;
         figure.flash = this.flash * 0.5;
+    }
+    /** Goes on where another one is by now. */
+    take({ born, lastHealth, soot }: Wear): void {
+        this.born = born;
+        this.lastHealth = lastHealth;
+        this.soot = soot;
     }
 }
 /** Fire that a model of a rocket brings along. */

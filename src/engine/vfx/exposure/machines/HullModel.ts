@@ -1,16 +1,25 @@
-import type * as THREE from "three";
+import * as THREE from "three";
 import type { VfxRandom } from "../../core/VfxRandom";
-import { findMainSection, measureHull, type HullShape, type Rim, type VoxelSection } from "./HullShape";
+import { findMainSection, measureHull, roundHull, type HullShape, type Rim, type VoxelSection } from "./HullShape";
 export interface Point {
     x: number;
     y: number;
     z: number;
+}
+/** The model that is seen in place of the voxels. */
+interface Shown {
+    readonly place: Readonly<THREE.Vector3>;
+    readonly turn: Readonly<THREE.Quaternion>;
+    readonly scale: number;
+    readonly model: { readonly name: string; readonly def: { readonly bounds: readonly number[] } };
 }
 interface VoxelBuilder {
     readonly vxlFile?: { sections: VoxelSection[] };
     build(): THREE.Object3D;
     getSection(name: string): THREE.Object3D | undefined;
 }
+const UPRIGHT = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+const size = new THREE.Vector3();
 /** A part of a drawn vehicle: places on its model are asked for in voxels and given in the world. */
 export class HullPart {
     /** The model of the 3D view is larger than the voxels: how much, and around which place. */
@@ -57,7 +66,8 @@ export class HullPart {
 /** The parts of a drawn vehicle that matter in the weather. */
 export class HullModel {
     readonly parts: readonly HullPart[];
-    private constructor(readonly body: HullPart, readonly turret?: HullPart, readonly barrel?: HullPart) {
+    /** @param stand Stands where the model is, for something that has no voxels */
+    private constructor(readonly body: HullPart, readonly turret?: HullPart, readonly barrel?: HullPart, private readonly stand?: THREE.Object3D) {
         this.parts = [body, turret, barrel].filter((part) => part !== undefined);
     }
     /** @returns Undefined for vehicles that are drawn as pictures */
@@ -70,16 +80,27 @@ export class HullModel {
         const body = drawn.bodyVxlBuilder && readPart(drawn.bodyVxlBuilder);
         return body && new HullModel(body, find(drawn.turret), find(drawn.barrel));
     }
+    /** For something that is a picture in the classic view: about as large as its model. */
+    static around({ model: { name, def: { bounds } } }: Shown): HullModel {
+        const stand = new THREE.Object3D();
+        stand.matrixAutoUpdate = false;
+        return new HullModel(new HullPart(roundHull(name, bounds), stand), undefined, undefined, stand);
+    }
     /** The part that something out of the sky hits, big ones more often. */
     pick(random: VfxRandom): HullPart {
         const roll = random.next();
         return (roll > 0.94 ? this.barrel : roll > 0.62 ? this.turret : undefined) ?? this.body;
     }
     /** @param shown The model that is seen in place of the voxels */
-    refresh(shown?: { readonly place: Readonly<Point>; readonly scale: number }): void {
+    refresh(shown?: Shown): void {
+        const { stand } = this;
+        if (stand && shown) {
+            // Voxels are counted forwards, across and up, models forwards, up and across.
+            stand.matrix.compose(shown.place as THREE.Vector3, shown.turn as THREE.Quaternion, size.setScalar(shown.scale)).multiply(UPRIGHT);
+        }
         for (const part of this.parts) {
             part.refresh();
-            if (shown) {
+            if (shown && !stand) {
                 part.fit(shown.place, shown.scale);
             }
         }

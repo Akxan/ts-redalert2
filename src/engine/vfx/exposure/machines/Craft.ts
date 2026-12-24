@@ -19,7 +19,7 @@ export class Craft {
     /** The same for the same vehicle every time it comes into sight. */
     readonly random: VfxRandom;
     readonly mover: Mover;
-    readonly model?: HullModel;
+    model?: HullModel;
     /** 0 = rolls in every gust, 1 = a heavy tank that hardly moves. */
     readonly weight: number;
     x = 0;
@@ -87,7 +87,10 @@ export class Craft {
                 ? this.warmth + (Math.max(DRIVE_HEAT, this.warmth) - this.warmth) * (1 - Math.exp(-dt / WARM_SECONDS))
                 : this.warmth * Math.exp(-dt / COOL_SECONDS);
         }
-        this.model?.refresh(this.models?.find(this.unit));
+        const shown = this.models?.find(this.unit);
+        // Without voxels there is nothing to measure until the model has come.
+        this.model ??= shown && HullModel.around(shown);
+        this.model?.refresh(shown);
     }
 }
 function clamp(value: number, most: number): number {

@@ -66,6 +66,8 @@ export interface HitMark<Kind extends MarkKind = MarkKind> extends SurfacePoint 
     readonly born: number;
     /** Tells apart marks that are otherwise the same. */
     readonly seed: number;
+    /** Of blood: reading of `HitState.washed` when it was made. */
+    readonly bled?: number;
 }
 /** What a soldier does because of a hit, in the order in which one gives way to the next. */
 export enum Reaction {
@@ -125,8 +127,9 @@ const COOLING_SECONDS = 1.1;
 const RECOVERY = 0.03;
 /** Repairs come in steps about a second apart. */
 const REPAIR_SECONDS = 1.7;
-/** Until the blood of others is gone. */
+/** Until the blood of others is gone, and how much faster a cloudburst takes it away. */
 const BLOOD_SECONDS = 70;
+const RINSING = 5;
 /** Share of a reaction after which the same one can start again. */
 const REPEAT_SHARE = 0.7;
 /**
@@ -136,6 +139,8 @@ const REPEAT_SHARE = 0.7;
 export class HitState {
     /** Seconds of the match. */
     now = 0;
+    /** The same for blood, which rain makes older. */
+    private washed = 0;
     private targets = new Map<object, TargetState>();
     private count = 0;
     constructor(private limits: HitLimits) { }
@@ -152,8 +157,10 @@ export class HitState {
         }
         this.trimAll(limits.marksInTotal);
     }
-    update(dt: number): void {
+    /** @param rain 0..1 */
+    update(dt: number, rain = 0): void {
         this.now += dt;
+        this.washed += dt * (1 + rain * RINSING);
         for (const state of this.targets.values()) {
             state.shocked = Math.max(0, state.shocked - dt);
             state.burning = Math.max(0, state.burning - dt);
@@ -172,7 +179,7 @@ export class HitState {
     wash(seconds: number): void {
         for (const { marks } of this.targets.values()) {
             for (let i = marks.length - 1; i >= 0; i--) {
-                if (marks[i].kind === MarkKind.Blood && this.now - marks[i].born >= seconds) {
+                if (marks[i].kind === MarkKind.Blood && this.washed - (marks[i].bled ?? 0) >= seconds) {
                     marks.splice(i, 1);
                     this.count--;
                 }
@@ -200,7 +207,7 @@ export class HitState {
         const state = this.open(target);
         this.trim(state, marksPerTarget - 1);
         this.trimAll(marksInTotal - 1);
-        const made = { ...mark, born: this.now };
+        const made = mark.kind === MarkKind.Blood ? { ...mark, born: this.now, bled: this.washed } : { ...mark, born: this.now };
         state.marks.push(made);
         this.count++;
         return made;

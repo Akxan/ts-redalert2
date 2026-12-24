@@ -58,6 +58,8 @@ export class BuildingSkin extends FigureSkin {
             this.house = `HOUSE_${width}x${height}_${1 + Math.floor(hash(tile.rx, tile.ry) * HOUSES)}`;
         }
         this.wear = new Wear(unit.owner.isNeutral ? OLD * (0.5 + hash(tile.ry, tile.rx)) : 0);
+        // A yard is as rusty as the truck that it was.
+        wardrobe.covers.resume(unit, this.wear);
         // What somebody builds is clean at first, and rooms that are heated melt some of the snow above them.
         this.cover = wardrobe.expose(unit, unit.owner.isNeutral || wardrobe.isBeginning, unit.owner.isNeutral ? 1 : 0.8 + hash(tile.rx, tile.ry, 5) * 0.14);
         this.picked = this.createTarget(width, height, Math.max(1, unit.art.height ?? 2));

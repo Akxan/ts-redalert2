@@ -2,6 +2,7 @@ import { findPersonScale } from "@/engine/view3d/things/proportions";
 import { LoosePiece } from "../core/pieces/LoosePiece";
 import { measureShape } from "../core/pieces/PieceShape";
 import type { VfxContext } from "../core/VfxContext";
+import type { Fallen } from "../core/WeatherCover";
 import { cutPerson, type BodyPart } from "./cutPerson";
 import { Limb } from "./figureCutter";
 /** What is torn off for a limb, one of these. */
@@ -18,6 +19,8 @@ const BURNT_SHARE = 0.3;
 const SOOT = { own: [0.35, 0.72], burnt: [0, 0.2] } as const;
 /** Name of the pictures that were cut out of those of a soldier. */
 const PICTURE = /^gore:(.+):limbs/;
+/** What the weather and the ground have left on somebody. His limbs take it along. */
+export type Worn = Readonly<Fallen> & { readonly mud: number };
 /** Limbs of the 3D view, cut out of the model of whoever lost them. */
 export class LimbPieces {
     constructor(private readonly ctx: VfxContext) { }
@@ -34,18 +37,19 @@ export class LimbPieces {
      * @param name Of the image of a person or an animal
      * @param owner Colour of the player, 0xRRGGBB
      * @param isAlone Nothing else of him flies around
+     * @param worn Clean if left out
      * @returns Undefined in the classic view and for those who have no model
      */
-    make(name: string, limb: Limb, owner: number | undefined, isBurnt = false, isAlone = false): LoosePiece | undefined {
-        return this.makePart(name, this.ctx.random.pick(limb === Limb.Torso && isAlone ? TRUNKS : PARTS[limb]), owner, isBurnt);
+    make(name: string, limb: Limb, owner: number | undefined, isBurnt = false, isAlone = false, worn?: Worn): LoosePiece | undefined {
+        return this.makePart(name, this.ctx.random.pick(limb === Limb.Torso && isAlone ? TRUNKS : PARTS[limb]), owner, isBurnt, worn);
     }
     /** The same for the pictures of a soldier, which know his name. @param row Of the palette */
-    makeFor({ name }: { name: string }, row: number, limb: Limb, isHot: boolean, isAlone: boolean): LoosePiece | undefined {
+    makeFor({ name }: { name: string }, row: number, limb: Limb, isHot: boolean, isAlone: boolean, worn?: Worn): LoosePiece | undefined {
         const person = PICTURE.exec(name)?.[1], owner = this.ctx.palette.ownerOf(row);
         // Colours of nobody are those of soot.
-        return person ? this.make(person, limb, owner, isHot || owner === undefined, isAlone) : undefined;
+        return person ? this.make(person, limb, owner, isHot || owner === undefined, isAlone, worn) : undefined;
     }
-    makePart(name: string, part: BodyPart, owner: number | undefined, isBurnt = false): LoosePiece | undefined {
+    makePart(name: string, part: BodyPart, owner: number | undefined, isBurnt = false, worn?: Worn): LoosePiece | undefined {
         const { models, random } = this.ctx;
         if (!models.isShown) {
             return undefined;
@@ -55,6 +59,7 @@ export class LimbPieces {
         const pieces = model && cutPerson(model), [least, most] = model === own ? SOOT.own : SOOT.burnt;
         return pieces?.def.states?.[part] && LoosePiece.create(models, {
             model: pieces, state: part, size: findPersonScale(model), rust: 0, soot: isBurnt ? random.range(least, most) : 0, isExact: true,
+            mud: worn?.mud, cover: worn && worn.snow >= 0 ? worn : undefined,
         }, random, owner) || undefined;
     }
 }

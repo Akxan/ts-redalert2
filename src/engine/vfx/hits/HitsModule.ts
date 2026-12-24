@@ -90,7 +90,7 @@ export class HitsModule implements VfxModule {
     update(frame: VfxFrame): void {
         this.blows?.update();
         this.timeline.update(frame.dt);
-        this.state.update(frame.dt);
+        this.state.update(frame.dt, this.ctx.models.isShown ? this.ctx.weather.rain : 0);
         this.surfaces.update(frame.realDt);
         this.layer.begin();
         this.coats.begin();

@@ -38,6 +38,9 @@ export interface VoxelSection {
 }
 const MAX_DECK = 80;
 const MAX_RIMS = 48;
+/** Places on something that has no voxels. */
+const DOME_PLACES = 32;
+const DOME_RIMS = 16;
 const shapes = new WeakMap<VoxelSection, HullShape>();
 /** Looks a part of a model over, once for all units that have it. */
 export function measureHull(section: VoxelSection): HullShape {
@@ -45,6 +48,26 @@ export function measureHull(section: VoxelSection): HullShape {
     if (!shape) {
         shape = measure(section);
         shapes.set(section, shape);
+    }
+    return shape;
+}
+const round = new Map<string, HullShape>();
+/** The shape of something without voxels: a low dome over the ground that its model covers. @param bounds Of the model: x, y, z from .. to, y up */
+export function roundHull(name: string, [minX, , minZ, maxX, maxY, maxZ]: readonly number[]): HullShape {
+    let shape = round.get(name);
+    if (!shape) {
+        const random = VfxRandom.fromName(name), deck: number[] = [], rims: Rim[] = [];
+        const middle = (minX + maxX) / 2, long = (maxX - minX) / 2, wide = (maxZ - minZ) / 2;
+        for (let i = 0; i < DOME_PLACES; i++) {
+            const angle = random.next() * Math.PI * 2, far = Math.sqrt(random.next()) * 0.75;
+            deck.push(middle + Math.cos(angle) * far * long, Math.sin(angle) * far * wide, maxY * (0.85 - 0.5 * far * far));
+        }
+        for (let i = 0; i < DOME_RIMS; i++) {
+            const angle = ((i * 5) % DOME_RIMS + random.next()) / DOME_RIMS * Math.PI * 2, x = Math.cos(angle), y = Math.sin(angle);
+            rims.push({ x: middle + x * long * 0.7, y: y * wide * 0.7, top: maxY * 0.55, bottom: maxY * 0.25, outX: x, outY: y });
+        }
+        shape = { deck: new Float32Array(deck), rims, tip: [maxX, 0, maxY * 0.5], front: maxX, rear: -minX, side: wide, top: maxY };
+        round.set(name, shape);
     }
     return shape;
 }

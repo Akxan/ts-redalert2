@@ -25,6 +25,8 @@ const TURRET_CHANCE = 0.45;
 const HULL_TRIES = 12;
 /** How a model can look in the end, the best one first. */
 const LEFT_OVER = ["wreck", "damaged"];
+/** Share of the snow, the water and the dust on it that is still there after the blast. Mud sticks. */
+const LEFT = 0.12;
 const AHEAD = new THREE.Vector3();
 export type Undercarriage = "tracks" | "wheels" | "none";
 export interface VehicleDeath {
@@ -191,7 +193,7 @@ export class VehicleWreck {
     private throwParts(death: VehicleDeath, share: number): void {
         const { ctx, debris, wheels } = this.tools;
         const { random } = ctx;
-        const { x, y, z, vx = 0, vz = 0, size, undercarriage, hasOwnWheels, direction, blades = 0 } = death;
+        const { x, y, z, vx = 0, vz = 0, size, undercarriage, hasOwnWheels, direction, blades = 0, look } = death;
         for (let n = ctx.amount(5 * size * share); n > 0; n--) {
             this.fling(random.pick(random.chance(0.35) ? debris.burningMetal : debris.metal), death, 300, 610);
         }
@@ -208,7 +210,8 @@ export class VehicleWreck {
             const side = (n % 2 ? 1 : -1) * PACE * random.range(170, 420);
             const along = PACE * random.spread(220);
             wheels.add(isTracked ? WheelKind.Road : WheelKind.Tyre, x, y + 20, z,
-                vx - Math.cos(angle) * side - Math.sin(angle) * along, PACE * random.range(240, 620), vz + Math.sin(angle) * side - Math.cos(angle) * along);
+                vx - Math.cos(angle) * side - Math.sin(angle) * along, PACE * random.range(240, 620), vz + Math.sin(angle) * side - Math.cos(angle) * along,
+                { mud: look?.figure?.mud });
         }
     }
     private fling(type: BodyType, { x, y, z, vx = 0, vz = 0, color }: Pick<VehicleDeath, "x" | "y" | "z" | "vx" | "vz" | "color">,
@@ -257,12 +260,15 @@ export class VehicleWreck {
         }
     }
     /** What the model looks like when it has burnt out. */
-    private placeModel({ model, scale, turn, place: { x, z }, rust }: Figure, color: OwnerColor | undefined, floor: number, burnSeconds: number): void {
+    private placeModel({ model, scale, turn, place: { x, z }, rust, mud, snow, ice, wet, dust }: Figure, color: OwnerColor | undefined, floor: number, burnSeconds: number): void {
         const { ctx: { random, decals, palette }, art, rubble } = this.tools;
         const state = LEFT_OVER.find((name) => model.def.states?.[name]) ?? "", front = AHEAD.set(1, 0, 0).applyQuaternion(turn), row = art.getPaintRow(color);
         decals.add({
             sprite: rubble.heaps.steel, image: 0, palette: row < 0 ? palette.row("master") : row, x, y: floor, z, seconds: burnSeconds + random.range(25, 45),
-            models: [{ model, state, size: scale, rust: Math.min(1, rust + 0.3), soot: state === LEFT_OVER[0] ? 0.35 : 0.85 }], turn: Math.atan2(-front.z, front.x),
+            models: [{
+                model, state, size: scale, rust: Math.min(1, rust + 0.3), soot: state === LEFT_OVER[0] ? 0.35 : 0.85, mud,
+                cover: { snow: snow * LEFT, ice: ice * LEFT, wet: wet * LEFT, dust: dust * LEFT },
+            }], turn: Math.atan2(-front.z, front.x),
         });
     }
     /** The hull is drawn between the next frames, the blast hides the place until then. */

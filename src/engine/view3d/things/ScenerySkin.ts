@@ -49,7 +49,12 @@ abstract class ScenerySkin extends FigureSkin {
         }
     }
 }
-/** Trees and rocks. Each one looks to another side, and none is exactly as tall as the next. */
+/** Each tree looks to another side, and none is exactly as tall as the next. */
+export function plant(figure: Figure, rx: number, ry: number): void {
+    figure.face(hash(rx, ry) * Math.PI * 2);
+    figure.scale = TREE_SCALE * (0.9 + hash(rx, ry, 1) * 0.22);
+}
+/** Trees and rocks. */
 export class TreeSkin extends ScenerySkin {
     private isPlaced = false;
     private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z);
@@ -65,9 +70,13 @@ export class TreeSkin extends ScenerySkin {
             figure.place.x += HALF_TILE;
             figure.place.z += HALF_TILE;
             // Signs and traffic lights stand along the streets.
-            const isGrown = /^(TREE|TIBTRE|TROCK)/.test(figure.model.name);
-            figure.face(isGrown ? hash(rx, ry) * Math.PI * 2 : 0);
-            figure.scale = isGrown ? TREE_SCALE * (0.9 + hash(rx, ry, 1) * 0.22) : 1;
+            if (/^(TREE|TIBTRE|TROCK)/.test(figure.model.name)) {
+                plant(figure, rx, ry);
+            }
+            else {
+                figure.face(0);
+                figure.scale = 1;
+            }
         }
         if (this.bedding.look(dt)) {
             figure.place.y = this.drawn.getPosition().y + this.bedding.level;

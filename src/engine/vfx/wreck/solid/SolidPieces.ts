@@ -1,6 +1,7 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import { PACE } from "@/engine/view3d/things/proportions";
 import { BatchMode, NEARER_PER_DEPTH, PIXEL_RISE, SpriteBatch, SpriteFlag } from "../../core/SpriteBatch";
+import { getMuddy } from "../../core/pieces/mire";
 import type { SpriteBank } from "../../core/SpriteBank";
 import type { VfxContext } from "../../core/VfxContext";
 import type { VfxPalette } from "../../core/VfxPalette";
@@ -563,8 +564,12 @@ export class SolidPieces implements PieceGroup {
         }
     }
     /** Snow, ice, water and dust gather on a model. What burns or glows dries at once. */
-    private expose({ cover, wear, burn, descent }: Piece, dt: number): void {
+    private expose(piece: Piece, dt: number): void {
+        const { cover, wear, burn, descent } = piece;
         if (cover) {
+            if (piece.isLanded && !descent) {
+                piece.mud = getMuddy(piece.mud, this.ctx.terrain.mudAt(piece.body.x, piece.body.z), dt);
+            }
             const warmth = Math.max(wear.heat / 255, burn > 0 ? 0.7 : 0);
             cover.update(dt, { warmth, isInWater: !!descent });
             if (warmth > GLOWING) {

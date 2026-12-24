@@ -607,7 +607,7 @@ export class Corpses {
             this.dolls.remove(doll);
         }
         this.fragments.tearOff(push, burnt ? { ...limbs, palette: this.art.charred(limbs) } : limbs, parts,
-            { force: speed, heat: burnt ? 0.55 : 0 });
+            { force: speed, heat: burnt ? 0.55 : 0, worn: doll?.model });
         if (!burnt) {
             this.fragments.scatter(push, 60, 4, speed);
             this.bleeding.open(x, y, z, 0.3, 0);

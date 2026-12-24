@@ -159,6 +159,7 @@ export class Battlefield3D {
         this.wardrobe.night = applyDayTime(lightState, this.terrain.picture.uniforms.uAmbient.value);
         lightState.overcast = (OVERCAST[weather.kind] ?? 0) * weather.intensity;
         readClimate(climate, weather, ground.isSnowy, weather.kind === WeatherKind.Sand ? weather.intensity : 0, lightState.overcast, Math.hypot(wind.x, wind.z), dt);
+        climate.time = this.moment.time;
         around.update(dt);
         uniforms.uClimate.value.set(around.snow, around.wet, weather.rain, weather.snowfall);
         uniforms.uFrost.value.set(around.ice, around.dust);

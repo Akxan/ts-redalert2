@@ -8,6 +8,9 @@ const FAINT = 0.1;
 const LUMPS = 9;
 /** Share that falls off at once. */
 const JOLT_SHARE = 0.4;
+/** How often per second of a thaw something slides off by itself, and how much of it is seen. */
+const SLIDES = 0.4;
+const SLIDE_SHARE = 0.12;
 /** Clouds of powder per second that a storm blows off the edges. */
 const DRIFT = 16;
 /** Cushions on the side where the wind comes from, and how much an edge has to be turned that way. */
@@ -36,6 +39,10 @@ export class SnowLoad {
         }
         if (craft.isJolted) {
             this.drop(model, JOLT_SHARE * 0.6);
+        }
+        if (craft.cover && random.chance(SLIDES * craft.cover.melting * this.load * dt)) {
+            // Wet snow lets go of the armour. The cover knows by itself how fast it goes, or it would go faster on what one looks at.
+            this.drop(model, SLIDE_SHARE);
         }
         const { pressure, windX, windZ, airSpeed } = craft;
         const { body } = model;

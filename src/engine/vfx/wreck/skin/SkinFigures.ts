@@ -24,6 +24,8 @@ export interface SkinPlace {
     /** Share that a fire has eaten. */
     eaten: number;
     hasPower: boolean;
+    /** See `Figure`. */
+    isAfloat?: boolean;
     /** What the weather has left on it. */
     cover?: Readonly<Fallen>;
 }
@@ -161,7 +163,7 @@ function findOrigin(solid: SkinnedSolid, { x, y, z, rotation: r }: SkinPlace): T
     return offset.set(x + r[0] * front + r[1] * left + r[2] * up, y + r[3] * front + r[4] * left + r[5] * up, z + r[6] * front + r[7] * left + r[8] * up);
 }
 function put(figure: Figure, solid: SkinnedSolid, place: SkinPlace): void {
-    const { rust, mud, soot, heat, eaten, hasPower, cover } = place;
+    const { rust, mud, soot, heat, eaten, hasPower, isAfloat = false, cover } = place;
     setTurn(solid, place);
     figure.turn.setFromRotationMatrix(matrix);
     figure.place.copy(findOrigin(solid, place));
@@ -172,6 +174,7 @@ function put(figure: Figure, solid: SkinnedSolid, place: SkinPlace): void {
     figure.heat = heat;
     figure.eaten = eaten;
     figure.hasPower = hasPower;
+    figure.isAfloat = isAfloat;
     if (cover) {
         figure.snow = cover.snow;
         figure.ice = cover.ice;

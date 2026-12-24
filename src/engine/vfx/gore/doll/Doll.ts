@@ -5,6 +5,7 @@ import type { ClipDef } from "@/engine/view3d/model/ModelPack";
 import type { SolidPlace, SolidSize } from "../../core/BodyPool";
 import type { GroundModel } from "../../core/GroundModel";
 import type { ModelPlaces } from "../../core/ModelPlaces";
+import { getMuddy } from "../../core/pieces/mire";
 import type { VfxRandom } from "../../core/VfxRandom";
 import { Gesture } from "../dying/postures";
 import type { Limb } from "../figureCutter";
@@ -32,6 +33,8 @@ export interface Surroundings {
     readonly ground: GroundModel;
     /** @param place Where it is about to fall */
     admit(place: Readonly<Point>): boolean;
+    /** How soft the ground is there, 0..1. */
+    mudAt(x: number, z: number): number;
 }
 interface Point {
     x: number;
@@ -691,6 +694,9 @@ export class Doll implements Solid {
         this.burn(dt);
         const { figure } = this;
         cover.apply(figure);
+        if (this.isDown && !isSheltered && !exposure.isInWater) {
+            figure.mud = getMuddy(figure.mud, this.world.mudAt(this.x, this.z), dt);
+        }
         figure.soot = figure.model.name === CHARRED ? EMBER_SOOT + (BURNT_SOOT - EMBER_SOOT) * this.burntOut : this.soot;
         if (this.isBare) {
             figure.dust = Math.max(figure.dust, BONE_DUST);

@@ -30,7 +30,7 @@ export class SkinKeeper implements ModelSource {
     private readonly stop: () => void;
     private tick = 0;
     constructor(private readonly wardrobe: Wardrobe, renderables: RenderableManager, private readonly layers: MapLayers) {
-        this.remains = new Remains(wardrobe.figures, wardrobe.press);
+        this.remains = new Remains(wardrobe.figures, wardrobe.press, wardrobe.terrain);
         renderables.locateMuzzle = (shooter, muzzle, isMissile) => {
             try {
                 return this.locateMuzzle(shooter, muzzle, isMissile);

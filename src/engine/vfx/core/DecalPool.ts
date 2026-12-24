@@ -112,6 +112,8 @@ const DROP_SPEED = 260;
 /** Fresh snow covers this share of the height of a thing at most, and no more than so many world units. */
 const SNOWED = 0.7;
 const SNOW_DEPTH = 22;
+/** While something sinks in, the earth comes up around it so many times faster than it sticks to what only lies there. */
+const SQUELCHING = 12;
 /** World units of water in which something gets wet. */
 const SHALLOW = 3;
 const IN_WATER = { isInWater: true };
@@ -401,7 +403,11 @@ export class DecalPool {
             const floor = ground.groundY(x, z) + above, depth = loose?.floats ? ground.poolDepth(x, z, floor) : 0;
             const swims = depth > lift;
             goal = swims ? floor + depth : floor + lift;
-            soft = swims || turn !== undefined ? 0 : this.footing.read(x, z, decal.y).give;
+            if (!swims && turn === undefined) {
+                const { give, mud } = this.footing.read(x, z, decal.y);
+                soft = give;
+                piece.lieIn(mud, dt * SQUELCHING);
+            }
         }
         const sunk = Math.max(soft * tall, decal.deep * tall, decal.buried * Math.min(SNOWED * tall, SNOW_DEPTH)), speed = (lying.rise ?? SINK_SPEED) * dt;
         lying.sunk += Math.max(-speed, Math.min(speed, sunk - lying.sunk));
@@ -413,7 +419,6 @@ export class DecalPool {
                 this.moving.delete(index);
             }
         }
-        piece.mud = soft > 0.12 ? soft * 0.35 : 0;
         this.show(decal, lying, decal.y - lying.sunk - gone * gone * (tall + 3));
     }
     private hasSupport({ x, y, z, above, lying }: Decal): boolean {
@@ -482,7 +487,11 @@ export class DecalPool {
     }
     /** Snow, ice, water and dust on a model since it was last looked at. */
     private expose({ x, y, z, above }: Decal, lying: Lying): void {
-        lying.piece.expose(this.time - lying.seen, above !== undefined && this.ground.poolDepth(x, z, y) > SHALLOW ? IN_WATER : undefined);
+        const dt = this.time - lying.seen, isInWater = above !== undefined && this.ground.poolDepth(x, z, y) > SHALLOW;
+        if (above !== undefined && !isInWater) {
+            lying.piece.lieIn(this.footing.read(x, z, y).mud, dt);
+        }
+        lying.piece.expose(dt, isInWater ? IN_WATER : undefined);
         lying.seen = this.time;
     }
     /** The ground below a model may have changed. */

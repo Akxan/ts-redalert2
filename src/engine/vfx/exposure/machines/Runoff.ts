@@ -7,6 +7,8 @@ import type { HullModel, Point } from "./HullModel";
 const FILL_SECONDS = 5;
 const DRAIN_SECONDS = 11;
 const FAINT = 0.06;
+/** How much of it a thaw brings. */
+const MELTWATER = 0.75;
 /** Drops per second on a hull, from its edges and from its barrel. */
 const HITS = 34;
 const DRIPS = 9;
@@ -20,7 +22,7 @@ const VISIBLE_HEIGHT = 0.86;
 const FACING = 0.2;
 const spot: Point = { x: 0, y: 0, z: 0 };
 const out: Point = { x: 0, y: 0, z: 0 };
-/** Rain on a hull: it jumps off the armour, runs down the sides in small streams and drips from edges and barrel. */
+/** Rain on a hull: it jumps off the armour, runs down the sides in small streams and drips from edges and barrel. So does the snow on it when it melts. */
 export class Runoff {
     /** 0 to 1, how much water is on its way down. */
     private flow = 0;
@@ -34,8 +36,8 @@ export class Runoff {
     }
     update(craft: Craft, model: HullModel): void {
         const { elements, ctx } = this.kit;
-        const { dt, rain, detail, ice } = elements;
-        this.flow += (Math.min(1, rain * 1.4) - this.flow) * (1 - Math.exp(-dt / (rain * 1.4 > this.flow ? FILL_SECONDS : DRAIN_SECONDS)));
+        const { dt, rain, detail, ice } = elements, goal = Math.max(Math.min(1, rain * 1.4), (craft.cover?.melting ?? 0) * MELTWATER);
+        this.flow += (goal - this.flow) * (1 - Math.exp(-dt / (goal > this.flow ? FILL_SECONDS : DRAIN_SECONDS)));
         const { random } = ctx;
         if (rain > FAINT && dt > 0) {
             for (let i = random.round(ctx.amount(HITS) * rain * dt); i > 0; i--) {

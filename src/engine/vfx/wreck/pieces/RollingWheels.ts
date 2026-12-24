@@ -52,10 +52,10 @@ export class RollingWheels implements PieceGroup {
     get count(): number {
         return this.wheels.length;
     }
-    /** @param look What it is in the 3D view */
-    add(kind: WheelKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, look = MODELS[kind]): void {
+    /** @param look What it is in the 3D view, and what the way and the weather had left on it */
+    add(kind: WheelKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, look?: Partial<PieceLook>): void {
         const { models, bodies, random } = this.ctx;
-        const piece = LoosePiece.create(models, look, random);
+        const piece = LoosePiece.create(models, { ...MODELS[kind], ...look }, random);
         if (piece) {
             piece.roll(vx, vz);
             bodies.spawn(this.debris.fallenWheel, x, y, z, vx, vy, vz, kind, -1, piece);

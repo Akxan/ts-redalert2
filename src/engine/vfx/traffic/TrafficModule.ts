@@ -1,7 +1,7 @@
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
-import { Dirt } from "./Dirt";
+import { Dirt, passDirt } from "./Dirt";
 import { Downdraft } from "./Downdraft";
 import { Engine } from "./Engine";
 import { Flight } from "./Flight";
@@ -71,6 +71,11 @@ export class TrafficModule implements VfxModule {
         world.on(EventType.ObjectLiftOff, ({ gameObject }) => this.handleGust(gameObject));
         world.on(EventType.ObjectLand, ({ gameObject }) => this.handleGust(gameObject));
         world.on(EventType.ShipSubmergeChange, ({ target }) => this.handleDive(target));
+        // A yard is as dirty as the truck that it was, and the truck as the yard.
+        world.on(EventType.ObjectMorph, ({ from, to }) => {
+            passDirt(from, to);
+            this.ctx.covers?.pass(from, to);
+        });
         // It comes back as a new unit at its new place, without a trail between the two.
         world.on(EventType.ObjectTeleport, ({ target }) => this.roster.movers.delete(target?.id));
     }

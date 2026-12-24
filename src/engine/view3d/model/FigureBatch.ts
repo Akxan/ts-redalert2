@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { createSolidMesh, skipMeasuring, type SolidMaterial } from '../material/SolidMaterial';
+import { signTurn } from './afloat';
 import type { Figure } from './Figure';
 import type { LoadedPack } from './ModelLibrary';
 import type { Range } from './ModelPack';
@@ -41,6 +42,7 @@ export class FigureBatch {
         if (this.count === this.room) {
             this.reserve(this.room * 2);
         }
+        signTurn(figure);
         const { place, turn } = figure;
         let at = this.count++ * FLOATS;
         at = this.put(at, place.x, place.y, place.z, figure.scale);

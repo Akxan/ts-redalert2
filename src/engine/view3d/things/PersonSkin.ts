@@ -13,8 +13,10 @@ import { wadeAt } from './Bedding';
 import type { Body } from './Body';
 import { ClipPlayer } from './ClipPlayer';
 import type { Cover } from './Cover';
+import { Grime } from './Grime';
+import { Wear } from './look';
 import { findPersonScale } from './proportions';
-import type { Remains } from './Remains';
+import { char, type Remains } from './Remains';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 /** How fast somebody turns round: share of the way per second. */
 const TURNING = 13;
@@ -46,13 +48,21 @@ const HALF_THICKNESS = 11;
 /** Percent of health that a hit has to cost for the brightest flash. */
 const HARDEST_HIT = 60;
 /** Snow that stays on helmets and shoulders before it is shaken off, and how much more walking shakes than driving. */
-const MOST_SNOW = 0.42;
+const MOST_SNOW = 0.6;
 const SHAKING = 2.4;
+/** Warmth of a body below its clothes, and how black the fight makes them compared with armour. */
+const WARMTH = 0.1;
+const SMOKE = 0.5;
 /** Soldiers and animals: their steps are as long as their way, and one movement flows into the next. */
 export class PersonSkin extends FigureSkin {
     private readonly number: number;
     private readonly player: ClipPlayer;
     private readonly cover: Cover;
+    private readonly wear = new Wear();
+    private readonly grime = new Grime();
+    private isBurnt = false;
+    /** Soot of the fire that he dies in. */
+    private char = 0;
     private readonly last = new THREE.Vector3();
     private angle?: number;
     /** World units that he is shown ahead of his place in the match. */
@@ -72,6 +82,7 @@ export class PersonSkin extends FigureSkin {
         this.number = Math.abs(Number(unit.id) || 0);
         this.player = new ClipPlayer(this.number * 0.618 % 1);
         this.cover = wardrobe.expose(unit, false, MOST_SNOW);
+        wardrobe.covers.resume(unit, this.wear);
     }
     /** Somebody else shows how he dies, with the figure that he has. Undefined if nobody sees him or a picture shows him. */
     release(): Body | undefined {
@@ -91,7 +102,7 @@ export class PersonSkin extends FigureSkin {
         if (figure?.isVisible && unit.isDestroyed && unit.deathType !== DeathType.Temporal && unit.deathType !== DeathType.None) {
             this.fall(figure);
             this.figure = undefined;
-            this.remains.add(figure, this.player, undefined, this.cover);
+            this.remains.add(figure, this.player, undefined, this.cover, this.isBurnt);
         }
         super.dispose();
     }
@@ -117,14 +128,21 @@ export class PersonSkin extends FigureSkin {
         drawn.movement = undefined;
         figure.isVisible = drawn.get3DObject().visible;
         if (!figure.isVisible) {
+            this.cover.update(dt, { warmth: WARMTH });
             return;
         }
         figure.opacity = unit.warpedOutTrait.isActive() || unit.cloakableTrait?.isCloaked() ? 0.5 : 1;
         figure.team = this.wardrobe.figures.team(this.color);
+        figure.isAfloat = unit.zone === ZoneType.Air;
         figure.state = unit.stance === StanceType.Deployed ? 'deployed' : '';
         const health = unit.healthTrait?.health ?? 100;
         this.flash = Math.max(0, this.flash - dt / 0.12, Math.min(1, (this.health - health) / HARDEST_HIT));
         this.health = health;
+        this.wear.update(figure, health, moment);
+        // He looks after his weapon, but not after his clothes.
+        figure.rust = 0;
+        this.char = this.isBurnt ? char(this.char, dt) : 0;
+        figure.soot = Math.max(figure.soot * SMOKE, this.char);
         figure.flash = this.flash * 0.45;
         figure.scale = findPersonScale(figure.model);
         drawn.posWrap.updateWorldMatrix(true, false);
@@ -140,12 +158,12 @@ export class PersonSkin extends FigureSkin {
         place.z += beside.z;
         this.settle(figure);
         place.y += drawn.rise;
-        this.cover.update(dt, {
-            speed: unit.zone === ZoneType.Air ? Infinity : dt > 0 ? walked / dt * SHAKING : 0, warmth: 0.1, isInWater: unit.zone === ZoneType.Water,
-        });
+        const swims = unit.zone === ZoneType.Water;
+        this.cover.update(dt, { speed: unit.zone === ZoneType.Air ? Infinity : dt > 0 ? walked / dt * SHAKING : 0, warmth: WARMTH, isInWater: swims, isAwash: swims });
         this.cover.apply(figure);
         figure.mud = dirtOf(unit);
         this.rest = dt > 0 && walked < STANDING * dt ? this.rest + dt : 0;
+        this.grime.soften(figure, dt);
         this.face(figure, dt, movement?.heading);
         figure.turn.premultiply(lean);
         if (movement?.roll) {
@@ -230,9 +248,7 @@ export class PersonSkin extends FigureSkin {
             const { infDeathType, zone } = this.unit;
             const ways = zone === ZoneType.Water ? DROWNING : DEATHS[infDeathType as InfDeathType] ?? DEATHS[InfDeathType.Gunfire]!;
             this.death = ways[this.number % ways.length];
-            if (infDeathType === InfDeathType.Fire || infDeathType === InfDeathType.Nuke) {
-                figure.soot = 0.8;
-            }
+            this.isBurnt = infDeathType === InfDeathType.Fire || infDeathType === InfDeathType.Nuke;
             this.player.play(figure, this.death);
         }
     }

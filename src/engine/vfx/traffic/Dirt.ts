@@ -1,4 +1,5 @@
 import type { VfxContext } from "../core/VfxContext";
+import type { WeatherCover } from "../core/WeatherCover";
 import type { Footing } from "./Footing";
 /** Seconds between two looks at a unit. */
 const LOOK_SECONDS = 0.4;
@@ -19,6 +20,17 @@ const CRUMBLE_SECONDS = 900;
 const TRACE = 0.02;
 /** Longer ago than this and nobody knows what the unit did in between. */
 const FORGOTTEN_SECONDS = 20;
+/** World units per second, faster than anything on the ground: whoever has come that far has not touched the mud in between. */
+const FASTEST = 900;
+/** Way over dry sand on which a unit gets most of the dust that it can carry, and how much that is. */
+const DUSTING_WAY = 5200;
+const MOST_DUST = 0.6;
+/** Way through mud and puddles that wets it from below, and how wet it is then. */
+const SPLASHING_WAY = 700;
+const MOST_SPLASHES = 0.65;
+/** Aircraft that are lower than this blow the ground into their own faces, as much as a drive of so many world units per second would. */
+const DOWNWASH_HEIGHT = 220;
+const DOWNWASH = 260;
 interface Coat {
     amount: number;
     dampness: number;
@@ -38,6 +50,13 @@ export function dampnessOf(unit: object): number {
 }
 /** Shows the dirt of a unit in its picture. */
 export type DirtPainter = (unit: any, amount: number, dampness: number) => void;
+/** A vehicle has become a building, or the other way round: the mud on it stays. */
+export function passDirt(from: object, to: object): void {
+    const coat = coats.get(from);
+    if (coat) {
+        coats.set(to, { ...coat });
+    }
+}
 /**
  * Dirt on units. Looks at all of them by turns, also at those that nobody sees:
  * who comes into view has the mud of the way behind him on his tracks.
@@ -53,7 +72,7 @@ export class Dirt {
         for (; this.due >= 1; this.due--) {
             if (this.cursor >= this.units.length) {
                 this.cursor = 0;
-                this.units = getUnits().filter((unit) => unit.isVehicle?.() || unit.isInfantry?.());
+                this.units = getUnits().filter((unit) => unit.isVehicle?.() || unit.isInfantry?.() || unit.isAircraft?.());
             }
             const unit = this.units[this.cursor++];
             if (unit?.isSpawned) {
@@ -68,15 +87,33 @@ export class Dirt {
             coats.set(unit, coat = { amount: 0, dampness: 0, x, z, seenAt: time });
         }
         const seconds = time - coat.seenAt;
-        const way = seconds > FORGOTTEN_SECONDS ? 0 : Math.hypot(x - coat.x, z - coat.z);
+        const moved = Math.hypot(x - coat.x, z - coat.z);
+        const height = this.footing.heightOf(x, y, z);
+        const isBlowing = height > 2 && height < DOWNWASH_HEIGHT && !!unit.isAircraft?.();
+        const way = isBlowing ? DOWNWASH * Math.min(seconds, 1) : seconds > FORGOTTEN_SECONDS || moved > FASTEST * seconds + FORD ? 0 : moved;
         const before = coat.amount;
-        this.change(coat, x, y, z, way, Math.min(seconds, FORGOTTEN_SECONDS));
+        this.change(coat, x, isBlowing ? y - height : y, z, way, Math.min(seconds, FORGOTTEN_SECONDS));
+        const cover = this.ctx.covers?.get(unit);
+        if (cover && way > 0 && (isBlowing || height <= FORD)) {
+            this.splash(cover, way);
+        }
         coat.x = x;
         coat.z = z;
         coat.seenAt = time;
         if (before || coat.amount) {
             this.paint(unit, coat.amount, coat.dampness);
         }
+    }
+    /** Dust and water from below, for the models of the 3D view: those lie on the whole of a unit, as what comes from above. */
+    private splash(cover: WeatherCover, way: number): void {
+        const { mud, dust, puddle, water } = this.footing;
+        if (water) {
+            // The sea does more than that by itself.
+            return;
+        }
+        const wet = MOST_SPLASHES * (puddle ? 1 : mud) - cover.wet, dusty = MOST_DUST - cover.dust;
+        cover.splash(wet > 0 ? wet * (1 - Math.exp(-way / SPLASHING_WAY)) : 0,
+            dusty > 0 ? dusty * (1 - Math.exp((-way * dust * (1 - cover.wet)) / DUSTING_WAY)) : 0);
     }
     private change(coat: Coat, x: number, y: number, z: number, way: number, seconds: number): void {
         const { rain } = this.ctx.weather;
