@@ -1,106 +1,73 @@
-import React, { useState, useRef, useEffect, useCallback, DragEvent, FormEvent } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import classNames from 'classnames';
 import type { Strings } from '../../data/Strings';
+import { Button, Field } from '../shell/parts';
 export interface GameResFormProps {
-    closable?: boolean;
-    strings: Strings;
+    strings: Pick<Strings, 'get'>;
     defaultArchiveUrl?: string;
-    onDownloadArchive: (url: URL) => Promise<void> | void;
-    onBrowseFolder: () => Promise<void> | void;
-    onBrowseArchive: () => Promise<void> | void;
-    onDrop: (dataTransfer: DataTransfer) => Promise<void> | void;
-    onClose?: () => void;
+    onDownloadArchive(url: URL): void;
+    onBrowseFolder(): void;
+    onBrowseArchive(): void;
+    onDrop(dataTransfer: DataTransfer): void;
 }
-export const GameResForm: React.FC<GameResFormProps> = ({ closable, strings, defaultArchiveUrl, onDownloadArchive, onBrowseFolder, onBrowseArchive, onDrop, onClose, }) => {
-    const [dragTarget, setDragTarget] = useState<EventTarget | null | undefined>(null);
-    const [archiveUrl, setArchiveUrl] = useState<string>(defaultArchiveUrl || '');
-    const urlInputRef = useRef<HTMLInputElement>(null);
-    const handleDragLeave = useCallback((event: DragEvent<HTMLDivElement>) => {
-        if (event.target === dragTarget) {
-            setDragTarget(null);
-        }
-    }, [dragTarget]);
+const holdsFiles = ({ dataTransfer }: React.DragEvent): boolean => [...dataTransfer.items].every(({ kind }) => kind === 'file');
+/** @returns The address, or the text that says what is wrong with it */
+function readUrl(text: string): URL | string {
+    try {
+        const url = new URL(text.trim());
+        return url.protocol === 'http:' && window.location.protocol === 'https:' ? 'ts:gameres_insecure_url' : /^https?:$/.test(url.protocol) ? url : 'ts:gameres_invalid_url';
+    }
+    catch {
+        return 'ts:gameres_invalid_url';
+    }
+}
+/** The ways to hand over the files of the original: drop them, look for them, or name an address. */
+export const GameResForm: React.FC<GameResFormProps> = ({ strings, defaultArchiveUrl = '', onDownloadArchive, onBrowseFolder, onBrowseArchive, onDrop }) => {
+    const [address, setAddress] = useState(defaultArchiveUrl), [error, setError] = useState<string>(), [isOver, setIsOver] = useState(false), inside = useRef(0);
     useEffect(() => {
-        urlInputRef.current?.focus();
-    }, []);
-    useEffect(() => {
-        const preventDefault = (event: Event) => event.preventDefault();
-        globalThis.addEventListener("drop", preventDefault);
-        globalThis.addEventListener("dragover", preventDefault);
+        // A file dropped beside the field would otherwise take the place of the game.
+        const refuse = (event: Event): void => event.preventDefault();
+        window.addEventListener('drop', refuse);
+        window.addEventListener('dragover', refuse);
         return () => {
-            globalThis.removeEventListener("drop", preventDefault);
-            globalThis.removeEventListener("dragover", preventDefault);
+            window.removeEventListener('drop', refuse);
+            window.removeEventListener('dragover', refuse);
         };
     }, []);
-    const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-        event.preventDefault();
-        if (archiveUrl) {
-            try {
-                const url = new URL(archiveUrl.trim());
-                if (url.protocol !== "http:" && url.protocol !== "https:") {
-                    alert(strings.get("ts:gameres_invalid_url"));
-                }
-                else if (url.protocol === "http:" && window.location.protocol === "https:") {
-                    alert(strings.get("ts:gameres_insecure_url"));
-                }
-                else {
-                    onDownloadArchive(url);
-                }
-            }
-            catch (e) {
-                alert(strings.get("ts:gameres_invalid_url"));
-            }
+    const download = (): void => {
+        const url = readUrl(address);
+        if (typeof url === 'string') {
+            setError(strings.get(url));
+        }
+        else {
+            onDownloadArchive(url);
         }
     };
-    return (<div className="game-res-form">
-            {closable && (<button type="button" className="close-button" onClick={onClose} aria-label="Close"/>)}
-            <div className="browse-container">
-                <p className="game-res-lead">{strings.get("ts:gameres_import_desc")}</p>
-                <form className="link-container" onSubmit={handleSubmit}>
-                    <p className="link-field">
-                        <label htmlFor="archiveUrlInput">{strings.get("ts:gameres_download_url")}</label>
-                        <input id="archiveUrlInput" type="url" ref={urlInputRef} value={archiveUrl} onChange={(e) => setArchiveUrl(e.currentTarget.value)} placeholder="https://"/>
-                    </p>
-                    <p className="download-button">
-                        <button type="submit" className="dialog-button" disabled={!archiveUrl?.trim()}>
-                            {strings.get("ts:gameres_download_button")}
-                        </button>
-                    </p>
-                </form>
-                <div className={classNames("drop-container", { "dropzone-active": !!dragTarget })} onDragOver={(e) => e.preventDefault()} onDragEnter={(e: DragEvent<HTMLDivElement>) => {
-            if (Array.from(e.dataTransfer.items).every(item => item.kind === 'file')) {
-                setDragTarget(e.target);
-            }
-        }} onDragLeave={handleDragLeave} onDrop={(e: DragEvent<HTMLDivElement>) => {
-            e.preventDefault();
-            setDragTarget(null);
-            if (Array.from(e.dataTransfer.items).every(item => item.kind === 'file')) {
-                onDrop(e.dataTransfer);
-            }
+    /** It is also entered and left when the pointer goes over what stands in it. */
+    const count = (step: number): void => {
+        inside.current = Math.max(0, inside.current + step);
+        setIsOver(inside.current > 0);
+    };
+    return (<div className="th-files">
+      <p>{strings.get('ts:gameres_import_desc')}</p>
+      <div className={classNames('th-drop', { over: isOver })} onDragOver={(event) => event.preventDefault()} onDragEnter={(event) => holdsFiles(event) && count(1)} onDragLeave={(event) => holdsFiles(event) && count(-1)} onDrop={(event) => {
+            event.preventDefault();
+            count(-inside.current);
+            holdsFiles(event) && onDrop(event.dataTransfer);
         }}>
-                    <div className="drop-figures">
-                        <div className="drop-figure">
-                            <img src="res/img/drag-archive.png" width="96" height="96" alt=""/>
-                            <span>Red-Alert-2-Multiplayer.exe</span>
-                        </div>
-                        <span className="drop-or">{strings.get("ts:gameres_or")}</span>
-                        <div className="drop-figure">
-                            <img src="res/img/drag-folder.png" width="96" height="96" alt=""/>
-                            <span>Command and Conquer Red Alert II</span>
-                        </div>
-                    </div>
-                    <p className="desc">{strings.get("ts:gameres_drop_desc")}</p>
-                    <p className="drop-or">{strings.get("ts:gameres_or")}</p>
-                    <p className="browse-buttons">
-                        <button type="button" className="dialog-button" onClick={onBrowseFolder}>
-                            {strings.get("ts:gameres_browse_folder")}
-                        </button>
-                        <button type="button" className="dialog-button" onClick={onBrowseArchive}>
-                            {strings.get("ts:gameres_browse_archive")}
-                        </button>
-                    </p>
-                </div>
-                <p className="archive-formats">{strings.get("ts:gameres_supported_archive_formats")}</p>
-            </div>
-        </div>);
+        <figure><img src="res/img/drag-archive.png" alt=""/><figcaption>Red-Alert-2-Multiplayer.exe</figcaption></figure>
+        <figure><img src="res/img/drag-folder.png" alt=""/><figcaption>Command and Conquer Red Alert II</figcaption></figure>
+        <p>{strings.get('ts:gameres_drop_desc')}</p>
+        <Button icon="folder" label={strings.get('ts:gameres_browse_archive')} onClick={onBrowseArchive}/>
+        <Button icon="folder" label={strings.get('ts:gameres_browse_folder')} onClick={onBrowseFolder}/>
+      </div>
+      <div className="th-fetch">
+        <Field label={strings.get('ts:gameres_download_url')} caption kind="url" placeholder="https://" value={address} error={error} onSubmit={download} onChange={(value) => {
+            setAddress(value);
+            setError(undefined);
+        }}/>
+        <Button label={strings.get('ts:gameres_download_button')} disabled={!address.trim()} onClick={download}/>
+      </div>
+      <p className="th-aside">{strings.get('ts:gameres_supported_archive_formats')}</p>
+    </div>);
 };

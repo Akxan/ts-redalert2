@@ -19,6 +19,7 @@ import { RgbaBitmap } from '../../data/Bitmap';
 import { CanvasUtils } from '../gfx/CanvasUtils';
 import { GameResBoxApi } from '../../gui/component/GameResBoxApi';
 import { GameResSource } from './GameResSource';
+import { ServerMaps } from '../ServerMaps';
 import { RealFileSystem } from '../../data/vfs/RealFileSystem';
 import { ResourceType, resourcesForPrefetch, theaterSpecificResources } from '../resourceConfigs';
 import { CdnResourceLoader } from './CdnResourceLoader';
@@ -30,7 +31,6 @@ import { IOError } from '../../data/vfs/IOError';
 import { GameResImporter, type ImportProgressCallback } from './GameResImporter';
 import type { Strings } from '../../data/Strings';
 import SplashScreen from '../../gui/component/SplashScreen';
-import type { Viewport } from '../../gui/Viewport';
 import type { Config } from '../../Config';
 import { RealFileSystemDir } from '../../data/vfs/RealFileSystemDir';
 interface FsAccessLibrary {
@@ -62,11 +62,10 @@ export class GameRes {
     private strings: Strings;
     private rootEl: HTMLElement;
     private splashScreen: any;
-    private viewport: Viewport;
     private appConfig: Config;
     private appResPath: string;
     private sentry?: any;
-    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, viewport: Viewport, appConfig: Config, appResPath: string, sentry?: any) {
+    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, rootEl: HTMLElement, splashScreen: any, appConfig: Config, appResPath: string, sentry?: any) {
         this.appVersion = appVersion;
         this.modName = modName;
         this.fsAccessLib = fsAccessLib;
@@ -74,7 +73,6 @@ export class GameRes {
         this.strings = strings;
         this.rootEl = rootEl;
         this.splashScreen = splashScreen;
-        this.viewport = viewport;
         this.appConfig = appConfig;
         this.appResPath = appResPath;
         this.sentry = sentry;
@@ -195,7 +193,7 @@ export class GameRes {
                 await onFatalError(e, this.strings);
             }
         }
-        const gameResBoxApi = new GameResBoxApi(this.viewport, this.strings, this.rootEl, this.fsAccessLib as any);
+        const gameResBoxApi = new GameResBoxApi(this.strings, this.fsAccessLib as any);
         let archiveUrlFallback = this.appConfig.gameResArchiveUrl;
         while (!resourcesLoadedSuccessfully) {
             console.log('[GameRes] Resources not loaded successfully, prompting user for game files');
@@ -432,6 +430,7 @@ export class GameRes {
             throw new Error("GameResConfig source is undefined before initializing game resource source in Engine.");
         }
         Engine.initGameResSource(config.source);
+        const serverMaps = ServerMaps.load(this.appConfig.mapsBaseUrl, config.isCdn());
         let cdnLoader: CdnResourceLoader | undefined;
         if (config.isCdn()) {
             const cdnBaseUrl = config.getCdnBaseUrl();
@@ -450,6 +449,8 @@ export class GameRes {
                 console.warn("Cache directory handle not available, CDN resources might not be cached effectively.");
             }
             cdnLoader = new CdnResourceLoader(cdnBaseUrl, manifest, cacheDirHandle, rfs || new RealFileSystem());
+            // New maps with the old pictures of the ground would leave holes, so both have to be of the same age.
+            cdnLoader.setVersions((await serverMaps)?.archives ?? {});
         }
         else {
             if (!rfs) {
@@ -471,7 +472,7 @@ export class GameRes {
         await vfs.loadExtraMixFiles(Engine.getActiveEngine());
         await this.loadCustomMix(vfs);
         await this.loadMixes(config, cdnLoader, vfs, onProgress);
-        await Engine.loadMapList();
+        await Engine.loadMapList(await serverMaps);
         await this.initUiCssVariables(this.rootEl);
         return cdnLoader;
     }

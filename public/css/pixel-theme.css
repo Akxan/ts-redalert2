@@ -245,7 +245,7 @@ body > noscript a {
     textarea, select, .select, .select-layer, .list, .messages, fieldset,
     .lan-panel, .lan-sdp-textarea, .lan-qr-artwork, .lan-scanner-preview, .replay-details, .mod-details,
     .toast, .fc-card, .fc-well, .fc-key
-):not(.game-chat-input input) {
+):not(.game-chat-input input, .th-input) {
     box-sizing: border-box;
     border: 4px solid transparent;
     border-radius: 0;

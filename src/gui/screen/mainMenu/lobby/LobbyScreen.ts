@@ -6,8 +6,6 @@ import { GameOpts } from "@/game/gameopts/GameOpts";
 import { RANDOM_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_START_POS, NO_TEAM_ID, OBS_COUNTRY_ID, OBS_COLOR_ID, RANDOM_COUNTRY_NAME, OBS_COUNTRY_NAME, RANDOM_COLOR_NAME, RANDOM_COUNTRY_UI_NAME, OBS_COUNTRY_UI_NAME, RANDOM_COUNTRY_UI_TOOLTIP, OBS_COUNTRY_UI_TOOLTIP, aiUiNames } from "@/game/gameopts/constants";
 import { LobbyForm } from "@/gui/screen/mainMenu/lobby/component/LobbyForm";
 import { LobbyType, SlotOccupation, SlotType as ViewModelSlotType, PlayerStatus } from "@/gui/screen/mainMenu/lobby/component/viewmodel/lobby";
-import { PasswordBox } from "@/gui/screen/mainMenu/lobby/component/PasswordBox";
-import { CreateGameBox } from "@/gui/screen/mainMenu/lobby/component/CreateGameBox";
 import { ScreenType } from "@/gui/screen/mainMenu/ScreenType";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 import { jsx } from "@/gui/jsx/jsx";

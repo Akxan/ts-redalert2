@@ -19,6 +19,7 @@ import { Mod } from "@/gui/screen/mainMenu/modSel/Mod";
 import { ModStatus } from "@/gui/screen/mainMenu/modSel/ModStatus";
 import { CancellationTokenSource, OperationCanceledError } from "@puzzl/core/lib/async/cancellation";
 import { ModDownloadPrompt } from "@/gui/screen/mainMenu/modSel/ModDownloadPrompt";
+import type { MessageBoxApi } from "@/gui/component/MessageBoxApi";
 interface ModManager {
     listLocal(): Promise<any[]>;
     listRemote(): Promise<any[]>;
@@ -32,12 +33,6 @@ interface RootController {
 }
 interface ErrorHandler {
     handle(error: any, message: string, onClose: () => void): void;
-}
-interface MessageBoxApi {
-    show(message: React.ReactElement | string, buttonText?: string, onClose?: () => void): void;
-    confirm(message: React.ReactElement | string, confirmText: string, cancelText: string): Promise<boolean>;
-    destroy(): void;
-    updateText(text: string): void;
 }
 interface ModResourceLoader {
     loadResources(resources: any[], cancellationToken: any, onProgress?: (progress: number) => void): Promise<any>;
@@ -181,7 +176,7 @@ export class ModSelScreen extends MainMenuScreen {
                                 onClick: () => this.messageBoxApi.destroy(),
                             });
                             if (isUpdate) {
-                                if (!(await this.messageBoxApi.confirm(promptElement, this.strings.get("GUI:Close"), this.strings.get("GUI:ModActionLoadAnyway")))) {
+                                if (!(await this.messageBoxApi.confirm(promptElement, this.strings.get("GUI:Close"), this.strings.get("GUI:ModActionLoadAnyway"), { isConfirmSafe: true }))) {
                                     await this.loadOrUnloadMod(mod);
                                 }
                             }
@@ -262,7 +257,7 @@ export class ModSelScreen extends MainMenuScreen {
                     this.activeMod !== this.selectedMod),
                 onClick: async () => {
                     const mod = this.selectedMod!;
-                    if (await this.messageBoxApi.confirm(this.strings.get("GUI:ConfirmUninstallMod", mod.name), this.strings.get("GUI:Ok"), this.strings.get("GUI:Cancel"))) {
+                    if (await this.messageBoxApi.confirm(this.strings.get("GUI:ConfirmUninstallMod", mod.name), this.strings.get("GUI:Ok"), this.strings.get("GUI:Cancel"), { isDanger: true })) {
                         this.messageBoxApi.show(this.strings.get("GUI:WorkingPleaseWait"));
                         try {
                             await this.modManager.deleteModFiles(mod.id);
@@ -330,7 +325,7 @@ export class ModSelScreen extends MainMenuScreen {
             throw new Error("Mod meta is missing download");
         }
         const cancellationSource = new CancellationTokenSource();
-        this.messageBoxApi.show(this.strings.get("TS:Downloading"), this.strings.get("GUI:Cancel"), () => cancellationSource.cancel());
+        this.messageBoxApi.show(this.strings.get("TS:Downloading"), this.strings.get("GUI:Cancel"), () => cancellationSource.cancel(), { kind: 'wait' });
         const resource = {
             id: "archive",
             src: downloadUrl,

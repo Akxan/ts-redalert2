@@ -3,7 +3,6 @@ import { HtmlView } from '@/gui/jsx/HtmlView';
 import { ReplaySel } from '@/gui/screen/replay/ReplaySel';
 import { Replay } from '@/network/gamestate/Replay';
 import { ScreenType } from '@/gui/screen/ScreenType';
-import { KeepReplayBox } from '@/gui/screen/replay/KeepReplayBox';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { ReplayStorageError } from '@/gui/replay/ReplayStorageError';
 import { ResourceLoader } from '@/engine/ResourceLoader';
@@ -19,6 +18,7 @@ import { FileNotFoundError } from '@/data/vfs/FileNotFoundError';
 import { RouteHelper } from '@/RouteHelper';
 import { GameOptRandomGen } from '@/game/gameopts/GameOptRandomGen';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
+import type { MessageBoxApi } from '@/gui/component/MessageBoxApi';
 interface ReplayMeta {
     id: string;
     name: string;
@@ -41,11 +41,6 @@ interface Strings {
 }
 interface ErrorHandler {
     handle(error: any, message: string, onClose?: () => void): void;
-}
-interface MessageBoxApi {
-    show(message: string, buttonText?: string, onClose?: () => void): void;
-    confirm(message: string, okText: string, cancelText: string): Promise<boolean>;
-    destroy(): void;
 }
 interface ReplayManager {
     loadList(includeTemp?: boolean): Promise<ReplayMeta[]>;
@@ -221,7 +216,7 @@ export class ReplaySelScreen extends MainMenuScreen {
                 tooltip: replayMeta?.keep ? undefined : this.strings!.get("STT:KeepReplay"),
                 disabled: !this.selectedReplay,
                 onClick: () => {
-                    this.showKeepReplayBox(replayMeta!.name, (name: string) => {
+                    void this.askName(replayMeta!.name, (name: string) => {
                         this.replayManager!.keepReplay(replayMeta!.id, name)
                             .then(async () => {
                             this.availableReplays = await this.replayManager!.loadList();
@@ -273,7 +268,7 @@ export class ReplaySelScreen extends MainMenuScreen {
                     const replayMeta = this.getSelectedReplayMeta();
                     if (!replayMeta)
                         return;
-                    const confirmed = await this.messageBoxApi!.confirm(this.strings!.get("GUI:ConfirmDeleteReplay", replayMeta.name), this.strings!.get("GUI:Ok"), this.strings!.get("GUI:Cancel"));
+                    const confirmed = await this.messageBoxApi!.confirm(this.strings!.get("GUI:ConfirmDeleteReplay", replayMeta.name), this.strings!.get("GUI:Ok"), this.strings!.get("GUI:Cancel"), { isDanger: true });
                     if (confirmed) {
                         try {
                             await this.replayManager!.deleteReplay(replayMeta);
@@ -364,24 +359,11 @@ export class ReplaySelScreen extends MainMenuScreen {
             this.messageBoxApi!.show(this.strings!.get("GUI:ReplayModMismatch"), this.strings!.get("GUI:Ok"));
         }
     }
-    private showKeepReplayBox(defaultName: string, onSubmit: (name: string) => void): void {
-        const [component] = this.jsxRenderer!.render(jsx(HtmlView, {
-            component: KeepReplayBox,
-            props: {
-                defaultName,
-                strings: this.strings,
-                onSubmit: (name: string) => {
-                    onSubmit(name);
-                    component.destroy();
-                },
-                onDismiss: () => {
-                    component.destroy();
-                },
-                viewport: this.uiScene!.viewport
-            }
-        }));
-        this.uiScene!.add(component);
-        this.disposables.add(component, () => this.uiScene!.remove(component));
+    private async askName(value: string, onSubmit: (name: string) => void): Promise<void> {
+        const name = await this.messageBoxApi!.prompt(this.strings!.get('GUI:ReplayNamePrompt'), this.strings!.get('GUI:Ok'), this.strings!.get('GUI:Cancel'), { value, maxLength: 100 });
+        if (name) {
+            onSubmit(name);
+        }
     }
     private async exportCurrentReplay(): Promise<void> {
         const replay = this.getSelectedReplayMeta();

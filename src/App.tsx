@@ -74,10 +74,9 @@ function App() {
         </div>
       </div>);
     }
-    const failedRoot = startFailed && document.getElementById('ra2web-root');
     return (<div className="App">
       {splashScreenProps && splashScreenProps.parentElement && (<SplashScreenComponent {...splashScreenProps}/>)}
-      {failedRoot && <StartErrorBox parentElement={failedRoot}/>}
+      {startFailed && <StartErrorBox/>}
     </div>);
 }
 export default App;

@@ -76,7 +76,10 @@ export class Sound {
     }
     private handleClick = (event: Event): void => {
         const target = event.target as Element;
-        if (target.closest(BUTTONS)) {
+        if (target.closest("[data-part-sound]")) {
+            // The parts of the menus say themselves what they sound like, see listenToParts.
+        }
+        else if (target.closest(BUTTONS)) {
             this.play(SoundKey.GUIMainButtonSound, ChannelType.Ui);
         }
         else if (target.matches(".list-item")) {

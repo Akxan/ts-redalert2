@@ -49,6 +49,7 @@ import { Pointer } from './gui/Pointer.js';
 import { CanvasMetrics } from './gui/CanvasMetrics.js';
 import { getGraphicsHealth } from './engine/gfx/recovery/GraphicsHealth';
 import { GraphicsNotice } from './gui/recovery/GraphicsNotice';
+import { listenToParts } from './gui/shell/partSounds.js';
 import { createMobileTouchControls } from './gui/MobileTouchControls.js';
 import { ErrorHandler } from './ErrorHandler.js';
 import { ResourceLoader } from './engine/ResourceLoader.js';
@@ -102,6 +103,7 @@ export class Gui {
     private images: Map<string, ShpFile> = new Map();
     private palettes: Map<string, Palette> = new Map();
     private stopPackDownload?: () => void;
+    private stopPartSounds?: () => void;
     private animationId?: number;
     private lastTime: number = 0;
     constructor(appVersion: string, strings: Strings, config: Config, viewport: BoxedVar<ViewportRect>, rootEl: HTMLElement, cdnResourceLoader?: any, gameResConfig?: GameResConfig, runtimeVars?: any, generalOptions?: GeneralOptions, fullScreen?: FullScreen) {
@@ -194,8 +196,8 @@ export class Gui {
             throw new Error('UiScene must be initialized before JsxRenderer');
         }
         this.jsxRenderer = new JsxRenderer(Engine.images, Engine.palettes, this.uiScene.getCamera(), this.pointer?.pointerEvents);
-        this.messageBoxApi = new MessageBoxApi(this.viewport, this.uiScene, this.jsxRenderer, this.strings);
-        this.toastApi = new ToastApi(this.viewport, this.uiScene, this.jsxRenderer);
+        this.messageBoxApi = new MessageBoxApi(this.strings);
+        this.toastApi = new ToastApi();
     }
     private initPointer(): void {
         if (!this.renderer || !this.uiScene || !this.generalOptions)
@@ -413,7 +415,7 @@ export class Gui {
             this.messageBoxApi!.destroy();
         }
         catch {
-            this.messageBoxApi!.show(this.strings.get('TS:StartFailed'), [{ label: this.strings.get('TS:ReloadPage'), onClick: () => window.location.reload() }]);
+            this.messageBoxApi!.show(this.strings.get('TS:StartFailed'), [{ label: this.strings.get('TS:ReloadPage'), onClick: () => window.location.reload() }], { kind: 'error', onClose: () => undefined });
         }
     }
     private async addMatchScreens(replayManager: ReplayManager): Promise<void> {
@@ -504,6 +506,7 @@ export class Gui {
             this.music.stopPlaying();
             this.music.dispose();
         }
+        this.stopPartSounds?.();
         if (this.sound) {
             this.sound.dispose();
         }
@@ -615,7 +618,9 @@ export class Gui {
                     this.sound.originals = new OriginalSounds(Engine.getSounds(), soundSpecs);
                 }
                 this.sound.initialize();
-                void this.untilAudible().then(() => this.loadUiSounds()).catch((error) => console.warn('[Gui] The sounds of the menus are not available', error));
+                this.stopPartSounds = listenToParts(document, this.sound);
+                // Small, and wanted for the very click that wakes the sound.
+                void this.loadUiSounds().catch((error) => console.warn('[Gui] The sounds of the menus are not available', error));
                 console.log('[Gui] Sound system initialized');
             }
             await this.initMusicSystem();

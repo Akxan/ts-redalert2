@@ -25,6 +25,7 @@ export const testTools: Record<TestGroup, TestTool[]> = {
         ['\uE012', 'TS:TestMovement', '/unitmovementtest'],
         ['\uE026', 'TS:TestSandbox', '/scenesandbox'],
         ['\uE013', 'TS:TestSpeed', '/perftest'],
+        ['\uE01D', 'TS:TestParts', '/tests/parts'],
     ],
 };
 export const testGroups: [

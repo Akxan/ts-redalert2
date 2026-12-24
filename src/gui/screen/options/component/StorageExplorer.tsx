@@ -84,6 +84,8 @@ const StorageExplorer: React.FC<StorageExplorerProps> = ({ strings, messageBoxAp
                     message,
                     confirmLabel || strings.get('GUI:Ok') || 'OK',
                     cancelLabel || strings.get('GUI:Cancel') || 'Cancel',
+                    // It only asks before something is overwritten or deleted.
+                    { isDanger: true },
                 )}
                 showAlert={async (message, title) => {
                     messageBoxApi.show(

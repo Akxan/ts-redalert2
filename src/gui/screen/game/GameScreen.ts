@@ -1204,9 +1204,9 @@ export class GameScreen extends RootScreen {
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);
         if (this.matchSession) {
-            const { strings, uiScene, jsxRenderer, viewport } = this;
+            const { strings } = this;
             const notices = this.matchNotices = new MatchNotices(this.matchSession, this.gameTurnMgr, game, {
-                strings, uiScene, jsxRenderer, viewport, messageList, audioSystem: this.sound.audioSystem,
+                strings, messageList, audioSystem: this.sound.audioSystem,
             });
             notices.init(hud);
             this.disposables.add(notices, () => this.matchNotices = undefined);
@@ -1447,6 +1447,9 @@ export class GameScreen extends RootScreen {
         const message = typeof error === 'string' ? error : error.message;
         if (message?.match(/memory|allocation/i)) {
             errorMessage = this.strings.get('TS:GameInitOom');
+        }
+        else if (error?.name === 'DownloadError') {
+            errorMessage = this.strings.get('TXT_DOWNLOAD_FAILED');
         }
         this.handleError(error, errorMessage);
     }
