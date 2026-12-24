@@ -10,6 +10,7 @@ import { ClipPlayer } from './ClipPlayer';
 import type { Cover } from './Cover';
 import { hash } from './hash';
 import { Wear } from './look';
+import { Drive, findVehicleMachine, runs } from './machine';
 import { findVehicleScale } from './proportions';
 import { findRotors, type RotorDrive } from './Rotors';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
@@ -19,10 +20,6 @@ const DEGREE = Math.PI / 180;
 const MODEL_TURN = new THREE.Matrix4().makeRotationY(Math.PI / 2);
 const PICTURE_TURN = new THREE.Matrix4().makeRotationY(-Math.PI / 2);
 const UP = new THREE.Vector3(0, 1, 0);
-const TURRET = /^turret\d?$/;
-/** Runs while a miner digs, and while it unloads. */
-const DIGGING = /^(cutter|conveyor|harvest)/;
-const POURING = /^(pour|unload|conveyor)/;
 /** Vehicles that borrow the picture of another one, but have a model of their own. */
 const OWN_MODELS = new Set(['DTRUCK']);
 /** Snow a parked vehicle carries: its engine is still warm. */
@@ -39,7 +36,6 @@ const sinking = new THREE.Matrix4();
 const basis = new THREE.Matrix4();
 const ahead = new THREE.Vector3();
 const side = new THREE.Vector3();
-const steep = new THREE.Vector3();
 const size = new THREE.Vector3();
 /** Vehicles and ships: they turn, tilt with the ground, drive on tracks and wheels and aim their turrets. */
 export class VehicleSkin extends FigureSkin {
@@ -48,8 +44,13 @@ export class VehicleSkin extends FigureSkin {
     private readonly wear = new Wear();
     private readonly cover: Cover;
     private readonly up = new THREE.Vector3(0, 1, 0);
+    /** The normal of the ground as the match has it, and the angles that it was found for. */
+    private readonly steep = new THREE.Vector3(0, 1, 0);
+    private yaw = 0;
+    private pitch = 0;
     private readonly last = new THREE.Vector3();
     private readonly image: string;
+    private readonly emptyImage: string;
     private readonly unloadingImage?: string;
     private angle?: number;
     private wayLeft = 0;
@@ -64,12 +65,17 @@ export class VehicleSkin extends FigureSkin {
     /** How far the undercarriage is drawn in, 0..1. */
     private lift = 0;
     private rotors?: RotorDrive;
+    /** All that the pose of its figure was made of. */
+    private readonly posed = { figure: undefined as Figure | undefined, running: 0, wayLeft: 0, wayRight: 0, lift: 0, load: 0, turret: 0, turned: 0 };
+    /** Where it has pressed the grass down, and when. */
+    private readonly pressed = { x: NaN, z: NaN, angle: 0, scale: 0, moment: 0 };
     private readonly groundAt = (x: number, z: number): number => this.wardrobe.terrain.reliefAt(x, z);
     /** @param unit Vehicle of the match, @param drawn its renderable */
     constructor(wardrobe: Wardrobe, private readonly unit: any, private readonly drawn: any) {
         super(wardrobe);
         const { rules } = unit;
         this.image = OWN_MODELS.has(unit.name) && wardrobe.has(unit.name) ? unit.name : unit.art.imageName.toUpperCase();
+        this.emptyImage = `${this.image}WO`;
         if (rules.unloadingClass && drawn.rules.hasObject(rules.unloadingClass, ObjectType.Vehicle)) {
             this.unloadingImage = drawn.rules.getObject(rules.unloadingClass, ObjectType.Vehicle).imageName.toUpperCase();
         }
@@ -82,6 +88,9 @@ export class VehicleSkin extends FigureSkin {
     protected get color(): number {
         return this.unit.owner.color.asHex();
     }
+    protected override get whereabouts(): Readonly<THREE.Vector3Like> {
+        return this.drawn.getPosition();
+    }
     protected findName(): string | undefined {
         const { harvesterTrait, airSpawnTrait, rules } = this.unit;
         const isUnloading = harvesterTrait && harvesterTrait.status >= HarvesterStatus.PreparingToUnload;
@@ -89,8 +98,7 @@ export class VehicleSkin extends FigureSkin {
             return this.unloadingImage;
         }
         const isEmpty = rules.spawns && rules.noSpawnAlt && airSpawnTrait && !airSpawnTrait.availableSpawns;
-        const empty = `${this.image}WO`;
-        return isEmpty && this.wardrobe.has(empty) ? empty : this.wardrobe.has(this.image) ? this.image : undefined;
+        return isEmpty && this.wardrobe.has(this.emptyImage) ? this.emptyImage : this.wardrobe.has(this.image) ? this.image : undefined;
     }
     protected showPicture(isShown: boolean): void {
         this.drawn.tiltObj.visible = isShown;
@@ -126,7 +134,7 @@ export class VehicleSkin extends FigureSkin {
             figure.place.y -= WATER_DROP;
         }
         else if (unit.zone === ZoneType.Ground && !unit.onBridge) {
-            this.wardrobe.press.roll(figure, angle);
+            this.roll(figure, angle);
         }
         this.drive(figure, angle, moment.dt);
         this.cover.update(moment.dt, {
@@ -135,10 +143,28 @@ export class VehicleSkin extends FigureSkin {
         this.cover.apply(figure);
         this.move(figure, degrees, moment);
     }
+    /** Belts and wheels on the grass. Who stands still keeps it down by pressing it again where it has begun to rise. */
+    private roll(figure: Figure, angle: number): void {
+        const { pressed, wardrobe: { press } } = this, { place: { x, z }, scale, model: { def: { bounds } } } = figure;
+        const reach = Math.max(bounds[3] - bounds[0], bounds[5] - bounds[2]) * scale;
+        if (x === pressed.x && z === pressed.z && angle === pressed.angle && scale === pressed.scale && press.hasRisen && !press.hasRisen(z, reach, pressed.moment)) {
+            return;
+        }
+        press.roll(figure, angle);
+        pressed.x = x;
+        pressed.z = z;
+        pressed.angle = angle;
+        pressed.scale = scale;
+        pressed.moment = press.moment ?? 0;
+    }
     /** The normal of the ground below it, smoothed: the match only knows whole tiles. */
     private tilt(dt: number): void {
-        const { yaw, pitch } = this.unit.tilterTrait?.tilt ?? { yaw: 0, pitch: 0 };
-        steep.copy(UP).applyAxisAngle(ahead.set(1, 0, 0), pitch * DEGREE).applyAxisAngle(UP, yaw * DEGREE);
+        const { steep, unit: { tilterTrait } } = this, yaw = tilterTrait?.tilt.yaw ?? 0, pitch = tilterTrait?.tilt.pitch ?? 0;
+        if (yaw !== this.yaw || pitch !== this.pitch) {
+            this.yaw = yaw;
+            this.pitch = pitch;
+            steep.copy(UP).applyAxisAngle(ahead.set(1, 0, 0), pitch * DEGREE).applyAxisAngle(UP, yaw * DEGREE);
+        }
         this.up.lerp(steep, 1 - Math.exp(-dt * 11)).normalize();
     }
     /** Counts the way both sides have gone. Tracks and wheels without grip turn further than that, those of a vehicle that slides stand still. */
@@ -172,43 +198,59 @@ export class VehicleSkin extends FigureSkin {
         player.apply(figure);
     }
     private move(figure: Figure, degrees: number, moment: Moment): void {
-        const { unit } = this, { model: { def }, pose } = figure;
-        if (!figure.isInView && moment.dt > 0 && figure.slot >= 0) {
+        if (!this.isSeen(figure)) {
             return;
         }
-        const status = unit.harvesterTrait?.status;
-        const isDigging = status === HarvesterStatus.Harvesting, isPouring = status === HarvesterStatus.Unloading;
-        const isFlying = unit.zone === ZoneType.Air;
-        this.lift += Math.sign((isFlying ? 1 : 0) - this.lift) * Math.min(Math.abs((isFlying ? 1 : 0) - this.lift), moment.dt / 1.2);
+        const { unit, wardrobe } = this, { model: { def }, pose } = figure, { time, dt } = moment;
+        const machine = findVehicleMachine(def), status = unit.harvesterTrait?.status, flying = unit.zone === ZoneType.Air ? 1 : 0;
+        this.lift += Math.sign(flying - this.lift) * Math.min(Math.abs(flying - this.lift), dt / 1.2);
+        const running = Drive.Always | (status === HarvesterStatus.Harvesting ? Drive.Digging : 0) | (status === HarvesterStatus.Unloading ? Drive.Pouring : 0) |
+            (unit.isMoving ? Drive.Moving : 0);
         const rotors = this.rotors = findRotors(def, this.rotors);
+        const turned = unit.turretTrait ? (this.aim.at(unit.turretTrait.facing, moment) - degrees) * DEGREE : 0;
+        if (!this.isPosedAnew(figure, running, turned) && !def.clips && !(machine.timed & running) && rotors.isAtRest(flying)) {
+            return;
+        }
+        const { wayLeft, wayRight, posed } = this;
         pose.reset();
         if (def.clips) {
-            this.walk(figure, moment.dt);
+            this.walk(figure, dt);
         }
-        pose.animate({ time: moment.time, way: (this.wayLeft + this.wayRight) / 2, wayLeft: this.wayLeft, wayRight: this.wayRight }, (name) =>
-            DIGGING.test(name) && isDigging || POURING.test(name) && isPouring ||
-            !DIGGING.test(name) && !POURING.test(name) && !rotors.drives(name) && (!name.startsWith('screw') || unit.isMoving));
-        rotors.turn(pose, isFlying ? 1 : 0, moment.dt);
-        for (const [name, { kind }] of Object.entries(def.anims ?? {})) {
-            if (kind === 'slide') {
-                pose.slide(name, name === 'gear' ? this.lift : name === 'load' ? 1 - this.findLoad() : 0);
-            }
-            else if (name === 'turretNo') {
-                pose.choose(name, this.drawn.currentTurretIdx);
-            }
+        pose.animate({ time, way: (wayLeft + wayRight) / 2, wayLeft, wayRight }, runs(machine, running));
+        rotors.turn(pose, flying, dt);
+        for (const name of machine.slides) {
+            pose.slide(name, name === 'gear' ? posed.lift : name === 'load' ? posed.load : 0);
+        }
+        if (machine.hasTurretNumber) {
+            pose.choose('turretNo', posed.turret);
         }
         if (unit.turretTrait) {
-            const turned = (this.aim.at(unit.turretTrait.facing, moment) - degrees) * DEGREE;
-            def.parts.forEach(({ name }, part) => {
-                if (TURRET.test(name)) {
-                    pose.turn(part, 0, 1, 0, turned);
-                }
-            });
+            for (const part of machine.turrets) {
+                pose.turn(part, 0, 1, 0, turned);
+            }
         }
         pose.compute();
-        if (this.wardrobe.rotors) {
-            rotors.show(figure, this.wardrobe.rotors, this.groundAt);
+        if (wardrobe.rotors) {
+            rotors.show(figure, wardrobe.rotors, this.groundAt);
         }
+    }
+    /** Is anything else than in the last pose, apart from what moves with the time? Remembers how it is now. */
+    private isPosedAnew(figure: Figure, running: number, turned: number): boolean {
+        const { posed, wayLeft, wayRight } = this, { isDriven, hasGear, hasLoad, hasTurretNumber } = findVehicleMachine(figure.model.def);
+        const lift = hasGear ? this.lift : 0, load = hasLoad ? 1 - this.findLoad() : 0, turret = hasTurretNumber ? this.drawn.currentTurretIdx : 0;
+        if (figure === posed.figure && running === posed.running && (!isDriven || wayLeft === posed.wayLeft && wayRight === posed.wayRight) &&
+            lift === posed.lift && load === posed.load && turret === posed.turret && turned === posed.turned) {
+            return false;
+        }
+        posed.figure = figure;
+        posed.running = running;
+        posed.wayLeft = wayLeft;
+        posed.wayRight = wayRight;
+        posed.lift = lift;
+        posed.load = load;
+        posed.turret = turret;
+        posed.turned = turned;
+        return true;
     }
     private findLoad(): number {
         const { harvesterTrait: harvester, rules } = this.unit;

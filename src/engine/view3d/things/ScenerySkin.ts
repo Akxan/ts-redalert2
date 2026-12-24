@@ -17,6 +17,10 @@ const EMPTIED = 110;
 const LAID_BARE = 14;
 /** Numbers of a high bridge along one direction: whole, then more and more broken. */
 const BRIDGE_STATES = 9;
+/** Percent of health up to which something looks damaged. */
+const DAMAGED = 50;
+/** Seconds between two looks at a bridge, if nothing changes. */
+const LOOK_SECONDS = 0.35;
 /** The layer of the classic view in which many things of the map share one mesh. */
 export interface PictureLayer {
     hasObject(thing: any): boolean;
@@ -53,11 +57,24 @@ abstract class ScenerySkin extends FigureSkin {
 export class TreeSkin extends ScenerySkin {
     private isPlaced = false;
     private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z);
+    override update(moment: Moment): void {
+        super.update(moment);
+        const { figure } = this;
+        // Hardly one of them moves on its own.
+        if (figure?.model.def.anims && this.isSeen(figure)) {
+            figure.pose.reset();
+            figure.pose.animate({ time: moment.time + hash(this.rx, this.ry, 2) * 20, way: 0 });
+            figure.pose.compute();
+        }
+    }
+    protected override canWait(figure: Figure, waited: number): boolean {
+        return waited < this.bedding.rest && figure.isVisible === this.drawn.get3DObject().visible;
+    }
     protected findName(): string | undefined {
         const name = this.thing.art.imageName.toUpperCase();
         return this.wardrobe.has(name) ? name : undefined;
     }
-    protected dress(figure: Figure, { time, dt }: Moment): void {
+    protected dress(figure: Figure, { dt }: Moment): void {
         if (!this.isPlaced) {
             this.isPlaced = true;
             const { rx, ry } = this;
@@ -73,12 +90,6 @@ export class TreeSkin extends ScenerySkin {
             figure.place.y = this.drawn.getPosition().y + this.bedding.level;
         }
         figure.isVisible = this.drawn.get3DObject().visible;
-        const { anims } = figure.model.def;
-        if (anims && (figure.isInView || figure.slot < 0)) {
-            figure.pose.reset();
-            figure.pose.animate({ time: time + hash(this.rx, this.ry, 2) * 20, way: 0 });
-            figure.pose.compute();
-        }
     }
 }
 /** Ore, walls, fences, bridges, crates and everything else that lies on the ground. */
@@ -102,18 +113,27 @@ export class OverlaySkin extends ScenerySkin {
         }
         super.dispose();
     }
+    protected override canWait(figure: Figure, waited: number): boolean {
+        // On a new wall one can watch the snow gather.
+        return waited < (this.bedding?.rest ?? LOOK_SECONDS) && !(this.cover && figure.isInView) && this.key === this.shown &&
+            figure.isVisible === this.drawn.get3DObject().visible;
+    }
+    /** Another number for everything that it can look like. */
+    private get key(): number {
+        const { overlayId, value, healthTrait } = this.thing;
+        return overlayId * 1000 + value * 2 + (healthTrait?.health <= DAMAGED ? 1 : 0);
+    }
     protected findName(): string | undefined {
         const { thing } = this, name = this.nameModel(thing.art.imageName.toUpperCase());
         return this.wardrobe.has(name) ? name : undefined;
     }
     protected dress(figure: Figure, { dt }: Moment): void {
-        const { thing, cover, bedding } = this, { overlayId, value } = thing, isDamaged = thing.healthTrait?.health <= 50;
+        const { thing, cover, bedding, key } = this, { value } = thing, isDamaged = thing.healthTrait?.health <= DAMAGED;
         figure.isVisible = this.drawn.get3DObject().visible;
         if (cover) {
             cover.update(dt);
             cover.apply(figure);
         }
-        const key = overlayId * 1000 + value * 2 + (isDamaged ? 1 : 0);
         const hasMoved = bedding?.look(dt);
         if (key === this.shown && !hasMoved) {
             return;

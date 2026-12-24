@@ -1,9 +1,16 @@
 import * as THREE from 'three';
 /** Parts side by side in one row of the texture. The vertex shader relies on it. */
 export const PARTS_PER_ROW = 256;
-const FLOATS_PER_PART = 12;
+export const FLOATS_PER_PART = 12;
+/** The numbers of a figure take the place of two parts, and leave a little of it empty. */
+export const PARTS_PER_FIGURE = 2;
 const FLOATS_PER_ROW = PARTS_PER_ROW * FLOATS_PER_PART;
 const FIRST_ROWS = 32;
+/** Parts of a row that have changed, from the first to the one behind the last. */
+interface Change {
+    from: number;
+    to: number;
+}
 /** The matrices of all parts of all figures, three texels each, for the vertex shader. */
 export class PoseTexture {
     readonly uniform: THREE.IUniform<THREE.DataTexture>;
@@ -12,10 +19,16 @@ export class PoseTexture {
     /** Released places by number of parts. */
     private readonly free = new Map<number, number[]>();
     private end = 0;
-    private readonly changed = new Set<number>();
+    /** By row: what is new since the last `flush()`, and what was handed over but has not arrived yet. */
+    private readonly changed = new Map<number, Change>();
+    private readonly sent = new Map<number, Change>();
     private isWhole = true;
     constructor() {
         this.uniform = { value: this.createTexture() };
+    }
+    /** The numbers themselves. Whoever writes them in place says so with `mark()`. */
+    get values(): Float32Array {
+        return this.data;
     }
     /** @returns The number of the first part */
     allocate(parts: number): number {
@@ -41,24 +54,29 @@ export class PoseTexture {
     }
     write(first: number, matrices: Float32Array): void {
         this.data.set(matrices, first * FLOATS_PER_PART);
-        const last = Math.floor((first + matrices.length / FLOATS_PER_PART - 1) / PARTS_PER_ROW);
-        for (let row = Math.floor(first / PARTS_PER_ROW); row <= last; row++) {
-            this.changed.add(row);
+        this.mark(first, matrices.length / FLOATS_PER_PART);
+    }
+    /** These parts are different now. */
+    mark(first: number, parts: number): void {
+        const end = first + parts;
+        for (let row = Math.floor(first / PARTS_PER_ROW); row * PARTS_PER_ROW < end; row++) {
+            add(this.changed, row, Math.max(0, first - row * PARTS_PER_ROW), Math.min(PARTS_PER_ROW, end - row * PARTS_PER_ROW));
         }
     }
-    /** Hands the rows that have changed to the graphics card. */
+    /** Hands what has changed to the graphics card. */
     flush(): void {
-        if (!this.changed.size) {
+        const { changed, sent } = this;
+        if (!changed.size) {
             return;
         }
+        // The last picture may not have been drawn, then the card does not have what was sent for it.
+        changed.forEach(({ from, to }, row) => add(sent, row, from, to));
+        changed.clear();
         const texture = this.uniform.value;
         texture.clearUpdateRanges();
         if (!this.isWhole) {
-            for (const row of this.changed) {
-                texture.addUpdateRange(row * FLOATS_PER_ROW, FLOATS_PER_ROW);
-            }
+            sent.forEach(({ from, to }, row) => texture.addUpdateRange((row * PARTS_PER_ROW + from) * FLOATS_PER_PART, (to - from) * FLOATS_PER_PART));
         }
-        this.changed.clear();
         texture.needsUpdate = true;
     }
     /** The graphics card has lost everything. */
@@ -83,8 +101,21 @@ export class PoseTexture {
     private createTexture(): THREE.DataTexture {
         const texture = new THREE.DataTexture(this.data, PARTS_PER_ROW * 3, this.rows, THREE.RGBAFormat, THREE.FloatType);
         this.isWhole = true;
-        texture.onUpdate = () => (this.isWhole = false);
+        texture.onUpdate = () => {
+            this.isWhole = false;
+            this.sent.clear();
+        };
         texture.needsUpdate = true;
         return texture;
+    }
+}
+function add(changes: Map<number, Change>, row: number, from: number, to: number): void {
+    const change = changes.get(row);
+    if (change) {
+        change.from = Math.min(change.from, from);
+        change.to = Math.max(change.to, to);
+    }
+    else {
+        changes.set(row, { from, to });
     }
 }

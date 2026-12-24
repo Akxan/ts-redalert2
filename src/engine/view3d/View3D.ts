@@ -25,13 +25,17 @@ export class View3D {
         this.pipeline.setQuality(profile, shadowSize);
         this.figures.simple = profile.tier <= EffectsQuality.Low;
     }
+    /** Once per frame, after the camera and before anything is looked after: what does it see now? */
+    follow(): void {
+        this.pipeline.follow();
+        this.figures.look(this.pipeline.area);
+    }
     /**
-     * Once per frame, after the camera and after the things on the map have moved.
+     * Once per frame, after `follow()` and after the things on the map have moved.
      * @param seconds Time of the match, stands still while it is paused
      */
     update(seconds: number): void {
         this.pipeline.uniforms.uTime.value = seconds % TIME_WRAP;
-        this.pipeline.follow();
         this.figures.update(this.pipeline.area, this.view.camera.zoom);
         this.rotors.finish(seconds);
     }

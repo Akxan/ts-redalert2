@@ -5,24 +5,15 @@ import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
 import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObject3D';
 import { Coords } from '@/game/Coords';
 import type { Figure } from '../model/Figure';
-import type { ModelDef } from '../model/ModelPack';
 import type { Cover } from './Cover';
 import { hash } from './hash';
 import { Wear } from './look';
+import { findBuildingMachine, runs, Work } from './machine';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 import { TickValue } from './TickValue';
 const DEGREE = Math.PI / 180;
-/** Moves only while the building works. */
-const WORK = /^(cutter|conveyor|pour|spark|field|mixer|saw)/;
-/** Doors open for what comes out, lids for what flies out. Gates are opened by nobody in this game. */
-const DOOR = /^(GAWEAP|NAWEAP)_/;
-const LID = /^NAMISL_/;
-const GATE = /^(G|N)AGATE/;
 const DOOR_TIME = 0.9;
 const LID_TIME = 2.2;
-/** Moves without power as well. */
-const FREE = /^(flag|cups|exhaust)/;
-const TURRET = /^turret\d?$/;
 /** Sandbags and boards that soldiers put into the windows when they move in. */
 const GARRISON = 'garrison';
 /** Seconds in which most of the way to the next picture of the construction is done. */
@@ -47,6 +38,8 @@ export class BuildingSkin extends FigureSkin {
     private door = 0;
     private lid = 0;
     private isPosed = false;
+    /** What its pose was made of. */
+    private readonly posed = { running: 0, door: 0, lid: 0, turned: 0, built: 0 };
     /** Are there soldiers in it who one can see? */
     private isManned = false;
     /** @param unit Building of the match, @param drawn its renderable */
@@ -68,6 +61,9 @@ export class BuildingSkin extends FigureSkin {
     }
     protected get color(): number {
         return this.unit.owner.color.asHex();
+    }
+    protected override get whereabouts(): Readonly<THREE.Vector3Like> {
+        return this.drawn.getPosition();
     }
     protected findName(): string | undefined {
         const { unit, wardrobe, image, house } = this;
@@ -146,25 +142,29 @@ export class BuildingSkin extends FigureSkin {
             this.isPosed = false;
         }
         const isMoving = !!def.anims || !!unit.turretTrait || this.built < 1;
-        if (this.isPosed && (!isMoving || !figure.isInView && this.built === 1)) {
+        if (this.isPosed && (!isMoving || this.built === 1 && !this.isSeen(figure))) {
             return;
         }
         const type: AnimationType = drawn.currentAnimType;
         const isWorking = isDelivering || type !== AnimationType.IDLE && type !== undefined;
+        const machine = findBuildingMachine(def), running = isRuin ? 0 : Work.Free | (figure.hasPower ? Work.Powered | (isWorking ? Work.Working : 0) : 0);
+        const turned = unit.turretTrait ? (this.aim.at(unit.turretTrait.facing, moment) + 90) * DEGREE : 0;
+        if (!this.isPosedAnew(running, turned) && !(machine.timed & running)) {
+            return;
+        }
         pose.reset();
         if (def.anims) {
-            pose.animate({ time: moment.time, way: 0 }, (name) =>
-                !isRuin && (figure.hasPower || FREE.test(name)) && (isWorking || !WORK.test(name)));
-            this.openDoors(def, figure);
+            pose.animate({ time: moment.time, way: 0 }, runs(machine, running));
+            machine.doors.forEach((pusher, name) => {
+                const share = pusher === 'gate' ? 0 : this[pusher];
+                pose.slide(name, share * share * (3 - 2 * share));
+            });
         }
         def.parts.forEach(({ name }, part) => name === GARRISON && pose.show(part, isManned));
         if (unit.turretTrait) {
-            const turned = (this.aim.at(unit.turretTrait.facing, moment) + 90) * DEGREE;
-            def.parts.forEach(({ name }, part) => {
-                if (TURRET.test(name)) {
-                    pose.turn(part, 0, 1, 0, turned);
-                }
-            });
+            for (const part of machine.turrets) {
+                pose.turn(part, 0, 1, 0, turned);
+            }
         }
         if (this.built < 1) {
             pose.raise(tops, this.built);
@@ -172,15 +172,18 @@ export class BuildingSkin extends FigureSkin {
         pose.compute();
         this.isPosed = true;
     }
-    private openDoors({ anims }: ModelDef, { pose }: Figure): void {
-        for (const [name, { kind }] of Object.entries(anims!)) {
-            if (kind === 'slide') {
-                const share = DOOR.test(name) ? this.door : LID.test(name) ? this.lid : GATE.test(name) ? 0 : undefined;
-                if (share !== undefined) {
-                    pose.slide(name, share * share * (3 - 2 * share));
-                }
-            }
+    /** Is anything else than in the last pose, apart from what moves with the time? Remembers how it is now. */
+    private isPosedAnew(running: number, turned: number): boolean {
+        const { posed, door, lid, built } = this;
+        if (this.isPosed && running === posed.running && door === posed.door && lid === posed.lid && turned === posed.turned && built === posed.built) {
+            return false;
         }
+        posed.running = running;
+        posed.door = door;
+        posed.lid = lid;
+        posed.turned = turned;
+        posed.built = built;
+        return true;
     }
     /** Lamps when it is dark, and the fires of a damaged building at any time. */
     private light(figure: Figure, { time }: Moment, isRuin: boolean): void {

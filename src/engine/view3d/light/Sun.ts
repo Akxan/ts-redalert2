@@ -4,6 +4,8 @@ import type { ViewRig } from '../camera/ViewRig';
 import { beginTarget, forget } from '../pipeline/Targets';
 /** From the ground to the sun: high up on the left of the classic view, a little towards the viewer. */
 export const SUN_DIRECTION = new THREE.Vector3(-87.012, 204.338, 195.409).normalize();
+/** How far a shadow reaches on level ground, per height of what throws it. */
+export const SHADOW_REACH = 1.05;
 /** Heights between which lies what one sees. Something higher gets no shadow on it, but throws one if it is not above the highest caster. */
 const LOWEST_GROUND = -300;
 const HIGHEST_THING = 900;

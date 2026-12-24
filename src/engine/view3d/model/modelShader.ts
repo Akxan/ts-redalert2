@@ -2,10 +2,13 @@ import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SUN_DIRECTION } from '../light/Sun';
+import { CROWD_SHADER } from './Crowd';
 import { RAMP_START } from './MasterPalette';
 import { POSITION_STEP } from './ModelPack';
+import { ROSTER_SHADER } from './Roster';
 /**
- * One instance = one thing on the map. Its parts are placed by matrices of three texels each in `uPoses`.
+ * One instance = one thing on the map. Its parts are placed by matrices of three texels each in `uPoses`, its own numbers lie in five
+ * texels of `uFigures`. Many models are drawn at once, so it looks up in `uRoster` which figure it is, see `Crowd`.
  * aPart   number of the part, material (weathering in the lower three bits, surface above them), how far it sways, see PIECE
  * aPlace  place in the world, scale
  * aTurn   rotation as a quaternion
@@ -17,6 +20,8 @@ import { POSITION_STEP } from './ModelPack';
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
  * The last number of `aLook` is then how hot the piece is and the share that a fire has eaten.
  *
+ * With HEAP too it draws pieces that all have a shape of their own, see `PieceHeap`: the last number of `position` tells which one it is.
+ *
  * Whatever goes from the corners to the pixels costs as much as reading a picture, so all that is the same for a whole part
  * travels in `vMarks`, a byte for each, lowest first:
  * x  rust, soot, mud, flash
@@ -25,16 +30,19 @@ import { POSITION_STEP } from './ModelPack';
  * w  the directions in the world of what is x and y on the part, folded to two bytes each
  */
 export const MODEL_VERTEX_SHADER = `
-in vec3 position;
 in uvec4 aPart;
 in vec3 aNormal;
 in vec2 aTexel;
-in vec4 aPlace;
-in vec4 aTurn;
-in vec4 aWear;
-in vec4 aLook;
-in vec4 aMore;
+uniform highp sampler2D uFigures;
+vec4 aPlace, aTurn, aWear, aLook, aMore;
+#ifdef HEAP
+in vec4 position;
+#else
+in vec3 position;
 uniform highp sampler2D uPoses;
+${ROSTER_SHADER}
+${CROWD_SHADER}
+#endif
 uniform float uTime;
 uniform vec4 uWind;
 uniform vec4 uClimate;
@@ -66,12 +74,28 @@ vec2 folded(vec3 n) {
     return (e * 127.0 + 128.0) / 255.0;
 }
 void main() {
+#ifdef HEAP
+    int row = int(position.w);
+#else
+    int row = listed(listed(uFirst + KIND) + gl_InstanceID);
+#endif
+    ivec2 at = ivec2((row & 255) * 3, row >> 8);
+    aPlace = texelFetch(uFigures, at, 0);
+    aTurn = texelFetch(uFigures, at + ivec2(1, 0), 0);
+    aWear = texelFetch(uFigures, at + ivec2(2, 0), 0);
+    aLook = texelFetch(uFigures, at + ivec2(3, 0), 0);
+    aMore = texelFetch(uFigures, at + ivec2(4, 0), 0);
+#ifdef HEAP
+    // Pieces have no parts that move. One without a size cannot be seen now.
+    vec4 a = vec4(aPlace.w > 0.0 ? 1.0 : 0.0, 0.0, 0.0, 0.0), b = vec4(0.0, 1.0, 0.0, 0.0), c = vec4(0.0, 0.0, 1.0, 0.0);
+#else
     int part = int(aMore.z + 0.5) + int(aPart.x);
-    ivec2 at = ivec2((part & 255) * 3, part >> 8);
+    at = ivec2((part & 255) * 3, part >> 8);
     vec4 a = texelFetch(uPoses, at, 0);
     vec4 b = texelFetch(uPoses, at + ivec2(1, 0), 0);
     vec4 c = texelFetch(uPoses, at + ivec2(2, 0), 0);
-    vec4 own = vec4(position * ${POSITION_STEP.toFixed(1)}, 1.0);
+#endif
+    vec4 own = vec4(position.xyz * ${POSITION_STEP.toFixed(1)}, 1.0);
     vec3 local = vec3(dot(a, own), dot(b, own), dot(c, own));
     vec3 place = turned(aTurn, local * aPlace.w) + aPlace.xyz;
     // Leaves and flags follow the wind: long waves that run across the map, and a flutter of their own.

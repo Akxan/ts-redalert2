@@ -64,6 +64,8 @@ export class PersonSkin extends FigureSkin {
     private health = 100;
     private rest = 0;
     private isReleased = false;
+    /** Somebody else shows how he dies. */
+    private isTaken = false;
     /** World units per second. */
     private readonly pace: [x: number, z: number] = [0, 0];
     /** @param unit Infantry of the match, @param drawn its renderable */
@@ -75,8 +77,11 @@ export class PersonSkin extends FigureSkin {
     }
     /** Somebody else shows how he dies, with the figure that he has. Undefined if nobody sees him or a picture shows him. */
     release(): Body | undefined {
+        this.isTaken = true;
+        this.wake();
         const { figure, cover, wardrobe, unit, angle = 0 } = this;
         if (!figure?.isVisible) {
+            this.isTaken = false;
             return undefined;
         }
         this.isReleased = true;
@@ -85,6 +90,7 @@ export class PersonSkin extends FigureSkin {
         return { figure, cover, angle, press: wardrobe.press, way: this.pace };
     }
     override dispose(): void {
+        this.wake();
         const { figure, unit } = this;
         this.wardrobe.forget(unit, this.cover);
         // A parasite that is lost with its host has no death of its own.
@@ -97,6 +103,13 @@ export class PersonSkin extends FigureSkin {
     }
     protected get color(): number {
         return (this.drawn.disguise?.owner ?? this.unit.owner).color.asHex();
+    }
+    protected override get whereabouts(): Readonly<THREE.Vector3Like> {
+        return this.drawn.getPosition();
+    }
+    /** Whoever an effect moves is looked after at once. */
+    protected override canWait(figure: Figure, waited: number): boolean {
+        return !this.drawn.movement && super.canWait(figure, waited);
     }
     protected findName(): string | undefined {
         const name = this.drawn.objectArt.imageName.toUpperCase();
@@ -151,7 +164,7 @@ export class PersonSkin extends FigureSkin {
         if (movement?.roll) {
             roll(figure, movement.roll);
         }
-        if (unit.isDestroyed) {
+        if (unit.isDestroyed && !this.isTaken) {
             this.fall(figure);
         }
         else if (movement?.clip) {
@@ -162,7 +175,7 @@ export class PersonSkin extends FigureSkin {
         }
         this.player.step(dt, this.tread(walked, beside, dt) / scale);
         drawn.modelStride = this.player.stride;
-        if (figure.isInView || figure.slot < 0) {
+        if (this.isSeen(figure)) {
             const { pose, model: { def } } = figure;
             pose.reset();
             this.player.apply(figure);

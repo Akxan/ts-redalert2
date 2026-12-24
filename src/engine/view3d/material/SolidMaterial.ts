@@ -8,6 +8,8 @@ precision highp isampler2D;
 precision highp usampler2D;
 `;
 export interface SolidShader {
+    /** What has to come before everything else in the vertex shader, such as extensions. */
+    head?: string;
     /** Must set gl_Position. `projectionMatrix` and `viewMatrix` are declared: in the shadow pass they are those of the sun. */
     vertex: string;
     /** Must call `writeSurface(...)` once. Whatever discards goes before `#ifndef SHADOW`, the rest after it. */
@@ -21,7 +23,7 @@ export class SolidMaterial {
     readonly surface: THREE.RawShaderMaterial;
     readonly shadow: THREE.RawShaderMaterial;
     constructor(shader: SolidShader) {
-        const vertexShader = `${PRELUDE}uniform mat4 projectionMatrix;\nuniform mat4 viewMatrix;\n${shader.vertex}`;
+        const vertexShader = `${shader.head ?? ''}${PRELUDE}uniform mat4 projectionMatrix;\nuniform mat4 viewMatrix;\n${shader.vertex}`;
         const { uniforms, side = THREE.FrontSide } = shader;
         this.surface = new THREE.RawShaderMaterial({
             glslVersion: THREE.GLSL3, vertexShader, fragmentShader: `${PRELUDE}${SURFACE_OUTPUT}${shader.fragment}`,

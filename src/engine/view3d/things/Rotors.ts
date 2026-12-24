@@ -59,6 +59,10 @@ export class RotorDrive {
     drives(name: string): boolean {
         return this.rotors.some((rotor) => rotor.name === name);
     }
+    /** Do all of them stand still, and nobody asks for more? */
+    isAtRest(goal: number): boolean {
+        return !this.rotors.length || !goal && this.speed === 0;
+    }
     /**
      * Sets the parts. Call it after `pose.animate()`.
      * @param goal Share of the full speed that the engine asks for

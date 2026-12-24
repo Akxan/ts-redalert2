@@ -14,12 +14,19 @@ export interface PoseClock {
     wayLeft?: number;
     wayRight?: number;
 }
+/** How a model stands when nothing moves it. */
+interface Rest {
+    readonly turns: Float32Array;
+    readonly shown: Uint8Array;
+}
+const rests = new WeakMap<ModelDef, Rest>();
 /** Where the parts of one figure are. Set the movements, then `compute()` makes the matrices for the graphics card. */
 export class Pose {
     /** Rows of a 3 x 4 matrix per part. */
     readonly matrices: Float32Array;
-    /** Set after `compute()`, cleared when the matrices are uploaded. */
-    needsUpload = true;
+    /** Hears that the matrices are new. */
+    onChange?: () => void;
+    private isFresh = true;
     private readonly count: number;
     private readonly turns: Float32Array;
     private readonly shifts: Float32Array;
@@ -36,10 +43,26 @@ export class Pose {
         this.reset();
         this.compute();
     }
+    /** Set after `compute()` and by whoever writes into the matrices, cleared when they are uploaded. */
+    get needsUpload(): boolean {
+        return this.isFresh;
+    }
+    set needsUpload(needsUpload: boolean) {
+        this.isFresh = needsUpload;
+        if (needsUpload) {
+            this.onChange?.();
+        }
+    }
     /** Everything at rest and visible, apart from what is hidden until it is needed. Of parts that show one after the other only the first one. */
     reset(): void {
-        this.turns.fill(0);
         this.shifts.fill(0);
+        const rest = rests.get(this.def);
+        if (rest) {
+            this.turns.set(rest.turns);
+            this.shown.set(rest.shown);
+            return;
+        }
+        this.turns.fill(0);
         for (let i = 0; i < this.count; i++) {
             this.turns[i * 4 + 3] = 1;
             this.show(i, !HIDDEN.test(this.def.parts[i].name));
@@ -49,6 +72,7 @@ export class Pose {
                 this.showOne(anim.parts, 0);
             }
         }
+        rests.set(this.def, { turns: this.turns.slice(), shown: this.shown.slice() });
     }
     part(name: string): number {
         return this.def.parts.findIndex((part) => part.name === name);

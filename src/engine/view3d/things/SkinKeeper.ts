@@ -131,6 +131,7 @@ export class SkinKeeper implements ModelSource {
         this.remains.clear();
     }
     private locateMuzzle(shooter: any, muzzle: { x: number; y: number; z: number }, isMissile: boolean): boolean {
+        this.skinsByThing.get(shooter)?.wake?.();
         const figure = this.find(shooter), end = figure && this.findShooter(figure, shooter, muzzle, isMissile);
         if (end) {
             muzzle.x = end.x;

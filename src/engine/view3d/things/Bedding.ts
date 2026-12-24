@@ -20,6 +20,10 @@ export class Bedding {
     constructor(private readonly terrain: Pick<TerrainSurface, 'reliefAt'>, private readonly x: number, private readonly z: number, private readonly reach = 0) {
         this.pause = LOOK_SECONDS * (0.7 + 0.6 * hash(x, z));
     }
+    /** Seconds until it looks again. */
+    get rest(): number {
+        return this.wait;
+    }
     /** @returns Whether the thing has to be put down again */
     look(dt: number): boolean {
         this.wait -= dt;

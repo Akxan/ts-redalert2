@@ -37,6 +37,13 @@ export class AircraftSkin extends FigureSkin {
     protected get color(): number {
         return this.unit.owner.color.asHex();
     }
+    protected override get whereabouts(): Readonly<THREE.Vector3Like> {
+        return this.drawn.getPosition();
+    }
+    /** The shadow of its blades can lie in the picture while it is far outside. */
+    protected override canWait(figure: Figure, waited: number): boolean {
+        return (!this.rotors || this.rotors.isAtRest(this.unit.zone === ZoneType.Air ? 1 : 0)) && super.canWait(figure, waited);
+    }
     protected findName(): string | undefined {
         return this.wardrobe.has(this.image) ? this.image : undefined;
     }

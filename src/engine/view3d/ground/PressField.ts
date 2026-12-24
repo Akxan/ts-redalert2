@@ -54,6 +54,7 @@ export class PressField {
     private top = NaN;
     private row = 0;
     private rowsDue = 0;
+    private looked = 0;
     private sinceUpload = 0;
     constructor() {
         const texture = this.texture = new THREE.DataTexture(this.texels, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -88,6 +89,20 @@ export class PressField {
         }
         this.left = left;
         this.top = top;
+        // As if everything had been looked at once more.
+        this.looked += SIZE;
+    }
+    /** Counts on with every row whose grass has risen a little. Whoever presses something keeps it for `hasRisen()`. */
+    get moment(): number {
+        return this.looked;
+    }
+    /**
+     * Has some of the grass around a place risen since then? If not, nobody who still stands there has to press it down again.
+     * @param reach World units
+     */
+    hasRisen(z: number, reach: number, since: number): boolean {
+        const looked = this.looked - since, first = wrap(Math.floor((z - reach) / TEXEL) - 1 - since), rows = Math.ceil(reach * 2 / TEXEL) + 3;
+        return looked >= SIZE || first < looked || first + rows > SIZE;
     }
     /**
      * @param radius World units
@@ -161,6 +176,7 @@ export class PressField {
         for (; this.rowsDue >= 1; this.rowsDue--) {
             const { row } = this;
             this.row = wrap(row + 1);
+            this.looked++;
             if (used[row]) {
                 used[row] = 0;
                 for (let i = row * SIZE; i < (row + 1) * SIZE; i++) {
