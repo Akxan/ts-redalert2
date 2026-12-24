@@ -15,6 +15,7 @@ import { getModelLibrary } from './model/ModelLibrary';
 import { Cover, readClimate } from './things/Cover';
 import { SkinKeeper, type MapLayers } from './things/SkinKeeper';
 import { Wardrobe, type Moment } from './things/Skin';
+import { Surroundings } from './things/Surroundings';
 import { View3D } from './View3D';
 /** What of the map is drawn by the classic view. */
 interface MapDrawing extends MapLayers {
@@ -79,7 +80,9 @@ export class Battlefield3D {
         this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, ctx.terrain, this.ground.press, view.rotors, ctx.traction);
         this.around = new Cover(this.wardrobe.climate, true);
         ctx.covers = this.wardrobe.covers;
+        this.wardrobe.surroundings = new Surroundings(ctx);
         this.keeper = ctx.models.source = new SkinKeeper(this.wardrobe, renderableManager, mapRenderable);
+        ctx.models.hangings = view.hangings;
         worldScene.pipeline = pipeline;
         worldScene.throwsShadows = false;
         viewFrame.isSolid = true;
@@ -102,9 +105,10 @@ export class Battlefield3D {
         worldScene.onCameraUpdate.unsubscribe(this.handleFrame);
         shadows.onChange.unsubscribe(this.applyQuality);
         this.quality.profile.onChange.unsubscribe(this.applyQuality);
-        this.parts.vfx.ctx.models.source = undefined;
+        this.parts.vfx.ctx.models.source = this.parts.vfx.ctx.models.hangings = undefined;
         this.parts.vfx.ctx.covers = undefined;
         this.keeper.dispose();
+        this.wardrobe.surroundings.dispose();
         this.ground.dispose();
         this.shroud.dispose();
         this.view.dispose();
@@ -142,6 +146,7 @@ export class Battlefield3D {
         moment.progress = renderableManager.tickProgress;
         this.hidePictures(true);
         this.updateSky(moment.dt);
+        this.wardrobe.surroundings.update(moment.dt, this.wardrobe.climate);
         const { lamps } = view.pipeline;
         lamps.begin();
         this.keeper.update(moment);

@@ -3,6 +3,7 @@ import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
 import type { Figure } from '../model/Figure';
 import { Bedding } from './Bedding';
 import type { Cover } from './Cover';
+import { Aging, OLD } from './Aging';
 import { hash } from './hash';
 import { TREE_SCALE } from './proportions';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
@@ -30,11 +31,15 @@ abstract class ScenerySkin extends FigureSkin {
     protected readonly x: number;
     protected readonly z: number;
     private readonly wasVisible = new Map<any, boolean>();
+    /** The map is old, only what appears during the match is new. */
+    protected readonly aging: Aging;
     constructor(wardrobe: Wardrobe, protected readonly thing: any, protected readonly drawn: any, private readonly layer?: PictureLayer) {
         super(wardrobe);
         ({ rx: this.rx, ry: this.ry } = thing.tile);
         this.x = this.rx * Coords.LEPTONS_PER_TILE + HALF_TILE;
         this.z = this.ry * Coords.LEPTONS_PER_TILE + HALF_TILE;
+        const { rx, ry } = this, age = wardrobe.isBeginning ? OLD * (0.5 + hash(ry, rx)) : 0;
+        this.aging = new Aging(wardrobe.surroundings, { rx, ry, width: 1, height: 1 }, age);
     }
     protected showPicture(isShown: boolean): void {
         if (this.layer?.hasObject(this.thing)) {
@@ -57,7 +62,9 @@ export class TreeSkin extends ScenerySkin {
         const name = this.thing.art.imageName.toUpperCase();
         return this.wardrobe.has(name) ? name : undefined;
     }
-    protected dress(figure: Figure, { time, dt }: Moment): void {
+    protected dress(figure: Figure, moment: Moment): void {
+        const { time, dt } = moment;
+        this.aging.update(figure, moment);
         if (!this.isPlaced) {
             this.isPlaced = true;
             const { rx, ry } = this;
@@ -88,12 +95,12 @@ export class OverlaySkin extends ScenerySkin {
     private readonly isLoose: boolean;
     /** What it lies on. Bridges have nothing below them. */
     private readonly bedding?: Bedding;
-    /** Walls somebody has built during the match are clean at first. Everything else looks like the land around it. */
+    /** What comes during the match is clean at first: walls, crates, the piece of a bridge that has been repaired. All else looks like the land around it. */
     private readonly cover?: Cover;
     constructor(wardrobe: Wardrobe, thing: any, drawn: any, layer?: PictureLayer) {
         super(wardrobe, thing, drawn, layer);
-        this.cover = thing.wallTrait && !wardrobe.isBeginning ? wardrobe.expose(thing, false) : undefined;
         this.isLoose = thing.isTiberium();
+        this.cover = wardrobe.isBeginning || this.isLoose ? undefined : wardrobe.expose(thing, false);
         this.bedding = thing.isBridge() ? undefined : new Bedding(wardrobe.terrain, this.x, this.z, this.isLoose ? HEAP_REACH : 0);
     }
     override dispose(): void {
@@ -106,8 +113,9 @@ export class OverlaySkin extends ScenerySkin {
         const { thing } = this, name = this.nameModel(thing.art.imageName.toUpperCase());
         return this.wardrobe.has(name) ? name : undefined;
     }
-    protected dress(figure: Figure, { dt }: Moment): void {
-        const { thing, cover, bedding } = this, { overlayId, value } = thing, isDamaged = thing.healthTrait?.health <= 50;
+    protected dress(figure: Figure, moment: Moment): void {
+        const { dt } = moment, { thing, cover, bedding } = this, { overlayId, value } = thing, isDamaged = thing.healthTrait?.health <= 50;
+        this.aging.update(figure, moment, thing.healthTrait?.health);
         figure.isVisible = this.drawn.get3DObject().visible;
         if (cover) {
             cover.update(dt);

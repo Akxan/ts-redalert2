@@ -52,12 +52,11 @@ export class RoofWeather {
             }
         }
     }
-    private cool({ building: { rules }, shape, facade, chance }: House, drops: number): void {
-        const { random, particles } = this.ctx;
+    private cool(house: House, drops: number): void {
+        const { random, particles } = this.ctx, { building: { rules }, shape, chance } = house;
         const count = rules.canBeOccupied ? Math.min(shape?.windows.length ?? 0, Math.floor(chance * (MOST_COOLERS + 1))) : 0;
         if (random.chance(count * drops)) {
-            const { x, y } = shape!.windows[random.int(0, count - 1)];
-            facade.place(x, y + SILL, spot);
+            house.placeAt(shape!.windows[random.int(0, count - 1)], SILL, spot);
             particles.spawn(this.types.drip, spot.x, spot.y, spot.z, 0, 0, 0);
         }
     }

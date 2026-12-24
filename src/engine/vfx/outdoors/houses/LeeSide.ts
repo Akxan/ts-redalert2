@@ -17,6 +17,8 @@ const PRESSURE = 0.9;
 /** Snow that is left where the wind has done its work. */
 const SWEPT = 0.35;
 const EDGE = 8;
+/** Only every fourth edge of a model looks away from the wind. */
+const TRIES = 4;
 const spot: Point = { x: 0, y: 0, z: 0 };
 /** Sweeps the snow from the ground behind the walls that stand away from the wind. */
 export class LeeSide {
@@ -28,8 +30,32 @@ export class LeeSide {
         }
         const speed = Math.hypot(wind.x, wind.z) || 1;
         const left = Math.max(0, wind.z / speed - FACING), right = Math.max(0, wind.x / speed - FACING);
-        for (let i = random.round(RATE[quality.tier] * gale * dt); i > 0 && left + right > 0; i--) {
-            this.sweep(random.pick(houses), random.chance(left / (left + right)));
+        for (let i = random.round(RATE[quality.tier] * gale * dt); i > 0; i--) {
+            const house = random.pick(houses);
+            if (house.isSolid) {
+                this.sweepBehind(house, wind.x / speed, wind.z / speed);
+            }
+            else if (left + right > 0) {
+                this.sweep(house, random.chance(left / (left + right)));
+            }
+        }
+    }
+    /** A model has walls on all sides. Those that stand away from the wind are found by their edges. */
+    private sweepBehind(house: House, windX: number, windZ: number): void {
+        const { terrain, random } = this.ctx;
+        for (let i = 0; i < TRIES; i++) {
+            const edge = house.pickEdge(random);
+            if (!edge) {
+                return;
+            }
+            const { x: outX, z: outZ } = house.faceOf(edge, spot);
+            if (outX * windX + outZ * windZ > FACING) {
+                const { x, z } = house.placeAtEdge(edge, 0, spot), out = WAY[0] + (WAY[1] - WAY[0]) * random.next() ** 2;
+                if (terrain.snowAt(x + outX * out, z + outZ * out) > SWEPT) {
+                    terrain.press(x + outX * out, z + outZ * out, -outZ, outX, HALF_LENGTH * random.range(0.5, 1), HALF_WIDTH, PRESSURE);
+                }
+                return;
+            }
         }
     }
     private sweep({ corner, facade }: House, isLeft: boolean): void {

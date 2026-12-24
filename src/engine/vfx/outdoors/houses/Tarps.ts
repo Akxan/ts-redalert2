@@ -29,7 +29,7 @@ export class Tarps {
         const { air, stage, types: { cloth: { tarp } }, ctx: { random } } = this;
         this.time += dt;
         for (const house of houses) {
-            const { building: { rules, position: { worldPosition: { x, z } } }, memory, chance, damage, shape, facade } = house;
+            const { building: { rules, position: { worldPosition: { x, z } } }, memory, chance, damage, shape } = house;
             memory.uncovered = Math.max(0, memory.uncovered - dt);
             if (!shape || !rules.canBeOccupied || damage < LEAKING || chance > COVERED_SHARE || memory.uncovered) {
                 continue;
@@ -39,7 +39,7 @@ export class Tarps {
                 continue;
             }
             const gale = Math.max(air.galeAt(x, z), air.pullAt(x, z)), color = Math.floor(chance * 30) % 3;
-            facade.place(place.x, place.y, spot);
+            house.placeAt(place, 0, spot);
             if (random.chance(TEARING * gale * gale * gale * dt)) {
                 memory.uncovered = REPLACED_SECONDS;
                 this.flyers.launch(this.kind, spot, 0, color);

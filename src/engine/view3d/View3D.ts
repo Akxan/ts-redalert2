@@ -3,6 +3,7 @@ import { PaletteTexture } from './material/PaletteTexture';
 import { FigureField } from './model/FigureField';
 import type { ModelLibrary } from './model/ModelLibrary';
 import { ViewPipeline, type PipelineView } from './pipeline/ViewPipeline';
+import { Hangings } from './things/Hangings';
 import { Rotors } from './things/Rotors';
 import { EffectsQuality } from '@/performance/quality/VisualQuality';
 const TIME_WRAP = 2048;
@@ -11,6 +12,8 @@ export class View3D {
     readonly pipeline: ViewPipeline;
     readonly palette = new PaletteTexture();
     readonly figures: FigureField;
+    /** Snow and icicles at the edges of roofs. */
+    readonly hangings: Hangings;
     /** Blades that turn too fast for a model. */
     readonly rotors: Rotors;
     constructor(private readonly view: PipelineView, readonly library: ModelLibrary) {
@@ -19,6 +22,8 @@ export class View3D {
         this.pipeline.solids.add(this.figures.group);
         this.rotors = new Rotors(this.pipeline.lightState, this.pipeline.surfaceUniforms);
         this.pipeline.water.add(this.rotors.group);
+        this.hangings = new Hangings(this.palette, this.pipeline.uniforms);
+        this.pipeline.solids.add(this.hangings.group);
     }
     /** @param shadowSize Edge of the shadow map that the player allows */
     setQuality(profile: QualityProfile, shadowSize: number): void {
@@ -43,6 +48,7 @@ export class View3D {
     dispose(): void {
         this.figures.dispose();
         this.rotors.dispose();
+        this.hangings.dispose();
         this.pipeline.dispose();
         this.palette.dispose();
     }

@@ -1,5 +1,6 @@
 import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
+import { CRACKS } from '../material/cracks.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SUN_DIRECTION } from '../light/Sun';
 import { RAMP_START } from './MasterPalette';
@@ -144,6 +145,7 @@ float weakness(vec3 p) {
 #ifndef SHADOW
 ${WEATHERING}
 ${SURFACE_DETAIL}
+${CRACKS}
 const int SURFACE_CAST = ${SURFACE_NUMBER.cast}, SURFACE_GRAIN = ${SURFACE_NUMBER.grain}, SURFACE_ROUGH = ${SURFACE_NUMBER.rough}, SURFACE_BRICK = ${SURFACE_NUMBER.brick}, MORTAR = ${RAMP_START.stone};
 #ifdef PIECE
 const int BREAK_METAL = ${RAMP_START.steel}, BREAK_STONE = ${RAMP_START.stone}, BREAK_WOOD = ${RAMP_START.timber}, FLESH = ${RAMP_START.red}, BONE = ${RAMP_START.cream};
@@ -151,6 +153,9 @@ const int BREAK_METAL = ${RAMP_START.steel}, BREAK_STONE = ${RAMP_START.stone}, 
 const vec3 SUN = vec3(${SUN_DIRECTION.toArray().map((part) => part.toFixed(4)).join(', ')});
 /** World units per pixel from which on nothing of the fine structure is left, and below which all of it is there. */
 const float TOO_FINE = 2.6, ALL_FINE = 1.8;
+/** World units per pixel from which on nobody sees a crack. */
+const float OUT_OF_REACH = 5.0;
+const int CONIFER = ${RAMP_START.conifer};
 vec3 unfolded(vec2 shares) {
     vec2 e = (shares * 255.0 - 128.0) / 127.0;
     float y = 1.0 - abs(e.x) - abs(e.y);
@@ -267,7 +272,24 @@ void main() {
             fine.gloss = 0.0;
         }
     }
-    Weathered seen = weather(index, more, color, kind, fabric, order, open, normal, own, vPlace.w, (bits & 2u) != 0u ? vPlace.w : 1000.0, wear, cover, (bits & 1u) != 0u, fine.tone);
+    if (kind == 2 && wear.x > 0.06 && uPixel3.x < OUT_OF_REACH && canCrack(fabric)) {
+        color *= 1.0 - 0.52 * smoothstep(OUT_OF_REACH, 3.0, uPixel3.x) * crackAt(own, wear.x, uPixel3.x);
+    }
+    // Earth gathers at the foot of walls. On a yard, a ramp or a platform it only lies in patches.
+    float trodden = smoothstep(0.4, 0.8, normal.y) * (kind == 2 ? 1.0 : kind == 4 ? 0.0 : smoothstep(20.0, 14.0, vPlace.w));
+    float height = mix(vPlace.w, max(vPlace.w + 20.0, wear.z * 46.0), trodden);
+    // Steep as a conifer is, each of its twigs is a small shelf.
+    bool isNeedle = kind == 4 && index >= CONIFER && index < CONIFER + 8;
+    vec3 holding = isNeedle ? normalize(normal + vec3(0.0, 0.6 * smoothstep(0.05, 0.3, normal.y), 0.0)) : normal;
+    if (cover.x > 0.0 && wear.y > 0.0) {
+        // Fires and hits leave holes in the snow, some metres wide, the rest of a roof stays white. Much new snow closes them.
+        float spared = lumps(own / 120.0 + 17.0) * 0.55 + lumps(own / 34.0) * 0.3 + lumps(own / 11.0 + 5.0) * 0.15;
+        float burnt = smoothstep(-0.04, 0.06, wear.y * (1.0 - 0.32 * wear.y) - spared);
+        cover.x *= 1.0 - 0.92 * (1.0 - 0.6 * min(1.0, cover.x)) * burnt;
+    }
+    // Snow piles up against what stands. On what is level it only lies, or a bridge and a yard would be white long before the land is.
+    float rise = (bits & 2u) != 0u ? vPlace.w + 90.0 * smoothstep(0.6, 0.9, normal.y) : 1000.0;
+    Weathered seen = weather(index, more, color, kind, fabric, order, open, holding, own, height, rise, wear, cover, (bits & 1u) != 0u, fine.tone);
     seen.color *= 1.0 + fine.tone * seen.bare;
     seen.gloss = clamp(seen.gloss * (1.0 + fine.gloss * seen.bare), 0.0, 1.0);
     normal = normalize(normal + fine.lean * seen.bare);

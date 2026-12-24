@@ -4,6 +4,7 @@ import type { PressField } from '../ground/PressField';
 import type { Lamps } from '../light/Lamps';
 import type { Figure } from '../model/Figure';
 import type { FigureField } from '../model/FigureField';
+import type { Surroundings } from './Surroundings';
 import type { ModelLibrary } from '../model/ModelLibrary';
 import { Cover, createClimate } from './Cover';
 import type { Rotors } from './Rotors';
@@ -36,6 +37,8 @@ export class Wardrobe {
     readonly covers = new Map<object, Cover>();
     /** Until the first picture: what is there now has been there for long. */
     isBeginning = true;
+    /** Rain, soot and earth that come down on what stays where it is. The battlefield brings it along before it dresses anything. */
+    surroundings!: Surroundings;
     private readonly ordered = new Set<string>();
     /**
      * @param terrain The ground as the fight has changed it

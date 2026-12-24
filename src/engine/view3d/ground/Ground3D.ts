@@ -77,6 +77,9 @@ export class Ground3D {
             vertex: WALL_VERTEX_SHADER, fragment: WALL_FRAGMENT_SHADER, defines: { DETAIL: 0 }, side: THREE.DoubleSide,
             uniforms: { ...picture.uniforms, ...own },
         });
+        for (const { surface } of [this.land, this.dugLand, this.wall]) {
+            surface.uniforms.uFrost = view.uFrost;
+        }
         for (let top = 0; top < ground.height; top += CHUNK) {
             for (let left = 0; left < ground.width; left += CHUNK) {
                 const geometry = createLandGeometry(ground, left, top, CHUNK);

@@ -75,14 +75,14 @@ export class Windows {
             return;
         }
         broken.add(window);
-        const { x, y, z } = house.facade.place(window.x, window.y, spot);
+        const { x, y, z } = house.placeAt(window, 0, spot);
         kit.burst(types.glass, amount(9), x, y, z, 210, 160);
         signals.clatter.emit({ x, y, z, speed: 420, material: "glass", surface: ground.surfaceAt(x, z) });
     }
     private swing(house: House, force: number, dt: number): void {
         const { ctx: { signals, ground }, stage, types: { house: { wing: sprite } } } = this;
         for (const wing of this.getWings(house)) {
-            const { x, y, z } = house.facade.place(wing.window.x, wing.window.y, spot);
+            const { x, y, z } = house.placeAt(wing.window, 0, spot);
             wing.swing += dt * force * SWINGS;
             const closed = force > 0.03 ? Math.sin(wing.swing) * Math.cos(wing.swing * 0.37 + wing.variant) : 0;
             const isShut = closed > 0.72;

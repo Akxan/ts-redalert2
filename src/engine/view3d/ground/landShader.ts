@@ -5,6 +5,7 @@ import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
 import { LAND_PAINTER } from '@/engine/vfx/terrain/paint/landPainter';
 import { PUDDLE_DEPTH } from '@/engine/vfx/terrain/TerrainFlow';
 import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage';
+import { SAND_COVER } from './sandShader';
 import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/engine/vfx/terrain/terrainShader';
 import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
@@ -126,6 +127,7 @@ ${LAND_KINDS}
 ${LAND_PAINTER}
 ${LAND_AIR}
 ${PAGES}
+${SAND_COVER}
 ${PIT_PAINTER}
 ${COVER_PAINTER}
 ${SNOW_COVER}
@@ -349,6 +351,9 @@ void main() {
             base.color = swept > 0.0 ? combed(p, trail.ba * 2.0 - 1.0, swept * (kind == ${Surface.Hard} ? 0.5 : 1.0), base.color) : base.color;
         }
     }
+    if (uFrost.y > 0.01) {
+        base.color = sanded(p, lies > 0.0 ? ${Surface.Snow} : kind, base.lift, -relief, base.color, base.normal, base.gloss);
+    }
     vec3 color = base.color;
     float gloss = base.gloss;
     // Blades that stand in it stay visible.
@@ -486,6 +491,7 @@ vec2 beside(vec2 p, vec2 way) {
     return p + way;
 }
 uniform vec4 uClimate;
+uniform vec2 uFrost;
 ${LAND_PAINTER}
 void main() {
 #ifndef SHADOW
@@ -507,6 +513,7 @@ void main() {
     color *= 0.86 + 0.28 * fine.g;
     vec3 lean = vec3((own - 0.5) * 0.5, inside.y > 0.72 ? 0.55 : 0.08, (own - 0.5) * 0.5);
     float snow = uClimate.x * step(0.7, inside.y) * step(0.35, fine.r + 0.2);
+    color = mix(color, vec3(0.70, 0.58, 0.37), 0.8 * uFrost.y * smoothstep(0.6, 0.85, inside.y) * smoothstep(0.75, 0.3, broad.g));
     color = mix(color, vec3(0.93, 0.95, 0.99), snow);
     writeSurface(color, normalize(vOut + lean), 0.35 * uClimate.y, 0.0, 0);
 #endif

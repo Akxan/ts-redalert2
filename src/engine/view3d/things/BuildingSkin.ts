@@ -6,6 +6,7 @@ import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObj
 import { Coords } from '@/game/Coords';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
+import { Aging } from './Aging';
 import type { Cover } from './Cover';
 import { hash } from './hash';
 import { Wear } from './look';
@@ -38,6 +39,7 @@ const place = new THREE.Vector3();
 export class BuildingSkin extends FigureSkin {
     private readonly wear: Wear;
     private readonly cover: Cover;
+    private readonly aging: Aging;
     private readonly aim = new TickValue(360);
     private readonly image: string;
     private readonly house?: string;
@@ -60,6 +62,8 @@ export class BuildingSkin extends FigureSkin {
         this.wear = new Wear(unit.owner.isNeutral ? OLD * (0.5 + hash(tile.ry, tile.rx)) : 0);
         // What somebody builds is clean at first, and rooms that are heated melt some of the snow above them.
         this.cover = wardrobe.expose(unit, unit.owner.isNeutral || wardrobe.isBeginning, unit.owner.isNeutral ? 1 : 0.8 + hash(tile.rx, tile.ry, 5) * 0.14);
+        this.aging = new Aging(wardrobe.surroundings, { rx: tile.rx, ry: tile.ry, width, height });
+        this.wear.tiles = width * height;
         this.picked = this.createTarget(width, height, Math.max(1, unit.art.height ?? 2));
     }
     override dispose(): void {
@@ -111,6 +115,7 @@ export class BuildingSkin extends FigureSkin {
         this.build(figure, moment.dt);
         this.cover.update(moment.dt, { isSheltered: this.built < 1, warmth: isRuin ? 0 : figure.state === 'damaged' ? 0.3 : figure.hasPower && !unit.owner.isNeutral ? 0.1 : 0 });
         this.cover.apply(figure);
+        this.aging.update(figure, moment, unit.healthTrait.health);
         this.move(figure, moment, isRuin);
         this.light(figure, moment, isRuin);
     }

@@ -2,8 +2,8 @@ import type { Figure } from '../model/Figure';
 import type { Cover } from './Cover';
 import type { Moment } from './Skin';
 /** Seconds of the match until bare metal has rusted as far as it does without rain. */
-const RUST_TIME = 1500;
-const DRY_RUST = 0.45;
+export const RUST_TIME = 1500;
+export const DRY_RUST = 0.45;
 /** Seconds of a flash that show a hit, and the percent of health it has to cost to be the brightest: bullets only leave their marks. */
 const FLASH_TIME = 0.14;
 const HARDEST_HIT = 35;
@@ -14,6 +14,8 @@ export class Wear {
     private born?: number;
     private lastHealth = 100;
     private flash = 0;
+    /** Tiles that it stands on: a shell only reaches a part of something large. */
+    tiles = 1;
     /** Goes up with everything that has hit it, and down when it is repaired. */
     private soot = 0;
     /** @param age Seconds it has stood there before the match began */
@@ -23,7 +25,7 @@ export class Wear {
         this.born ??= time - this.age;
         const lost = Math.max(0, this.lastHealth - health);
         if (lost > 0) {
-            cover?.shake(Math.min(0.9, lost / SHATTERING));
+            cover?.shake(Math.min(0.9, lost / SHATTERING / Math.sqrt(this.tiles)));
         }
         this.flash = Math.max(0, this.flash - dt / FLASH_TIME, Math.min(1, lost / HARDEST_HIT));
         this.lastHealth = health;
