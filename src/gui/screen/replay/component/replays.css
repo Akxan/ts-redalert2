@@ -3,6 +3,8 @@
 #ra2web-root .replays-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #ra2web-root .replays .th-list { border-top: 0; }
 #ra2web-root .replays .th-row > b .th-icon { display: inline-block; margin-right: .5rem; color: var(--amber); vertical-align: -.18em; }
+/* Whose name does not fit in one line gets two. */
+#ra2web-root .replays .th-row > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; white-space: normal; }
 #ra2web-root .replays .th-row > em { font-size: 1rem; font-weight: 500; }
 #ra2web-root .replays-warning { flex: none; margin: 0 0 .8rem; color: var(--red); }
 #ra2web-root .replay-card { flex: none; display: flex; flex-direction: column; gap: .7rem; padding: .8rem 1rem 1rem; }
@@ -22,7 +24,7 @@
 /* So small they would lose the stripes that fall between two pixels. */
 #ra2web-root .replay-card ul.many .th-flag { image-rendering: auto; }
 #ra2web-root .replay-acts { display: flex; gap: 3px; }
-#ra2web-root .replay-acts > .th-button { flex: 1 1 auto; }
+#ra2web-root .replay-acts > .th-button { flex: 1 1 auto; gap: .5rem; padding: 0 .6rem; }
 /* A phone held across: the players stand two by two, so that the photo keeps its room. */
 @media (max-height: 30rem) {
     #ra2web-root .replay-card { gap: .4rem; padding: .6rem .8rem .8rem; }

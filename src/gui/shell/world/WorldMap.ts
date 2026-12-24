@@ -74,8 +74,8 @@ export interface WorldMap {
     readonly onMove: IEvent<WorldMap, void>;
     /** Moves the camera there; a newer flight takes over from where the camera is now, with its speed. A long way takes up to 1.6 times as long. Without a time it jumps. */
     flyTo(view: MapView, ms?: number): void;
-    /** The part of the window that is not covered by plates. Without one it is the whole window. */
-    setFreePart(rect?: Box): void;
+    /** The part of the window that is not covered by plates. Without one it is the whole window. From `plates` on, to the right and down, plates lie: no words go under them. */
+    setFreePart(rect?: Box, plates?: Point): void;
     /** These countries shine in the colour of their side, all others go out. */
     light(nations: readonly { readonly id: NationId; readonly side: NationSide }[], ms?: number): void;
     /** The mark of the chosen place, with words beside it. */

@@ -1,13 +1,14 @@
 /*
  * Frame of the menus (src/gui/shell): map, head, page, foot. Sizes come from the letter size of the page (rem) and from --px, one
- * pixel of the map; colours and parts from theatre.css.
+ * pixel of the map; colours and parts from theatre.css. On a telephone the page is larger than the window and drawn smaller: --vw and --vh
+ * are hundredths of the page (MenuShell.fit).
  */
 :root {
-    --edge: clamp(1.75rem, 3.6vw, 3.4rem);
+    --edge: clamp(1.75rem, 3.6 * var(--vw, 1vw), 3.4rem);
     --gap: 2rem;
     --head: 6.1rem;
     --foot: 5.5rem;
-    --work: clamp(41rem, 54vw, 58rem);
+    --work: clamp(41rem, 54 * var(--vw, 1vw), 58rem);
 }
 .shell-root { z-index: 0; }
 .shell {
@@ -55,9 +56,9 @@
 .shell-scale canvas { display: block; }
 .shell-place { flex: none; margin-top: -.72rem; font-size: 1.12rem; font-weight: 600; line-height: 1.4; color: var(--amber2); white-space: pre; }
 /* One line in the middle of the room below the ruler, two where the window is narrow. */
-.shell-words { position: absolute; left: 0; right: 0; top: 1.55rem; bottom: .45rem; display: flex; align-items: center; gap: 2rem; line-height: 1.3; }
+.shell-words { position: absolute; left: 0; right: 0; top: 1.75rem; bottom: .3rem; display: flex; align-items: center; gap: 2rem; line-height: 1.3; }
 .shell-words p { margin: 0; }
-.shell-tip { flex: 1 1 0; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-shadow: 0 1px 2px var(--ink); }
+.shell-tip { flex: 1 1 0; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.22; text-shadow: 0 1px 2px var(--ink); }
 .shell-tip b { margin-right: 1em; color: var(--amber); font-weight: 600; }
 .shell-keys { flex: none; color: var(--dim); white-space: nowrap; text-shadow: 0 1px 2px var(--ink); }
 .shell-keys kbd { display: inline-block; min-width: 1.7em; margin: 0 .45em 0 1.3em; padding: 0 .42em; background: var(--cell2); color: var(--text); font: inherit; font-size: var(--small); line-height: 1.5; text-align: center; text-shadow: none; }

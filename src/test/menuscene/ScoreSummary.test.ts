@@ -112,5 +112,7 @@ describe('table', () => {
         expect(summarizeScore(match([me], { speed: { value: Number.EPSILON } }), me).seconds).toBe(300);
         expect(summarizeScore(match([me], { speed: undefined }), me).seconds).toBe(600);
         expect(summarizeScore(match([me]), me, undefined, 754.6).seconds).toBe(754);
+        // A recording that was watched sixteen times as fast.
+        expect(summarizeScore(match([me], { speed: { value: 32 } }), undefined).seconds).toBe(300);
     });
 });

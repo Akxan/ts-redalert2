@@ -82,6 +82,16 @@ describe('a match alone', () => {
         box.onClose();
         expect(shown.work.props.children[2]).toBe(false);
     });
+    test('a dummy that an older version put there by itself makes room for a real opponent, one that was chosen stays', async () => {
+        const seats = () => form().playerSlots.slice(1, 4).map((slot: any) => slot?.occupation === SlotOccupation.Occupied ? slot.aiDifficulty : undefined);
+        prefs.setItem(StorageKey.LastBots, ['0,-1,-1,-1,-1', `${AiDifficulty.Easy},-2,-2,-2,-2`, `${AiDifficulty.Normal},-2,-2,-2,-2`, ...Array(5).fill('0,-1,-1,-1,-1')].join(','));
+        await enter();
+        expect(seats()).toEqual([AiDifficulty.Regular, AiDifficulty.Regular, undefined]);
+        form().onSlotChange(SlotOccupation.Occupied, 1, AiDifficulty.Easy);
+        form().onSlotChange(SlotOccupation.Occupied, 2, AiDifficulty.Hard);
+        await enter();
+        expect(seats()).toEqual([AiDifficulty.Easy, AiDifficulty.Hard, undefined]);
+    });
     test('goes to the maps and comes back with the new one, or with the old one', async () => {
         await enter();
         shown.side.props.onChooseMap();

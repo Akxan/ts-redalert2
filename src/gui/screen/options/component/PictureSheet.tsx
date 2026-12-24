@@ -23,8 +23,8 @@ const FILTERS = [[PixelFilter.Off, 'TS:GfxQualityOff'], [PixelFilter.Palette, 'T
 export const PictureSheet: React.FC<OptionsNeeds & { isWeatherGiven?: boolean }> = ({ strings, options: { graphics }, fullScreen, isInMatch, isWeatherGiven }) => {
     const get = (key: string): string => strings.get(key), [told, setTold] = useState({ title: get('TS:GfxEffects'), text: get('STT:GfxEffects') });
     const name = <T,>(choices: readonly (readonly [T, string])[]): [T, string][] => choices.map(([value, key]) => [value, get(key)]);
-    // Whoever leaves it to the computer sees what that has chosen.
-    const isAuto = useValue(graphics.effects) === EffectsQuality.Auto, effects = name<EffectsQuality>(EFFECTS).map(([value, text]): [EffectsQuality, string] => [value, value === EffectsQuality.Auto && isAuto ? strings.get('TS:GfxEffectsAutoNow', get(TIER_LABELS[getVisualQuality().profile.value.tier])) : text]);
+    // Whoever leaves it to the computer sees what that has chosen, without the words for whom it is.
+    const isAuto = useValue(graphics.effects) === EffectsQuality.Auto, effects = name<EffectsQuality>(EFFECTS).map(([value, text]): [EffectsQuality, string] => [value, value === EffectsQuality.Auto && isAuto ? strings.get('TS:GfxEffectsAutoNow', get(TIER_LABELS[getVisualQuality().profile.value.tier]).replace(/\s*[（(].*$/, '')) : text]);
     // The weather everybody has can only be hidden here.
     const [shown] = useState(() => (graphics.weather.value === WeatherMode.Off ? WeatherMode.Random : graphics.weather.value)), weathers = name<WeatherMode>(isWeatherGiven ? [[shown, 'TS:WeatherAsGiven'], [WeatherMode.Off, 'TS:WeatherHidden']] : WEATHER_CHOICES);
     /** What the line under the pointer is about stands below the picture. */

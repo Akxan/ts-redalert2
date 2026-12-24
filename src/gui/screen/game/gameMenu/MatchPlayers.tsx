@@ -38,7 +38,7 @@ export const MatchPlayers: React.FC<MatchPlayersProps> = ({ needs: { strings, mu
         }
         redraw();
     };
-    const columns = ['minmax(0, 1.4fr)', 'var(--land, 7.4rem)', ...(hasAllies ? ['8.6rem'] : []), ...(hasChat ? ['3.4rem'] : []), ...(hasLines ? ['5.6rem'] : []), 'minmax(4.4rem, .7fr)'];
+    const columns = ['minmax(0, 1.4fr)', 'var(--land, 9.6rem)', ...(hasAllies ? ['8.6rem'] : []), ...(hasChat ? ['3.4rem'] : []), ...(hasLines ? ['5.6rem'] : []), 'minmax(4.4rem, .7fr)'];
     const head = ['GUI:Player', 'GUI:Country', ...(hasAllies ? ['GUI:Allies'] : []), ...(hasChat ? ['GUI:Chat'] : []), ...(hasLines ? ['TS:MatchDelay'] : []), 'GUI:Kills'];
     const own = nationOfCountry(localPlayer?.country?.name), side = own && nations[own].side === 'soviet' ? 'var(--red)' : 'var(--blue)';
     return (<Plate className={classNames('match-players', { full: hasChat && hasLines })} style={{ '--side': side } as React.CSSProperties}>

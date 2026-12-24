@@ -1,4 +1,4 @@
-import { NO_TEAM_ID, OBS_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_COUNTRY_ID, RANDOM_START_POS } from '@/game/gameopts/constants';
+import { AI_CHOICES, NO_TEAM_ID, OBS_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_COUNTRY_ID, RANDOM_START_POS } from '@/game/gameopts/constants';
 import { AiDifficulty, type AiPlayerInfo, type GameOpts, type HumanPlayerInfo } from '@/game/gameopts/GameOpts';
 import { GameSpeed } from '@/game/GameSpeed';
 import { isWeatherMode, type WeatherMode } from '@/game/weather/WeatherMode';
@@ -147,10 +147,10 @@ export function cleanSeatChoice(raw: unknown): SeatChoice {
 
 /** Difficulties every computer can play; bots a player added himself are only known to him. */
 export function cleanAiDifficulty(raw: unknown): AiDifficulty {
-    if (raw !== AiDifficulty.Easy && raw !== AiDifficulty.Normal) {
+    if (raw !== AiDifficulty.Normal && !AI_CHOICES.includes(raw as AiDifficulty)) {
         throw new ProtocolError('Opponent of the computer not available in a network match');
     }
-    return raw;
+    return raw as AiDifficulty;
 }
 
 /** The complete options of a match as they reach a player: a broken one must not get as far as the simulation. */

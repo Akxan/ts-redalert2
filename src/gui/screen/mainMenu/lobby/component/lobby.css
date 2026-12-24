@@ -12,7 +12,7 @@
 #ra2web-root .lobby-seat { position: relative; display: grid; min-width: 0; }
 #ra2web-root .lobby-seat > small { position: absolute; right: 2.6rem; top: 0; bottom: 0; display: flex; align-items: center; color: var(--dim); font-size: 1rem; font-weight: 500; pointer-events: none; }
 #ra2web-root .lobby-seat > .th-select.delayed { padding-right: .8rem; }
-#ra2web-root .lobby-seat > .th-select.delayed > span { margin-right: 4.6rem; }
+#ra2web-root .lobby-seat > .th-select.delayed > span { margin-right: 3.9rem; }
 #ra2web-root .lobby-seat > .th-select > .th-icon:first-child { color: var(--amber); }
 #ra2web-root .lobby-rules { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; gap: .55rem; padding: .95rem 1.25rem .5rem; margin-top: 1rem; }
 #ra2web-root .lobby-gauges,
@@ -31,6 +31,8 @@
 #ra2web-root .lobby-card > div { min-width: 0; }
 #ra2web-root .lobby-card :is(b, span) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #ra2web-root .lobby-card > div > b { color: var(--bright); font-size: 1.32rem; font-weight: 600; line-height: 1.25; }
+/* The end of a name says for how many players the map is. */
+#ra2web-root .lobby-card > div > b { white-space: normal; text-wrap: balance; }
 #ra2web-root .lobby-card > .th-button { flex: none; }
 #ra2web-root .lobby-nation { position: absolute; left: 0; top: 0; max-width: 100%; text-shadow: 0 1px 2px var(--ink); }
 #ra2web-root .lobby-nation > p { margin: .5rem 0 0; color: var(--bright); font-weight: 600; }
@@ -47,6 +49,10 @@
     #ra2web-root .lobby-players { padding-bottom: .3rem; }
     #ra2web-root .lobby-players .th-names { height: 1.9rem; }
     #ra2web-root .lobby-rules { gap: .2rem; margin-top: .6rem; padding-top: .5rem; padding-bottom: .3rem; }
+}
+/* A telephone held across: the photo takes all of the side, the foot of the page tells about the country. */
+@media (max-height: 480px) {
+    #ra2web-root .lobby-nation { display: none; }
 }
 #ra2web-root .lobby-bots { margin: .9rem 0; border-top: 1px solid var(--line2); }
 #ra2web-root .lobby-bots > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 1rem; padding: .35rem 0; border-bottom: 1px solid var(--line2); }

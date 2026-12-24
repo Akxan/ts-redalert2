@@ -14,7 +14,9 @@ import {
     OBS_COUNTRY_UI_NAME,
     OBS_COUNTRY_UI_TOOLTIP,
     RANDOM_COLOR_NAME,
+    AI_CHOICES,
     aiUiNames,
+    DEFAULT_AI,
 } from '@/game/gameopts/constants';
 import { LobbyType, SlotOccupation, PlayerStatus, SlotType as UiSlotType } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobby';
 import type { LobbyFormModel } from '@/gui/screen/mainMenu/lobby/component/viewmodel/lobbyForm';
@@ -306,8 +308,7 @@ export class PregameController {
 
     private buildAvailableAiNames(): Map<string, string> {
         const names = new Map<string, string>();
-        names.set('Easy', aiUiNames.get(AiDifficulty.Easy)!);
-        names.set('Normal', aiUiNames.get(AiDifficulty.Normal)!);
+        AI_CHOICES.forEach((difficulty) => names.set(AiDifficulty[difficulty], aiUiNames.get(difficulty)!));
         const uploadedBots = BotRegistry.getInstance().getUploadedBots();
         if (uploadedBots.length > 0) {
             for (const bot of uploadedBots) {
@@ -541,12 +542,16 @@ export class PregameController {
         }
 
         const lastBots = savedBots ? this.parseSavedBots(savedBots) : undefined;
-        const defaultAiDifficulty = AiDifficulty.Easy;
+        const defaultAiDifficulty = DEFAULT_AI;
         const humanLook = this.loadPlayerLook();
         const humanIsObserver = humanLook.countryId === OBS_COUNTRY_ID;
         const effectiveMaxSlots = humanIsObserver ? selectedMap.maxSlots + 1 : selectedMap.maxSlots;
 
         if (lastBots) {
+            if (!this.localPrefs.getItem(StorageKey.BotLevels)) {
+                // Older versions put a dummy there by themselves: nobody chose it.
+                lastBots.forEach((ai) => ai?.difficulty === AiDifficulty.Easy && (ai.difficulty = DEFAULT_AI));
+            }
             this.sanitizeLastBotSettings(lastBots, savedColor, savedStartPos, selectedMap.maxSlots, mpDialogSettings, humanIsObserver);
         }
 
@@ -661,8 +666,9 @@ export class PregameController {
             if (!ai) {
                 continue;
             }
-            if (ai.difficulty !== AiDifficulty.Easy && ai.difficulty !== AiDifficulty.Normal && ai.difficulty !== AiDifficulty.Custom) {
-                ai.difficulty = AiDifficulty.Easy;
+            // The computer player of older versions is no longer offered.
+            if (!AI_CHOICES.includes(ai.difficulty) && ai.difficulty !== AiDifficulty.Custom) {
+                ai.difficulty = DEFAULT_AI;
             }
             // A computer player that only watches is no opponent, the match would be over at once.
             if (ai.countryId === OBS_COUNTRY_ID || ai.countryId >= this.getAvailablePlayerCountries().length) {
@@ -989,6 +995,7 @@ export class PregameController {
     }
 
     private saveBotSettings(): void {
+        this.localPrefs.setItem(StorageKey.BotLevels, '1');
         const aiPlayers = this.requireGameOpts().aiPlayers;
         const hasCustomBotId = aiPlayers.some(ai => ai?.customBotId);
         if (hasCustomBotId) {

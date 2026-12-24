@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AiDifficulty } from '@/game/gameopts/GameOpts';
-import { aiUiNames, NO_TEAM_ID, OBS_COUNTRY_NAME, OBS_COUNTRY_UI_NAME, RANDOM_COUNTRY_NAME, RANDOM_COUNTRY_UI_NAME, RANDOM_START_POS } from '@/game/gameopts/constants';
+import { AI_CHOICES, aiUiNames, NO_TEAM_ID, OBS_COUNTRY_NAME, OBS_COUNTRY_UI_NAME, RANDOM_COUNTRY_NAME, RANDOM_COUNTRY_UI_NAME, RANDOM_START_POS } from '@/game/gameopts/constants';
 import type { Rules } from '@/game/rules/Rules';
 import { PlayersPlate } from '@/gui/screen/mainMenu/lobby/component/PlayersPlate';
 import { RulesPlate } from '@/gui/screen/mainMenu/lobby/component/RulesPlate';
@@ -48,7 +48,7 @@ export const LobbyPage: React.FC<{ strings: Strings; rules: Rules }> = ({ string
         countryUiTooltips: new Map(countries.map((country: any): [string, string] => [country.name, country.uiTooltip]).filter(([, tooltip]) => tooltip)),
         availablePlayerCountries: [RANDOM_COUNTRY_NAME, OBS_COUNTRY_NAME, ...countries.map(({ name }) => name)],
         playerColors: colors, availablePlayerColors: free(colors.map(({ code }) => code), ({ color }) => color), availableStartPositions: free(Array.from({ length: PLACES }, (_, i) => i), ({ startPos }) => startPos),
-        availableAiNames: new Map([...aiUiNames].map(([difficulty, name]) => [AiDifficulty[difficulty], name])),
+        availableAiNames: new Map([...AI_CHOICES, AiDifficulty.Custom].map((difficulty) => [AiDifficulty[difficulty], aiUiNames.get(difficulty)!])),
         ...chosen,
         onCountrySelect: (country, seat) => change(seat, { country }),
         onColorSelect: (color, seat) => change(seat, { color }),

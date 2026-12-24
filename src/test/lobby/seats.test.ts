@@ -33,7 +33,7 @@ describe('colour and start place', () => {
         take(form(), 1, 'color', BLUE);
         take(form(), 1, 'startPos', 2);
         const blue = colorOptions(form(), 0).find(({ value }) => value === BLUE)!, third = startOptions(form(), 0)[3];
-        expect(blue).toMatchObject({ taken: true, hint: 'TS:LobbySwap|GUI:AIDummy' });
+        expect(blue).toMatchObject({ taken: true, hint: 'TS:LobbySwap|GUI:AIMedium' });
         expect(blue.disabled).toBeUndefined();
         expect(third).toMatchObject({ value: 2, text: '3', taken: true });
         expect(colorOptions(form(), 1).find(({ value }) => value === BLUE)!.taken).toBeUndefined();
@@ -44,7 +44,7 @@ describe('colour and start place', () => {
         take({ ...form(), lobbyType: LobbyType.Singleplayer }, 1, 'color', BLUE);
         expect(take(form(), 0, 'color', BLUE)).toBe(false);
         expect(form().playerSlots[0]!.color).toBe(RANDOM_COLOR_NAME);
-        expect(colorOptions(form(), 0).find(({ value }) => value === BLUE)).toMatchObject({ taken: true, disabled: true, why: 'TS:LobbyTaken|GUI:AIDummy' });
+        expect(colorOptions(form(), 0).find(({ value }) => value === BLUE)).toMatchObject({ taken: true, disabled: true, why: 'TS:LobbyTaken|GUI:AIMedium' });
     });
 });
 describe('who may change what', () => {
@@ -99,12 +99,12 @@ describe('who sits there', () => {
         const { form } = await openLobby(), asked: number[] = [], choice = () => seatChoice(form(), 2, (seat) => asked.push(seat))!;
         expect(seatChoice(form(), 0)).toBeUndefined();
         expect(choice().value).toBe('shut');
-        expect(choice().options.map(({ text }) => text)).toEqual(['GUI:AIDummy', 'GUI:AINormal', 'GUI:None', 'GUI:BotUpload']);
-        choice().choose('Normal');
-        expect(form().playerSlots[2]).toMatchObject({ occupation: SlotOccupation.Occupied, aiDifficulty: AiDifficulty.Normal });
-        choice().choose(choice().options[3].value);
+        expect(choice().options.map(({ text }) => text)).toEqual(['GUI:AIBeginner', 'GUI:AIMedium', 'GUI:AIHard', 'GUI:AIDummy', 'GUI:None', 'GUI:BotUpload']);
+        choice().choose('Hard');
+        expect(form().playerSlots[2]).toMatchObject({ occupation: SlotOccupation.Occupied, aiDifficulty: AiDifficulty.Hard });
+        choice().choose(choice().options[5].value);
         expect(asked).toEqual([2]);
-        expect(form().playerSlots[2]!.aiDifficulty).toBe(AiDifficulty.Normal);
+        expect(form().playerSlots[2]!.aiDifficulty).toBe(AiDifficulty.Hard);
         choice().choose('shut');
         expect(form().playerSlots[2]!.occupation).toBe(SlotOccupation.Closed);
     });
@@ -116,7 +116,7 @@ describe('who sits there', () => {
     test('in a room the seat can be open or closed, and people have things that can be done with them', async () => {
         const done: string[] = [], { form } = await openLobby(8, { lobbyType: LobbyType.MultiplayerHost, activeSlotIndex: 0 });
         const model = { ...form(), getSlotActions: (seat: number) => (seat === 0 ? [{ label: 'rename', run: () => done.push('rename') }] : []) };
-        expect(seatChoice(model, 1)!.options.map(({ value }) => value)).toEqual(['Easy', 'Normal', 'Custom', 'open', 'shut']);
+        expect(seatChoice(model, 1)!.options.map(({ value }) => value)).toEqual(['Beginner', 'Regular', 'Hard', 'Easy', 'Custom', 'open', 'shut']);
         const own = seatChoice(model, 0)!;
         expect(own.options.map(({ text }) => text)).toEqual(['Player 1', 'rename']);
         own.choose(own.options[1].value);

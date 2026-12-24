@@ -51,10 +51,15 @@ export class MapNotes {
      * @param ring Where the ring is, in page pixels
      * @param unit Page pixels per map pixel
      * @param line Height of a line of words
+     * @param plates Where the plates of the page begin, which lie over the map to the right and down
      */
-    placeLabel(ring: Point, windowWidth: number, unit: number, line: number): void {
-        const { width, height } = this, left = ring.x + ASIDE * unit, hasRoom = left + width < windowWidth - line;
-        this.note.style.translate = hasRoom ? sharp(left, ring.y - height / 2) : sharp(windowWidth - width - line * 1.75, ring.y + BELOW * unit);
+    placeLabel(ring: Point, windowWidth: number, unit: number, line: number, plates?: Point): void {
+        const { width, height } = this, aside = ring.x + ASIDE * unit, hasRoom = aside + width < windowWidth - line;
+        const left = hasRoom ? aside : windowWidth - width - line * 1.75, top = hasRoom ? ring.y - height / 2 : ring.y + BELOW * unit;
+        // Words that would reach under a plate stand above it. Where the place itself lies as low as the plate nobody could read them, and the page says the same.
+        const under = plates && left + width > plates.x ? Math.max(0, top + height - plates.y) : 0;
+        this.note.style.opacity = under >= height ? '0' : '';
+        this.note.style.translate = sharp(left, under ? top - under - unit : top);
     }
     /** Beside the flags; where two would lie over each other the lower one gives way downwards. */
     placeNames(places: readonly Point[]): void {

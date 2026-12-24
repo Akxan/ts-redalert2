@@ -31,8 +31,14 @@
 @media (max-height: 760px) {
     #ra2web-root .room-chat { height: 12.4rem; }
 }
+/* A telephone held across. */
+@media (max-height: 480px) {
+    #ra2web-root .room-chat { height: 11rem; }
+    #ra2web-root .room-notes { max-height: 6.4rem; }
+}
 /* A code that is cut off is of no use to anybody. */
 @media (max-width: 1150px) {
     #ra2web-root .room-head { column-gap: .7rem; }
-    #ra2web-root .room-code { font-size: 1.6rem; letter-spacing: .02em; }
+    #ra2web-root .room-code { font-size: 1.5rem; letter-spacing: .02em; }
+    #ra2web-root .room-head > .th-button { gap: .5rem; padding: 0 .7rem; }
 }

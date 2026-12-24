@@ -2,8 +2,11 @@ import { AiDifficulty } from '../gameopts/GameOpts';
 import { Bot } from './Bot';
 import { DummyBot } from './DummyBot';
 import { BuiltInBotAdapter } from '../ai/thirdpartbot/builtIn/BuiltInBotAdapter';
+import { CommanderBot } from './commander/CommanderBot';
+import { BEGINNER, HARD, type Level, MEDIUM } from './commander/levels';
 import { BotRegistry } from '../ai/thirdpartbot/BotRegistry';
 import { ThirdPartyBotAdapter } from '../ai/thirdpartbot/ThirdPartyBotAdapter';
+const LEVELS: Partial<Record<AiDifficulty, Level>> = { [AiDifficulty.Beginner]: BEGINNER, [AiDifficulty.Regular]: MEDIUM, [AiDifficulty.Hard]: HARD };
 export class BotFactory {
     private botsLib: any;
     constructor(botsLib: any) {
@@ -22,6 +25,10 @@ export class BotFactory {
             throw new Error(`Player "${player.name}" is not an AI`);
         }
 
+        const level = LEVELS[player.aiDifficulty];
+        if (level) {
+            return new CommanderBot(player.name, player.country.name, level);
+        }
         // Local-only difficulties (not present in 模拟层 AiDifficulty): keep third-party /
         // built-in adapters for lobby Custom/Normal/MediumSea without altering 模拟层's
         // Easy/Medium/Brutal mapping.

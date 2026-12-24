@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { pickTips } from '@/gui/screen/game/loadingScreen/LoadingTips';
+import { pickTips, tellTip } from '@/gui/screen/game/loadingScreen/LoadingTips';
 import { formatPlace } from './formatPlace';
 import type { MenuPage } from './MenuPage';
 import type { MenuShell } from './MenuShell';
@@ -23,7 +23,7 @@ export const ShellFoot: React.FC<ShellFootProps> = ({ shell, page, visit }) => {
         shell.said.onChange.subscribe(listener);
         return () => shell.said.onChange.unsubscribe(listener);
     }, () => shell.said.value);
-    const { title, text } = said ? { title: strings.get('TS:DialogNotice'), text: said } : note ?? { title: page?.tipTitle ?? strings.get('TS:LoadingTip'), text: page?.tip ?? strings.get(tip) };
+    const { title, text } = said ? { title: strings.get('TS:DialogNotice'), text: said } : note ?? { title: page?.tipTitle ?? strings.get('TS:LoadingTip'), text: page?.tip ?? tellTip(strings, tip) };
     return (<footer className="shell-foot">
       {shell.options.ruler ?? <Ruler shell={shell} page={page}/>}
       <div className="shell-words">

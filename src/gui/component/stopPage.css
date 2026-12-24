@@ -24,3 +24,9 @@
     #ra2web-root .stop-page.active > .stop-words { bottom: calc(var(--foot) + 5.4rem); }
     #ra2web-root .stop-page > .stop-acts { width: 30rem; }
 }
+/* On a telephone held across the words give way, and the buttons stand one above the other. */
+@media (max-width: 1100px) and (min-aspect-ratio: 3 / 2) {
+    #ra2web-root .stop-page > .stop-words { width: calc(100vw - 2 * var(--edge) - 14.5rem); }
+    #ra2web-root .stop-page > .stop-acts { width: 13rem; flex-direction: column-reverse; }
+    #ra2web-root .stop-page .stop-acts > :is(.shell-primary, .th-button) { flex: none; width: 100%; max-width: none; }
+}

@@ -17,6 +17,8 @@ export enum StorageKey {
     LastQueueRanked = "_r_lastRanked",
     LastQueueType = "_r_lastQueueType",
     LastBots = "_r_lastBots",
+    /** The bots of `LastBots` were chosen when there were three levels already. */
+    BotLevels = "_r_botLevels",
     PreferredGameOpts = "_r_hostOpts",
     LastConnection = "_r_lastCon",
     PreferredServerRegion = "_r_region",

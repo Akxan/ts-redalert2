@@ -87,10 +87,10 @@ function decideResult(game: ScoreGame, localPlayer: ScorePlayer | undefined, win
     const isFighting = !localPlayer.defeated || allies.some(ally => !ally.isAi && !ally.defeated);
     return isFighting ? undefined : WolGameReportResult.Loss;
 }
-/** Playing time in seconds of real time, if the clock always ran at the speed the match ends with. */
-function estimateSeconds(game: ScoreGame): number {
+/** Playing time in seconds of real time, if the clock always ran at the speed the match ends with. How fast a recording is watched does not change how long the match was. */
+function estimateSeconds(game: ScoreGame, isRecording: boolean): number {
     let speed = game.speed?.value ?? 1;
-    if (speed < PAUSED) {
+    if (isRecording || speed < PAUSED) {
         speed = game.gameOpts?.gameSpeed !== undefined ? GameSpeed.computeGameSpeed(game.gameOpts.gameSpeed) : 1;
     }
     return game.currentTime / 1000 / speed;
@@ -110,7 +110,7 @@ export function summarizeScore(game: ScoreGame, localPlayer: ScorePlayer | undef
     return {
         result: ownReport?.resultType ?? decideResult(game, localPlayer, winners),
         points: ownReport?.points ?? 0,
-        seconds: Math.floor(playedSeconds ?? estimateSeconds(game)),
+        seconds: Math.floor(playedSeconds ?? estimateSeconds(game, !localPlayer)),
         rows: players.map((player, i) => ({
             player,
             color: (typeof player.color === "string" ? player.color : player.color?.asHexString()) ?? "#fff",

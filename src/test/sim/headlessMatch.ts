@@ -89,7 +89,7 @@ export async function startMatch(mapName: string, options: Partial<GameOpts> = {
         };
         const game = GameFactory.create(map as any, tileSets, Engine.getRules(), Engine.getArt(), Engine.getAi(), Engine.getIni(modes.getById(gameMode).rulesOverride), [],
             'headless', 1700000000, opts, modes as any, true, bots, undefined, new BoxedVar(false), new BoxedVar(0));
-        game.init(game.getPlayerByName('one'));
+        game.init(opts.humanPlayers.length ? game.getPlayerByName('one') : game.getCombatants()[0]);
         game.start();
         return createMatch(game);
     }

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import type { JsxElement } from '@/gui/jsx/jsx';
-import { loadingTips, pickTips, tipCommands } from '@/gui/screen/game/loadingScreen/LoadingTips';
+import { loadingTips, pickTips, tellTip, tipCommands } from '@/gui/screen/game/loadingScreen/LoadingTips';
 import { arrangeByTeam, LoadingScreenHost, type LoadingPlayer } from '@/gui/screen/game/loadingScreen/LoadingScreenHost';
 import type { LoadingScreenProps, PlayerInfo, Viewport } from '@/gui/screen/game/loadingScreen/LoadingScreen';
 import { MpLoadingScreenApi } from '@/gui/screen/game/loadingScreen/MpLoadingScreenApi';
@@ -36,6 +36,14 @@ describe('loading tips', () => {
             expect(zh[key.toLowerCase()]).not.toMatch(/Ctrl|Shift|Alt|键/);
             expect(en[key.toLowerCase()]).not.toMatch(/\b(Ctrl|Shift|Alt|Press|key)\b/i);
         }
+    });
+
+    test('name the key itself wherever they are shown', () => {
+        const strings = { get: (key: string, ...values: string[]) => values.reduce((text, value) => text.replace('%s', value), zh[key.toLowerCase()]) };
+        for (const tip of loadingTips) {
+            expect(tellTip(strings, tip)).not.toMatch(/%./);
+        }
+        expect(source('src/gui/shell/ShellFoot.tsx')).toContain('tellTip(strings, tip)');
     });
 
     test('exist in both languages, fit into two lines and leave a place for the key that the player can change', () => {

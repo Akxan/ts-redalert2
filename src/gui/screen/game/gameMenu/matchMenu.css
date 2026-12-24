@@ -8,7 +8,7 @@
 
 /* ------------------------------------------------------------------ players */
 #ra2web-root .match-players { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
-#ra2web-root .match-players .th-slot { height: clamp(2.7rem, calc((100vh - 33rem) / var(--count, 4)), 3.7rem); }
+#ra2web-root .match-players .th-slot { height: clamp(2.7rem, calc((100 * var(--vh, 1vh) - 33rem) / var(--count, 4)), 3.7rem); }
 #ra2web-root .match-players .th-table.lines :is(.th-names, .th-slot) { gap: 0 1.1rem; }
 /* Whoever has been beaten can still talk, and be left unheard. */
 #ra2web-root .match-players .th-slot.shut > div { pointer-events: auto; }
@@ -37,7 +37,7 @@
 #ra2web-root .match-rules li.on { color: var(--text); }
 #ra2web-root .match-rules li .th-icon { flex: none; width: 1.1rem; color: #56698c; }
 #ra2web-root .match-rules li.on .th-icon { color: var(--green); }
-#ra2web-root .match-rules li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ra2web-root .match-rules li > span { min-width: 0; line-height: 1.25; }
 
 /* ------------------------------------------------------------------ chat: all of the right column above the button */
 #ra2web-root .shell-side:has(.match-chat) > .shell-open { flex: 0 0 0; margin-bottom: -1rem; }

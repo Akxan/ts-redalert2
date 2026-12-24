@@ -16,6 +16,13 @@
 #ra2web-root .import-address { display: flex; align-items: flex-end; gap: .7rem; width: 100%; }
 #ra2web-root .import-address > .th-field { flex: 1; min-width: 0; }
 #ra2web-root .import-address:has(em) { align-items: center; }
+/* A telephone held across: closer together, or the name of the game would not find room. */
+@media (max-height: 480px) {
+    #ra2web-root .import { gap: .55rem; }
+    #ra2web-root .import > p { width: 58rem; max-width: none; }
+    #ra2web-root .import-way { min-height: 3.3rem; padding: .1rem 0; }
+    #ra2web-root .import-progress { gap: 1rem; }
+}
 /* Files are held over the window. */
 #ra2web-root .import-drop { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; background: rgba(6, 11, 26, .82); box-shadow: inset 0 0 0 calc(var(--px) * 2) var(--amber); color: var(--bright); font-size: 1.6rem; pointer-events: none; }
 #ra2web-root .import-drop .th-icon { color: var(--amber); }

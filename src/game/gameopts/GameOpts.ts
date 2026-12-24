@@ -9,6 +9,10 @@ export enum AiDifficulty {
     MediumSea = 3,
     Normal = 4,
     Custom = 5,
+    /** Levels of `CommanderBot`. The older ones stay as they are for recordings. */
+    Beginner = 6,
+    Regular = 7,
+    Hard = 8
 }
 export interface HumanPlayerInfo {
     name: string;

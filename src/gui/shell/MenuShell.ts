@@ -188,7 +188,7 @@ export class MenuShell extends UiObject {
     private turnCamera(ms: number): void {
         const view = this.lookAt(), box = this.freeBox;
         this.shownSight = this.sight;
-        this.world.setFreePart(box && box.width > 1 && box.height > 1 ? box : undefined);
+        this.world.setFreePart(box && box.width > 1 && box.height > 1 ? box : undefined, box && { x: box.x, y: box.y + box.height });
         if (view) {
             this.flightEnd = performance.now() + ms * LONGEST;
             this.world.flyTo(view, ms);
@@ -313,6 +313,9 @@ export class MenuShell extends UiObject {
             transform: scale === shrink ? '' : `scale(${shrink / scale})`,
             transformOrigin: '0 0',
         });
+        const { style } = document.documentElement;
+        style.setProperty('--vw', `${width / shrink / 100}px`);
+        style.setProperty('--vh', `${height / shrink / 100}px`);
         this.world.resize();
         this.keepView();
     };

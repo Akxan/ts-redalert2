@@ -4,7 +4,7 @@
     left: var(--edge);
     top: 1.4rem;
     bottom: var(--foot);
-    width: clamp(46rem, 62vw, 66rem);
+    width: clamp(46rem, 62 * var(--vw, 1vw), 66rem);
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -58,6 +58,7 @@
     font-size: 1.6rem;
     font-weight: 600;
     line-height: 1.2;
+    text-wrap: balance;
 }
 
 #ra2web-root .result-who > i {

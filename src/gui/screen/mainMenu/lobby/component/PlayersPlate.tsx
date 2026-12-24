@@ -15,7 +15,7 @@ export interface PlayersPlateProps {
 }
 /** Widths of the columns: alone, and in a room, where one also sees who is ready. The second ones are for 4:3. */
 const ALONE = ['minmax(0, 1.25fr) minmax(0, 1.3fr) 5.1rem 5.1rem 5.1rem', 'minmax(0, 1.15fr) minmax(0, 1.3fr) 4.5rem 4.5rem 4.5rem'];
-const ROOM = ['minmax(0, 1.35fr) minmax(0, 1.15fr) 4.7rem 4.7rem 4.7rem 5.4rem', 'minmax(0, 1.4fr) minmax(0, 1.12fr) 4.5rem 4.3rem 3.9rem 5.4rem'];
+const ROOM = ['minmax(0, 1.35fr) minmax(0, 1.15fr) 4.7rem 4.7rem 4.7rem 5.9rem', 'minmax(0, 1.25fr) minmax(0, 1.22fr) 4.4rem 4.1rem 3.8rem 5.8rem'];
 const SIDES = { allied: 'var(--blue)', soviet: 'var(--red)', neutral: '#8fa3bf' };
 const markOf = (country: string): React.ReactElement => country === OBS_COUNTRY_NAME ? <span className="lobby-eye"><Icon name="eye"/></span> : <NationFlag nation={country}/>;
 /** The players of a match: who, for which country, in which colour, where and with whom. The same table alone and in a room. */

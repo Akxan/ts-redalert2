@@ -39,6 +39,8 @@ export class LivingMap implements WorldMap {
     private frozen?: HTMLCanvasElement;
     private lit: readonly LitNation[] = [];
     private label?: MapLabel;
+    /** Upper left corner of the plates that lie over the map. */
+    private plates?: Point;
     /** Size of the element and height of a line of words in page pixels, and page pixels per map pixel. */
     private width = 0;
     private height = 0;
@@ -82,7 +84,8 @@ export class LivingMap implements WorldMap {
         }
         this.clock.wake();
     }
-    setFreePart(rect?: Box): void {
+    setFreePart(rect?: Box, plates?: Point): void {
+        this.plates = plates;
         this.pilot.setFreePart(rect);
         this.redraw();
     }
@@ -265,7 +268,7 @@ export class LivingMap implements WorldMap {
     private placeNotes(): void {
         const { sketch: { marks }, notes, unit } = this;
         if (marks.place && this.label) {
-            notes.placeLabel(this.pointOf(marks.place), this.width, unit, this.line);
+            notes.placeLabel(this.pointOf(marks.place), this.width, unit, this.line, this.plates);
         }
         if (marks.flags.some(({ name }) => name)) {
             // At the right of the cloth.

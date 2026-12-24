@@ -51,8 +51,16 @@ export function pickTips(count: number, touch: boolean, random: () => number = M
     }
     return picked;
 }
+interface TipTexts {
+    get(key: string, ...values: string[]): string;
+}
+/** The words of a tip, with the key the player has chosen for it. */
+export function tellTip(strings: TipTexts, tip: string): string {
+    const command = tipCommands[tip];
+    return command === undefined ? strings.get(tip) : strings.get(tip, commandKeys.get(command) ?? "?");
+}
 interface LoadingTipsProps {
-    strings: { get(key: string, ...values: string[]): string };
+    strings: TipTexts;
 }
 /** A few tips in turn. The change is a style sheet animation, because loading keeps the main thread busy. */
 export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings }) => {
@@ -60,7 +68,7 @@ export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings }) 
     return (<div className="loading-tips">
       <div className="loading-tips-title">{strings.get("TS:LoadingTip")}</div>
       <div className="loading-tips-list">
-        {tips.map((tip, i) => (<p key={tip} style={{ animationDelay: `${(i - SHOWN) * SECONDS_EACH}s` }}>{tipCommands[tip] ? strings.get(tip, commandKeys.get(tipCommands[tip]) ?? "?") : strings.get(tip)}</p>))}
+        {tips.map((tip, i) => (<p key={tip} style={{ animationDelay: `${(i - SHOWN) * SECONDS_EACH}s` }}>{tellTip(strings, tip)}</p>))}
       </div>
     </div>);
 });

@@ -667,6 +667,11 @@
     min-height: var(--row);
 }
 
+/* Under a caption it would be higher than its cell by the caption. */
+#ra2web-root .th-field > span:first-child:not(.th-well) + .th-well {
+    height: auto;
+}
+
 #ra2web-root .th-well > .th-icon {
     position: absolute;
     left: .85rem;
@@ -1220,7 +1225,7 @@
 
 #ra2web-root .th-table.lines .th-slot {
     align-items: center;
-    height: clamp(3.1rem, calc((100vh - 27rem) / var(--count, 4)), 5.2rem);
+    height: clamp(2.4rem, calc((100 * var(--vh, 1vh) - 27rem) / var(--count, 4)), 5.2rem);
     margin: 0;
     border-top: 1px solid var(--line2);
 }

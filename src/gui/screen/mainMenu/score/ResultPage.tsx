@@ -21,7 +21,7 @@ export interface ResultPageProps {
     };
 }
 const values = ['GUI:Score', 'GUI:Kills', 'GUI:Losses'];
-const COLUMNS = 'minmax(0, 1.45fr) 9.2rem repeat(3, minmax(0, 1fr))', RANK = ' 4rem';
+const COLUMNS = 'minmax(0, 1.4fr) 10.6rem repeat(3, minmax(0, 1fr))', RANK = ' 4rem';
 /** The largest of the letters in which a word has room beside the facts, in rem. */
 function sizeOf(text: string): number {
     const width = [...text].reduce((sum, letter) => sum + (letter > '\u2e7f' ? 1 : 0.52), 0);
