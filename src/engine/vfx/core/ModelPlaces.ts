@@ -4,6 +4,7 @@ import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { BladesDef } from "@/engine/view3d/model/ModelPack";
 import type { Body } from "@/engine/view3d/things/Body";
 import type { Cover } from "@/engine/view3d/things/Cover";
+import type { Site } from "@/engine/view3d/things/site/Site";
 /** The model that stands for a thing of the match in the 3D view. */
 export interface PlacedModel {
     /** Its origin in the world, and how much larger it is shown than the match counts it. */
@@ -32,6 +33,7 @@ export interface ModelSource {
     /** Only the big shapes of the models are drawn. */
     readonly isSimple: boolean;
     find(thing: object): Figure | undefined;
+    findSite(thing: object): Site | undefined;
     make(name: string, color?: number): Figure | undefined;
     takeBody(thing: object): Body | undefined;
     makeBody(name: string, color: number | undefined, angle: number): Body | undefined;
@@ -73,6 +75,10 @@ export class ModelPlaces {
     /** Undefined for everything that is shown as a picture, and that is all in the classic view. */
     find(thing: object): Figure | undefined {
         return this.current?.find(thing);
+    }
+    /** What goes on at a building that goes up or comes down. Undefined for all others, and in the classic view. */
+    findSite(building: object): Site | undefined {
+        return this.current?.findSite(building);
     }
     /**
      * A model that belongs to an effect alone, such as a bird. Whoever makes it has to remove it.

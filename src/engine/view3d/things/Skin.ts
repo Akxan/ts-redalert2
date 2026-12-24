@@ -7,6 +7,7 @@ import type { FigureField } from '../model/FigureField';
 import type { ModelLibrary } from '../model/ModelLibrary';
 import { Cover, createClimate } from './Cover';
 import type { Rotors } from './Rotors';
+import type { Sites } from './site/Sites';
 /** The time of a frame as the match sees it. */
 export interface Moment {
     /** Seconds since the beginning of the match. Stand still while it is paused. */
@@ -31,6 +32,8 @@ export interface Skin {
 export class Wardrobe {
     /** How dark it is, 0..1. */
     night = 0;
+    /** Buildings that go up or come down. */
+    sites?: Sites;
     readonly climate = createClimate();
     /** Snow, ice, water and dust on the things of the match. */
     readonly covers = new Map<object, Cover>();

@@ -11,7 +11,9 @@ import { hash } from './hash';
 import { Wear } from './look';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 import { TickValue } from './TickValue';
+import { Construction } from './site/Construction';
 const DEGREE = Math.PI / 180;
+const HALF_TILE = Coords.LEPTONS_PER_TILE / 2;
 /** Moves only while the building works. */
 const WORK = /^(cutter|conveyor|pour|spark|field|mixer|saw)/;
 /** Doors open for what comes out, lids for what flies out. Gates are opened by nobody in this game. */
@@ -25,8 +27,6 @@ const FREE = /^(flag|cups|exhaust)/;
 const TURRET = /^turret\d?$/;
 /** Sandbags and boards that soldiers put into the windows when they move in. */
 const GARRISON = 'garrison';
-/** Seconds in which most of the way to the next picture of the construction is done. */
-const RISING = 9;
 /** Buildings of the map have stood there for a long time. */
 const OLD = 2600;
 /** Houses the model packs have for buildings nobody has built a model of. */
@@ -43,7 +43,10 @@ export class BuildingSkin extends FigureSkin {
     private readonly house?: string;
     private readonly picked: THREE.Object3D;
     private pictureTargets?: unknown;
-    private built = 0;
+    /** What goes on there while it goes up or comes down. */
+    readonly work: Construction;
+    /** Share of it that stands, 1 = it is finished. */
+    private built = 1;
     private door = 0;
     private lid = 0;
     private isPosed = false;
@@ -61,9 +64,16 @@ export class BuildingSkin extends FigureSkin {
         // What somebody builds is clean at first, and rooms that are heated melt some of the snow above them.
         this.cover = wardrobe.expose(unit, unit.owner.isNeutral || wardrobe.isBeginning, unit.owner.isNeutral ? 1 : 0.8 + hash(tile.rx, tile.ry, 5) * 0.14);
         this.picked = this.createTarget(width, height, Math.max(1, unit.art.height ?? 2));
+        this.work = new Construction(wardrobe, unit, drawn);
+    }
+    override update(moment: Moment): void {
+        this.work.read(moment);
+        super.update(moment);
+        this.work.dropVehicle();
     }
     override dispose(): void {
         this.wardrobe.forget(this.unit, this.cover);
+        this.work.dispose();
         super.dispose();
     }
     protected get color(): number {
@@ -114,26 +124,19 @@ export class BuildingSkin extends FigureSkin {
         this.move(figure, moment, isRuin);
         this.light(figure, moment, isRuin);
     }
-    /** Follows the pictures of the construction, but without their steps. */
+    /** Puts it up piece by piece. */
     private build(figure: Figure, dt: number): void {
-        const { currentAnimType, animObjects, animations } = this.drawn;
-        let goal = 1;
-        if (currentAnimType === AnimationType.BUILDUP || currentAnimType === AnimationType.UNBUILD) {
-            const animation = animations.get(animObjects.get(currentAnimType)?.[0]);
-            if (animation) {
-                const { start, end } = animation.props, last = Math.max(1, end - start);
-                goal = Math.min(1, Math.max(0, (animation.getCurrentFrame() - start + 1) / last));
-                goal = currentAnimType === AnimationType.UNBUILD ? 1 - goal : goal;
-            }
+        const { unit, work, work: { site } } = this;
+        if (unit.wallTrait && !figure.model.def.foundation) {
+            // Some walls have their origin in the middle of the cell, all others in the corner of their foundation.
+            figure.place.x += HALF_TILE;
+            figure.place.z += HALF_TILE;
         }
-        else if (!this.isPosed && this.built === 0) {
-            this.built = 1;
+        this.built = figure.built = work.update(figure, dt, this.isPosed);
+        if (work.site !== site) {
+            this.isPosed = false;
         }
-        this.built += (goal - this.built) * (1 - Math.exp(-dt * RISING));
-        if (Math.abs(goal - this.built) < 0.004) {
-            this.built = goal;
-        }
-        figure.built = this.built;
+        figure.hasPower &&= work.isLit;
     }
     private move(figure: Figure, moment: Moment, isRuin: boolean): void {
         const { unit, drawn } = this, { model: { def, tops }, pose } = figure, { dt } = moment;
@@ -152,8 +155,8 @@ export class BuildingSkin extends FigureSkin {
         const type: AnimationType = drawn.currentAnimType;
         const isWorking = isDelivering || type !== AnimationType.IDLE && type !== undefined;
         pose.reset();
-        if (def.anims) {
-            pose.animate({ time: moment.time, way: 0 }, (name) =>
+        if (def.anims && !this.work.site) {
+            pose.animate({ time: this.work.findTime(moment.time), way: 0 }, (name) =>
                 !isRuin && (figure.hasPower || FREE.test(name)) && (isWorking || !WORK.test(name)));
             this.openDoors(def, figure);
         }
@@ -166,10 +169,11 @@ export class BuildingSkin extends FigureSkin {
                 }
             });
         }
-        if (this.built < 1) {
+        if (this.built < 1 && !this.work.pose()) {
             pose.raise(tops, this.built);
         }
         pose.compute();
+        this.work.show();
         this.isPosed = true;
     }
     private openDoors({ anims }: ModelDef, { pose }: Figure): void {

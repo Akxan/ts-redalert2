@@ -4,6 +4,7 @@ import { FigureField } from './model/FigureField';
 import type { ModelLibrary } from './model/ModelLibrary';
 import { ViewPipeline, type PipelineView } from './pipeline/ViewPipeline';
 import { Rotors } from './things/Rotors';
+import { Sites } from './things/site/Sites';
 import { EffectsQuality } from '@/performance/quality/VisualQuality';
 const TIME_WRAP = 2048;
 /** The battlefield in 3D: the pipeline and everything that stands on the ground. */
@@ -13,9 +14,13 @@ export class View3D {
     readonly figures: FigureField;
     /** Blades that turn too fast for a model. */
     readonly rotors: Rotors;
+    /** Buildings that go up or come down. */
+    readonly sites: Sites;
     constructor(private readonly view: PipelineView, readonly library: ModelLibrary) {
         this.pipeline = new ViewPipeline(view, library.fresh);
         this.figures = new FigureField(library, this.palette, this.pipeline.uniforms);
+        this.sites = new Sites(this.figures, this.palette, this.pipeline.uniforms);
+        this.pipeline.solids.add(this.sites.pieces.mesh);
         this.pipeline.solids.add(this.figures.group);
         this.rotors = new Rotors(this.pipeline.lightState, this.pipeline.surfaceUniforms);
         this.pipeline.water.add(this.rotors.group);
@@ -24,6 +29,7 @@ export class View3D {
     setQuality(profile: QualityProfile, shadowSize: number): void {
         this.pipeline.setQuality(profile, shadowSize);
         this.figures.simple = profile.tier <= EffectsQuality.Low;
+        this.sites.quality = profile;
     }
     /**
      * Once per frame, after the camera and after the things on the map have moved.
@@ -41,6 +47,7 @@ export class View3D {
         this.figures.handleContextRestored();
     }
     dispose(): void {
+        this.sites.dispose();
         this.figures.dispose();
         this.rotors.dispose();
         this.pipeline.dispose();

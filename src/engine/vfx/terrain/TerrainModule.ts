@@ -7,6 +7,7 @@ import { EffectsQuality, type QualityProfile } from "@/performance/quality/Visua
 import { PitFx } from "./crater/PitFx";
 import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
+import { Levelling } from "./Levelling";
 import { MapCraters } from "./MapCraters";
 import { MudClimate } from "./MudClimate";
 import { landAir } from "./paint/LandAir";
@@ -50,6 +51,7 @@ export class TerrainModule implements VfxModule {
     private renderer?: { getWebGLRenderer?(): THREE.WebGLRenderer };
     private pitFx!: PitFx;
     private detail!: Detail;
+    private levelling!: Levelling;
     private lastWeather = "";
     private lastLight = 0;
     /** The 3D view draws the ground. */
@@ -60,6 +62,7 @@ export class TerrainModule implements VfxModule {
         this.mud = new MudClimate(ctx.ground.isSnowy);
         this.grid = new TerrainGrid(ctx.ground, ctx.random, this.detail.pages);
         this.picture = new TerrainPicture(this.grid, ctx.ground, ctx.light, ctx.view, this.getPictureDetail(ctx.quality));
+        this.levelling = new Levelling(this.grid, ctx.models);
         this.grid.onPage = (page, exists) => {
             this.picture.addPage(page, exists);
             if (!exists) {
@@ -114,6 +117,7 @@ export class TerrainModule implements VfxModule {
     }
     update({ dt, time, realDt }: VfxFrame): void {
         this.readWeather(dt);
+        this.levelling.update();
         this.craters?.update(time);
         this.water.update(dt, time);
         if (dt > 0) {
@@ -191,7 +195,7 @@ export class TerrainModule implements VfxModule {
         if (type === "added" && object.isBuilding()) {
             for (const { rx, ry } of tiles) {
                 if (this.ctx.ground.surfaceAt((rx + 0.5) * 256, (ry + 0.5) * 256) !== Surface.Water) {
-                    this.grid.level(rx, ry);
+                    this.levelling.add(rx, ry, object);
                 }
             }
         }

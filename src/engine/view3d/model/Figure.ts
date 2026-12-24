@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import type { PlacedModel } from '@/engine/vfx/core/ModelPlaces';
 import type { LoadedModel } from './ModelLibrary';
 import { Pose } from './Pose';
+/** While something is built: how far the blocks of each part have come, twelve numbers per part (see `SITE_VERTEX`). */
+export interface FigureWork {
+    readonly values: Float32Array;
+    /** First part in the pose texture. */
+    slot: number;
+    needsUpload: boolean;
+}
 /** One thing on the map that is drawn as a model. Change the fields at any time, the next frame shows them. */
 export class Figure implements PlacedModel {
     /** Origin of the model in the world. */
@@ -28,6 +35,8 @@ export class Figure implements PlacedModel {
     flash = 0;
     /** Share that is built, 1 = finished. What is not built yet lies below the ground. */
     built = 1;
+    /** Only of a building that goes up or comes down in blocks. `built` is below 0 then. */
+    work?: FigureWork;
     hasPower = true;
     isVisible = true;
     /** An effect shows another model in its place. */

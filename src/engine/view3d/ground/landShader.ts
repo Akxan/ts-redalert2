@@ -10,6 +10,7 @@ import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
+import { SITE_GROUND } from './SiteGround';
 import { SNOW_COVER } from './snowShader';
 export const LAND_VERTEX_SHADER = `
 in vec3 position;
@@ -112,6 +113,7 @@ uniform vec4 uClimate;
 /** Where feet, tracks and bodies press the grass flat. */
 uniform sampler2D uPress;
 ${COVER_UNIFORMS}
+${SITE_GROUND}
 #define PRESSED_GRASS
 /** The direction in which the grass lies, as long as it lies flat. A tornado leaves whole lanes of it. */
 vec2 pressAt(vec2 p) {
@@ -222,11 +224,25 @@ void main() {
         slope.x += (heightOf(ground(p + vec2(12.0, 0.0))) - heightOf(ground(p - vec2(12.0, 0.0)))) / 24.0;
         slope.y += (heightOf(ground(p + vec2(0.0, 12.0))) - heightOf(ground(p - vec2(0.0, 12.0)))) / 24.0;
     }
+    // Around a new building the earth is open.
+    vec2 frayed = p, works = vec2(0.0);
+    if (uSites > 0) {
+        frayed += (textureLod(uNoise, p / 420.0, 0.0).rg - 0.5) * 70.0;
+        works = worksAt(frayed);
+    }
+    float worked = smoothstep(0.17, 0.36, works.y);
     float relief = g.r * 255.0 - ${RELIEF_ZERO}.0;
     float water = g.g * ${(255 / WATER_SCALE).toFixed(1)};
     float steep = smoothstep(0.08, 0.32, length(vSlope));
     bool soaks = surface != ${Surface.Hard} && surface != ${Surface.Rock};
     vec2 churned = muds(p);
+    // Whoever builds in the rain does it in the mud.
+    churned.r = max(churned.r, 1.7 * worked * smoothstep(0.15, 0.6, uWeather.x) * (1.0 - steep));
+#ifdef TURF
+    // A meadow that keeps in mind how far it has grown back knows of it, too.
+    landBare = max(landBare, worked);
+    landHurt = landHurt || worked > 0.0;
+#endif
     float dip = uMud + churned.r + uWeather.z > 0.0 ? hollow(p) : 1.0;
     float mud = soaks ? clamp(uMud * (1.5 + 0.6 * g.b) - 0.8 * dip - 0.45 * steep + churned.r, 0.0, 1.0) : 0.0;
     float crust = churned.g * (1.0 - mud);
@@ -269,7 +285,7 @@ void main() {
     // A blast throws it off in one piece, elsewhere it thins out.
     float covered = isPitted ? smoothstep(0.2, 0.8, cover) : cover;
     if (fall * covered > 0.004 && (water < 0.6 || isFrozen)) {
-        snow = snowAt(p, fall, surface, length(slope), -relief, water);
+        snow = snowAt(p, fall, surface, length(slope), -relief, water, works.y);
         // It slips off steep walls, but not off every clod on the rim.
         snow.over -= isPitted ? smoothstep(0.55, 1.1, length(slope - vSlope)) * (relief < -5.0 ? 0.9 : 0.25) : 0.0;
         landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered;
@@ -292,6 +308,11 @@ void main() {
     float soaked = isSoft(kind) && water > 0.0 ? max(mud, min(1.0, 0.35 + water * 0.12)) : mud;
     float grain = landGrain;
     float clump = textureLod(uNoise, p / 1330.0, 0.0).g * 0.7 + grain * 0.3;
+    if (uSites > 0) {
+        // The grass goes as far as somebody has got with the floor, not in the moment in which the building is ordered.
+        float opened = max(smoothstep(0.3, 0.62, builtAt(frayed) - works.x), 0.66 * smoothstep(0.08, 0.7, g.a));
+        soil = max(worked, max(g.b, min(soil, opened)));
+    }
     vec3 normal = normalize(vec3(-slope.x, 1.0, -slope.y));
     // Crumbs that were thrown far leave the ground between them as it is.
     vec2 grid = vec2(p.x - p.y, -0.5 * (p.x + p.y)) * ${(30 / 256).toFixed(6)};

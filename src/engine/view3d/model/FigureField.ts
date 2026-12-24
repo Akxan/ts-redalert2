@@ -9,6 +9,7 @@ import { MODEL_FRAGMENT_SHADER, MODEL_VERTEX_SHADER } from './modelShader';
 import { Pose } from './Pose';
 import { PoseTexture } from './PoseTexture';
 import type { ViewArea } from '../camera/ViewArea';
+import { SiteFigures } from '../things/site/SiteFigures';
 /** How far a shadow reaches, per height of what throws it. */
 const SHADOW_REACH = 1.05;
 /** World units from the middle of a thing to its end at zoom 1. Of anything smaller one would see nothing but the line around it. */
@@ -40,7 +41,10 @@ export class FigureField {
     private readonly centre = new THREE.Vector3();
     private nextId = 0;
     private usesCore = false;
+    /** Buildings that go up in blocks or come down. */
+    readonly sites: SiteFigures;
     constructor(private readonly library: ModelLibrary, private readonly palette: PaletteTexture, private readonly uniforms: ViewUniforms) {
+        this.sites = new SiteFigures(this.group, this.poses, palette.texture, (picture, more) => this.createMaterial(picture, more));
         this.group.matrixAutoUpdate = false;
     }
     get size(): number {
@@ -109,6 +113,11 @@ export class FigureField {
             figure.isInView = figure.isVisible && !figure.isReplaced && this.isNear(figure, entry, area);
             if (figure.isInView) {
                 const state = figure.model.def.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
+                if (figure.work) {
+                    // Marks would hang in the air where the wall below them is gone.
+                    this.sites.push(figure, slot, state);
+                    continue;
+                }
                 const reach = (figure.reach ?? entry.radius * figure.scale) * zoom, hasLine = reach > LINED;
                 this.getBatch(figure.model, entry, state).push(figure, slot, hasLine);
                 for (const coat of reach > COATED && figure.coats || NO_COATS) {
@@ -119,6 +128,7 @@ export class FigureField {
         for (const { batches } of this.entries.values()) {
             batches.forEach((batch) => batch.end());
         }
+        this.sites.end(this.usesCore);
         this.coats.forEach((coat) => coat.end());
         this.poses.flush();
     }
@@ -145,6 +155,7 @@ export class FigureField {
         });
         this.coatMaterials.clear();
         this.figures.clear();
+        this.sites.dispose();
         this.poses.dispose();
     }
     private isNear(figure: Figure, { centre, radius, height }: ModelEntry, area: ViewArea): boolean {

@@ -236,6 +236,39 @@ export class TerrainGrid implements TerrainSurface {
         }
         fillUp(this, x, z);
     }
+    /** All that has happened to a tile, for `blendTile()`. Undefined if that is nothing. */
+    readTile(rx: number, ry: number): Float32Array | undefined {
+        const page = this.pageAt((rx + 0.5) * TILE, (ry + 0.5) * TILE);
+        if (!page) {
+            return undefined;
+        }
+        const from = (rx % PAGE_TILES) * TILE_CELLS + 1, values = new Float32Array(page.fields.length * TILE_CELLS * TILE_CELLS);
+        page.fields.forEach((field, k) => {
+            for (let j = 0; j < TILE_CELLS; j++) {
+                const at = from + ((ry % PAGE_TILES) * TILE_CELLS + 1 + j) * STRIDE;
+                values.set(field.subarray(at, at + TILE_CELLS), (k * TILE_CELLS + j) * TILE_CELLS);
+            }
+        });
+        return values;
+    }
+    /** Lets a tile go a share of the way to what was read of it at another time, 1 = all of it. */
+    blendTile(rx: number, ry: number, values: Float32Array, share: number): void {
+        const page = this.pageAt((rx + 0.5) * TILE, (ry + 0.5) * TILE);
+        if (!page) {
+            return;
+        }
+        const column = (rx % PAGE_TILES) * TILE_CELLS + 1, row = (ry % PAGE_TILES) * TILE_CELLS + 1;
+        let next = 0;
+        for (const field of page.fields) {
+            for (let j = row; j < row + TILE_CELLS; j++) {
+                for (let at = column + j * STRIDE; at < column + TILE_CELLS + j * STRIDE; at++) {
+                    field[at] += (values[next++] - field[at]) * share;
+                }
+            }
+        }
+        page.include(column, row, column + TILE_CELLS - 1, row + TILE_CELLS - 1);
+        this.touch(page);
+    }
     /** Tells what the picture of every tile shows, and where. */
     setParts(parts: TileParts): void {
         this.parts = parts;

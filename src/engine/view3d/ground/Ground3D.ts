@@ -12,6 +12,7 @@ import { BuiltPicture } from './BuiltPicture';
 import { createLandGeometry, createWallGeometry, createWaterGeometry } from './groundMesh';
 import { LAND_FRAGMENT_SHADER, LAND_VERTEX_SHADER, WALL_FRAGMENT_SHADER, WALL_VERTEX_SHADER } from './landShader';
 import { PressField } from './PressField';
+import { SiteGround } from './SiteGround';
 import { WATER_DROP, WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from './waterShader';
 /** Tiles along one side of a piece of the mesh. */
 const CHUNK = 32;
@@ -54,6 +55,8 @@ export class Ground3D {
     private readonly built: BuiltPicture;
     /** The shader for dug land has been drawn with. */
     private isDugReady = false;
+    /** Earth that is open around new buildings. */
+    readonly sites = new SiteGround();
     constructor(private readonly terrain: TerrainModule, ground: GroundModel, view: ViewUniforms) {
         const { picture } = terrain;
         terrain.isDrawnIn3D = true;
@@ -73,6 +76,7 @@ export class Ground3D {
         });
         this.land = createLand(0);
         this.dugLand = createLand(1);
+        [this.land, this.dugLand].forEach(({ surface }) => Object.assign(surface.uniforms, this.sites.uniforms));
         this.wall = new SolidMaterial({
             vertex: WALL_VERTEX_SHADER, fragment: WALL_FRAGMENT_SHADER, defines: { DETAIL: 0 }, side: THREE.DoubleSide,
             uniforms: { ...picture.uniforms, ...own },
@@ -126,6 +130,7 @@ export class Ground3D {
         this.press.follow(focus.x, focus.z);
         this.press.update(dt);
         landAir.update(dt, focus.x, focus.z);
+        this.sites.update(dt);
         for (const { dug, left, top } of this.pieces) {
             // Drawn once without any crater, or the graphics card would build the shader when the first shell hits.
             dug.visible = !this.isDugReady || this.terrain.picture.hasPits(left, top, CHUNK);

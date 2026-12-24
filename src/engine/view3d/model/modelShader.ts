@@ -1,6 +1,7 @@
 import { SURFACE_DETAIL } from '../material/surfaceDetail.glsl';
 import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
+import { SITE_FRAGMENT, SITE_VERTEX } from '../things/site/blocks';
 import { SUN_DIRECTION } from '../light/Sun';
 import { RAMP_START } from './MasterPalette';
 import { POSITION_STEP } from './ModelPack';
@@ -44,6 +45,8 @@ out vec2 vTexel;
 out vec4 vPlace;
 out vec3 vNormal;
 flat out uvec4 vMarks;
+#ifdef SITE${SITE_VERTEX.declare}
+#endif
 #ifdef PIECE
 /** What it shows there, half of its heat, and the share that a fire has eaten, a byte for each. */
 flat out uint vPiece;
@@ -89,6 +92,7 @@ void main() {
 #ifdef PIECE
     vec2 fire = unpack(aLook.w, vec2(0.0));
     vPiece = four(vec4(float(aPart.w) / 255.0, fire.x * 0.5, fire.y, 0.0));
+#elif defined(SITE)${SITE_VERTEX.main}
 #else
     bits |= aLook.w < 1.0 ? 4u : 0u;
 #endif
@@ -117,6 +121,8 @@ uniform int uCoarsest;
 uniform vec2 uPixel3;
 /** From this many texels per pixel on, the finer one of two pictures has more in a pixel than four samples can catch. */
 const float COARSER = 1.8;
+#ifdef SITE${SITE_FRAGMENT.declare}
+#endif
 vec4 bytes(uint four) {
     return vec4((uvec4(four) >> uvec4(0u, 8u, 16u, 24u)) & 255u) / 255.0;
 }
@@ -179,6 +185,8 @@ void main() {
     int index = between.y < 0.5 ? (between.x < 0.5 ? indices.x : indices.y) : (between.x < 0.5 ? indices.z : indices.w);
 #endif
     uint bits = vMarks.z >> 24;
+#ifdef SITE${SITE_FRAGMENT.leaveOut}
+#endif
     // What is still below the ground during construction stays invisible.
     if (index == 0 || ((bits & 4u) != 0u && vPlace.w < -1.0)) {
         discard;
@@ -271,6 +279,8 @@ void main() {
     seen.color *= 1.0 + fine.tone * seen.bare;
     seen.gloss = clamp(seen.gloss * (1.0 + fine.gloss * seen.bare), 0.0, 1.0);
     normal = normalize(normal + fine.lean * seen.bare);
+#ifdef SITE${SITE_FRAGMENT.paint}
+#endif
 #ifdef PIECE
     if (surface == 2 && kind != 6) {
         seen.color = mix(seen.color, vec3(0.075, 0.065, 0.08), 0.88);

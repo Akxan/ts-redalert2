@@ -79,6 +79,15 @@ export class VehicleSkin extends FigureSkin {
         this.wardrobe.forget(this.unit, this.cover);
         super.dispose();
     }
+    /** The unit is gone, but its model stays for somebody who takes it over and removes it in the end. */
+    release(): Figure | undefined {
+        const { figure } = this;
+        if (!figure?.isVisible) {
+            return undefined;
+        }
+        this.figure = undefined;
+        return figure;
+    }
     protected get color(): number {
         return this.unit.owner.color.asHex();
     }

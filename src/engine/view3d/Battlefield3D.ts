@@ -23,6 +23,7 @@ interface MapDrawing extends MapLayers {
 interface Match {
     readonly map: { tiles: { getAll(): any[] } };
     readonly currentTick: number;
+    readonly rules?: { general?: { buildupTime?: number } };
 }
 export interface BattlefieldParts {
     game: Match;
@@ -38,6 +39,8 @@ const SHADOW_SIZES: Record<ShadowQuality, number> = {
 };
 /** Pictures of the classic view that have a counterpart here: the tiles, the plane for shadows, the shroud and marks on the ground. */
 const REPLACED = ['tileLayer', 'mapSurface', 'shroudLayer', 'smudgeLayer'] as const;
+const TICKS_PER_MINUTE = 900;
+const USUAL_BUILDUP = 0.06;
 /** How grey the sky is at the full strength of a weather. */
 const OVERCAST: Partial<Record<WeatherKind, number>> = {
     [WeatherKind.Cloudy]: 0.2, [WeatherKind.Rain]: 0.75, [WeatherKind.Storm]: 0.92, [WeatherKind.Fog]: 0.7, [WeatherKind.Snow]: 0.6, [WeatherKind.Sand]: 0.4,
@@ -78,6 +81,9 @@ export class Battlefield3D {
         pipeline.uniforms.uWind = terrain.picture.uniforms.uWind as typeof pipeline.uniforms.uWind;
         this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, ctx.terrain, this.ground.press, view.rotors, ctx.traction);
         this.around = new Cover(this.wardrobe.climate, true);
+        this.wardrobe.sites = this.ground.sites.works = view.sites;
+        // Minutes at the slowest speed, as the match counts them.
+        view.sites.ticks = Math.max(1, Math.floor((game.rules?.general?.buildupTime || USUAL_BUILDUP) * TICKS_PER_MINUTE));
         ctx.covers = this.wardrobe.covers;
         this.keeper = ctx.models.source = new SkinKeeper(this.wardrobe, renderableManager, mapRenderable);
         worldScene.pipeline = pipeline;
@@ -144,7 +150,9 @@ export class Battlefield3D {
         this.updateSky(moment.dt);
         const { lamps } = view.pipeline;
         lamps.begin();
+        view.sites.startFrame();
         this.keeper.update(moment);
+        view.sites.endFrame(moment.dt);
         this.wardrobe.isBeginning = false;
         for (const batch of vfx.ctx.lamps) {
             batch.light(lamps);
