@@ -62,6 +62,11 @@ export interface Act {
     readonly type: SequenceType;
     readonly frame: number;
     readonly gesture: Gesture;
+    /** Only figures know these: a movement of the model by its name, and how much of it is done if it does not go on by itself. */
+    readonly clip?: string;
+    readonly share?: number;
+    /** Radians by which he has turned over while he rolls on the ground. */
+    readonly roll?: number;
 }
 /** Somebody who dies right now: where he is, how he moves, what is left of him and which picture shows it. */
 export class Victim implements Push, Tipping {
@@ -85,6 +90,8 @@ export class Victim implements Push, Tipping {
     figure: Figure;
     /** On his feet, and the place is where they are. Otherwise it is the middle of the body. */
     isUpright = true;
+    /** Something else says where he is, like the rim of a hatch: he neither falls nor slides. */
+    isHeld = false;
     isAirborne = false;
     isAfloat = false;
     /** Radians from the vertical while he falls over, and the direction in which his head goes. */
@@ -209,6 +216,14 @@ export class Victim implements Push, Tipping {
         const isMoved = !look.animal && (gesture !== Gesture.None || lost.length > 0);
         const figure = isMoved ? figures.gesture(look, gesture, type, facing, frame, lost) : figures.pose(look, type, facing, frame);
         this.figure = this.isMirrored && FALLS.includes(type) ? mirror(figure) : figure;
+    }
+    /** Makes a movement of his model that no image of the game shows. @param share 0 to 1, or it goes on by itself */
+    perform(clip: string, gesture: Gesture = Gesture.None, share?: number): void {
+        this.act = { type: SequenceType.Ready, frame: 0, gesture, clip, share };
+    }
+    /** On the ground, and turned about his long side. @param angle Radians, 0 = on his belly */
+    rollTo(angle: number): void {
+        this.act = { type: SequenceType.Ready, frame: 0, gesture: Gesture.None, roll: angle };
     }
     /** In the water up to a height in pixels. */
     wade(gesture: Gesture, depth: number): void {
@@ -373,6 +388,9 @@ export class Victim implements Push, Tipping {
     /** @returns Speed at which he hits the ground in this step, 0 if he does not */
     move(ground: GroundModel, dt: number): number {
         const { doll } = this;
+        if (this.isHeld) {
+            return 0;
+        }
         if (doll?.isLoose && (doll.limp || this.isFollowing || !this.isAirborne)) {
             return this.followBody(doll, ground);
         }

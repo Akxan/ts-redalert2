@@ -46,6 +46,19 @@ const CHANGES: Partial<Record<Gesture, Change>> = {
     [Gesture.LimpC]: { left: SWINGING.above, right: SWINGING.below, legs: [[32, 14, 30], [10, 9, 74]], nod: 10 },
     [Gesture.LimpD]: { left: SWINGING.below, right: SWINGING.ahead, legs: [[4, 7, 4], [40, 16, 22]], nod: -8 },
     [Gesture.Hang]: { left: reach([5, -9, 17], [-1, 0, 0.3]), right: reach([4, -10, 18], [-1, 0, 0.3]), legs: [[7, 4, 16], [-3, 3, 9]], nod: 40 },
+    [Gesture.Brace]: { left: reach([8, -3, 25], [-0.6, 0.3, 1]), right: reach([8, -3, 25], [-0.6, 0.3, 1]), nod: -8, bow: 6 },
+    [Gesture.Climb]: { left: reach([20, -4, 20], [-0.5, 0.3, 1]), right: reach([16, -6, 23], [-0.5, 0.3, 1]), legs: [[98, 12, 112], [-12, 4, 22]], nod: -14, bow: 28 },
+    [Gesture.Leap]: { left: reach([6, 38, 38], [-0.4, -0.2, 1]), right: reach([-6, 30, 42], [-0.6, -0.2, 1]), legs: [[50, 12, 66], [18, 8, 74]], nod: 8, bow: 16 },
+    [Gesture.Shield]: { left: reach([15, 42, -3], [0.7, -0.1, 1]), right: reach([10, 6, 20], [-0.7, 0, 1]), nod: 18, bow: 14 },
+    // The breast is turned so far that what is ahead of it hangs down.
+    [Gesture.Slump]: { left: reach([33, 23, 15], [0.4, 0, 1]), right: reach([32, 20, 17], [0.4, 0, 1]), nod: 24, bow: 98 },
+    [Gesture.SlumpBack]: { left: reach([-32, 24, 17], [-0.4, 0, 1]), right: reach([-33, 21, 15], [-0.4, 0, 1]), nod: -34, bow: -94 },
+    [Gesture.HoldLeg]: { left: reach([17, -9, -5], [0, 0.2, 1]), right: reach([15, -12, 12], [-0.6, 0.2, 1]), legs: [[2, 4, 10], [20, 5, 34]], nod: 6, bow: 32 },
+    [Gesture.Grope]: { left: reach([33, 25, 12], [0, -0.6, 1]), right: reach([30, 33, 10], [0, -0.6, 1]), nod: -10, bow: 8 },
+    [Gesture.Tuck]: { left: reach([13, 24, -5], [0, -0.7, 1]), right: reach([13, 18, -5], [0, -0.7, 1]), legs: [[8, 1, 14], [14, 1, 22]], nod: 16 },
+    [Gesture.Sit]: { left: reach([-2, -8, 24], [-1, 0, 0.5]), right: reach([12, 3, 2], [-0.4, -0.2, 1]), legs: [[86, 12, 8], [80, 8, 26]], sink: 40, nod: 26, bow: -10 },
+    [Gesture.Reach]: { left: reach([33, 38, 8], [0, -0.4, 1]), right: reach([12, 5, 3], [-0.4, -0.2, 1]), nod: -16, bow: 10 },
+    [Gesture.Beat]: { left: reach([15, 4, 4], [-0.3, -0.2, 1]), right: reach([14, 26, -9], [0.3, -0.5, 1]), nod: 24, bow: 18 },
 };
 /** A turn that a part gets instead of its own, or on top of it. */
 interface Bend {

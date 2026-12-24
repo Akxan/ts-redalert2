@@ -8,7 +8,7 @@ const SINKING = [0.88, 0.74, 0.6, 0.46, 0.33, 0.2];
 /** Seconds of green fumes from what is left. */
 const FUMES = 3.5;
 /** The colour of his skin and clothes comes and goes, faster and faster. */
-function* sicken(victim: Victim, fx: DeathFx, times: number): Death {
+export function* sicken(victim: Victim, fx: DeathFx, times: number): Death {
     const { random } = victim;
     const pace = random.range(0.75, 1.3);
     const from = random.int(0, 1);

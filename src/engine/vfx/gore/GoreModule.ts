@@ -93,7 +93,7 @@ export class GoreModule implements VfxModule {
         const fx = new DeathFx(ctx, { aftermath, art, bleeding, chutes, corpses, fragments, sprites, stains, trail });
         this.dying = new Dying(ctx, fx, new FigureArt(ctx.sprites, art));
         this.blasts = new RecentBlasts(ctx);
-        this.crews = new VehicleCrews(ctx, { art, bleeding: this.bleeding, corpses: this.corpses, fragments: this.fragments, stains: this.stains });
+        this.crews = new VehicleCrews(ctx, { art, bleeding, corpses, dying: this.dying, fragments, stains });
         this.passers = new Passers(ctx);
         ctx.signals.blast.on((blast) => {
             this.corpses.blast(blast);

@@ -17,6 +17,14 @@ export interface Place {
     y: number;
     z: number;
 }
+/** A turret that has left its hull, for those who sat in it. */
+export interface Thrown {
+    readonly isGone: boolean;
+    /** It lies on the ground and does not move any more. */
+    readonly isResting: boolean;
+    /** Place on the line through its hatch and its ring, in shares of half its height: 1 = its roof, -1 = the ring below it. */
+    locate(up: number): Place;
+}
 /** A vehicle begins to fall apart, or an aircraft begins to fall. Explosions can follow later. */
 export interface Ruin extends Place {
     /** Name of the way in which it happens, `gore/crew/ending.ts` knows them. */
@@ -26,6 +34,8 @@ export interface Ruin extends Place {
      * Undefined when it is in pieces.
      */
     locate?: (front: number, left: number, up: number) => Place | undefined;
+    /** Its turret as soon as that has come off. */
+    turret?: () => Thrown | undefined;
     /** Only for aircraft: the one of the match, and whether the one that the player sees is still in the air. */
     unit?: object;
     isFalling?: () => boolean;

@@ -65,7 +65,10 @@ export function playDoll(victim: Victim, doll: Doll, ground: GroundModel): void 
     }
     measureSlope(ground, victim, slope);
     const head = Math.atan2(-headZ, headX);
-    if (victim.act.type === SequenceType.Crawl) {
+    if (victim.act.roll !== undefined) {
+        doll.rollAlong(victim, slope, head, victim.act.roll);
+    }
+    else if (victim.act.type === SequenceType.Crawl) {
         doll.crawl(victim, slope, head);
     }
     else if (victim.isUpright) {
@@ -79,9 +82,13 @@ export function playDoll(victim: Victim, doll: Doll, ground: GroundModel): void 
 /** Whether somebody lies on his belly. Curled up it may be both. */
 const SIDES: Partial<Record<Lay, boolean>> = { [Lay.Back]: false, [Lay.Flung]: false, [Lay.Belly]: true, [Lay.Crawling]: true };
 function stand(victim: Victim, doll: Doll): void {
-    const { act: { type, frame, gesture }, tilt, stretch, look } = victim;
+    const { act: { type, frame, gesture, clip: own, share }, tilt, stretch, look } = victim;
     if (tilt > TILTED) {
         doll.topple(victim, victim.leanX, victim.leanZ, (tilt - TILTED) / (FLAT - TILTED));
+        return;
+    }
+    if (own) {
+        doll.stand(victim, victim.angle, own, share, gesture);
         return;
     }
     const isFall = type === SequenceType.Die1 || type === SequenceType.Die2, count = victim.count(type);

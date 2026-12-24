@@ -135,6 +135,7 @@ export class VehicleWreck {
         const fate = this.fates.choose(type, getChances(cause, build, load)) ?? "burst";
         this.tools.ctx.signals.ruin.emit({
             x: end.x, y: end.y, z: end.z, fate, locate: (front, left, up) => scene.isThere ? scene.locate(front, left, up) : undefined,
+            turret: () => scene.thrown,
         });
         ACTS[fate](scene);
         scene.spillOre(ore, gems);

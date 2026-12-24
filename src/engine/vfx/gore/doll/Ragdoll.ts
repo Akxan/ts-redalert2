@@ -75,6 +75,13 @@ interface Point {
     y: number;
     z: number;
 }
+/** What somebody falls on: the ground, and what may stand on it. */
+export interface Floor extends Pick<GroundModel, "floorY" | "groundY" | "isAwash" | "poolDepth" | "roofY" | "slope" | "surfaceAt"> {
+    /** Called once per frame, before anything is asked. */
+    begin?(): void;
+    /** What he lay on is not where it was. */
+    readonly hasMoved?: boolean;
+}
 /** What starts to move, seen from its place. */
 export interface Posture extends Point {
     /** Of every part, in units of the model. */
@@ -159,7 +166,11 @@ export class Ragdoll {
     private calm = 0;
     private hit = 0;
     private readonly slope = { x: 0, y: 0 };
-    constructor(private readonly skeleton: Skeleton, posture: Posture, private readonly world: GroundModel) {
+    /** The bone by which something holds him, how easily that moved before, and the speed at which it is taken along. */
+    private hooked = -1;
+    private easeOfHook = 0;
+    private readonly pull = [0, 0, 0];
+    constructor(private readonly skeleton: Skeleton, posture: Posture, private readonly world: Floor) {
         const solid = this.solid = getBones(skeleton), count = this.count = solid.bones.length;
         this.place = new Float64Array(count * 3);
         this.turn = new Float64Array(count * 4);
@@ -366,6 +377,33 @@ export class Ragdoll {
         });
         this.calm = 0;
     }
+    /** He hangs on something by one of his parts, and it takes that part along. Has to be told again in every frame. */
+    hook(part: number, { x, y, z }: Point, dt: number): void {
+        const { solid: { bones }, place, speed, ease } = this, bone = bones.findIndex((other) => other.part === part), at = bone * 3;
+        if (bone < 0 || dt <= 0) {
+            return;
+        }
+        if (this.hooked !== bone) {
+            this.unhook();
+            this.hooked = bone;
+            this.easeOfHook = ease[bone];
+            ease[bone] = 0;
+        }
+        speed[at] = (x - place[at]) / dt;
+        speed[at + 1] = (y - place[at + 1]) / dt;
+        speed[at + 2] = (z - place[at + 2]) / dt;
+        for (let axis = 0; axis < 3; axis++) {
+            this.pull[axis] = speed[at + axis];
+        }
+        this.calm = 0;
+    }
+    /** It lets go of him. */
+    unhook(): void {
+        if (this.hooked >= 0) {
+            this.ease[this.hooked] = this.easeOfHook;
+            this.hooked = -1;
+        }
+    }
     /** How much he moves, world units per second. */
     get haste(): number {
         return this.fastest();
@@ -564,6 +602,7 @@ export class Ragdoll {
     /** Looks at the ground, the water and the walls around every piece, once per frame. */
     private feel(): void {
         const { world, place, count, isThere, ground, grip, surface, free, wasFree, reach, slope } = this;
+        world.begin?.();
         for (let i = 0; i < count; i++) {
             if (!isThere[i]) {
                 continue;
@@ -721,6 +760,9 @@ export class Ragdoll {
             place[at + 1] += speed[at + 1] * h;
             place[at + 2] += speed[at + 2] * h;
             turnBy(turn, i * 4, spin[at] * h, spin[at + 1] * h, spin[at + 2] * h);
+        }
+        for (let axis = 0; axis < 3 && this.hooked >= 0; axis++) {
+            place[this.hooked * 3 + axis] = lastPlace[this.hooked * 3 + axis] + this.pull[axis] * h;
         }
         const strength = this.age < this.seconds ? this.strength * (1 - this.age / this.seconds) : 0, tone = Math.min(0.5, (strength + SLACK) * h * h);
         for (let i = 1; i < count; i++) {

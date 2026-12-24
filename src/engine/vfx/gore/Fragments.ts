@@ -92,6 +92,13 @@ export class Fragments {
         particles.spawn(this.mist, x + dirX * 20, y + height + random.spread(8), z + dirZ * 20, dirX * speed + random.spread(30),
             random.range(0, 40), dirZ * speed + random.spread(30));
     }
+    /** Drops that nothing drives: they fall from a hand or run over an edge. */
+    drip(x: number, y: number, z: number, count = 1): void {
+        const { particles, random } = this.ctx;
+        for (let i = this.ctx.amount(count); i > 0; i--) {
+            particles.spawn(this.drop, x + random.spread(5), y, z + random.spread(5), random.spread(14), 0, random.spread(14));
+        }
+    }
     /** Straight up, for a head that is gone. */
     fountain({ x, y, z }: Push, height: number, drops: number): void {
         const { particles, random } = this.ctx;
