@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { Outfit } from "@/engine/view3d/garrison/Outfit";
 import type { Figure } from "@/engine/view3d/model/Figure";
 import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { BladesDef } from "@/engine/view3d/model/ModelPack";
@@ -35,6 +36,8 @@ export interface ModelSource {
     make(name: string, color?: number): Figure | undefined;
     takeBody(thing: object): Body | undefined;
     makeBody(name: string, color: number | undefined, angle: number): Body | undefined;
+    /** @returns Whether the building is there. It keeps the outfit until it gets another one or none */
+    furnish(building: object, outfit?: Outfit): boolean;
     remove(figure: Figure): void;
     /** The model itself, undefined as long as its pack is on its way. */
     get(name: string): LoadedModel | undefined;
@@ -89,6 +92,10 @@ export class ModelPlaces {
     /** The same for somebody who was not on the map. @param angle Direction he looks to, see `Figure.face()` */
     makeBody(name: string, color: number | undefined, angle: number): Body | undefined {
         return this.current?.makeBody(name, color, angle);
+    }
+    /** Doors, windows and whoever stands there change with it. Leave the outfit out to take it off again. False in the classic view. */
+    furnish(building: object, outfit?: Outfit): boolean {
+        return !!this.current?.furnish(building, outfit);
     }
     /** @param version Of the time when it was made */
     remove(figure: Figure, version = this.version): void {

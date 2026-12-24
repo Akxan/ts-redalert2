@@ -2,6 +2,7 @@ import type { Vector3, Vector3Like } from 'three';
 import type { RenderableManager } from '@/engine/RenderableManager';
 import type { ModelSource, Whirl } from '@/engine/vfx/core/ModelPlaces';
 import type { QualityProfile } from '@/performance/quality/VisualQuality';
+import type { Outfit } from '../garrison/Outfit';
 import type { Figure } from '../model/Figure';
 import type { LoadedModel } from '../model/ModelLibrary';
 import { AircraftSkin } from './AircraftSkin';
@@ -84,6 +85,13 @@ export class SkinKeeper implements ModelSource {
         figure?.face(angle);
         return figure && { figure, angle, cover: new Cover(wardrobe.climate, false), press: wardrobe.press };
     }
+    furnish(building: object, outfit?: Outfit): boolean {
+        const skin = this.skinsByThing.get(building), isHouse = skin instanceof BuildingSkin;
+        if (isHouse) {
+            skin.outfit = outfit;
+        }
+        return isHouse;
+    }
     remove(figure: Figure): void {
         this.wardrobe.figures.remove(figure);
     }
@@ -147,7 +155,8 @@ export class SkinKeeper implements ModelSource {
         const target = shooter.turretTrait ? undefined : shooter.attackTrait?.currentTarget?.getWorldCoords();
         if (shooter.garrisonTrait) {
             // Everybody who asks about one shot has to get the same window.
-            return target && findWindow(figure, target, hash(shooter.id, this.tick));
+            const skin = this.skinsByThing.get(shooter), outfit = skin instanceof BuildingSkin ? skin.outfit : undefined;
+            return target && (outfit?.findMuzzle(target) ?? findWindow(figure, target, hash(shooter.id, this.tick)));
         }
         return findMuzzle(figure, target ?? muzzle, isMissile, Infinity);
     }

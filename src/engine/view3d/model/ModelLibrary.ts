@@ -26,6 +26,8 @@ export interface LoadedModel {
     range(state: string, level: Level): Range;
     /** Height of the highest point of every part above the ground, everything at rest. */
     readonly tops: Float32Array;
+    /** The model this one was cut out of. It has the same parts, and maybe more behind them. */
+    readonly whole?: LoadedModel;
 }
 interface PackList {
     /** Models that two packs hold under the same name have a second one here: "DTRUCK=TRUCKA". */

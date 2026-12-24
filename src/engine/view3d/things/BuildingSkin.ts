@@ -4,6 +4,7 @@ import { DamageType } from '@/engine/renderable/entity/building/DamageType';
 import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
 import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObject3D';
 import { Coords } from '@/game/Coords';
+import type { Outfit } from '../garrison/Outfit';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
 import type { Cover } from './Cover';
@@ -36,6 +37,9 @@ const LAMPS = [['lamp', 420, 0xffc070, 0.8], ['beacon', 260, 0xff5030, 0.5], ['w
 const MOST_LAMPS = 5;
 const place = new THREE.Vector3();
 export class BuildingSkin extends FigureSkin {
+    /** What people have done to it. */
+    outfit?: Outfit;
+    private outfitVersion = -1;
     private readonly wear: Wear;
     private readonly cover: Cover;
     private readonly aim = new TickValue(360);
@@ -61,6 +65,14 @@ export class BuildingSkin extends FigureSkin {
         // What somebody builds is clean at first, and rooms that are heated melt some of the snow above them.
         this.cover = wardrobe.expose(unit, unit.owner.isNeutral || wardrobe.isBeginning, unit.owner.isNeutral ? 1 : 0.8 + hash(tile.rx, tile.ry, 5) * 0.14);
         this.picked = this.createTarget(width, height, Math.max(1, unit.art.height ?? 2));
+    }
+    override update(moment: Moment): void {
+        const { figure, outfit } = this, model = outfit?.model ?? figure?.model.whole;
+        if (figure && model && model !== figure.model && model.name === figure.model.name) {
+            this.exchange(model);
+            this.isPosed = false;
+        }
+        super.update(moment);
     }
     override dispose(): void {
         this.wardrobe.forget(this.unit, this.cover);
@@ -101,10 +113,10 @@ export class BuildingSkin extends FigureSkin {
         if (!figure.isVisible) {
             return;
         }
-        figure.state = isRuin ? 'ruin' : damage !== DamageType.NORMAL ? 'damaged' : unit.garrisonTrait?.isOccupied() ? 'occupied' : '';
+        figure.state = isRuin ? 'ruin' : damage !== DamageType.NORMAL ? 'damaged' : unit.garrisonTrait?.isOccupied() && !this.outfit ? 'occupied' : '';
         figure.opacity = unit.warpedOutTrait.isActive() || unit.cloakableTrait?.isCloaked() ? 0.5 : 1;
         figure.team = this.wardrobe.figures.team(this.color);
-        figure.hasPower = drawn.powered && !isRuin;
+        figure.hasPower = drawn.powered && !isRuin && !this.outfit?.isDark;
         this.wear.update(figure, isRuin ? 30 : unit.healthTrait.health, moment, this.cover);
         drawn.poseObj.updateWorldMatrix(true, false);
         figure.place.setFromMatrixPosition(drawn.poseObj.matrixWorld);
@@ -136,13 +148,14 @@ export class BuildingSkin extends FigureSkin {
         figure.built = this.built;
     }
     private move(figure: Figure, moment: Moment, isRuin: boolean): void {
-        const { unit, drawn } = this, { model: { def, tops }, pose } = figure, { dt } = moment;
+        const { unit, drawn, outfit } = this, { model: { def, tops }, pose } = figure, { dt } = moment;
         const isDelivering = unit.factoryTrait?.status === FactoryStatus.Delivering;
         this.door = approach(this.door, isDelivering ? 1 : 0, dt / DOOR_TIME);
         this.lid = approach(this.lid, drawn.lastSuperWeaponAlmostCharged ? 1 : 0, dt / LID_TIME);
-        const isManned = !isRuin && !!unit.garrisonTrait?.isOccupied();
-        if (isManned !== this.isManned) {
+        const isManned = !isRuin && !outfit && !!unit.garrisonTrait?.isOccupied(), version = outfit?.version ?? -1;
+        if (isManned !== this.isManned || version !== this.outfitVersion) {
             this.isManned = isManned;
+            this.outfitVersion = version;
             this.isPosed = false;
         }
         const isMoving = !!def.anims || !!unit.turretTrait || this.built < 1;
@@ -166,6 +179,7 @@ export class BuildingSkin extends FigureSkin {
                 }
             });
         }
+        outfit?.pose(pose);
         if (this.built < 1) {
             pose.raise(tops, this.built);
         }

@@ -4,7 +4,7 @@ import type { PressField } from '../ground/PressField';
 import type { Lamps } from '../light/Lamps';
 import type { Figure } from '../model/Figure';
 import type { FigureField } from '../model/FigureField';
-import type { ModelLibrary } from '../model/ModelLibrary';
+import type { LoadedModel, ModelLibrary } from '../model/ModelLibrary';
 import { Cover, createClimate } from './Cover';
 import type { Rotors } from './Rotors';
 /** The time of a frame as the match sees it. */
@@ -120,6 +120,11 @@ export abstract class FigureSkin implements Skin {
     protected abstract showPicture(isShown: boolean): void;
     /** Puts the figure where the thing is and moves its parts. */
     protected abstract dress(figure: Figure, moment: Moment): void;
+    /** Goes on with another version of the same model, which has the same parts and maybe more. */
+    protected exchange(model: LoadedModel): void {
+        this.remove();
+        this.figure = this.wardrobe.figures.show(model, this.color);
+    }
     private remove(): void {
         if (this.figure) {
             this.wardrobe.figures.remove(this.figure);

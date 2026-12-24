@@ -30,9 +30,10 @@ export class FigureField {
     readonly group = new THREE.Group();
     private readonly figures = new Set<Figure>();
     private readonly entries = new Map<LoadedModel, ModelEntry>();
-    private readonly materials = new Map<LoadedPack, SolidMaterial>();
+    /** By picture: a model that was cut open has the one of its pack. */
+    private readonly materials = new Map<THREE.DataTexture, SolidMaterial>();
     /** For pieces that were cut out of the models of a pack: they show their inside too. */
-    private readonly pieceMaterials = new Map<LoadedPack, SolidMaterial>();
+    private readonly pieceMaterials = new Map<THREE.DataTexture, SolidMaterial>();
     /** What lies on figures like paint, and its materials by picture. */
     private readonly coats = new Map<LoadedModel, FigureBatch>();
     private readonly coatMaterials = new Map<THREE.Texture, SolidMaterial>();
@@ -130,7 +131,7 @@ export class FigureField {
             batches.forEach((batch) => batch.dispose());
         }
         this.entries.clear();
-        this.materials.forEach((material, { picture }) => {
+        this.materials.forEach((material, picture) => {
             material.dispose();
             this.library.release(picture);
         });
@@ -204,11 +205,11 @@ export class FigureField {
         return coat;
     }
     private getMaterial(pack: LoadedPack): SolidMaterial {
-        const source = pack.base ?? pack, materials = pack.base ? this.pieceMaterials : this.materials;
-        let material = materials.get(source);
+        const { picture } = pack.base ?? pack, materials = pack.base ? this.pieceMaterials : this.materials;
+        let material = materials.get(picture);
         if (!material) {
-            material = this.createMaterial(source.picture, pack.base && { side: THREE.DoubleSide, defines: { PIECE: '' } });
-            materials.set(source, material);
+            material = this.createMaterial(picture, pack.base && { side: THREE.DoubleSide, defines: { PIECE: '' } });
+            materials.set(picture, material);
         }
         return material;
     }
