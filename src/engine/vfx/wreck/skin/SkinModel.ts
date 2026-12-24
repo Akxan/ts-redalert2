@@ -60,7 +60,7 @@ export function createSkinModel(solids: readonly SkinnedSolid[]): LoadedModel {
     const { model: { name, def: { bounds, kind }, source } } = mesh;
     const def = { kind, range: [0, list.count] as [number, number], states, bounds, parts: [{ name: "piece", parent: -1, pivot: [0, 0, 0] as [number, number, number] }] };
     return {
-        name, def, source: list.finish(source), tops: new Float32Array(1), clip: () => undefined, range: (state) => states[state] ?? def.range,
+        name, def, source: list.finish(source), tops: new Float32Array(1), clip: () => undefined, range: (state) => states[state] ?? def.range, isUnique: true,
     };
 }
 /** What it takes to show a model in the space of a solid: the turn of its axes, and where its origin is from the centre of the solid, in world units. */
