@@ -55,6 +55,10 @@ export class GameMenuController extends Controller {
         this.sidebarButtons = undefined;
         this.hud.hideSidebarMenu();
     }
+    /** Presses the button at the bottom: "back" on a page of the options, "back to the mission" in the menu. */
+    goBack(): void {
+        this.sidebarButtons?.find((button) => button.isBottom)?.onClick();
+    }
     setMainComponent(component?: any): void {
         this.mainContentComponent = component;
         this.hud.setMenuContentComponent(this.mainContentComponent);

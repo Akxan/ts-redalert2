@@ -1,5 +1,3 @@
-import type { Palette } from "@/data/Palette";
-import type { ShpFile } from "@/data/ShpFile";
 import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 import { fillDithered } from "@/engine/gfx/pixel/PixelPainter";
 import { PixelRamps, type PixelRamp } from "@/engine/gfx/pixel/PixelRamps";
@@ -110,7 +108,6 @@ export class ResultBanner {
     readonly element = document.createElement("div");
     private readonly back = document.createElement("canvas");
     private readonly front = document.createElement("canvas");
-    private readonly title: HTMLCanvasElement;
     private readonly layout: ResultLayout;
     private readonly tiles: TitleTile[];
     private readonly sparks: Spark[] = [];
@@ -121,18 +118,16 @@ export class ResultBanner {
     private step = -1;
     private dimLevel = 0;
     private dimPattern: CanvasPattern | string = "transparent";
-    constructor(viewport: Size, image: ShpFile, palette: Palette, frame: number, private readonly isVictory: boolean) {
-        this.title = document.createElement("canvas");
-        this.title.width = image.width;
-        this.title.height = image.height;
-        const pixels = this.paintTitle(image, palette, frame);
-        this.layout = layoutResult(viewport, image);
-        this.tiles = buildTitleTiles((x, y) => pixels[(y * image.width + x) * 4 + 3] > 0, image, isVictory, Math.random);
+    constructor(viewport: Size, private readonly title: HTMLCanvasElement, private readonly isVictory: boolean) {
+        const { width, height } = title;
+        const pixels = title.getContext("2d")!.getImageData(0, 0, width, height).data;
+        this.layout = layoutResult(viewport, title);
+        this.tiles = buildTitleTiles((x, y) => pixels[(y * width + x) * 4 + 3] > 0, { width, height }, isVictory, Math.random);
         this.lastStep = isUiMotionOn() ? MAX_STEPS : 0;
         this.back.width = Math.ceil(viewport.width / CELL);
         this.back.height = Math.ceil(viewport.height / CELL);
-        this.front.width = image.width + 2 * SHINE_WIDTH;
-        this.front.height = image.height + 2 * TILE * 5;
+        this.front.width = width + 2 * SHINE_WIDTH;
+        this.front.height = height + 2 * TILE * 5;
         this.element.className = "hud-result";
         this.back.className = "hud-result-back";
         this.front.className = "hud-result-title";
@@ -142,24 +137,6 @@ export class ResultBanner {
         this.front.style.width = this.front.width * titleScale + "px";
         this.element.append(this.back, this.front);
         this.frameId = requestAnimationFrame(this.tick);
-    }
-    private paintTitle(image: ShpFile, palette: Palette, frame: number): Uint8ClampedArray {
-        const ctx = this.title.getContext("2d")!;
-        const target = ctx.createImageData(image.width, image.height);
-        const source = image.getImage(frame);
-        for (let y = 0; y < source.height; y++) {
-            for (let x = 0; x < source.width; x++) {
-                const index = source.imageData[y * source.width + x];
-                const column = x + source.x;
-                const row = y + source.y;
-                if (index && column < image.width && row < image.height) {
-                    const { r, g, b } = palette.getColor(index);
-                    target.data.set([r, g, b, 255], (row * image.width + column) * 4);
-                }
-            }
-        }
-        ctx.putImageData(target, 0, 0);
-        return target.data;
     }
     private readonly tick = (now: number): void => {
         this.startTime ??= now;

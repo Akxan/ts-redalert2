@@ -10,6 +10,7 @@ import { ActionQueue } from '@/game/action/ActionQueue';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
 import { GameResultPopup, GameResultType } from '@/gui/screen/game/component/GameResultPopup';
+import { getResultWords } from '@/gui/screen/game/component/ResultTitle';
 import { jsx } from '@/gui/jsx/jsx';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
 import { StorageKey } from '@/LocalPrefs';
@@ -1353,10 +1354,12 @@ export class GameScreen extends RootScreen {
             });
 
             if (this.jsxRenderer && this.viewport) {
+                const words = getResultWords(this.strings, isVictory, isObserver);
                 [gameResultPopup] = this.jsxRenderer.render(jsx(GameResultPopup, {
-                    type: isVictory && !isObserver
+                    type: (isObserver ? words !== undefined : isVictory)
                         ? GameResultType.MpVictory
                         : GameResultType.MpDefeat,
+                    words,
                     viewport: this.viewport.value
                 }));
             }

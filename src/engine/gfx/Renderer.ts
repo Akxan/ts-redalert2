@@ -59,6 +59,15 @@ interface RenderedScene {
     /** Drawn with one pixel per game pixel and enlarged without smoothing, so that all its pixels have the same size. */
     keepsGamePixels?: boolean;
 }
+/**
+ * A value that stays the same over a whole triangle comes from its last corner unless we say otherwise. Metal and Direct3D know the
+ * first corner only, so there the browser sorts the corners of every draw call anew, as extra computing on the graphics card. Our
+ * triangles have the same value at all three corners, so the picture is the same either way.
+ */
+function takeFirstCorner(context: WebGL2RenderingContext): void {
+    const extension = context.getExtension('WEBGL_provoking_vertex');
+    extension?.provokingVertexWEBGL(extension.FIRST_VERTEX_CONVENTION_WEBGL);
+}
 export class Renderer {
     private width: number;
     private height: number;
@@ -188,6 +197,7 @@ export class Renderer {
         }
         const context = renderer.getContext() as WebGL2RenderingContext;
         rememberUnpackState(context);
+        takeFirstCorner(context);
         renderer.setPixelRatio(this.outputScale);
         renderer.setSize(this.width, this.height);
         renderer.autoClear = false;

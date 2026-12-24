@@ -39,7 +39,19 @@ export class GameMenu {
         }
         this.disposables.add(controller, () => (this.controller = undefined));
         this.bindHudEvents(hud);
+        document.addEventListener('keydown', this.handleKeyDown);
+        this.disposables.add(() => document.removeEventListener('keydown', this.handleKeyDown));
     }
+    /** Esc opens the menu and leads out of it again, Tab closes the page it has opened. Text fields use both keys for themselves. */
+    private readonly handleKeyDown = (event: KeyboardEvent): void => {
+        const isWayBack = event.key === 'Escape' || event.key === 'Tab' && this.controller?.getCurrentScreenType() === ScreenType.Diplo;
+        const isForMenu = isWayBack && !event.repeat && !event.defaultPrevented &&
+            !document.activeElement?.matches('input[type=text], textarea');
+        if (isForMenu && this.controller?.getCurrentScreen()) {
+            event.preventDefault();
+            this.controller.goBack();
+        }
+    };
     open(): void {
         if (!this.controller)
             return;

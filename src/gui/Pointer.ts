@@ -11,6 +11,7 @@ import { AnimProps } from "../engine/AnimProps";
 import { IniSection } from "../data/IniSection";
 import { BoxedVar } from "../util/BoxedVar";
 import { CanvasMetrics } from "./CanvasMetrics";
+import { passOnEscape } from "./passOnEscape";
 interface Position {
     x: number;
     y: number;
@@ -93,6 +94,7 @@ export class Pointer {
         });
         this.document.addEventListener("mousemove", this.onMouseMove, true);
         this.disposables.add(() => this.document.removeEventListener("mousemove", this.onMouseMove, true));
+        this.disposables.add(passOnEscape(this.pointerLock, this.document));
         this.listenForClicks();
     }
     private listenForClicks(): void {

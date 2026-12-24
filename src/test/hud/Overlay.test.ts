@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { Strings } from "@/data/Strings";
 import { buildTitleTiles, getTileOffset, layoutResult } from "@/gui/screen/game/component/ResultBanner";
+import { getLetterLight, getResultWords } from "@/gui/screen/game/component/ResultTitle";
 import { getTypingProgress, stepTowards } from "@/gui/screen/game/component/hud/MessageRow";
 import { getTimerUrgency, TimerUrgency } from "@/gui/screen/game/component/hud/TimerPanel";
 import { getWindStep } from "@/gui/screen/game/component/hud/WeatherBadge";
@@ -32,6 +34,19 @@ describe("end of a match", () => {
         const solid = (): boolean => true;
         expect(buildTitleTiles(solid, { width: 30, height: 12 }, true, Math.random).every(({ fromY }) => fromY > 0)).toBe(true);
         expect(buildTitleTiles(solid, { width: 30, height: 12 }, false, Math.random).every(({ fromY }) => fromY < 0)).toBe(true);
+    });
+    test("speaks the language of the interface if it has the words", () => {
+        const strings = new Strings({ "ts:resultline": "战斗结束", "ts:resultvictory": "胜利！", "ts:resultdefeat": "战败", "ts:resultwatchedline": "观战", "ts:resultwatched": "战斗结束" });
+        expect(getResultWords(strings, true, false)).toEqual({ line: "战斗结束", word: "胜利！" });
+        expect(getResultWords(strings, false, false)).toEqual({ line: "战斗结束", word: "战败" });
+        expect(getResultWords(strings, true, true)).toEqual({ line: "观战", word: "战斗结束" });
+        expect(getResultWords(new Strings({}), true, false)).toBeUndefined();
+    });
+    test("letters are lit from above", () => {
+        const block = { width: 9, height: 21, isSet: (x: number, y: number) => x >= 0 && y >= 0 && x < 9 && y < 21 };
+        expect(getLetterLight(block, 4, 0)).toBeGreaterThan(getLetterLight(block, 4, 3));
+        expect(getLetterLight(block, 4, 3)).toBeGreaterThan(getLetterLight(block, 4, 18));
+        expect(getLetterLight(block, 4, 18)).toBeGreaterThan(getLetterLight(block, 4, 20));
     });
     test("a tile is hidden before its start and then comes to rest", () => {
         expect(getTileOffset(2, 3)).toBeUndefined();

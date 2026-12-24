@@ -4,10 +4,16 @@ export class PointerLock {
     private element: HTMLElement;
     private document: Document;
     private _onChange: EventDispatcher<PointerLock, boolean>;
+    private _onTakenAway = new EventDispatcher<PointerLock, void>();
+    private isLeaving = false;
     private disposables: CompositeDisposable;
     private listening: boolean;
     get onChange() {
         return this._onChange.asEvent();
+    }
+    /** The lock has ended without exit(): by Esc, or because the window has lost the focus. */
+    get onTakenAway() {
+        return this._onTakenAway.asEvent();
     }
     constructor(element: HTMLElement, document: Document) {
         this.element = element;
@@ -38,7 +44,12 @@ export class PointerLock {
             if (!this.listening) {
                 this.listening = true;
                 const changeHandler = () => {
+                    const isTakenAway = !this.isActive() && !this.isLeaving;
+                    this.isLeaving = false;
                     this._onChange.dispatch(this, this.isActive());
+                    if (isTakenAway) {
+                        this._onTakenAway.dispatch(this);
+                    }
                 };
                 this.document.addEventListener("pointerlockchange", changeHandler, false);
                 this.disposables.add(() => this.document.removeEventListener("pointerlockchange", changeHandler, false));
@@ -82,6 +93,7 @@ export class PointerLock {
                 };
                 this.document.addEventListener("pointerlockerror", errorHandler, false);
                 this.document.addEventListener("pointerlockchange", changeHandler, false);
+                this.isLeaving = true;
                 this.document.exitPointerLock();
             });
         }
