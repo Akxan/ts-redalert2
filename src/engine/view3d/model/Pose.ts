@@ -13,6 +13,8 @@ export interface PoseClock {
     way: number;
     wayLeft?: number;
     wayRight?: number;
+    /** Seconds of a clock that an animation has of its own, by its name. What does not run stays where its clock has stopped then. */
+    timeOf?(name: string): number;
 }
 /** Where the parts of one figure are. Set the movements, then `compute()` makes the matrices for the graphics card. */
 export class Pose {
@@ -76,8 +78,9 @@ export class Pose {
      */
     animate(clock: PoseClock, isRunning?: (name: string) => boolean): void {
         for (const [name, anim] of this.anims) {
-            if (!isRunning || isRunning(name)) {
-                this.step(name, anim, clock);
+            const isLamp = anim.kind === 'frames' || anim.kind === 'blink';
+            if (!isRunning || isRunning(name) || clock.timeOf && !isLamp) {
+                this.step(name, anim, clock, clock.timeOf ? clock.timeOf(name) : clock.time);
             }
             else if (anim.kind === 'frames') {
                 anim.parts.forEach((part) => this.show(part, false));
@@ -203,7 +206,7 @@ export class Pose {
         target.y = m[i + 4] * at[0] + m[i + 5] * at[1] + m[i + 6] * at[2] + m[i + 7];
         target.z = m[i + 8] * at[0] + m[i + 9] * at[1] + m[i + 10] * at[2] + m[i + 11];
     }
-    private step(name: string, anim: AnimDef, { time, way, wayLeft = way, wayRight = way }: PoseClock): void {
+    private step(name: string, anim: AnimDef, { way, wayLeft = way, wayRight = way }: PoseClock, time: number): void {
         switch (anim.kind) {
             case 'frames':
                 this.showOne(anim.parts, Math.floor((time / anim.seconds) * anim.parts.length));
@@ -214,10 +217,10 @@ export class Pose {
                 break;
             }
             case 'spin':
-                this.turn(anim.part, ...unit(anim.axis), (time * anim.turnsPerSecond % 1) * FULL_TURN);
+                this.turnOn(anim.part, anim.axis, (time * anim.turnsPerSecond % 1) * FULL_TURN);
                 break;
             case 'swing':
-                this.turn(anim.part, ...unit(anim.axis), anim.angle * Math.sin((time / anim.seconds) * FULL_TURN));
+                this.turnOn(anim.part, anim.axis, anim.angle * Math.sin((time / anim.seconds) * FULL_TURN));
                 break;
             case 'slide': {
                 const share = 0.5 - 0.5 * Math.cos((time / anim.seconds) * FULL_TURN);
@@ -246,6 +249,16 @@ export class Pose {
             }
         }
     }
+    /** Turns a part from where it is already: a crane can have one movement for its work and another one for its rest. */
+    private turnOn(part: number, axis: readonly [number, number, number], angle: number): void {
+        const { turns } = this, at = part * 4, [ax, ay, az] = axis, sin = Math.sin(angle / 2) / (Math.hypot(ax, ay, az) || 1);
+        const x = ax * sin, y = ay * sin, z = az * sin, w = Math.cos(angle / 2);
+        const fromX = turns[at], fromY = turns[at + 1], fromZ = turns[at + 2], fromW = turns[at + 3];
+        turns[at] = fromW * x + fromX * w + fromY * z - fromZ * y;
+        turns[at + 1] = fromW * y - fromX * z + fromY * w + fromZ * x;
+        turns[at + 2] = fromW * z + fromX * y - fromY * x + fromZ * w;
+        turns[at + 3] = fromW * w - fromX * x - fromY * y - fromZ * z;
+    }
     private showOne(parts: readonly number[], number: number): void {
         const chosen = ((number % parts.length) + parts.length) % parts.length;
         for (let i = 0; i < parts.length; i++) {
@@ -266,8 +279,4 @@ function mixTurns(from: ArrayLike<number>, a: number, to: ArrayLike<number>, b: 
 }
 function mix(from: number, to: number, share: number): number {
     return from + (to - from) * share;
-}
-function unit([x, y, z]: readonly [number, number, number]): [number, number, number] {
-    const length = Math.hypot(x, y, z) || 1;
-    return [x / length, y / length, z / length];
 }
