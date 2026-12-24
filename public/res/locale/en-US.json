@@ -428,6 +428,8 @@
     "ts:volumeopts": "Volume",
     "ts:jukeboxopts": "Jukebox",
     "ts:gamerules": "Game Rules",
+    "ts:conduction": "Water Conducts Electricity",
+    "ts:conductionhint": "Tesla weapons and lightning that strike water or puddles on wet ground shock everybody who stands or swims in it nearby, friend and foe alike.",
     "ts:nomapsfound": "No maps match your search",
     "ts:listseparator": ", ",
     "ts:lanwaithost": "Waiting for the host",

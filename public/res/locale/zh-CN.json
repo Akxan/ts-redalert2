@@ -454,6 +454,8 @@
     "ts:gamerules": "游戏规则",
     "ts:burningtrees": "树木可以燃烧",
     "ts:burningtreeshint": "树木会被枪炮打倒，也会被火焰和爆炸点燃，倒下或烧毁之后车辆可以通过。",
+    "ts:conduction": "水会导电",
+    "ts:conductionhint": "磁暴武器和闪电击中水面或积水的湿地时，电流会沿着水扩散，电到附近水里的所有单位，不分敌我。",
     "ts:nomapsfound": "没有符合条件的地图",
     "ts:listseparator": "、",
     "ts:lanwaithost": "等待房主同步",

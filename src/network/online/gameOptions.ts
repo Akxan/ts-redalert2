@@ -112,6 +112,7 @@ export function cleanRoomOptions(raw: unknown): RoomOptions {
         multiEngineer: from.multiEngineer === true,
         noDogEngiKills: from.noDogEngiKills === true,
         burningTrees: from.burningTrees === true,
+        conduction: from.conduction === true,
         instantCapture: from.instantCapture === true,
         delayedOils: from.delayedOils === true,
         balanceChanges: from.balanceChanges === true,

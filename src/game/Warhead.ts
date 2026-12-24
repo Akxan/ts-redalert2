@@ -22,6 +22,7 @@ import { AnimTerrainEffect } from "@/game/gameobject/common/AnimTerrainEffect";
 import { ObjectAttackedEvent } from "@/game/event/ObjectAttackedEvent";
 import { SpecialWarheadType } from "@/game/SpecialWarheadType";
 import type { TreeFireTrait } from "@/game/trait/TreeFireTrait";
+import type { ConductionTrait } from "@/game/trait/ConductionTrait";
 interface GameObject {
     isSpawned: boolean;
     isDisposed: boolean;
@@ -134,6 +135,7 @@ interface GameWorld {
     gameOpts: GameOptions;
     mapRadiationTrait: MapRadiationTrait;
     treeFireTrait?: TreeFireTrait;
+    conductionTrait?: ConductionTrait;
     destroyObject(obj: GameObject, source?: WeaponInfo, cause?: any, isDirectHit?: boolean): void;
     generateRandomInt(min: number, max: number): number;
 }
@@ -588,6 +590,10 @@ export class Warhead {
                 terrainEffect.spawnSmudges(animation, centerTile, gameWorld);
         }
         gameWorld.events.dispatch(new WarheadDetonateEvent(this, centerCoords, animation, isLightningStrike));
+        if (gameWorld.conductionTrait && baseDamage > 0 && (isLightningStrike || (weapon as any).rules.isElectricBolt)) {
+            const hit = { warhead: this, damage: baseDamage, tile: centerTile, position: centerCoords, zone, collisionType, target, attacker: weaponInfo, struck: processedObjects };
+            gameWorld.conductionTrait.onHit(hit as any, gameWorld as any);
+        }
     }
     private pickExplodeAnim(damage: number, directHitTarget: GameObject | undefined, zone: ZoneType, gameWorld: GameWorld, isLightningStrike: boolean): string | undefined {
         if (!damage)
