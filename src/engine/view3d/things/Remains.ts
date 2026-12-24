@@ -1,5 +1,6 @@
 import type { TerrainSurface } from '@/engine/vfx/core/Terrain';
 import { getMuddy } from '@/engine/vfx/core/pieces/mire';
+import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
 import type { PressField } from '../ground/PressField';
 import type { Figure } from '../model/Figure';
@@ -37,7 +38,8 @@ export function char(soot: number, dt: number): number {
 export class Remains {
     private readonly bodies: Body[] = [];
     private most = MOST[EffectsQuality.High];
-    constructor(private readonly figures: FigureField, private readonly press: Pick<PressField, 'press'>, private readonly terrain?: Pick<TerrainSurface, 'mudAt'>) { }
+    constructor(private readonly figures: FigureField, private readonly press: Pick<PressField, 'press'>, private readonly terrain?: Pick<TerrainSurface, 'mudAt'>,
+        private readonly ground?: Pick<GroundModel, 'carry' | 'breaksAt'>) { }
     set quality({ tier }: QualityProfile) {
         this.most = MOST[tier];
     }
@@ -53,7 +55,7 @@ export class Remains {
         }
     }
     update({ dt }: Moment): void {
-        const { bodies } = this;
+        const { bodies, ground } = this;
         for (let i = bodies.length - 1; i >= 0; i--) {
             const body = bodies[i], { figure, player, cover } = body;
             if (cover) {
@@ -74,6 +76,10 @@ export class Remains {
                         body.player = undefined;
                     }
                 }
+            }
+            if (ground?.carry(figure.place) && ground.breaksAt(figure.place.x, figure.place.z)) {
+                // The rubble buries it.
+                body.left = Math.min(body.left, SINKING);
             }
             body.left -= dt;
             this.press.press(figure.place.x, figure.place.z, LENGTH / 2);

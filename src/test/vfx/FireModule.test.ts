@@ -256,6 +256,17 @@ describe('grass in a match', () => {
         expect(parts.burnt.count).toBeGreaterThan(3);
     });
 
+    test('does not catch fire from bullets that a boulder stops', () => {
+        const { events, run, parts, world: { map } } = createFireScene(), tile = map.tiles.getByMapCoords(Math.floor(MIDDLE / TILE), Math.floor(MIDDLE / TILE))!;
+        const { getObjectsOnTile } = map.tileOccupation, boulder = { isOverlay: () => true, rules: { isARock: true } } as any;
+        map.tileOccupation.getObjectsOnTile = (one) => (one === tile ? [boulder] : getObjectsOnTile(one));
+        for (let i = 0; i < 4000; i++) {
+            events.dispatch({ type: EventType.WarheadDetonate, target: { rules: { bullets: true } }, position: { x: MIDDLE, y: 0, z: MIDDLE }, isLightningStrike: false } as any);
+        }
+        run(2);
+        expect(parts.grass.cells.count).toBe(0);
+    });
+
     test('tells others about every cell', () => {
         const { ctx, run, module: { state } } = createFireScene();
         const { grass } = state;

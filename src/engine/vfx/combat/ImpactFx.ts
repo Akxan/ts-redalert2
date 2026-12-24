@@ -5,6 +5,7 @@ import type { CombatTypes } from "./CombatTypes";
 import { isHard, type GroundMatter } from "./GroundMatter";
 import type { Point } from "./Shot";
 import type { Timeline } from "./Timeline";
+import type { RockSpot } from "../breach/shots/RockTargets";
 /** What a shot meets. `Ground` stands for whatever the surface is made of. */
 export enum HitMaterial {
     Ground = 0,
@@ -13,6 +14,8 @@ export enum HitMaterial {
     Wood = 3
 }
 const MARK_SECONDS = 45;
+/** How hard a bullet hits rock, see `Strike`. */
+const ROCK_FORCE = 0.15;
 /** The hole of a bullet is as small as it really is there, and has no hard edge. */
 const MARK_IN_SOLID_VIEW = { size: 0.42, coverage: 0.8 };
 /** Hits of bullets and splinters: what flies off depends on what was hit. */
@@ -47,6 +50,21 @@ export class ImpactFx {
         for (let i = 0; i < count; i++) {
             this.timeline.after(delay + i * 0.07, () =>
                 this.hit(x + random.spread(32), y + random.spread(12), z + random.spread(32), material, dx, dz));
+        }
+    }
+    /**
+     * Bullets of one shot in rock.
+     * @param next Where another one of them hits
+     */
+    hitRock(first: RockSpot, next: () => RockSpot | undefined, dx: number, dz: number, count: number, delay: number): void {
+        for (let i = 0; i < count; i++) {
+            const spot = i ? next() : first;
+            spot && this.timeline.after(delay + i * 0.07, () => {
+                const { signals } = this.ctx, { x, y, z } = spot;
+                this.hitHard(x, y, z, dx, dz, 1, 0.2);
+                signals.rockShot.emit(spot);
+                i || signals.strike.emit({ x, y, z, force: ROCK_FORCE, isBlocked: false, material: "stone" });
+            });
         }
     }
     /** Wood and leaves of a tree. */

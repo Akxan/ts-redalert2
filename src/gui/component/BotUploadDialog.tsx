@@ -19,8 +19,9 @@ export const BotUploadDialog: React.FC<BotUploadDialogProps> = ({ strings, onClo
     const [message, setMessage] = useState<UploadMessage | undefined>();
     const [bots, setBots] = useState(() => BotRegistry.getInstance().getUploadedBots());
     const fileInput = useRef<HTMLInputElement>(null);
+    const pickButton = useRef<HTMLButtonElement>(null);
 
-    useEffect(() => fileInput.current?.focus(), []);
+    useEffect(() => pickButton.current?.focus(), []);
 
     const handleBotsChange = () => {
         setBots([...BotRegistry.getInstance().getUploadedBots()]);
@@ -42,11 +43,12 @@ export const BotUploadDialog: React.FC<BotUploadDialogProps> = ({ strings, onClo
                 handleBotsChange();
             }
             else {
-                setMessage({ text: [strings.get('GUI:BotUpload:Fail'), ...(result.errors ?? [])].join('\n'), type: 'error' });
+                setMessage({ text: [strings.get('GUI:BotUpload:Fail'), ...(result.errors ?? []).map(({ code, value }) => strings.get(`GUI:BotUpload:${code}`, value))].join('\n'), type: 'error' });
             }
         }
         catch (error) {
-            setMessage({ text: `${strings.get('GUI:BotUpload:Fail')}\n${(error as Error).message}`, type: 'error' });
+            console.error('[BotUploadDialog] The upload failed:', error);
+            setMessage({ text: `${strings.get('GUI:BotUpload:Fail')}\n${strings.get('GUI:BotUpload:Unreadable')}`, type: 'error' });
         }
         setUploading(false);
         if (fileInput.current) {
@@ -79,7 +81,11 @@ export const BotUploadDialog: React.FC<BotUploadDialogProps> = ({ strings, onClo
                 <div className="bot-upload-body">
                     <div className="bot-upload-section fc-card">
                         <div className="fc-heading">{strings.get('GUI:BotUpload:Select')}</div>
-                        <input ref={fileInput} type="file" accept=".zip" className="bot-upload-input" aria-label={strings.get('GUI:BotUpload:Select')} disabled={uploading} onChange={handleFileSelect}/>
+                        {/* The browser labels its own file field in its own language. */}
+                        <button ref={pickButton} type="button" className="dialog-button bot-upload-pick" disabled={uploading} onClick={() => fileInput.current?.click()}>
+                            {strings.get('TS:GameRes_Browse_Archive')}
+                        </button>
+                        <input ref={fileInput} type="file" accept=".zip" className="bot-upload-input" hidden disabled={uploading} onChange={handleFileSelect}/>
                         <div className="bot-upload-hint">{strings.get('GUI:BotUpload:Hint')}</div>
                     </div>
                     {uploading && <div className="bot-upload-status">{strings.get('TS:BotReading')}</div>}

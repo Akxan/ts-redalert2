@@ -1,7 +1,7 @@
 import type { Cut } from './Cut';
 import { fromFrame } from './Cut';
 import { findCut, findWall, isBreakable, type Site } from './findCut';
-import { findReach } from './findReach';
+import { findReach, isOpenLand, isOpenWater } from './findReach';
 import { isSame, type PlannedCell } from './GroundPlan';
 import type { Direction } from './groundTypes';
 /** Cells with a new shape or surface. */
@@ -12,6 +12,8 @@ const FAR = 1500;
 export class Excavation {
     private readonly list: Cut[] = [];
     private nextId = 1;
+    /** How often the shape of the ground has been worked out, which is most of the time that a step costs. */
+    plans = 0;
     constructor(private readonly site: Site) { }
     get plan(): Site['plan'] {
         return this.site.plan;
@@ -76,27 +78,35 @@ export class Excavation {
         return numbers;
     }
     private tryCuts(cuts: readonly Cut[]): MovedCells | undefined {
-        const before = this.plan.changed, after = this.plan.compute(cuts, (index) => this.site.isHeld(index));
+        this.plans++;
+        const before = this.plan.changed, after = this.plan.compute(cuts, (index) => this.site.isHeld(index), (index) => this.site.isFixed(index));
         if (!after) {
             return undefined;
         }
         const moved: number[] = [];
-        for (const index of new Set([...before.keys(), ...after.keys()])) {
-            const isMoved = before.get(index)?.loose !== after.get(index)?.loose ||
-                !isSame(this.plan.readCorners(index, before), this.plan.readCorners(index, after));
-            if (isMoved) {
+        const compare = (_: PlannedCell, index: number) => {
+            const cell = before.get(index), next = after.get(index);
+            if (cell !== next && (cell?.loose !== next?.loose || !isSame(this.plan.readCorners(index, before), this.plan.readCorners(index, after)))) {
                 moved.push(index);
             }
-        }
-        if (this.locksIn(moved, before, after)) {
+        };
+        after.forEach(compare);
+        before.forEach((cell, index) => after.has(index) || compare(cell, index));
+        this.plan.set(after, moved);
+        // Only ground that has been water until now can stop a ship.
+        if (this.locksIn(moved, before, false) || (moved.some((index) => this.site.isWater(index)) && this.locksIn(moved, before, true))) {
+            this.plan.set(before, moved);
             return undefined;
         }
-        this.plan.set(after);
         return moved.sort((a, b) => a - b);
     }
-    /** Somebody would lose most of the ground that he can walk on: the only way down from a hill or out of a pit, while he is there. */
-    private locksIn(moved: MovedCells, before: ReadonlyMap<number, PlannedCell>, after: ReadonlyMap<number, PlannedCell>): boolean {
-        const { plan, site } = this, seen = new Set<number>();
+    /**
+     * Somebody would lose most of the ground that he can walk on: the only way down from a hill or out of a pit, while he is there.
+     * A ship would lose most of its water.
+     * @param before The shape of the ground until now
+     */
+    private locksIn(moved: MovedCells, before: ReadonlyMap<number, PlannedCell>, isShip: boolean): boolean {
+        const { plan, site } = this, seen = new Set<number>(), isOpen = isShip ? isOpenWater : isOpenLand;
         for (const index of moved) {
             const { x, y } = plan.placeOf(index);
             for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]]) {
@@ -104,13 +114,13 @@ export class Excavation {
                 if (start < 0 || seen.has(start)) {
                     continue;
                 }
-                const reached = findReach(site, start, after, FAR), looked = new Set<number>();
+                const reached = findReach(site, start, undefined, FAR, isOpen), looked = new Set<number>();
                 reached.forEach((cell) => seen.add(cell));
                 for (const cell of reached.size < FAR ? reached : []) {
-                    if (looked.has(cell) || !site.isOccupied(cell)) {
+                    if (looked.has(cell) || !site.isOccupied(cell, isShip)) {
                         continue;
                     }
-                    const first = findReach(site, cell, before, 2 * reached.size + 1);
+                    const first = findReach(site, cell, before, 2 * reached.size + 1, isOpen);
                     if (first.size > 2 * reached.size) {
                         return true;
                     }

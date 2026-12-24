@@ -10,9 +10,12 @@ import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, PixelFilter, ViewMode, WeatherMode } from "@/performance/quality/VisualQuality";
 import { TIER_LABELS } from "@/gui/recovery/QualityNotice";
 import { Hint } from "@/gui/component/Hint";
+import type { Locale } from "@/language/languages";
 import { OptionsPreview } from "@/gui/screen/options/component/OptionsPreview";
+import { LanguageSelect } from "@/gui/screen/options/component/LanguageSelect";
 import { ResolutionSelect } from "@/gui/screen/options/component/Resolution";
 interface Strings {
+    locale: string;
     get(key: string, ...values: unknown[]): string;
 }
 interface FullScreen {
@@ -34,6 +37,8 @@ interface GeneralOptsProps {
     fullScreen: FullScreen;
     inGame: boolean;
     localPrefs?: LocalPrefs;
+    /** Remembers the language and starts the page anew. */
+    onLanguage: (locale: Locale) => void;
 }
 const speedLabels = new Map([
     [1, "TXT_SLOWEST"],
@@ -63,7 +68,7 @@ const performanceOptionItems = [
     { key: "worldSoundLoopCache", label: "TS:PerfSoundCache" },
     { key: "telemetry", label: "TS:PerfTelemetry", tooltip: "STT:PerfTelemetry" },
 ] as const;
-export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, fullScreen, inGame, localPrefs, }) => {
+export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, fullScreen, inGame, localPrefs, onLanguage, }) => {
     const [mobileLayout, setMobileLayout] = useState(() => isCoarsePointer());
     const [mobileJoystickEnabled, setMobileJoystickEnabled] = useState(() => getJoystickPreference(localPrefs));
     useEffect(() => {
@@ -80,6 +85,7 @@ export const GeneralOpts: React.FC<GeneralOptsProps> = ({ strings, options, full
     return (<div className="opts general-opts"><div className="opts-columns">
     <fieldset className="opts-gameplay">
       <legend>{strings.get("TS:GameplayOpts")}</legend>
+      <LanguageSelect strings={strings} disabled={inGame} onSelect={onLanguage}/>
       <div className="slider-item">
         <span className="label">{strings.get("GUI:ScrollRate")}</span>
         <Slider min={1} max={7} value={String(Math.floor(options.scrollRate.value / SCROLL_BASE_FACTOR))} getLabel={(value) => strings.get(speedLabels.get(Number(value))!)} onChange={(e) => (options.scrollRate.value =

@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import AppLogger from '../../../util/logger';
 import { Zip } from '../../../data/zip/Zip';
+import { compareTexts, formatDecimal } from '../../../language/formats';
 import './StorageFileExplorer.css';
 
 interface ExplorerEntry {
@@ -140,7 +141,7 @@ async function readEntriesFromDirectory(
         if (left.type !== right.type) {
             return left.type === 'folder' ? -1 : 1;
         }
-        return left.name.localeCompare(right.name);
+        return compareTexts(left.name, right.name);
     });
 }
 
@@ -180,12 +181,12 @@ function formatFileSize(bytes?: number): string {
         return `${bytes} B`;
     }
     if (bytes < 1024 * 1024) {
-        return `${(bytes / 1024).toFixed(2)} KB`;
+        return `${formatDecimal(bytes / 1024, 2)} KB`;
     }
     if (bytes < 1024 * 1024 * 1024) {
-        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+        return `${formatDecimal(bytes / (1024 * 1024), 2)} MB`;
     }
-    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    return `${formatDecimal(bytes / (1024 * 1024 * 1024), 2)} GB`;
 }
 
 function getFileExtension(name: string): string {
@@ -481,7 +482,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                     setDragPathHoverIndex(null);
                     setSelectionBoxRect(null);
                     selectionDragRef.current = null;
-                    setError(loadError?.message ?? t('FileReadFailed'));
+                    setError(t('FileReadFailed'));
                 }
             }
             finally {
@@ -738,7 +739,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
             AppLogger.error('[StorageFileExplorer] Failed to refresh directory:', refreshError);
             setEntries([]);
             setSelectedIds(new Set());
-            setError(refreshError?.message ?? t('FileReadFailed'));
+            setError(t('FileReadFailed'));
         }
         finally {
             setLoading(false);
@@ -793,7 +794,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (openError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to open file:', openError);
-            setError(openError?.message ?? t('FileOpenFailed'));
+            setError(t('FileOpenFailed'));
         }
     };
 
@@ -852,7 +853,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (uploadError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to upload files:', uploadError);
-            setError(uploadError?.message ?? t('FileUploadFailed'));
+            setError(t('FileUploadFailed'));
         }
         finally {
             setLoading(false);
@@ -901,7 +902,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (renameError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to rename entry:', renameError);
-            setError(renameError?.message ?? t('FileRenameFailed'));
+            setError(t('FileRenameFailed'));
         }
     };
 
@@ -928,7 +929,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (createError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to create folder:', createError);
-            setError(createError?.message ?? t('FileFolderFailed'));
+            setError(t('FileFolderFailed'));
         }
     };
 
@@ -966,7 +967,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (deleteError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to delete entries:', deleteError);
-            setError(deleteError?.message ?? t('FileDeleteFailed'));
+            setError(t('FileDeleteFailed'));
         }
     };
 
@@ -1030,7 +1031,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         catch (downloadError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to download entries:', downloadError);
             if (downloadError?.name !== 'AbortError') {
-                setError(downloadError?.message ?? t('FileDownloadFailed'));
+                setError(t('FileDownloadFailed'));
             }
         }
     };
@@ -1203,7 +1204,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (pasteError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to paste entries:', pasteError);
-            setError(pasteError?.message ?? t('FilePasteFailed'));
+            setError(t('FilePasteFailed'));
         }
         finally {
             setLoading(false);
@@ -1514,7 +1515,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
                     onSelect: () => navigateToSegments([...segment.segments, name]),
                 });
             }
-            items.sort((left, right) => left.label.localeCompare(right.label));
+            items.sort((left, right) => compareTexts(left.label, right.label));
             if (!items.length) {
                 items.push({
                     id: `${segment.index}:empty`,
@@ -1528,7 +1529,7 @@ export const StorageFileExplorer: React.FC<StorageFileExplorerProps> = ({
         }
         catch (popupError: any) {
             AppLogger.error('[StorageFileExplorer] Failed to open path segment menu:', popupError);
-            setError(popupError?.message ?? t('FileMenuFailed'));
+            setError(t('FileMenuFailed'));
         }
     };
 

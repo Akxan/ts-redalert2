@@ -103,7 +103,7 @@ export class SeaModule implements VfxModule {
     }
     update({ dt, realDt, time }: VfxFrame): void {
         const { ground } = this.ctx;
-        if (this.groundVersion !== ground.version) {
+        if (this.groundVersion !== ground.version || ground.motion.turned.length) {
             this.groundVersion = ground.version;
             this.layer.forgetTiles();
         }

@@ -5,6 +5,7 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { GameMenuScreen } from '@/gui/screen/game/GameMenuScreen';
 import type { MatchSession } from '@/network/online/MatchSession';
 import { describeConnections } from './describeConnections';
+import { getMapTitle } from '@/gui/mapTitle';
 interface Strings {
     get(key: string, ...args: any[]): string;
 }
@@ -37,6 +38,7 @@ interface Alliances {
 }
 interface Game {
     gameOpts: {
+        mapName?: string;
         mapTitle: string;
         gameMode: string;
         shortGame: boolean;
@@ -46,6 +48,7 @@ interface Game {
         multiEngineer: boolean;
         noDogEngiKills: boolean;
         burningTrees?: boolean;
+        breakableTerrain?: boolean;
     };
     rules: {
         mpDialogSettings: {
@@ -224,7 +227,7 @@ export class DiploScreen extends GameMenuScreen {
                 alliancesAllowed: !isSinglePlayer &&
                     game.rules.mpDialogSettings.alliesAllowed &&
                     game.rules.mpDialogSettings.allyChangeAllowed,
-                mapName: game.gameOpts.mapTitle,
+                mapName: getMapTitle(game.gameOpts, this.strings),
                 messages: params.chatHistory?.getAll(),
                 chatHistory: params.chatHistory,
                 conInfos: params.matchSession && describeConnections(params.matchSession),

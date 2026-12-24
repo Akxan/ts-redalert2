@@ -1,0 +1,10 @@
+# Accents for the letters of Spanish. Two rows each, set over a letter with one empty row between; capitals get one row lower for it.
+# display: for letters five wide, text: for letters six wide. The narrow ones go over i and I.
+display ´ ...#. ..#..
+display ~ .##.# #.##.
+display ¨ ..... .#.#.
+display ´i .# #.
+text ´ ...##. ..##..
+text ~ .###.# #.###.
+text ¨ ##..## ##..##
+text ´i ..## .##.

@@ -114,8 +114,8 @@ describe('HillRims', () => {
     /** All edges between two rows of tiles as [x, y, edge]. */
     function find(z: (rx: number, ry: number) => number, top = 0, bottom = LAST_ROW, rampType: (rx: number, ry: number) => number = () => 0) {
         const { map } = createMap(8, (rx, ry) => ({ z: z(rx, ry), rampType: rampType(rx, ry) }));
-        const rims = new HillRims(new GroundModel(map, TheaterType.Temperate));
-        rims.update(top, bottom);
+        const ground = new GroundModel(map, TheaterType.Temperate), rims = new HillRims(ground);
+        rims.update(ground, top, bottom);
         const data = rims.uniforms.uRims.value.image.data as Uint8Array;
         const { x: first, y: count } = rims.uniforms.uRimRange.value;
         return Array.from({ length: count }, (_, i) => [data[(first + i) * 4], data[(first + i) * 4 + 1], data[(first + i) * 4 + 3]]);

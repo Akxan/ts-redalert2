@@ -16,7 +16,10 @@ async function readQrCode({ data, width, height }: ImageData): Promise<string | 
 }
 
 async function decodeQrFromFile(file: File, readerErrorText: string): Promise<string | undefined> {
-    const bitmap = await createImageBitmap(file);
+    const bitmap = await createImageBitmap(file).catch((error) => console.error('[QrScannerPanel] The picture could not be read:', error));
+    if (!bitmap) {
+        return undefined;
+    }
     const canvas = document.createElement('canvas');
     canvas.width = bitmap.width;
     canvas.height = bitmap.height;
@@ -30,6 +33,19 @@ async function decodeQrFromFile(file: File, readerErrorText: string): Promise<st
 
     context.drawImage(bitmap, 0, 0);
     return readQrCode(context.getImageData(0, 0, canvas.width, canvas.height));
+}
+
+/** The browser explains it in its own language, so that goes to the console. */
+function findCameraTrouble(error: unknown): string {
+    console.error('[QrScannerPanel] The camera failed:', error);
+    switch ((error as Error).name) {
+        case 'NotAllowedError':
+            return 'TS:LanCameraBlocked';
+        case 'NotFoundError':
+            return 'TS:LanCameraMissing';
+        default:
+            return 'TS:LanCameraFailed';
+    }
 }
 
 export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ strings, title, description, step, onDetected }) => {
@@ -114,7 +130,7 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ strings, title, 
 
             frameRequestRef.current = requestAnimationFrame(() => {
                 scanLoop().catch((error) => {
-                    setErrorText((error as Error).message);
+                    setErrorText(strings.get(findCameraTrouble(error)));
                     stopScanner();
                 });
             });
@@ -143,16 +159,16 @@ export const QrScannerPanel: React.FC<QrScannerPanelProps> = ({ strings, title, 
                 video.srcObject = stream;
                 video.setAttribute('playsinline', 'true');
                 video.play().catch((error) => {
-                    setErrorText((error as Error).message);
+                    setErrorText(strings.get(findCameraTrouble(error)));
                     stopScanner();
                 });
                 scanLoop().catch((error) => {
-                    setErrorText((error as Error).message);
+                    setErrorText(strings.get(findCameraTrouble(error)));
                     stopScanner();
                 });
             })
             .catch((error) => {
-                setErrorText((error as Error).message);
+                setErrorText(strings.get(findCameraTrouble(error)));
                 stopScanner();
             });
 

@@ -11,4 +11,6 @@ export interface TooltipDetails {
     rows: TooltipRow[];
     /** Lower edge on the screen, for things that must not disappear below the tooltip. Otherwise it is beside the pointer. */
     bottom?: number;
+    /** Bar under the title, 0 to 1. */
+    health?: number;
 }

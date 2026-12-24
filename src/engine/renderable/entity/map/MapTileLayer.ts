@@ -5,6 +5,7 @@ import { TextureAtlas } from "@/engine/gfx/TextureAtlas";
 import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
 import { Anim } from "@/engine/renderable/entity/Anim";
 import { LightingType } from "@/engine/type/LightingType";
+import { rampHeights } from "@/game/theater/rampHeights";
 import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 import { PaletteBasicMaterial } from "@/engine/gfx/material/PaletteBasicMaterial";
 import { getRandomInt } from "@/util/math";
@@ -12,11 +13,23 @@ import { CellAttribute, CellStrips, type CellStrip } from "./CellStrips";
 import * as THREE from "three";
 interface TileSprite {
     drawable: any;
+    /** Where it is in the atlas, and the tile without what stands on it within that. */
+    area?: { x: number; y: number };
+    offset?: { x: number; y: number };
     positions?: Float32Array;
     uvs?: Float32Array;
     triangles?: number[];
 }
 const STALE = -1;
+/** Pixels of a tile picture, and by which a corner of a slope is higher per level. */
+const HALF_WIDTH = 30;
+const HALF_HEIGHT = 15;
+/** Pictures that stand out this far above their tile show a cliff behind it. */
+const CLIFF_PIXELS = 30;
+/** Pixels at the edge of a tile that may belong to nothing. */
+const RAGGED = 1.5;
+/** Pictures of cliffs that tell their colours. */
+const CLIFF_SAMPLES = 24;
 export class MapTileLayer {
     private theater: any;
     private art: any;
@@ -30,6 +43,13 @@ export class MapTileLayer {
     private cellByTile = new Map<any, number>();
     /** Tiles with an image, in drawing order. */
     private tiles: any[] = [];
+    /** Picture and slope of each of them in the beginning of the match. */
+    private sprites: TileSprite[] = [];
+    private ramps!: Uint8Array;
+    private levels!: Uint8Array;
+    private readonly hidden = new Set<number>();
+    /** All pictures, as places in the palette. */
+    atlas!: THREE.Texture;
     private tileAnimLightMultsByTile = new Map<any, THREE.Vector3>();
     private disposables = new CompositeDisposable();
     private allTiles: any[];
@@ -99,6 +119,10 @@ export class MapTileLayer {
         const size = SpriteUtils.VERTICES_PER_SPRITE * 3;
         const positions = new Float32Array(this.tiles.length * size);
         const sprites = images.map((image) => this.createSprite(image, spritesByImage.get(image)!, textureAtlas));
+        this.sprites = sprites;
+        this.ramps = Uint8Array.from(this.tiles, ({ rampType }) => rampType);
+        this.levels = Uint8Array.from(this.tiles, ({ z }) => z);
+        this.atlas = textureAtlas.getTexture();
         this.tiles.forEach((tile, cell) => {
             const { x, y, z } = Coords.tile3dToWorld(tile.rx, tile.ry, tile.z);
             const local = sprites[cell].positions!;
@@ -120,6 +144,7 @@ export class MapTileLayer {
         this.lights = new CellAttribute(this.strips, "vertexColorMult", 3);
         this.blockLightVersions = this.strips.strips.map(({ blockStart }) => new Int32Array(blockStart.length - 1).fill(STALE));
         this.strips.onShow = this.refreshLights;
+        this.strips.isCellDrawn = (cell) => !this.hidden.has(cell);
         this.disposables.add(this.strips);
         parent.add(this.strips);
         this.createAnimations(parent, isoPalette);
@@ -127,6 +152,8 @@ export class MapTileLayer {
     private createSprite(tmpImage: any, sprite: TileSprite, textureAtlas: TextureAtlas): TileSprite {
         if (!sprite.positions) {
             const { x, y, extraX, extraY, hasExtraData } = tmpImage;
+            sprite.area = textureAtlas.getImageRect(sprite.drawable);
+            sprite.offset = { x: hasExtraData ? Math.max(0, x - extraX) : 0, y: hasExtraData ? Math.max(0, y - extraY) : 0 };
             const geometry = SpriteUtils.createSpriteGeometry({
                 texture: textureAtlas.getTexture(),
                 textureArea: textureAtlas.getImageRect(sprite.drawable),
@@ -158,6 +185,44 @@ export class MapTileLayer {
                 this.disposables.add(anim);
             }
         }
+    }
+    /** Somebody else draws this tile from now on. */
+    hide(tile: any): void {
+        const cell = this.cellByTile.get(tile);
+        if (cell !== undefined && !this.hidden.has(cell)) {
+            this.hidden.add(cell);
+            this.strips.invalidateCell(cell);
+        }
+    }
+    /** Whether the picture of a tile shows a cliff or the side of a way up that stands behind it: it is higher than its own slope. */
+    isCliff(tile: any): boolean {
+        const cell = this.cellByTile.get(tile);
+        return cell !== undefined && this.sprites[cell].offset!.y > (Math.max(...rampHeights[this.ramps[cell]] ?? [0]) + 0.5) * HALF_HEIGHT;
+    }
+    /** Where the near, back, right and front corner of a tile are in the atlas, as it was in the beginning of the match. */
+    getPicture(tile: any): number[] {
+        const cell = this.cellByTile.get(tile);
+        if (cell === undefined) {
+            return [0, 0, 0, 0, 0, 0, 0, 0];
+        }
+        const { area, offset } = this.sprites[cell], { width, height } = this.atlas.image as { width: number; height: number }, rise = rampHeights[this.ramps[cell]] ?? rampHeights[0];
+        const corners = [[RAGGED * 2, HALF_HEIGHT], [HALF_WIDTH, RAGGED], [HALF_WIDTH * 2 - RAGGED * 2, HALF_HEIGHT], [HALF_WIDTH, HALF_HEIGHT * 2 - 1 - RAGGED]];
+        return corners.flatMap(([x, y], corner) => [(area!.x + offset!.x + x) / width, 1 - (area!.y + offset!.y + y - rise[corner] * HALF_HEIGHT) / height]);
+    }
+    /** Heights of its near, back, right and front corner in the beginning of the match. */
+    getFirstHeights(tile: any): number[] {
+        const cell = this.cellByTile.get(tile);
+        return cell === undefined ? [0, 0, 0, 0] : rampHeights[this.ramps[cell]].map((rise) => Coords.tileHeightToWorld(this.levels[cell] + rise));
+    }
+    /** How often the pictures of the cliffs use each colour of the palette. */
+    countCliffColors(): Uint32Array {
+        const counts = new Uint32Array(256), cliffs = new Set(this.sprites.filter(({ offset }) => offset!.y >= CLIFF_PIXELS));
+        for (const { drawable: { data, width }, offset } of [...cliffs].slice(0, CLIFF_SAMPLES)) {
+            for (let at = 0; at < width * offset!.y; at++) {
+                counts[data[at]] += data[at] ? 1 : 0;
+            }
+        }
+        return counts;
     }
     update(deltaTime: number): void {
         for (const anim of this.anims) {

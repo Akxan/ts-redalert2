@@ -6,6 +6,7 @@ import { getPingQuality, PingQuality } from '@/gui/component/pingQuality';
 import { MAX_NAME_LENGTH } from '@/network/online/gameOptions';
 import type { RoomSummary } from '@/network/online/protocol';
 import type { Strings } from './OnlineView';
+import { getMapTitle } from '@/gui/mapTitle';
 
 const delayTones = { [PingQuality.Good]: 'good', [PingQuality.Average]: 'warn', [PingQuality.Bad]: 'bad' };
 
@@ -99,7 +100,7 @@ const RoomRow: React.FC<{
         <span className={classNames('online-lock', { locked: room.locked })} data-r-tooltip={room.locked ? strings.get('TS:OnlineLocked') : undefined}/>
         <strong>{room.title}</strong>
         <span>{room.hostName}</span>
-        <span>{room.mapTitle}</span>
+        <span>{getMapTitle(room, strings)}</span>
         <span>{room.players}/{room.seats}</span>
         <span>{room.delayMillis === undefined ? '' : <Delay strings={strings} millis={room.delayMillis}/>}</span>
         <span>{strings.get(room.phase === 'match' ? 'TS:OnlineRoomMatch' : isRoomOpen(room) ? 'TS:OnlineRoomOpen' : 'TS:OnlineRoomFull')}</span>

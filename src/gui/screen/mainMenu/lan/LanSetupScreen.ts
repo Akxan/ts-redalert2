@@ -20,6 +20,7 @@ import { computeFingerprint, createMapLibrary } from '@/network/online/browserCl
 import { choiceOf } from '@/network/online/gameOptions';
 import type { OnlineMatch } from '@/network/online/OnlineClient';
 import type { RoomState } from '@/network/online/protocol';
+import { getMapTitle } from '@/gui/mapTitle';
 
 interface RootController {
     goToScreen(screenType: number, params?: any): void;
@@ -101,9 +102,7 @@ export class LanSetupScreen extends MainMenuScreen {
         this.title = this.strings.get('TS:HomeLan');
         this.musicType = MusicType.Intro;
         const savedLanPlayerName = this.localPrefs.getItem(StorageKey.LanPlayerName)?.trim();
-        if (savedLanPlayerName) {
-            this.meshSession.updateSelfName(savedLanPlayerName);
-        }
+        this.meshSession.updateSelfName(savedLanPlayerName || this.strings.get('TS:PlayerNameOf', this.meshSession.getSelf().id.slice(0, 4).toUpperCase()));
         this.pregameController = this.createPregameController();
         this.roomSession = new LanRoomSession(this.meshSession, createMapLibrary(this.mapFileLoader), computeFingerprint);
     }
@@ -399,7 +398,7 @@ export class LanSetupScreen extends MainMenuScreen {
         if (room) {
             const gameOpts = room.options;
             this.controller.setSidebarMpContent({
-                text: this.strings.get(this.gameModes.getById(gameOpts.gameMode).label) + '\n\n' + gameOpts.mapTitle,
+                text: this.strings.get(this.gameModes.getById(gameOpts.gameMode).label) + '\n\n' + getMapTitle(gameOpts, this.strings),
                 icon: gameOpts.mapOfficial ? 'gt18.pcx' : 'settings.png',
                 tooltip: this.strings.get(gameOpts.mapOfficial ? 'STT:LanOfficialMap' : 'STT:LanCustomMap'),
             });
@@ -491,6 +490,7 @@ export class LanSetupScreen extends MainMenuScreen {
             roomId: mesh.roomId ?? '',
             role: isHost ? 'host' : 'guest',
             modeLabel: this.strings.get(this.gameModes.getById(options.gameMode).label),
+            mapName: options.mapName,
             mapTitle: options.mapTitle,
             mapOfficial: options.mapOfficial,
             memberNames: members.map((member) => member.name),

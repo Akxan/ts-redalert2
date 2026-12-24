@@ -53,7 +53,7 @@ export const GameResForm: React.FC<GameResFormProps> = ({ closable, strings, def
         }
     };
     return (<div className="game-res-form">
-            {closable && (<button type="button" className="close-button" onClick={onClose} aria-label="Close"/>)}
+            {closable && (<button type="button" className="close-button" onClick={onClose} aria-label={strings.get('TS:Close')}/>)}
             <div className="browse-container">
                 <p className="game-res-lead">{strings.get("ts:gameres_import_desc")}</p>
                 <form className="link-container" onSubmit={handleSubmit}>

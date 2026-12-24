@@ -13,13 +13,14 @@
 
 /* ---------------------------------------------------------------- 1 Fonts */
 
-/* 5x7 face plus icons (U+E000 and up). Native size 8 px: use 16, 24 or 32 px. */
+/* Both are built by scripts/font/build_font.py and have the letters and signs of English and Spanish.
+   5x7 face plus icons (U+E000 and up). Native size 8 px: use 16, 24 or 32 px. */
 @font-face {
     font-family: "Field Console";
     font-weight: 100 900;
     font-display: block;
     src: url(../res/fonts/field-console.woff2) format("woff2");
-    unicode-range: U+20-7E, U+A0, U+D7, U+E000-E026;
+    unicode-range: U+20-7E, U+A0, U+D7, U+A1, U+AB, U+BB, U+BF, U+C1, U+C9, U+CD, U+D1, U+D3, U+DA, U+DC, U+E1, U+E9, U+ED, U+F1, U+F3, U+FA, U+FC, U+2026, U+E000-E026;
 }
 
 /* Same letters with 2 px stems. Native size 13 px, the base size of the interface: use 13 or 26 px. */
@@ -28,7 +29,7 @@
     font-weight: 100 900;
     font-display: swap;
     src: url(../res/fonts/field-console-text.woff2) format("woff2");
-    unicode-range: U+20-7E, U+A0, U+D7;
+    unicode-range: U+20-7E, U+A0, U+D7, U+A1, U+AB, U+BB, U+BF, U+C1, U+C9, U+CD, U+D1, U+D3, U+DA, U+DC, U+E1, U+E9, U+ED, U+F1, U+F3, U+FA, U+FC, U+2026;
 }
 
 /* ----------------------------------------------------- 2 Tokens and skins */
@@ -810,6 +811,14 @@ body > noscript a {
     height: 18px;
     padding: 0 24px 0 6px;
     line-height: 18px;
+}
+
+/* Set by Select.tsx where the pixel letters do not fit. */
+#ra2web-root .select .tight {
+    font-family: var(--fc-font-body);
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: -.25px;
 }
 
 #ra2web-root .select::before {
@@ -2514,10 +2523,10 @@ body > noscript a {
     display: grid;
     flex: 1 1 0;
     grid-template-columns: auto auto;
-    grid-auto-rows: 26px;
+    grid-auto-rows: minmax(26px, auto);
     align-items: center;
     justify-content: space-between;
-    gap: 0 8px;
+    gap: 0 6px;
     width: auto;
     height: auto;
     padding: 0;
@@ -2528,17 +2537,19 @@ body > noscript a {
     margin: 0;
 }
 
+/* A long rule takes two lines. In one line it would push the sliders below the rules, and the panel over the players. */
 #ra2web-root#ra2web-root .lobby-form .game-options label {
     display: flex;
     align-items: center;
     color: var(--fc-label);
     line-height: 16px;
+    white-space: normal;
 }
 
 #ra2web-root#ra2web-root .lobby-form .game-options-right {
     display: grid;
     flex: none;
-    grid-auto-rows: 26px;
+    grid-auto-rows: minmax(26px, auto);
     align-items: center;
     width: 262px;
     padding-left: 12px;
@@ -3071,6 +3082,11 @@ body > noscript a {
 
 #ra2web-root#ra2web-root .lan-setup-form[data-lan-view] .lan-room-form-shell > .lobby-form .game-options {
     padding: 0 8px;
+}
+
+/* Places the map does not have: the notes below need the room, in English and Spanish they take two lines. */
+#ra2web-root#ra2web-root .lan-setup-form[data-lan-view] .lan-room-form-shell > .lobby-form .player-slot:empty {
+    display: none;
 }
 
 /* Notes about many players scroll, so that the last line of the chat can always be read. */
@@ -3824,6 +3840,11 @@ body > noscript a {
     width: 78px;
 }
 
+/* Room for "Bajas causadas". */
+#ra2web-root .diplo-form :is(th, td):not(.player-country, .player-ping, .player-name):last-child {
+    width: 110px;
+}
+
 #ra2web-root .diplo-form td:last-child {
     color: var(--fc-value);
     font-family: var(--fc-font-display);
@@ -4191,39 +4212,8 @@ body > noscript a {
     padding: 0 8px 8px;
 }
 
-#ra2web-root .bot-upload-input {
-    width: 100%;
-    padding: 4px 0;
-    color: var(--fc-label);
-    font: 500 13px/18px var(--fc-font-ui);
-    outline: none;
-}
-
-/* The button inside a native file field cannot take the shared frame, so it gets a plain key cap. */
-#ra2web-root .bot-upload-input::file-selector-button {
-    height: 26px;
-    margin: 0 10px 0 0;
-    padding: 0 14px;
-    border: 0;
-    border-radius: 0;
-    background:
-        linear-gradient(var(--fc-face-hi) 0 0) 0 0 / 100% 2px no-repeat,
-        linear-gradient(var(--fc-face-lo) 0 0) 0 100% / 100% 4px no-repeat,
-        var(--fc-face);
-    color: var(--fc-value);
-    font: 600 13px/22px var(--fc-font-ui);
-}
-
-@media (hover: hover) {
-    #ra2web-root .bot-upload-input:not(:disabled)::file-selector-button:hover {
-        background-color: var(--fc-over);
-        color: var(--fc-value-hi);
-    }
-}
-
-#ra2web-root .bot-upload-input:focus-visible::file-selector-button {
-    outline: 2px solid var(--fc-focus);
-    outline-offset: -2px;
+#ra2web-root .bot-upload-pick {
+    margin: 4px 0;
 }
 
 #ra2web-root .bot-upload-hint {

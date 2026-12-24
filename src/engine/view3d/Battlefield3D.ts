@@ -11,6 +11,8 @@ import { getVisualQuality } from '@/performance/quality/QualityManager';
 import type { BoxedVar } from '@/util/BoxedVar';
 import { Ground3D } from './ground/Ground3D';
 import { Shore3D } from './ground/shore/Shore3D';
+import { findFirstGround } from './ground/rock/firstGround';
+import { OreStones } from './ground/ore/OreStones';
 import { ShroudPicture, type ShroudSource } from './ground/ShroudPicture';
 import { applyDayTime } from './light/dayTime';
 import type { MatchModels } from './MatchModels';
@@ -62,6 +64,7 @@ export class Battlefield3D {
     readonly view: View3D;
     private readonly wardrobe: Wardrobe;
     private readonly ground: Ground3D;
+    private readonly stones: OreStones;
     private readonly keeper: SkinKeeper;
     private readonly shroud: ShroudPicture;
     private readonly quality = getVisualQuality();
@@ -93,12 +96,17 @@ export class Battlefield3D {
         // On slow devices the values of the water, on which the banks are built, are only there once somebody asks for them.
         terrain.isDrawnIn3D = true;
         const shore = terrain.water.layer && new Shore3D(ctx, terrain.water.layer, pipeline);
-        this.ground = new Ground3D(terrain, ground, pipeline.uniforms, shore);
+        this.ground = new Ground3D(terrain, ground, ctx.ore, pipeline.uniforms, shore, findFirstGround(game, ground));
         pipeline.land.add(this.ground.group);
+        pipeline.solids.add(this.ground.rocks.group);
+        view.onContextRestored = () => this.ground.handleContextRestored();
+        this.stones = new OreStones(ground, ctx.ore, this.ground.lots.texture, terrain.picture.uniforms, pipeline.uniforms);
+        pipeline.solids.add(this.stones.group);
         this.shroud = new ShroudPicture(ground.width, ground.height, game.map.tiles.getAll(), shroud);
         pipeline.setShroud(this.shroud.texture, ground.width, ground.height);
+        ground.onReshape.subscribe(this.shroud.expire);
         pipeline.uniforms.uWind = terrain.picture.uniforms.uWind as typeof pipeline.uniforms.uWind;
-        this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, shore?.shallows ?? ctx.terrain, this.ground.press, view.rotors, ctx.traction);
+        this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, shore?.shallows ?? ctx.terrain, this.ground.press, view.rotors, ctx.traction, ground);
         this.wardrobe.sinkAt = shore && ((x, z, floats) => shore.shallows.sinkAt(x, z, floats));
         this.around = new Cover(this.wardrobe.climate, true);
         this.wardrobe.sites = this.ground.sites.works = view.sites;
@@ -137,6 +145,8 @@ export class Battlefield3D {
         this.keeper.dispose();
         this.wardrobe.surroundings.dispose();
         this.ground.dispose();
+        this.parts.vfx.ctx.ground.onReshape.unsubscribe(this.shroud.expire);
+        this.stones.dispose();
         this.shroud.dispose();
         this.view.dispose();
         this.hidePictures(false);
@@ -170,6 +180,7 @@ export class Battlefield3D {
         const profile = this.quality.profile.value;
         this.view.setQuality(profile, SHADOW_SIZES[this.parts.shadows.value]);
         this.ground.setQuality(profile);
+        this.stones.setQuality(profile);
         this.keeper.quality = profile;
     };
     /** Everything has moved and the camera is where it will be. */
@@ -208,6 +219,7 @@ export class Battlefield3D {
         this.shroud.update(frame.realDt);
         this.followProduction(frame.realDt);
         view.update(frame.time);
+        this.stones.update(view.pipeline.area, this.parts.worldScene.camera.zoom, moment.dt);
     }
     private updateSky(dt: number): void {
         const { weather, ground, wind } = this.parts.vfx.ctx, { lightState, uniforms } = this.view.pipeline, { around, wardrobe: { climate } } = this;

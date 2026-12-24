@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as THREE from 'three';
 import { ModelLibrary } from '@/engine/view3d/model/ModelLibrary';
+import { cutRock } from '@/engine/view3d/things/cutRock';
 import { EffectsQuality, getCarefulProfile, getQualityProfile } from '@/performance/quality/VisualQuality';
 import { listPackFiles } from '../../../build/packFiles';
 import { COLORS } from '../../../scripts/models/lib/palette.mjs';
@@ -12,7 +13,7 @@ import { PackServer, type Shelf } from './packServer';
 const HOUSES = Array.from({ length: 20 }, (_, i) => `HOUSE_${i}`);
 const SHELF: Shelf = {
     HTNK: { from: 'tanks', models: ['HTNK'] }, MTNK: { from: 'tanks', models: ['MTNK'] }, WALL: { from: 'walls', models: ['WALL_0', 'WALL_1'] },
-    ore: { models: ['TIB01', 'TIB02'] }, ...Object.fromEntries(HOUSES.map((name) => [name, { from: 'town', models: [name] }])),
+    ore: { models: ['TIB01', 'TIB02'] }, TROCK01: { from: 'nature', models: ['TROCK01'] }, ...Object.fromEntries(HOUSES.map((name) => [name, { from: 'town', models: [name] }])),
 };
 const sharp = getQualityProfile(EffectsQuality.High), coarse = getQualityProfile(EffectsQuality.Low);
 const { document, Worker: RealWorker } = globalThis;
@@ -79,7 +80,7 @@ describe('the library', () => {
         const { server, library } = setup();
         await library.need(['MTNK'], undefined, ['ore', 'walls', 'nothing']);
         expect(server.asked.sort()).toEqual(['MTNK', 'WALL', 'ore']);
-        expect(library.list().map(({ name, models }) => [name, models.length])).toEqual([['tanks', 2], ['walls', 2], ['ore', 2], ['town', 20]]);
+        expect(library.list().map(({ name, models }) => [name, models.length])).toEqual([['tanks', 2], ['walls', 2], ['ore', 2], ['nature', 1], ['town', 20]]);
     });
 
     test('leaves out what cannot be read, the match goes on without it', async () => {
@@ -173,6 +174,20 @@ describe('the library', () => {
         expect(library.fresh).toBe(fresh);
         expect(new Set(fresh)).toEqual(new Set(pictures));
         expect(pictures.every(({ image, mipmaps }) => !!image.data && mipmaps!.length === 3 && mipmaps!.every((mipmap) => !!mipmap.data))).toBe(true);
+    });
+
+    test('can still cut up a boulder afterwards, however small its picture is', async () => {
+        for (const profile of [sharp, coarse]) {
+            const { library } = setup();
+            library.setQuality(profile);
+            await library.need(['TROCK01']);
+            upload(library);
+            const { source } = library.get('TROCK01')!, { model, pieces, ramp } = cutRock(library.get('TROCK01')!);
+            expect(source.picture.image.data).toBeNull();
+            expect(pieces.length).toBeGreaterThan(0);
+            expect(model.source.index.count).toBeGreaterThanOrEqual(library.get('TROCK01')!.range('', 'detail')[1]);
+            expect(ramp % 8).toBe(0);
+        }
     });
 
     test('still knows the colours of a model afterwards', async () => {

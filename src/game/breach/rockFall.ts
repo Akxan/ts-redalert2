@@ -1,6 +1,7 @@
 import type { Game } from '../Game';
 import { DeathType } from '../gameobject/common/DeathType';
 import { InfDeathType } from '../gameobject/infantry/InfDeathType';
+import { StanceType } from '../gameobject/infantry/StanceType';
 import { ZoneType } from '../gameobject/unit/ZoneType';
 import { Warhead } from '../Warhead';
 import type { CellChange } from './groundTypes';
@@ -28,7 +29,7 @@ export function hitByRocks(game: Game, cells: readonly CellChange[], attacker?: 
             continue;
         }
         for (const object of game.map.getObjectsOnTile(tile)) {
-            if (object.isDestroyed || !object.isUnit() || object.zone === ZoneType.Air || object.onBridge) {
+            if (object.isDestroyed || !object.isUnit() || object.zone === ZoneType.Air || object.onBridge || object.stance === StanceType.Paradrop) {
                 continue;
             }
             if (!object.isInfantry()) {

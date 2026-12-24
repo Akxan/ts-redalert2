@@ -1,3 +1,5 @@
+import { ROAD_MARKS } from "../breach/road/roadPainter";
+import { PACKED_SCALE, WAVE_ZERO } from "./crater/PitLayer";
 import { PIT_SHADER } from "./crater/pitShader";
 import { LEAST_GRIT } from "./crater/strata";
 import { PUDDLE_DEPTH } from "./TerrainFlow";
@@ -138,10 +140,10 @@ vec4 marks(vec2 p) {
     enter(p);
     return slot < 0.5 ? UNTOUCHED_MARKS : textureLod(uMarks, locate(p), 0.0);
 }
-/** Extra water in churned earth, crust of dried mud. */
-vec2 muds(vec2 p) {
+/** Extra water in churned earth, crust of dried mud, broken stones, their dust. */
+vec4 muds(vec2 p) {
     enter(p);
-    return slot < 0.5 ? vec2(0.0) : textureLod(uMuds, locate(p), 0.0).rg;
+    return slot < 0.5 ? vec4(0.0) : textureLod(uMuds, locate(p), 0.0);
 }
 /** Height of the ground or of the water on it. */
 float heightOf(vec4 g) {
@@ -190,6 +192,7 @@ int groundAt(vec2 p) {
 #endif
 }
 ${PIT_SHADER}
+${ROAD_MARKS}
 void main() {
     vec2 cell = floor((gl_FragCoord.xy - uOrigin.zw) / uPixel);
     vec2 shift = (cell + 0.5) * uPixel - (gl_FragCoord.xy - uOrigin.xy);
@@ -318,7 +321,7 @@ void main() {
     // The painter shows how sand gets dark and firm.
     bool soaks = surface != ${Surface.Hard} && surface != ${Surface.Rock} && (PAINTED > 0 || surface != ${Surface.Sand});
     // Hollows get soft first, churned earth long before firm grass, slopes late.
-    vec2 churned = muds(p);
+    vec4 churned = muds(p);
     float dip = uMud + churned.r + uWeather.z > 0.0 ? hollow(p) : 1.0;
     float mud = soaks ? clamp(uMud * (1.5 + 0.6 * g.b) - 0.8 * dip - 0.45 * steep - roots + churned.r, 0.0, 1.0) : 0.0;
     float crust = churned.g * (1.0 - mud);
@@ -408,6 +411,9 @@ void main() {
     vec4 film = vec4(0.0, 0.0, 0.0, wet * (surface == ${Surface.Grass} ? (isPainted ? 0.12 : 0.17) : isPainted || surface == ${Surface.Snow} ? 0.0 : 0.3));
     if (isBare) {
         tone = drawEarth(p, cell, dug, surface, relief, light, length(slope - vSlope), max(wet, mud), row);
+        if (churned.b > 0.06) {
+            tone = drawRubble(cell, tone, light, churned.b, max(0.0, dug.a * 255.0 - ${WAVE_ZERO}.0) / ${PACKED_SCALE}.0, row);
+        }
 #if STEPS > 0
         tone += edgeOf(place, height);
 #endif
@@ -433,11 +439,15 @@ void main() {
             film.rgb = vec3(clamp(change * 0.2 - 0.02, 0.0, 0.14));
         }
     }
+    if (churned.a > 0.02) {
+        vec4 dusty = dustFilm(churned.a, clump, max(wet, mud));
+        film = film * (1.0 - dusty.a) + dusty;
+    }
     // Blades that stand in it stay visible.
     bool stands = lift > 24.0;
     if (deep) {
-        // Soot on the walls lets the layers shine through.
-        film = layOver(film, vec3(0.05, 0.043, 0.045), min(0.62, g.a * (g.a > 0.1 + 0.6 * clump ? 1.1 : 0.45)));
+        // Soot on the walls lets the layers shine through, and every shell throws clean pieces of broken rock over it.
+        film = layOver(film, vec3(0.05, 0.043, 0.045), min(churned.b > 0.06 ? 0.32 : 0.62, g.a * (g.a > 0.1 + 0.6 * clump ? 1.1 : 0.45)));
     }
     else if (g.a > 0.12 + 0.78 * clump + 0.1 * threshold && !isPainted) {
         row = ${Tone.Soot};

@@ -1,8 +1,8 @@
 import type { TileCollection } from '../map/TileCollection';
 import { LandType } from '../type/LandType';
-import { type Cut, fromFrame, smoothDown, toFrameCorner } from './Cut';
+import { type Cut, smoothDown } from './Cut';
 import type { Direction } from './groundTypes';
-import { CORNERS, type Corners, findRamp, readCorners, SIDES } from './ramps';
+import { CORNERS, type Corners, hasRamp, readCorners, SIDES } from './ramps';
 /** What lies on ground that has moved. */
 export enum Loose {
     /** Only a corner has sunk beside a cut, the ground itself is as before. */
@@ -21,14 +21,66 @@ export interface PlannedCell {
     readonly isDug: boolean;
 }
 export type PlannedGround = Map<number, PlannedCell>;
-/** Several cuts can shape a cell: the deepest slope counts and the highest rubble on top of it, or the older cut if they are equal. */
-interface ShapedCell extends PlannedCell {
-    readonly rank: number;
-}
-type ShapedGround = Map<number, ShapedCell>;
-const UNTOUCHED: PlannedGround = new Map();
 /** Cells in front of a wall that are made free even where no rubble falls. The map closes that much ground behind a cliff. */
 const APRON = 2;
+/** The corners of a cell in the frame of a cut: how much further along and across they are than the place of the cell. */
+interface Frame {
+    readonly along: readonly number[];
+    readonly across: readonly number[];
+}
+/** The corners that two cells share, for all ways from one to the other: `(dx + 1) + 3 * (dy + 1)`, corner and corner of the other in turn. */
+const SHARED: readonly (readonly number[])[] = Array.from({ length: 9 }, (_, way) => {
+    const wayX = way % 3 - 1, wayY = Math.floor(way / 3) - 1;
+    return CORNERS.flatMap(([dx, dy], corner) => {
+        const other = CORNERS.findIndex(([x, y]) => x === dx - wayX && y === dy - wayY);
+        return other < 0 ? [] : [corner, other];
+    });
+});
+/** What cuts make of some cells, in arrays for the whole map that are used again and again. Several cuts can shape a cell. */
+class Layer {
+    /** Levels of the corners, those of the map for cells that are not in it. */
+    readonly levels: Uint8Array;
+    readonly loose: Uint8Array;
+    readonly cuts: Int32Array;
+    /** The deepest slope counts and the highest rubble on top of it, or the older cut if they are equal. */
+    readonly ranks: Int16Array;
+    readonly isDug: Uint8Array;
+    readonly has: Uint8Array;
+    readonly list: number[] = [];
+    constructor(private readonly first: Uint8Array) {
+        const size = first.length / 4;
+        this.levels = first.slice();
+        this.loose = new Uint8Array(size);
+        this.cuts = new Int32Array(size);
+        this.ranks = new Int16Array(size);
+        this.isDug = new Uint8Array(size);
+        this.has = new Uint8Array(size);
+    }
+    add(index: number): void {
+        if (!this.has[index]) {
+            this.has[index] = 1;
+            this.list.push(index);
+        }
+    }
+    put(index: number, levels: ArrayLike<number>, offset: number, loose: number, cut: number, isDug: number): void {
+        this.add(index);
+        this.loose[index] = loose;
+        this.cuts[index] = cut;
+        this.isDug[index] = isDug;
+        for (let corner = 0; corner < 4; corner++) {
+            this.levels[4 * index + corner] = levels[offset + corner];
+        }
+    }
+    clear(): void {
+        for (const index of this.list) {
+            this.has[index] = 0;
+            for (let corner = 4 * index; corner < 4 * index + 4; corner++) {
+                this.levels[corner] = this.first[corner];
+            }
+        }
+        this.list.length = 0;
+    }
+}
 /**
  * The shape of the ground: what the map had in the beginning and all cuts in it. It is always worked out anew from these
  * two, so that it does not matter in which steps it came about.
@@ -44,7 +96,13 @@ export class GroundPlan {
     /** Rock and cliffs, on which nobody can walk. */
     private readonly blocked: Uint8Array;
     /** The present shape of all cells that are not as in the beginning. */
-    private cells: PlannedGround = new Map();
+    private cells: ReadonlyMap<number, PlannedCell> = new Map();
+    /** Present levels of all cells, like `first`. */
+    private readonly levels: Uint8Array;
+    /** What the cuts take away, the rubble that lies on it, and what comes of both. */
+    private readonly dug: Layer;
+    private readonly heaps: Layer;
+    private readonly next: Layer;
     constructor(tiles: TileCollection) {
         const { width, height } = tiles.getMapSize();
         this.width = width;
@@ -59,6 +117,10 @@ export class GroundPlan {
             this.first.set(readCorners({ z, rampType }), 4 * index);
             this.blocked[index] = Number(landType === LandType.Rock || landType === LandType.Cliff);
         });
+        this.levels = this.first.slice();
+        this.dug = new Layer(this.first);
+        this.heaps = new Layer(this.first);
+        this.next = new Layer(this.first);
     }
     /** Number of a cell, -1 outside the map. */
     indexOf(x: number, y: number): number {
@@ -73,143 +135,181 @@ export class GroundPlan {
     get changed(): ReadonlyMap<number, PlannedCell> {
         return this.cells;
     }
-    set(cells: PlannedGround): void {
+    /** @param moved The cells with other levels than now */
+    set(cells: ReadonlyMap<number, PlannedCell>, moved: Iterable<number>): void {
+        for (const index of moved) {
+            this.levels.set(this.readCorners(index, cells), 4 * index);
+        }
         this.cells = cells;
     }
     /** @param target Filled and handed back */
     readCorners(index: number, cells: ReadonlyMap<number, PlannedCell> = this.cells, target: Corners = [0, 0, 0, 0]): Corners {
-        const planned = cells.get(index)?.corners;
+        const planned = cells === this.cells ? undefined : cells.get(index)?.corners, levels = cells === this.cells ? this.levels : this.first;
         for (let corner = 0; corner < 4; corner++) {
-            target[corner] = planned ? planned[corner] : this.first[4 * index + corner];
+            target[corner] = planned ? planned[corner] : levels[4 * index + corner];
         }
         return target;
     }
-    /** Highest difference of level between two cells that touch each other, at the corners that they share. */
+    /** Highest difference of level between two cells that touch each other, at the corners that they share. Nothing for all others. */
     findStep(index: number, other: number): number {
-        const { x, y } = this.placeOf(index), place = this.placeOf(other);
-        const corners = this.readCorners(index), others = this.readCorners(other);
+        const x = index % this.width, otherX = other % this.width, wayX = otherX - x, wayY = (other - otherX - index + x) / this.width;
+        if (index < 0 || other < 0 || Math.abs(wayX) > 1 || Math.abs(wayY) > 1) {
+            return 0;
+        }
+        const shared = SHARED[wayX + 1 + 3 * (wayY + 1)];
         let step = 0;
-        CORNERS.forEach(([dx, dy], corner) => CORNERS.forEach(([otherX, otherY], i) => {
-            if (x + dx === place.x + otherX && y + dy === place.y + otherY) {
-                step = Math.max(step, Math.abs(corners[corner] - others[i]));
-            }
-        }));
+        for (let i = 0; i < shared.length; i += 2) {
+            step = Math.max(step, Math.abs(this.levels[4 * index + shared[i]] - this.levels[4 * other + shared[i + 1]]));
+        }
         return step;
     }
     /**
      * The shape that the ground has after these cuts. It does not depend on their order.
      * @param isHeld Whether something stands on a cell. Rubble does not cover it
+     * @param isFixed Whether a cell stays as it is for ever, what lies on it as well: bridges, tunnels
      * @returns Nothing if ground would have to sink that something stands on
      */
-    compute(cuts: readonly Cut[], isHeld: (index: number) => boolean): PlannedGround | undefined {
-        const dug: ShapedGround = new Map();
+    compute(cuts: readonly Cut[], isHeld: (index: number) => boolean, isFixed: (index: number) => boolean = () => false): PlannedGround | undefined {
+        const { dug, heaps, next } = this;
+        [dug, heaps, next].forEach((layer) => layer.clear());
         // Ground that sinks in front of a cut takes the floor of the cut along, so that all of them are looked at again.
+        const floors: number[][] = [];
         for (let isSinking = true; isSinking;) {
-            isSinking = cuts.map((cut) => this.dig(cut, dug)).some(Boolean);
-        }
-        const filled: ShapedGround = new Map(dug);
-        cuts.forEach((cut) => this.pile(cut, dug, filled));
-        const cells: PlannedGround = new Map();
-        for (const index of [...filled.keys()].sort((a, b) => a - b)) {
-            const { corners, loose, cut, isDug } = filled.get(index), present = this.cells.get(index);
-            if (isSame(corners, this.readCorners(index)) || !isHeld(index)) {
-                cells.set(index, { corners, loose, cut, isDug });
+            isSinking = false;
+            for (let i = 0; i < cuts.length; i++) {
+                const floor = this.findFloors(cuts[i]);
+                if (!floors[i]?.every((level, line) => level === floor[line])) {
+                    isSinking = this.dig(cuts[i], floor) || isSinking;
+                    floors[i] = floor;
+                }
             }
-            else if (isDug) {
+        }
+        for (const cut of cuts) {
+            this.pile(cut);
+        }
+        for (const index of Int32Array.from([...dug.list, ...heaps.list.filter((cell) => !dug.has[cell])]).sort()) {
+            const from = heaps.has[index] ? heaps : dug, isMoved = !this.isPresent(index, from.levels);
+            if (isMoved ? !isHeld(index) : !isFixed(index)) {
+                next.put(index, from.levels, 4 * index, from.loose[index], from.cuts[index], dug.has[index]);
+            }
+            else if (isMoved && dug.has[index]) {
                 return undefined;
             }
-            else if (present) {
-                cells.set(index, present);
+            else if (this.cells.has(index)) {
+                const { corners, loose, cut, isDug } = this.cells.get(index);
+                next.put(index, corners, 0, loose, cut, Number(isDug));
             }
         }
-        this.sinkSides(cells, isHeld);
-        cells.forEach((cell, index) => {
-            if (cell.loose === Loose.Gravel && cell.corners.every((level) => level === cell.corners[0])) {
-                cells.set(index, { ...cell, loose: Loose.Cleared });
-            }
-        });
+        this.sinkSides(isHeld);
+        const cells: PlannedGround = new Map();
+        for (const index of Int32Array.from(next.list).sort()) {
+            cells.set(index, this.toCell(index));
+        }
         return cells;
+    }
+    private isPresent(index: number, levels: Uint8Array): boolean {
+        const corner = 4 * index;
+        return levels[corner] === this.levels[corner] && levels[corner + 1] === this.levels[corner + 1] &&
+            levels[corner + 2] === this.levels[corner + 2] && levels[corner + 3] === this.levels[corner + 3];
+    }
+    /** A cell of the new shape, the present one if it is the same. */
+    private toCell(index: number): PlannedCell {
+        const { levels, loose, cuts, isDug } = this.next, place = 4 * index, present = this.cells.get(index);
+        const isFlat = levels[place] === levels[place + 1] && levels[place] === levels[place + 2] && levels[place] === levels[place + 3];
+        const surface = loose[index] === Loose.Gravel && isFlat ? Loose.Cleared : loose[index] as Loose;
+        return present && present.loose === surface && present.cut === cuts[index] && present.isDug === !!isDug[index] && this.isPresent(index, levels)
+            ? present
+            : { corners: [levels[place], levels[place + 1], levels[place + 2], levels[place + 3]], loose: surface, cut: cuts[index], isDug: !!isDug[index] };
+    }
+    /** Number of the cell at a place in the frame of a cut, -1 outside the map. */
+    private findCell({ x, y }: Direction, along: number, across: number): number {
+        const place = x + y > 0 ? along : -along - 1;
+        return x ? this.indexOf(place, across) : this.indexOf(across, place);
     }
     /**
      * Takes the ground above the slope of a cut away.
+     * @param floors Level of the ground in front of the wall for every line
      * @returns Whether anything was left to take
      */
-    private dig(cut: Cut, cells: ShapedGround): boolean {
-        const { id, direction, column, edges, ends, lines, rests, progress } = cut;
-        const floors = this.findFloors(cut, cells);
+    private dig(cut: Cut, floors: readonly number[]): boolean {
+        const { id, direction, edges, ends, lines, rests, progress } = cut, { along: alongs, across: acrosses } = findFrame(direction);
+        const { levels, loose, cuts, ranks, has } = this.dug;
         const slopes = lines.map((level, line) => Math.max(level - progress, rests[line]));
+        const corners = [0, 0, 0, 0];
         let isSinking = false;
-        edges.forEach((edge, i) => {
-            for (let along = edge; along < ends[i] && Math.min(slopes[i], slopes[i + 1]) + along < this.top; along++) {
-                const { x, y } = fromFrame(direction, along, column + i), index = this.indexOf(x, y);
+        for (let i = 0; i < edges.length; i++) {
+            for (let along = edges[i]; along < ends[i] && Math.min(slopes[i], slopes[i + 1]) + along < this.top; along++) {
+                const index = this.findCell(direction, along, cut.column + i);
                 if (index < 0) {
                     break;
                 }
-                const levels = CORNERS.map(([dx, dy]) => {
-                    const place = toFrameCorner(direction, x + dx, y + dy), line = place.across - column;
-                    return Math.max(floors[line], slopes[line] + place.along);
-                });
-                const first = this.readCorners(index, UNTOUCHED);
-                if (along > edge && levels.every((level, corner) => level >= first[corner])) {
+                let rank = 0, isAbove = along > edges[i];
+                for (let corner = 0; corner < 4; corner++) {
+                    const line = i + acrosses[corner];
+                    corners[corner] = Math.max(floors[line], slopes[line] + along + alongs[corner]);
+                    rank += corners[corner];
+                    isAbove &&= corners[corner] >= this.first[4 * index + corner];
+                }
+                if (isAbove) {
                     continue;
                 }
-                const present = cells.get(index), before = present?.corners ?? first;
-                const corners = before.map((level, corner) => Math.min(level, levels[corner])) as Corners;
-                const rank = sum(levels), isDeepest = !present || rank < present.rank || (rank === present.rank && id < present.cut);
-                isSinking ||= !isSame(corners, before);
-                cells.set(index, {
-                    corners, loose: progress || present?.loose === Loose.Gravel ? Loose.Gravel : Loose.Rubble,
-                    cut: isDeepest ? id : present.cut, rank: isDeepest ? rank : present.rank, isDug: true,
-                });
+                const isKnown = has[index];
+                if (!isKnown || rank < ranks[index] || (rank === ranks[index] && id < cuts[index])) {
+                    ranks[index] = rank;
+                    cuts[index] = id;
+                }
+                loose[index] = progress || (isKnown && loose[index] === Loose.Gravel) ? Loose.Gravel : Loose.Rubble;
+                this.dug.add(index);
+                for (let corner = 0; corner < 4; corner++) {
+                    if (corners[corner] < levels[4 * index + corner]) {
+                        levels[4 * index + corner] = corners[corner];
+                        isSinking = true;
+                    }
+                }
             }
-        });
+        }
         return isSinking;
     }
     /**
      * Lets the rubble of a cut lie in front of it, as high as the slope is there. It falls by one level per cell to all
      * sides and covers what is lower.
-     * @param dug What all cuts have taken away
      */
-    private pile(cut: Cut, dug: ReadonlyMap<number, ShapedCell>, cells: ShapedGround): void {
-        const { id, direction, column, edges, progress } = cut;
-        const cover = (index: number, corners: Corners, rank: number) => {
-            const present = cells.get(index), isDug = dug.has(index), top = present && present !== dug.get(index) ? present.rank : -1;
-            const isHighest = !present || rank > top || (rank === top && (rank >= 0 || !isDug) && id < present.cut);
-            cells.set(index, {
-                corners, loose: rank >= 0 && !progress ? Loose.Rubble : present?.loose || Loose.Gravel,
-                cut: isHighest ? id : present.cut, rank: isHighest ? rank : top, isDug,
-            });
-        };
-        edges.forEach((edge, i) => {
-            for (let along = edge - APRON; along < edge; along++) {
-                const { x, y } = fromFrame(direction, along, column + i), index = this.indexOf(x, y);
+    private pile(cut: Cut): void {
+        const { direction, column, edges } = cut, { dug } = this, level = [0, 0, 0, 0];
+        for (let i = 0; i < edges.length; i++) {
+            for (let along = edges[i] - APRON; along < edges[i]; along++) {
+                const index = this.findCell(direction, along, column + i);
                 if (index >= 0 && this.blocked[index]) {
-                    cover(index, this.readCorners(index, cells), 0);
+                    this.cover(cut, index, level, 0);
                 }
             }
-        });
+        }
         if (!cut.hasHeap) {
             return;
         }
-        const heap = this.findHeap(cut, dug);
-        const seen = new Set(heap.flatMap(({ x, y }) => [this.indexOf(x, y), this.indexOf(x - 1, y), this.indexOf(x, y - 1), this.indexOf(x - 1, y - 1)]));
+        const heap = this.findHeap(cut), seen = new Set<number>();
+        for (let i = 0; i < heap.length; i += 4) {
+            const x = heap[i], y = heap[i + 1];
+            seen.add(this.indexOf(x, y)).add(this.indexOf(x - 1, y)).add(this.indexOf(x, y - 1)).add(this.indexOf(x - 1, y - 1));
+        }
         for (const index of seen) {
             if (index < 0) {
                 continue;
             }
             const rx = index % this.width, ry = (index - rx) / this.width;
-            const ground = this.readCorners(index, dug), corners = this.readCorners(index, cells);
-            const firsts = [0, 0, 0, 0], levels = [0, 0, 0, 0];
-            CORNERS.forEach(([dx, dy], corner) => {
-                for (const stone of heap) {
-                    const way = Math.max(Math.abs(rx + dx - stone.x), Math.abs(ry + dy - stone.y));
-                    firsts[corner] = Math.max(firsts[corner], stone.first - way);
-                    levels[corner] = Math.max(levels[corner], stone.level - way);
+            let isReached = false, isRaised = false;
+            for (let corner = 0; corner < 4; corner++) {
+                const x = rx + CORNERS[corner][0], y = ry + CORNERS[corner][1], ground = dug.levels[4 * index + corner];
+                level[corner] = 0;
+                for (let i = 0; i < heap.length; i += 4) {
+                    const way = Math.max(Math.abs(x - heap[i]), Math.abs(y - heap[i + 1]));
+                    isReached ||= heap[i + 2] - way > ground;
+                    level[corner] = Math.max(level[corner], heap[i + 3] - way);
                 }
-            });
-            if (firsts.some((level, corner) => level > ground[corner])) {
-                const isRaised = levels.some((level, corner) => level > ground[corner]);
-                cover(index, corners.map((level, corner) => Math.max(level, levels[corner])) as Corners, isRaised ? sum(levels) : -1);
+                isRaised ||= level[corner] > ground;
+            }
+            if (isReached) {
+                this.cover(cut, index, level, isRaised ? level[0] + level[1] + level[2] + level[3] : -1);
                 for (let y = ry - 1; y <= ry + 1; y++) {
                     for (let x = rx - 1; x <= rx + 1; x++) {
                         seen.add(this.indexOf(x, y));
@@ -218,69 +318,88 @@ export class GroundPlan {
             }
         }
     }
+    /** Rubble of a cut on a cell, -1 as rank if it has been swept away already. */
+    private cover({ id, progress }: Cut, index: number, level: readonly number[], rank: number): void {
+        const { dug, heaps } = this, isDug = dug.has[index], isCovered = heaps.has[index], under = isCovered ? heaps : dug, isKnown = isCovered || isDug;
+        const top = isCovered ? heaps.ranks[index] : -1, isHighest = !isKnown || rank > top || (rank === top && (rank >= 0 || !isDug) && id < under.cuts[index]);
+        heaps.loose[index] = rank >= 0 && !progress ? Loose.Rubble : isKnown ? under.loose[index] : Loose.Gravel;
+        heaps.cuts[index] = isHighest ? id : under.cuts[index];
+        heaps.ranks[index] = isHighest ? rank : top;
+        for (let corner = 0; corner < 4; corner++) {
+            heaps.levels[4 * index + corner] = Math.max(under.levels[4 * index + corner], level[corner]);
+        }
+        heaps.add(index);
+    }
     /** Level of the ground in front of the wall for every line. */
-    private findFloors({ direction, column, edges, lines }: Cut, cells: ReadonlyMap<number, PlannedCell>): number[] {
-        const floors = lines.map(() => this.top);
-        edges.forEach((edge, i) => this.forEdge(direction, edge - 1, edge, column + i, cells, (across, level) => {
-            floors[across - column] = Math.min(floors[across - column], level);
-        }));
+    private findFloors({ direction, column, edges, lines }: Cut): number[] {
+        const { along, across } = findFrame(direction), floors = lines.map(() => this.top);
+        for (let i = 0; i < edges.length; i++) {
+            const index = this.findCell(direction, edges[i] - 1, column + i);
+            for (let corner = 0; corner < 4 && index >= 0; corner++) {
+                if (along[corner]) {
+                    floors[i + across[corner]] = Math.min(floors[i + across[corner]], this.dug.levels[4 * index + corner]);
+                }
+            }
+        }
         return smoothDown(floors);
     }
-    /** The corners of the map along the broken wall with the level of the rubble there, right after the collapse and now. */
-    private findHeap({ direction, column, edges, lines, progress }: Cut, dug: ReadonlyMap<number, PlannedCell>): { x: number; y: number; first: number; level: number }[] {
-        const heap: { x: number; y: number; first: number; level: number }[] = [];
-        edges.forEach((edge, i) => this.forEdge(direction, edge, edge, column + i, dug, (across, level, x, y) => {
-            const first = lines[across - column] + edge;
-            heap.push({ x, y, first, level: Math.min(first - progress, level) });
-        }));
+    /** The corners of the map along the broken wall, four numbers each: x, y, and the level of the rubble there, right after the collapse and now. */
+    private findHeap({ direction, column, edges, lines, progress }: Cut): number[] {
+        const { along, across } = findFrame(direction), heap: number[] = [];
+        for (let i = 0; i < edges.length; i++) {
+            const index = this.findCell(direction, edges[i], column + i), x = index % this.width, y = (index - x) / this.width;
+            for (let corner = 0; corner < 4 && index >= 0; corner++) {
+                if (!along[corner]) {
+                    const first = lines[i + across[corner]] + edges[i];
+                    heap.push(x + CORNERS[corner][0], y + CORNERS[corner][1], first, Math.min(first - progress, this.dug.levels[4 * index + corner]));
+                }
+            }
+        }
         return heap;
     }
-    /** Calls back with the level of the two corners of a cell that lie at a place along the direction of a cut. */
-    private forEdge(direction: Direction, along: number, place: number, across: number, cells: ReadonlyMap<number, PlannedCell>,
-        callback: (across: number, level: number, x: number, y: number) => void): void {
-        const { x, y } = fromFrame(direction, along, across), index = this.indexOf(x, y);
-        if (index < 0) {
-            return;
-        }
-        const corners = this.readCorners(index, cells);
-        CORNERS.forEach(([dx, dy], corner) => {
-            const at = toFrameCorner(direction, x + dx, y + dy);
-            if (at.along === place) {
-                callback(at.across, corners[corner], x + dx, y + dy);
-            }
-        });
-    }
     /** A step of one level beside loose ground crumbles away. */
-    private sinkSides(cells: PlannedGround, isHeld: (index: number) => boolean): void {
-        const loose = [...cells.keys()].filter((index) => cells.get(index).loose).sort((a, b) => a - b);
-        for (const index of loose) {
-            const { corners } = cells.get(index);
+    private sinkSides(isHeld: (index: number) => boolean): void {
+        const { next } = this, { levels } = next, outer: Corners = [0, 0, 0, 0];
+        for (const index of Int32Array.from(next.list.filter((cell) => next.loose[cell])).sort()) {
             const rx = index % this.width, ry = (index - rx) / this.width;
             for (const { dx, dy, own, other } of SIDES) {
                 const neighbour = this.indexOf(rx + dx, ry + dy);
                 if (neighbour < 0) {
                     continue;
                 }
-                const outer = this.readCorners(neighbour, cells);
-                const sinks = own.map((corner, i) => {
-                    const isStep = outer[other[i]] - corners[corner] === 1;
-                    if (isStep) {
-                        outer[other[i]]--;
+                let isSinking = false;
+                for (let i = 0; i < 2; i++) {
+                    if (levels[4 * neighbour + other[i]] - levels[4 * index + own[i]] !== 1) {
+                        continue;
                     }
-                    if (isStep && !findRamp(outer)) {
+                    for (let corner = 0; !isSinking && corner < 4; corner++) {
+                        outer[corner] = levels[4 * neighbour + corner];
+                    }
+                    outer[other[i]]--;
+                    if (hasRamp(outer)) {
+                        isSinking = true;
+                    }
+                    else {
                         outer[other[i]]++;
-                        return false;
                     }
-                    return isStep;
-                });
-                if (sinks.some(Boolean) && !isHeld(neighbour)) {
-                    cells.set(neighbour, { loose: Loose.None, cut: 0, isDug: false, ...cells.get(neighbour), corners: outer });
+                }
+                if (isSinking && !isHeld(neighbour)) {
+                    next.put(neighbour, outer, 0, next.has[neighbour] ? next.loose[neighbour] : Loose.None, next.has[neighbour] ? next.cuts[neighbour] : 0, next.has[neighbour] && next.isDug[neighbour]);
                 }
             }
         }
     }
 }
+/** Corners along x or y in the direction of a cut. */
+function findFrame({ x, y }: Direction): Frame {
+    return FRAMES[x ? (x > 0 ? 0 : 1) : y > 0 ? 2 : 3];
+}
+const FRAMES: readonly Frame[] = [
+    { along: CORNERS.map(([dx]) => dx), across: CORNERS.map(([, dy]) => dy) },
+    { along: CORNERS.map(([dx]) => 1 - dx), across: CORNERS.map(([, dy]) => dy) },
+    { along: CORNERS.map(([, dy]) => dy), across: CORNERS.map(([dx]) => dx) },
+    { along: CORNERS.map(([, dy]) => 1 - dy), across: CORNERS.map(([dx]) => dx) },
+];
 export function isSame(a: Corners, b: Corners): boolean {
     return a.every((level, corner) => level === b[corner]);
 }
-const sum = (levels: readonly number[]): number => levels.reduce((total, level) => total + level, 0);

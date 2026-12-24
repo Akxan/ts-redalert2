@@ -24,7 +24,9 @@ export enum Lesson {
     /** A key finds the miners that do nothing. */
     IdleMiner = 10,
     /** With Shift an order waits until the others are done. */
-    Queue = 11
+    Queue = 11,
+    /** Ctrl and a click fire at rocks and cliffs until they break. */
+    Breach = 12
 }
 /** Lessons that belong together. */
 export interface LessonPage {

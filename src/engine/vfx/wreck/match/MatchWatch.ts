@@ -6,6 +6,7 @@ import type { VfxWorld } from "../../core/VfxContext";
 import type { WreckModule } from "../WreckModule";
 import type { WreckTools } from "../WreckTools";
 import { getRazing, type Blow } from "../death/blow";
+import { BrokenScenery, describeBoxes, isBoxes } from "./BrokenScenery";
 import { DamageWatch } from "./DamageWatch";
 import { classifyDeath, DeathKind } from "./deathKind";
 import {
@@ -42,6 +43,7 @@ export class MatchWatch {
         this.felled = new FelledTrees(world, tools.ctx, (felled) => this.fell(felled));
         this.debris = new MatchDebris(world, tools);
         new RuinSweep(world, tools);
+        new BrokenScenery(world, tools.ctx, (death, { dirX, dirZ }) => module.crumble(death, dirX, dirZ));
     }
     update(dt: number, realDt: number): void {
         this.ships.showTo(this.module.ships);
@@ -104,13 +106,16 @@ export class MatchWatch {
         const ring = zero?.ringAt(middleX, middleZ) ?? Ring.None;
         return zero ? { ...blow, ...zero.pushAt(middleX, middleZ, turn), cause: ring === Ring.Edge ? blow.cause : "nuke", zero, ring } : blow;
     }
-    private fell({ tree, isHot, push, figure, zero, ring }: FelledTree): void {
+    private fell({ tree, isHot, push, figure, zero, ring, tornAt }: FelledTree): void {
         const { x, z } = tree.position.worldPosition;
         if (zero && ring === Ring.Core) {
             this.isRevealed(x, z) && this.module.tearTree(getPlace(tree), zero);
         }
+        else if (isBoxes(tree)) {
+            !isHot && this.isRevealed(x, z) && this.module.crumble(describeBoxes(tree, figure), push.dirX, push.dirZ);
+        }
         else if (!isHot && this.isRevealed(x, z)) {
-            const death = describeTree(tree, push), { look } = death;
+            const seen = describeTree(tree, push), { look } = seen, death = tornAt === undefined ? seen : { ...seen, y: tornAt, isTorn: true };
             // Its model has left the view by now.
             this.module.fellTree(look && figure ? { ...death, look: { ...look, figure } } : death);
         }

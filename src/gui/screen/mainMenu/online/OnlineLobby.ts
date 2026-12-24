@@ -8,6 +8,7 @@ import { StorageKey, type LocalPrefs } from '@/LocalPrefs';
 import { EventDispatcher } from '@/util/event';
 import { findRoomChanges } from './roomChanges';
 import { createRoomLink, getLinkedRoom, removeRoomFromLink } from './roomLink';
+import { getMapTitle } from '@/gui/mapTitle';
 
 const IN_ROOM_KEY = '_r_onlineInRoom';
 const PASSWORD_KEY = '_r_onlinePassword';
@@ -59,7 +60,7 @@ export class OnlineLobby {
         private readonly page: Pick<Window, 'location' | 'history' | 'sessionStorage'> = window,
     ) {
         const savedName = cleanPlayerName(prefs.getItem(StorageKey.LanPlayerName));
-        this._name = savedName || `Commander ${Math.floor(1000 + Math.random() * 9000)}`;
+        this._name = savedName || strings.get('TS:PlayerNameOf', Math.floor(1000 + Math.random() * 9000));
         this._isNameMadeUp = !savedName;
         this.password = page.sessionStorage.getItem(PASSWORD_KEY) ?? undefined;
         this.invitation = getLinkedRoom(page.location.href);
@@ -221,7 +222,7 @@ export class OnlineLobby {
         }
         else if (room && before) {
             findRoomChanges(before, room).forEach(({ kind, name }) =>
-                this.addNote(this.strings.get(`TS:OnlineChange:${kind}`, ...(name === undefined ? [] : [name]))));
+                this.addNote(this.strings.get(`TS:OnlineChange:${kind}`, ...(name === undefined ? [] : [kind === 'map' ? getMapTitle(room.options, this.strings) : name]))));
         }
         this.changed();
     };

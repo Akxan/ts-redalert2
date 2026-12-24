@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect } from "react";
 import { List, ListItem } from "@/gui/component/List";
 import { Select } from "@/gui/component/Select";
 import { Option } from "@/gui/component/Option";
+import { compareTexts } from '@/language/formats';
 export enum SortType {
     None = "",
     NameAsc = "nameAsc",
@@ -37,9 +38,9 @@ const sortMaps = (maps: MapData[], sortType: SortType): MapData[] => {
         case SortType.None:
             return maps;
         case SortType.NameAsc:
-            return maps.sort((a, b) => a.mapTitle.localeCompare(b.mapTitle));
+            return maps.sort((a, b) => compareTexts(a.mapTitle, b.mapTitle));
         case SortType.NameDesc:
-            return maps.sort((a, b) => b.mapTitle.localeCompare(a.mapTitle));
+            return maps.sort((a, b) => compareTexts(b.mapTitle, a.mapTitle));
         case SortType.MaxSlotsAsc:
             return maps.sort((a, b) => a.maxSlots - b.maxSlots);
         case SortType.MaxSlotsDesc:

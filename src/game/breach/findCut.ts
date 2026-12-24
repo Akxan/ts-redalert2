@@ -15,8 +15,10 @@ export interface Site {
     isFixed(index: number): boolean;
     /** People can walk here: no water, no rock. */
     isLand(index: number): boolean;
-    /** Somebody is here who would have to get out again. */
-    isOccupied(index: number): boolean;
+    /** Ships can go here. */
+    isWater(index: number): boolean;
+    /** Somebody is here who would have to get out again: on land, or a ship. */
+    isOccupied(index: number, isShip: boolean): boolean;
 }
 /** The four directions in the order in which they are tried. */
 export const DIRECTIONS: readonly Direction[] = SIDES.map(({ dx, dy }) => ({ x: dx, y: dy }));

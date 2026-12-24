@@ -199,6 +199,8 @@ export class PipOverlay implements PipMarkSource {
     private lastPrimaryFactoryKey = -1;
     private lastRallyPoint?: RallyPoint;
     private lastRallyKey = -1;
+    /** Its level: rock can break away below a rally point. */
+    private lastRallyLevel?: number;
     private lastRepairState = false;
     private lastVeteranLevel?: number;
     private lastDebugLabel?: string;
@@ -637,13 +639,14 @@ export class PipOverlay implements PipMarkSource {
         }
         const rallyPoint = this.isHiddenFromViewer() ? undefined : gameObject.rallyTrait?.getRallyPoint() ?? undefined;
         rallyLine.visible = !!rallyPoint;
-        if (rallyPoint && (rallyPoint !== this.lastRallyPoint || colorHex !== this.lastRallyKey)) {
+        if (rallyPoint && (rallyPoint !== this.lastRallyPoint || rallyPoint.z !== this.lastRallyLevel || colorHex !== this.lastRallyKey)) {
             rallyLine.sourcePos = gameObject.position.worldPosition;
             rallyLine.targetPos = Coords.tile3dToWorld(rallyPoint.rx + 0.5, rallyPoint.ry + 0.5, rallyPoint.z);
             rallyLine.color = new THREE.Color(colorHex);
             rallyLine.needsUpdate = true;
         }
         this.lastRallyPoint = rallyPoint;
+        this.lastRallyLevel = rallyPoint?.z;
         this.lastRallyKey = colorHex;
     }
     private updateRepairWrench(now: number): void {

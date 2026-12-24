@@ -1,53 +1,87 @@
 import { Loose } from '@/game/breach/GroundPlan';
+import { BreachCause } from '@/game/breach/groundTypes';
 import { EventType } from '@/game/event/EventType';
 import type { RockDamageEvent } from '@/game/event/RockDamageEvent';
 import type { TerrainBreachEvent } from '@/game/event/TerrainBreachEvent';
+import type { QualityProfile } from '@/performance/quality/VisualQuality';
 import { TerrainType } from '../../type/TerrainType';
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from '../core/VfxContext';
+import { BoulderBreak } from './BoulderBreak';
+import { boulderMap } from './BoulderMap';
+import { CliffFall } from './CliffFall';
+import { HullJolts } from './HullJolts';
 import { rockMap } from './RockMap';
-const TILE = 256;
-/** Stages of a wall until it falls, see `RockDamageEvent`. */
-const STAGES = 4;
-/** Clouds of dust and stones for every cell that moves. */
-const PUFFS = 1.2, CHIPS = 1.5;
+import { RockScene } from './RockScene';
+import { rubbleField } from './rubble/RubbleField';
+import { WallCracks } from './WallCracks';
 const LOOSE: Partial<Record<TerrainType, Loose>> = { [TerrainType.Rubble]: Loose.Rubble, [TerrainType.Gravel]: Loose.Gravel, [TerrainType.Dirt]: Loose.Cleared };
-/** Rock that cracks and comes down: cracks, dust, stones. */
+/** Rock that cracks and comes down: cracks, falling blocks, dust, noise. */
 export class BreachModule implements VfxModule {
     readonly name = 'breach';
-    private ctx!: VfxContext;
-    private world?: VfxWorld;
+    private scene!: RockScene;
+    private cracks!: WallCracks;
+    private cliffs!: CliffFall;
+    private boulders!: BoulderBreak;
+    private hulls!: HullJolts;
     init(ctx: VfxContext): void {
-        this.ctx = ctx;
         rockMap.open(ctx.ground.width, ctx.ground.height);
+        rubbleField.open(ctx);
+        const scene = this.scene = new RockScene(ctx);
+        rubbleField.hits.on((hit) => scene.land(hit));
+        this.cracks = new WallCracks(scene);
+        this.cliffs = new CliffFall(scene);
+        this.boulders = new BoulderBreak(scene);
+        this.hulls = new HullJolts(ctx);
     }
     connect(world: VfxWorld): void {
-        this.world = world;
+        this.scene.connect(world);
+        this.hulls.connect(world);
+        world.on(EventType.ObjectUnspawn, ({ gameObject }) => this.boulders.watch(gameObject));
         world.on(EventType.RockDamage, (event: RockDamageEvent) => this.handleCrack(event));
         world.on(EventType.TerrainBreach, (event: TerrainBreachEvent) => this.handleBreach(event));
+        rubbleField.connect(world);
     }
-    update({ dt }: VfxFrame): void {
+    update(frame: VfxFrame): void {
+        const { dt } = frame;
         rockMap.update(dt);
+        rubbleField.update(frame);
+        this.boulders.update(dt);
+        this.scene.update(dt);
+        this.hulls.update(dt);
+    }
+    /** What the first cliff that falls needs, before the match begins. */
+    rehearse(): void {
+        this.scene.rehearse();
+        rubbleField.rehearse();
+    }
+    onQualityChange(profile: QualityProfile): void {
+        this.scene.clear();
+        rubbleField.setQuality(profile);
     }
     dispose(): void {
+        this.scene.dispose();
+        boulderMap.clear();
         rockMap.close();
+        rubbleField.hits.clear();
+        rubbleField.close();
     }
-    private handleCrack({ tile: { rx, ry }, stage }: RockDamageEvent): void {
-        const { ground, kit } = this.ctx, x = (rx + 0.5) * TILE, z = (ry + 0.5) * TILE;
-        rockMap.crack(rx, ry, stage / STAGES);
-        // The rock remembers it, but dust would tell of a fight that nobody sees.
-        if (this.world?.isRevealed(x, z)) {
-            kit.burst(kit.dust, this.ctx.amount(3), x, ground.groundY(x, z), z, 60, 40, 1, kit.surfaceRow(ground.surfaceAt(x, z)));
-        }
+    private handleCrack(event: RockDamageEvent): void {
+        event.direction ? this.cracks.crack(event) : this.boulders.crack(event);
     }
-    private handleBreach({ cells }: TerrainBreachEvent): void {
-        const { ground, kit, palette } = this.ctx, row = palette.row('dust');
-        for (const { tile: { rx, ry }, before, after } of cells) {
-            const x = (rx + 0.5) * TILE, z = (ry + 0.5) * TILE, y = ground.groundY(x, z), move = Math.abs(after.z - before.z);
+    private handleBreach(event: TerrainBreachEvent): void {
+        const { cells, cause } = event;
+        for (const { tile: { rx, ry }, after } of cells) {
             rockMap.breakOpen(rx, ry, LOOSE[after.terrainType] ?? Loose.None);
-            if (move && this.world?.isRevealed(x, z)) {
-                kit.burst(kit.dust, this.ctx.amount(PUFFS), x, y + 20, z, 110, 120, 2, row);
-                kit.burst(kit.chip, this.ctx.amount(CHIPS), x, y + 30, z, 160, 320, 1, row);
-            }
         }
+        if (cause === BreachCause.Rock) {
+            // Fences and boxes leave boards, not stones.
+            this.boulders.shatter(event) && rubbleField.breach(event);
+            return;
+        }
+        rubbleField.breach(event);
+        this.scene.settle(cells);
+        this.hulls.drop(event);
+        this.boulders.drop(event);
+        this.cliffs.collapse(event);
     }
 }

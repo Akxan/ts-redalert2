@@ -91,6 +91,8 @@ export class FakeModels implements ModelSource {
         return this.placed.get(thing);
     }
     findSite(): undefined { }
+    findGone(): undefined { }
+    readonly stage = { group: new THREE.Group(), uniforms: {} } as unknown as ModelSource['stage'];
     /** Nobody is there who could die as a figure of his own. */
     takeBody(): undefined { }
     makeBody(): undefined { }

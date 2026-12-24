@@ -20,6 +20,7 @@ import { OnlineView, type OnlineDialog, type OnlineRoomView, type OnlineViewProp
 import type { OnlineLobby } from './OnlineLobby';
 import { describeRoom } from './roomNotes';
 import { RoomWishes } from './RoomWishes';
+import { getMapTitle } from '@/gui/mapTitle';
 
 interface GameModes {
     getById(id: number): { label: string; mpDialogSettings: { mustAlly: boolean } };
@@ -260,7 +261,7 @@ export class OnlineScreen extends MainMenuScreen {
         }
         this.shownButtons = signature;
         this.controller.setSidebarMpContent(room ? {
-            text: `${this.strings.get(this.gameModes.getById(room.options.gameMode).label)}\n\n${room.options.mapTitle}`,
+            text: `${this.strings.get(this.gameModes.getById(room.options.gameMode).label)}\n\n${getMapTitle(room.options, this.strings)}`,
             icon: room.options.mapOfficial ? 'gt18.pcx' : 'settings.png',
             tooltip: this.strings.get(room.options.mapOfficial ? 'STT:LanOfficialMap' : 'STT:LanCustomMap'),
         } : { text: '' });
@@ -348,8 +349,8 @@ export class OnlineScreen extends MainMenuScreen {
     }
 
     private describeMap(): string {
-        const { gameMode, mapTitle } = this.pregame.getGameOpts();
-        return `${this.strings.get(this.gameModes.getById(gameMode).label)} · ${mapTitle}`;
+        const options = this.pregame.getGameOpts();
+        return `${this.strings.get(this.gameModes.getById(options.gameMode).label)} · ${getMapTitle(options, this.strings)}`;
     }
 
     private createRoom(): void {

@@ -1,13 +1,14 @@
 import * as energy from "./energyRecordings";
 import * as iron from "./ironRecordings";
 import * as usual from "./recordings";
+import * as rock from "./rock/rockRecordings";
 import * as storms from "./stormRecordings";
 import * as banks from "./bankRecordings";
 import * as radiation from "./radiationRecordings";
 import * as bodies from "./bodyRecordings";
 export type { Take } from "./recordings";
-/** All recordings. Those of the rarer weather, of the banks, of radiation, of the iron curtain, of the energy weapons and of bodies are packed by themselves, each table can be renewed alone. */
+/** All recordings. Those of the rarer weather, of the banks, of radiation, of the iron curtain, of the energy weapons, of bodies and of breaking rock are packed by themselves, each table can be renewed alone. */
 export const LOOPS = { ...usual.LOOPS, ...storms.LOOPS, ...radiation.LOOPS, ...iron.LOOPS, ...energy.LOOPS };
-export const SINGLES = { ...usual.SINGLES, ...storms.SINGLES, ...banks.SINGLES, ...radiation.SINGLES, ...iron.SINGLES, ...energy.SINGLES, ...bodies.SINGLES };
+export const SINGLES = { ...usual.SINGLES, ...storms.SINGLES, ...banks.SINGLES, ...radiation.SINGLES, ...iron.SINGLES, ...energy.SINGLES, ...bodies.SINGLES, ...rock.SINGLES };
 /** Changes with every new recording. */
-export const VERSION = usual.VERSION + storms.VERSION + banks.VERSION + radiation.VERSION + iron.VERSION + energy.VERSION + bodies.VERSION;
+export const VERSION = usual.VERSION + storms.VERSION + banks.VERSION + radiation.VERSION + iron.VERSION + energy.VERSION + bodies.VERSION + rock.VERSION;

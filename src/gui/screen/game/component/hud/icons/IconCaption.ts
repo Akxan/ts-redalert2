@@ -1,3 +1,4 @@
+import { getLocale } from "@/language/languages";
 /** Lettering sizes in game pixels, from the usual one to the one for names that need two lines. */
 const SIZES = [10.5, 9.5, 9];
 const TWO_LINE_SIZE = 8.5;
@@ -29,7 +30,7 @@ function splitInTwo(measure: (text: string) => number, text: string): string[] {
 /** Chinese has no spaces, but browsers know its words. */
 function findWordStarts(text: string): number[] {
     if (!/\s/.test(text) && typeof Intl.Segmenter === "function") {
-        const words = [...new Intl.Segmenter(undefined, { granularity: "word" }).segment(text)];
+        const words = [...new Intl.Segmenter(getLocale(), { granularity: "word" }).segment(text)];
         return words.slice(1).map(({ index }) => index);
     }
     return [...text.matchAll(/\s\S/g)].map(({ index }) => index + 1);

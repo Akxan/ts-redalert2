@@ -2,6 +2,7 @@ import { TerrainType } from '@/engine/type/TerrainType';
 import type { Game } from '../Game';
 import { ZoneType } from '../gameobject/unit/ZoneType';
 import type { Tile } from '../map/TileCollection';
+import { LandType } from '../type/LandType';
 import { SpeedType } from '../type/SpeedType';
 import type { Site } from './findCut';
 import type { GroundPlan } from './GroundPlan';
@@ -21,8 +22,10 @@ export function createSite(game: Game, plan: GroundPlan): Site {
         isFixed: (index) => kept[index] === 1,
         isHeld: (index) => kept[index] === 1 || map.getObjectsOnTile(tileOf(index)).some(holdsGround),
         isLand: (index) => terrain.getPassableSpeed(tileOf(index), SpeedType.Track, false, false, [], true) > 0,
-        isOccupied: (index) => map.getObjectsOnTile(tileOf(index)).some((object: any) =>
-            object.isUnit() ? object.zone !== ZoneType.Air && !object.onBridge : object.isBuilding() && !object.isDestroyed && object.owner.isCombatant()),
+        isWater: (index) => tileOf(index).landType === LandType.Water,
+        isOccupied: (index, isShip) => map.getObjectsOnTile(tileOf(index)).some((object: any) => object.isUnit()
+            ? object.zone !== ZoneType.Air && !object.onBridge && isShip === (object.rules.speedType === SpeedType.Float)
+            : object.isBuilding() && !object.isDestroyed && object.owner.isCombatant() && isShip === object.rules.waterBound),
     };
 }
 /** A standing building keeps the ground under it. Ships cannot lie on land. */

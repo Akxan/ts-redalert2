@@ -7,6 +7,7 @@ import { MapTileIntersectHelper } from "../../../../engine/util/MapTileIntersect
 import { IsoCoords } from "../../../../engine/IsoCoords";
 import { CompositeDisposable } from "../../../../util/disposable/CompositeDisposable";
 import { EventDispatcher } from "../../../../util/event";
+import type { TerrainBreachEvent } from "@/game/event/TerrainBreachEvent";
 import { EventType } from "../../../../game/event/EventType";
 import { getPingStyle, MinimapPing, RadarRules as MinimapPingRadarRules } from "./MinimapPing";
 import { RadarEventType } from "../../../../game/rules/general/RadarRules";
@@ -188,6 +189,10 @@ export class Minimap extends UiObject {
             this.tilesForRedraw.add(tile);
         }
     };
+    /** High ground beside a cut looks different too, now that there is a wall below it. */
+    private readonly handleBreach = ({ cells }: TerrainBreachEvent): void => {
+        this.handleTileUpdate({ tiles: cells.flatMap(({ tile }) => [tile, ...this.map.tiles.getAllNeighbourTiles(tile)]) });
+    };
     private readonly handleShroudUpdate = (event: ShroudUpdateEvent, mapTileIntersectHelper: any): void => {
         if (event.type === "incremental") {
             event.coords?.forEach((coord) => {
@@ -293,7 +298,7 @@ export class Minimap extends UiObject {
                 world.onObjectSpawned.unsubscribe(this.handleObjectSpawned);
                 world.onObjectRemoved.unsubscribe(this.handleObjectRemoved);
                 this.map.tileOccupation.onChange.unsubscribe(this.handleTileUpdate);
-            }, events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), events.subscribe(EventType.ObjectDestroy, this.handleObjectDestroy), events.subscribe(EventType.RadarEvent, this.handleRadarEvent));
+            }, events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), events.subscribe(EventType.ObjectDestroy, this.handleObjectDestroy), events.subscribe(EventType.RadarEvent, this.handleRadarEvent), events.subscribe(EventType.TerrainBreach, this.handleBreach));
         }
     }
     private renderMinimap(fitSize: Size): void {

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Paving, Surface, type GroundModel } from '@/engine/vfx/core/GroundModel';
 import type { RiverFlow } from '@/engine/vfx/terrain/water/RiverFlow';
-import { SHORE_SAMPLES, type ShoreField } from '@/engine/vfx/terrain/water/ShoreField';
+import { SHORE_SAMPLES, type ShoreBox, type ShoreField } from '@/engine/vfx/terrain/water/ShoreField';
 import { straightenQuays } from './quays';
 const TILE = 256;
 /** Farther from the line than this a bank has no character. Only a town goes on behind it. */
@@ -62,7 +62,10 @@ export class BankTraits {
     /** How open the water is, one value per cell of the field, 0..1. */
     readonly open: Float32Array;
     private readonly traits: Uint8Array;
-    constructor(map: ShoreField, ground: GroundModel, flow: Pick<RiverFlow, 'ways'>) {
+    /** Distances of the map as they were when this was last worked out. */
+    private readonly known: Float32Array;
+    constructor(private readonly map: ShoreField, ground: GroundModel, flow: Pick<RiverFlow, 'ways'>) {
+        this.known = map.distance.slice();
         const { columns, rows } = map, towns = findTowns(map, ground), field = this.field = straightenQuays(map, towns);
         this.open = findOpenness(field);
         this.traits = this.choose(towns);
@@ -90,6 +93,30 @@ export class BankTraits {
     openAt(x: number, z: number): number {
         const { field: { left, top, columns, rows }, open } = this;
         return open[Math.min(columns - 1, Math.max(0, Math.floor(x / TILE) - left)) + Math.min(rows - 1, Math.max(0, Math.floor(z / TILE) - top)) * columns];
+    }
+    /** Broken rock has fallen into the water: the bank runs around it now, and it is a bank of stones. */
+    reshape(box: ShoreBox): void {
+        const { map, known, field, traits } = this, { left, top, columns, rows, distance, softness } = map, width = columns * SHORE_SAMPLES, size = distance.length;
+        const data = this.picture.image.data as unknown as Uint16Array, { toHalfFloat } = THREE.DataUtils, full = toHalfFloat(1), none = toHalfFloat(0);
+        for (let row = Math.max(0, (box.top - top) * SHORE_SAMPLES); row < Math.min(rows, box.top - top + box.rows) * SHORE_SAMPLES; row++) {
+            for (let column = Math.max(0, (box.left - left) * SHORE_SAMPLES); column < Math.min(columns, box.left - left + box.columns) * SHORE_SAMPLES; column++) {
+                const i = column + row * width;
+                if (distance[i] === known[i]) {
+                    continue;
+                }
+                known[i] = field.distance[i] = distance[i];
+                field.softness[i] = softness[i];
+                data[i * 4] = toHalfFloat(distance[i]);
+                data[i * 4 + 1] = toHalfFloat(softness[i]);
+                if (Math.abs(distance[i]) < REACH) {
+                    traits[i * 4] = traits[i * 4 + 2] = traits[i * 4 + 3] = 0;
+                    traits[i * 4 + 1] = 255;
+                    data.fill(none, (size + i) * 4, (size + i) * 4 + 4);
+                    data[(size + i) * 4 + 1] = full;
+                }
+            }
+        }
+        this.picture.needsUpdate = true;
     }
     dispose(): void {
         this.picture.dispose();

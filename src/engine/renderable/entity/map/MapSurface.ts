@@ -39,6 +39,9 @@ export class MapSurface {
     private theater: any;
     private camera: THREE.Camera;
     private target?: THREE.Object3D;
+    private strips?: CellStrips;
+    /** Made when the first ground moves. */
+    private cellByTile?: Map<any, number>;
     constructor(map: any, theater: any, camera: THREE.Camera) {
         this.map = map;
         this.theater = theater;
@@ -59,6 +62,14 @@ export class MapSurface {
         this.visible = visible;
         if (this.target) {
             this.target.visible = visible;
+        }
+    }
+    /** The ground of a tile is somewhere else now. */
+    moveTile(tile: any, [near, back, right, front]: readonly number[]): void {
+        const cell = (this.cellByTile ??= new Map(this.map.tiles.getAll().map((other: any, i: number) => [other, i]))).get(tile);
+        if (cell !== undefined && this.strips) {
+            const size = Coords.getWorldTileSize(), x = tile.rx * size, z = tile.ry * size;
+            this.strips.moveCell(cell, [x, near + MAGIC_OFFSET, z + size, x + size, front + MAGIC_OFFSET, z + size, x, back + MAGIC_OFFSET, z, x + size, right + MAGIC_OFFSET, z]);
         }
     }
     private createObject(): THREE.Object3D {
@@ -87,6 +98,7 @@ export class MapSurface {
             mesh.receiveShadow = true;
             mesh.layers.set(SHADOW_SURFACE_LAYER);
         }
+        this.strips = strips;
         this.disposables.add(strips, material);
         return strips;
     }

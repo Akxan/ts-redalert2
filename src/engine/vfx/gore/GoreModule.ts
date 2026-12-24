@@ -28,6 +28,7 @@ import { LimbPieces } from "./LimbPieces";
 import { Passers } from "./Passers";
 import { Preparation } from "./Preparation";
 import { CasualtyReader, isMachine, type Attacker, type Soldier } from "./readCasualty";
+import { RockDeaths } from "./RockDeaths";
 import { SoldierArt } from "./SoldierArt";
 import { Smears } from "./Smears";
 import { Stains } from "./Stains";
@@ -78,6 +79,7 @@ export class GoreModule implements VfxModule {
     private waiting: Casualty[] = [];
     /** Those the match does not draw any more. */
     private taken: Casualty[] = [];
+    private rocks?: RockDeaths;
     private hits = new Budget(8, 14);
     /** The same for those whom models show. */
     private wounds = new Budget(0, 0);
@@ -131,12 +133,13 @@ export class GoreModule implements VfxModule {
         const reader = new CasualtyReader(world, this.ctx.ground);
         this.preparation = new Preparation(this.art, new LimbPieces(this.ctx), CREW_MODELS, (soldier) => reader.readLook(soldier));
         this.crews.connect(world, reader);
+        const rocks = this.rocks = new RockDeaths(world);
         world.on(EventType.ObjectDestroy, ({ target, attackerInfo }: { target: Soldier; attackerInfo?: Attacker }) => {
             if (petrified.has(target)) {
                 return;
             }
             const casualty = target.isInfantry() && this.waiting.length < MAX_WAITING ? reader.read(target, attackerInfo) : undefined;
-            if (casualty) {
+            if (casualty && !rocks.take(casualty, () => this.takeOver(target, casualty))) {
                 (this.takeOver(target, casualty) ? this.taken : this.waiting).push(casualty);
             }
         });
@@ -192,6 +195,7 @@ export class GoreModule implements VfxModule {
         this.wounds.refill(dt);
         this.passengers.refill(dt);
         this.blasts.update(dt);
+        this.rocks?.update(dt, (casualty, isOwnWay) => (isOwnWay ? this.taken : this.waiting).push(casualty));
         this.taken.splice(0).forEach((casualty) => this.dieInOwnWay(casualty));
         for (let i = Math.min(this.waiting.length, MAX_PER_FRAME); i > 0; i--) {
             this.die(this.waiting.shift()!);
@@ -273,7 +277,7 @@ export class GoreModule implements VfxModule {
     }
     private dieInOwnWay(casualty: Casualty): void {
         this.checkFooting(casualty);
-        this.dying.begin(casualty, this.blasts.find(casualty), this.countDeath());
+        this.dying.begin(casualty, casualty.isRockFall ? undefined : this.blasts.find(casualty), this.countDeath());
     }
     /** The match destroys whoever is on a bridge just before the bridge itself. */
     private checkFooting(casualty: Casualty): void {

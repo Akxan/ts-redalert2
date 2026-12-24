@@ -77,7 +77,7 @@ interface SkirmishUnstackParams extends PregameMapSelectionResult {
 export class SkirmishScreen extends MainMenuScreen {
     declare public musicType: MusicType;
 
-    private playerName: string = 'Player 1';
+    private readonly playerName: string;
     private disposables: CompositeDisposable = new CompositeDisposable();
     private pregameController?: PregameController;
     private lobbyForm?: any;
@@ -96,6 +96,7 @@ export class SkirmishScreen extends MainMenuScreen {
     ) {
         super();
         this.title = this.strings.get('GUI:SkirmishGame');
+        this.playerName = this.strings.get('TS:PlayerNameLocal');
         this.musicType = MusicType.Intro;
     }
 

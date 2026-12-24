@@ -17,6 +17,7 @@ import { Listener } from "./Listener";
 import { Masking } from "./Masking";
 import { Nature } from "./Nature";
 import { RareWeather } from "./RareWeather";
+import { RockSound } from "./rock/RockSound";
 import { RollingSound } from "./RollingSound";
 import { downloadFrom, SoundBank } from "./SoundBank";
 import { SoundDesk, type AudioOutput } from "./SoundDesk";
@@ -76,6 +77,7 @@ export class VfxSoundModule implements VfxModule {
     private impacts!: Impacts;
     private blows!: Blows;
     private bodies!: Bodies;
+    private rock!: RockSound;
     private trees!: Trees;
     private fires!: Fires;
     private fallout!: Fallout;
@@ -104,6 +106,7 @@ export class VfxSoundModule implements VfxModule {
         this.impacts = new Impacts(tools);
         this.blows = new Blows(tools);
         this.bodies = new Bodies(tools);
+        this.rock = new RockSound(tools);
         this.fires = new Fires(tools);
         this.fallout = new Fallout(tools);
         this.nature = new Nature(tools);
@@ -185,6 +188,7 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.strike, (strike) => this.blows.strike(strike));
         this.hear(signals.body, (noise) => this.bodies.hear(noise));
         this.hear(signals.creak, (creak) => this.blows.creak(creak));
+        this.hear(signals.rock, (note) => this.rock.note(note));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
         this.hear(signals.iron, (iron) => this.iron.play(iron));

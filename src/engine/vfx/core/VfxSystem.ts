@@ -11,6 +11,7 @@ import { BodyPool } from "./BodyPool";
 import { DecalPool } from "./DecalPool";
 import { GroundModel } from "./GroundModel";
 import { GroundZeros } from "./GroundZeros";
+import { GroundRide } from "./GroundRide";
 import type { LampBatches } from "./LampLight";
 import { LightGrid } from "./LightGrid";
 import { ModelPlaces } from "./ModelPlaces";
@@ -29,6 +30,7 @@ import { VfxSignals } from "./VfxSignals";
 import { viewFrame } from "./ViewFrame";
 import { ViewWindow } from "./ViewWindow";
 import { WeatherKind } from "../WeatherInfo";
+import { LiveOreField } from "@/engine/view3d/ground/ore/LiveOreField";
 const USUAL_SPEED = 2;
 const MAX_STEP = 0.05;
 const GLOW_CAPACITY = 1500;
@@ -55,6 +57,7 @@ export class VfxSystem {
     private bank = new SpriteBank();
     private palette = new VfxPalette();
     private ground: GroundModel;
+    private ore: LiveOreField;
     private light: LightGrid;
     private view: ViewWindow;
     private particles: ParticlePool;
@@ -73,6 +76,8 @@ export class VfxSystem {
     private zeros = new GroundZeros();
     private canvas?: HTMLCanvasElement;
     private stopReshaping?: () => void;
+    /** What stands on breaking ground. */
+    private ride?: GroundRide;
     constructor(private source: VfxSource) {
         const random = new VfxRandom();
         const { bank, palette } = this;
@@ -92,6 +97,7 @@ export class VfxSystem {
             this.root.add(batch.mesh);
         }
         this.ground = new GroundModel(source.map, source.theater);
+        this.ore = new LiveOreField(source.map, this.ground.width, this.ground.height);
         this.light = new LightGrid(this.ground.width, this.ground.height, source.map.tiles, source.lighting);
         this.view = new ViewWindow(source.scene);
         const wind = { x: 0, z: 0 };
@@ -113,7 +119,7 @@ export class VfxSystem {
         });
         const quality = this.quality;
         this.ctx = {
-            source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,
+            source, random, palette, sprites: bank, ground: this.ground, ore: this.ore, terrain, water: new OpenWater(), light: this.light, lamps,
             view: this.view, wind, air: airField,
             particles: this.particles, bodies: this.bodies, decals: this.decals, kit, root: this.root,
             models, pieces: maker, traction: new Map(), signals: this.signals, zeros: this.zeros,
@@ -140,8 +146,11 @@ export class VfxSystem {
         this.canvas?.addEventListener("webglcontextrestored", this.handleContextRestored);
         const getLocalPlayer = () => this.world?.localPlayer;
         // Before all modules, so that each of them finds the new ground when it hears that it has moved.
-        this.stopReshaping = match.game.events.subscribe(EventType.TerrainBreach, ({ cells }: TerrainBreachEvent) =>
-            this.ground.reshape(cells.map(({ tile }) => tile)));
+        const ride = this.ride = new GroundRide(this.ground, match.game.map, match.renderableManager);
+        this.stopReshaping = match.game.events.subscribe(EventType.TerrainBreach, (event: TerrainBreachEvent) => {
+            this.ground.reshape(event.cells.map(({ tile }) => tile), event.cause);
+            ride.begin(event);
+        });
         const allObjects = match.game.getWorld();
         const scan = (this.scan = new SceneScan(() => allObjects.getAllObjects(), this.view, this.isRevealed));
         for (const slot of this.slots) {
@@ -223,6 +232,7 @@ export class VfxSystem {
             batch.dispose();
         }
         this.ground.dispose();
+        this.ore.dispose();
         this.light.dispose();
         this.bank.dispose();
         this.palette.dispose();
@@ -234,9 +244,14 @@ export class VfxSystem {
         frame.realDt = realDt;
         frame.dt = Math.min(MAX_STEP, realDt) * getEffectRate(this.source.speed.value);
         frame.time += frame.dt;
+        const { motion } = this.ground;
+        motion.advance(frame.dt);
+        this.light.forget(motion.turned);
+        this.ride?.update();
         this.view.update();
         this.scan?.update(realDt);
         airField.update(frame.dt, this.ctx);
+        this.ore.update(frame.dt);
         for (const slot of this.slots) {
             if (!slot.failed && slot.module.update) {
                 this.run(slot, () => slot.module.update!(frame as VfxFrame));
@@ -311,6 +326,7 @@ export class VfxSystem {
     private handleContextRestored = (): void => {
         this.bank.invalidate();
         this.palette.texture.needsUpdate = true;
+        this.ground.motion.invalidate();
         for (const slot of this.slots) {
             this.run(slot, () => slot.module.onContextRestored?.());
         }

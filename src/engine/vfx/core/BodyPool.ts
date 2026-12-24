@@ -192,6 +192,8 @@ const CRUSHING = 8;
 const UNDER = 0.4;
 /** Half a vehicle at least. Smaller units have no deck on which something could land. */
 const DECK = 30;
+/** What is higher above the ground than this lies on a bridge or on a roof. */
+const ON_GROUND = 24;
 /** Seconds in which a piece is left alone after it was kicked, and after somebody went over it. */
 const KICKED = 0.25;
 const PASSED = 1.2;
@@ -419,6 +421,9 @@ export class BodyPool {
             this.changeView();
         }
         this.weather(dt);
+        if (this.ground.motion.touched.length) {
+            this.ride();
+        }
         this.drift(dt);
         for (let i = 0; i < this.count;) {
             const type = this.types[i];
@@ -630,6 +635,22 @@ export class BodyPool {
         }
         this.count = 0;
         this.types.length = this.pieces.length = 0;
+    }
+    /** Breaking ground takes along what lies on it. What moves finds the ground by itself. */
+    private ride(): void {
+        const { ground, place } = this;
+        for (let i = 0; i < this.count; i++) {
+            if (this.state[i] !== State.Resting) {
+                continue;
+            }
+            place.set(this.x[i], this.y[i], this.z[i]);
+            if (ground.carry(place, this.lift[i] + ON_GROUND)) {
+                this.y[i] = place.y;
+                if (ground.breaksAt(place.x, place.z)) {
+                    this.change(i, State.Sliding);
+                }
+            }
+        }
     }
     /** Snow, rain and dust gather on the models, not in every frame because it is slow. */
     private weather(dt: number): void {

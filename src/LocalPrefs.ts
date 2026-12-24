@@ -24,10 +24,14 @@ export enum StorageKey {
     LanPlayerName = "_r_lanPlayerName",
     LanRecentPlays = "_r_lanRecentPlays",
     UploadedBots = "_r_uploadedBots",
+    /** Read by public/language.js as well. */
+    Language = "_r_language",
     /** The browser has shown the game before, so this machine can do it. */
     HadPicture = "_r_hadPicture",
     /** Special controls that the player has tried. */
-    KnownControls = "_r_knownControls"
+    KnownControls = "_r_knownControls",
+    /** The player has read that a fallen cliff can be blasted into a way. */
+    KnowsBreach = "_r_knowsBreach"
 }
 export class LocalPrefs {
     protected storage: Storage;

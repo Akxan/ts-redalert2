@@ -46,6 +46,13 @@ const FORBIDDEN_PATTERNS = [
     /\bfs\s*\.\s*(read|write|unlink|mkdir|rmdir)/,
 ];
 
+/** Why an uploaded bot is refused. The dialog has the sentence for each code, `GUI:BotUpload:<code>`. */
+export interface BotFault {
+    code: 'NotZip' | 'TooLarge' | 'NoScript' | 'NotABot' | 'Unreadable' | 'Forbidden' | 'BadName' | 'BadType' | 'FileTooLarge' | 'TooMany' | 'TotalTooLarge';
+    /** The file, the piece of code or the number it is about. */
+    value?: string | number;
+}
+
 /**
  * Validates and loads uploaded bot zip files with security restrictions.
  */
@@ -203,13 +210,13 @@ export class BotSandbox {
 
     /**
      * Validates a bot script source code for forbidden patterns.
-     * @returns Array of security violation messages, empty if safe.
+     * @returns Array of security violations, empty if safe.
      */
-    static validateSource(source: string): string[] {
-        const violations: string[] = [];
+    static validateSource(source: string): BotFault[] {
+        const violations: BotFault[] = [];
         for (const pattern of FORBIDDEN_PATTERNS) {
             if (pattern.test(source)) {
-                violations.push(`Forbidden pattern detected: ${pattern.source}`);
+                violations.push({ code: 'Forbidden', value: pattern.source });
             }
         }
         return violations;
@@ -218,23 +225,23 @@ export class BotSandbox {
     /**
      * Validates a file entry from a zip archive.
      */
-    static validateFileEntry(fileName: string, fileSize: number): string[] {
-        const violations: string[] = [];
+    static validateFileEntry(fileName: string, fileSize: number): BotFault[] {
+        const violations: BotFault[] = [];
 
         // Check path traversal
         if (fileName.includes('..') || fileName.startsWith('/') || fileName.startsWith('\\')) {
-            violations.push(`Path traversal detected in file name: ${fileName}`);
+            violations.push({ code: 'BadName', value: fileName });
         }
 
         // Check extension
         const ext = '.' + fileName.split('.').pop()?.toLowerCase();
         if (!ALLOWED_EXTENSIONS.includes(ext) && !fileName.endsWith('/')) {
-            violations.push(`Disallowed file extension: ${ext} (file: ${fileName})`);
+            violations.push({ code: 'BadType', value: fileName });
         }
 
         // Check file size
         if (fileSize > MAX_FILE_SIZE) {
-            violations.push(`File too large: ${fileName} (${fileSize} bytes, max ${MAX_FILE_SIZE})`);
+            violations.push({ code: 'FileTooLarge', value: fileName });
         }
 
         return violations;
@@ -243,16 +250,16 @@ export class BotSandbox {
     /**
      * Validates the total content of a bot zip.
      */
-    static validateZipContent(files: { name: string; size: number }[]): string[] {
-        const violations: string[] = [];
+    static validateZipContent(files: { name: string; size: number }[]): BotFault[] {
+        const violations: BotFault[] = [];
 
         if (files.length > MAX_FILE_COUNT) {
-            violations.push(`Too many files: ${files.length} (max ${MAX_FILE_COUNT})`);
+            violations.push({ code: 'TooMany', value: files.length });
         }
 
         const totalSize = files.reduce((sum, f) => sum + f.size, 0);
         if (totalSize > MAX_TOTAL_SIZE) {
-            violations.push(`Total size too large: ${totalSize} bytes (max ${MAX_TOTAL_SIZE})`);
+            violations.push({ code: 'TotalTooLarge' });
         }
 
         for (const file of files) {

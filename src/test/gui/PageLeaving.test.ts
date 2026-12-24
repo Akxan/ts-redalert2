@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { Strings } from '@/data/Strings';
 import { whenPageIsLeft } from '@/gui/pageLeaving';
 import { OptionsScreen } from '@/gui/screen/options/OptionsScreen';
 
@@ -38,7 +39,7 @@ describe('leaving the page', () => {
     test('changed options are saved without "back", unchanged ones never', async () => {
         const stored: string[] = [];
         let text = 'as before';
-        const screen = new OptionsScreen({ get: key => key }, { render: () => [{}] }, { serialize: () => text } as any, { setItem: (_key, value) => void stored.push(value) }, {}, false, false);
+        const screen = new OptionsScreen(new Strings(), { render: () => [{}] }, { serialize: () => text } as any, { setItem: (_key, value) => void stored.push(value) }, {}, false, false);
         screen.setController({ setSidebarButtons: () => undefined, showSidebarButtons: () => undefined, hideSidebarButtons: async () => undefined, setMainComponent: () => undefined, pushScreen: () => undefined });
         screen.onEnter();
         page.dispatchEvent(new Event('pagehide'));

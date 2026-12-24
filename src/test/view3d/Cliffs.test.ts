@@ -188,7 +188,7 @@ describe('the mesh of the cliffs', () => {
     for (const [name, create] of [['a plateau', createPlateau], ['a way up and a second storey', createWayUp], ['a slope beside walls with a mixed foot', createMixed]] as const) {
         test(`${name}: no side shows a hole in the ground`, () => {
             const own = create(), walls = findCliffSides(own);
-            const all = [createLandGeometry(own, 0, 0, SIZE), createTurf(walls, FINE_CLIFFS, SIZE), createRock(own, walls, FINE_CLIFFS)];
+            const all = [createLandGeometry(own, 0, 0, SIZE).geometry, createTurf(walls, FINE_CLIFFS, SIZE), createRock(own, walls, FINE_CLIFFS)];
             expect([45, 135, 200, 225, 315].flatMap((yaw) => findHoles(all, yaw))).toEqual([]);
         });
     }

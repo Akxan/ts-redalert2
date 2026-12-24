@@ -54,6 +54,10 @@ export class PuddleMap {
         this.texture.wrapS = this.texture.wrapT = THREE.RepeatWrapping;
         this.texture.needsUpdate = true;
     }
+    /** The ground has changed so much that everything in the view has to be looked up again soon. */
+    hurry(): void {
+        this.unknown = this.size;
+    }
     /** @param lookups Number of cells to look up now */
     update(seconds: number, lookups: number): void {
         const view = this.view.classicBox;

@@ -8,10 +8,13 @@ import { HitMaterial } from "./ImpactFx";
 import type { MatchObject } from "./matchTypes";
 import type { Point } from "./Shot";
 import type { StandingObjects } from "./StandingObjects";
+import type { RockSpot, RockTargets } from "../breach/shots/RockTargets";
 export interface Hit extends Point {
     material: HitMaterial;
     /** Stands where it hit and loses leaves and splinters. */
     tree: boolean;
+    /** Rock that a bullet has hit. */
+    rock?: RockSpot;
 }
 const TILE = 256;
 const WALL_STEP = 32;
@@ -35,6 +38,8 @@ export interface Flight {
     readonly dz: number;
     /** Bombs and high shells come through the roof. */
     readonly fromAbove: boolean;
+    /** It only chips rock, everything else goes off there. */
+    readonly isBullet?: boolean;
     readonly target?: MatchObject;
     /** Places it passed, the latest one last. Without them it came in a straight line. */
     readonly way?: readonly Readonly<Point>[];
@@ -45,9 +50,10 @@ export class HitFinder {
     /**
      * @param entry Knows the pictures of buildings, without it they are simple blocks
      * @param surfaces Knows the hulls of units and all models of the 3D view, and has to know where every shot hits
+     * @param rocks Knows boulders and walls of rock
      */
     constructor(private ground: GroundModel, private random: VfxRandom, private standing: StandingObjects, private entry?: BuildingEntry,
-        private surfaces?: HitSurfaces) { }
+        private surfaces?: HitSurfaces, private rocks?: RockTargets) { }
     /** Tracer, sparks and explosion of one shot have to be in the same place, so it is looked for only once. */
     findOnce(shot: object, flight: Flight): Hit {
         let hit = this.known.get(shot);
@@ -78,6 +84,11 @@ export class HitFinder {
             hit.tree ||= object.isTerrain() && /^tree/i.test(object.name ?? "");
         }
         if (hit.material === HitMaterial.Ground) {
+            const rock = target?.isInfantry() ? undefined : this.rocks?.find(flight);
+            if (rock) {
+                // What explodes there digs into the ground as well.
+                return { ...hit, x: rock.x, y: rock.y, z: rock.z, ...(flight.isBullet && { material: HitMaterial.Stone, rock }) };
+            }
             hit.y = this.findGroundY(at);
         }
         return hit;

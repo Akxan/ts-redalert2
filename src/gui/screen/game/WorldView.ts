@@ -183,7 +183,7 @@ export class WorldView {
         }
         const pages: LessonPage[] = [{ title: 'TS:HintCamera', lessons: [Lesson.Zoom, ...this.battlefield3D ? [Lesson.Turn] : [], Lesson.Reset, Lesson.Minimap, ...this.isPlaying ? [Lesson.LastEvent] : []] }];
         if (this.isPlaying) {
-            pages.push({ title: 'TS:HintUnits', lessons: [Lesson.SameKind, Lesson.Roster, Lesson.AttackMove, Lesson.Queue] });
+            pages.push({ title: 'TS:HintUnits', lessons: [Lesson.SameKind, Lesson.Roster, Lesson.AttackMove, Lesson.Queue, ...this.game.breachTrait ? [Lesson.Breach] : []] });
         }
         const match = [...this.hasPace ? [Lesson.Pause, Lesson.Speed] : [], ...this.isPlaying ? [Lesson.IdleMiner] : []];
         if (match.length) {

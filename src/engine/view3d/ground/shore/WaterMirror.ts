@@ -43,6 +43,19 @@ export class WaterMirror {
             this.group.add(mesh);
         }
     }
+    /** A piece of the water has another shape. */
+    swap(old: THREE.BufferGeometry, geometry: THREE.BufferGeometry): void {
+        const mesh = this.group.children.find((child) => (child as THREE.Mesh).geometry === old) as THREE.Mesh | undefined;
+        if (!mesh) {
+            this.add(geometry);
+        }
+        else if (geometry.index!.count) {
+            mesh.geometry = geometry;
+        }
+        else {
+            this.group.remove(mesh);
+        }
+    }
     setQuality(tier: QualityTier): void {
         const steps = STEPS[tier];
         this.group.visible = steps > 0;

@@ -6,6 +6,7 @@ import { Option } from '../../../../component/Option';
 import { SEARCH_LIMIT } from '../../../../../network/ladder/wladderConfig';
 import { List } from '../../../../component/List';
 import { WLadderService } from '../../../../../network/ladder/WLadderService';
+import { formatDate, formatLabel, formatTime } from '@/language/formats';
 interface PlayerProfile {
     name: string;
     rank: number;
@@ -28,12 +29,6 @@ function formatSeasonName(season: number, strings: any): string {
         return strings.get("GUI:LadderPrev");
     }
     return strings.get("GUI:LadderSeason", season);
-}
-function formatDate(dateString: string): string {
-    return new Date(dateString).toLocaleDateString(undefined, { dateStyle: "medium" });
-}
-function formatTime(dateString: string): string {
-    return new Date(dateString).toLocaleTimeString(undefined, { timeStyle: "short" });
 }
 export const Ladder: React.FC<LadderProps> = ({ strings, wladderService, onError }) => {
     const [selectedSeason, setSelectedSeason] = useState<number>(WLadderService.CURRENT_SEASON);
@@ -92,7 +87,7 @@ export const Ladder: React.FC<LadderProps> = ({ strings, wladderService, onError
     return (<div className="ladder-wrapper">
       <div className="ladder-controls">
         <div className="season-select">
-          <label>{strings.get("GUI:Season")}:</label>
+          <label>{formatLabel(strings.get("GUI:Season"))}</label>
           <Select value={selectedSeason} onChange={(value) => setSelectedSeason(Number(value))}>
             {availableSeasons.map(season => (<Option key={season} value={season}>
                 {formatSeasonName(season, strings)}

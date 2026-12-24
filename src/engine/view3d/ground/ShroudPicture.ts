@@ -28,7 +28,7 @@ export class ShroudPicture {
         this.texture = new THREE.DataTexture(this.shown, width, height, THREE.RedFormat, THREE.UnsignedByteType);
         this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter;
         this.texture.unpackAlignment = 1;
-        shroud?.onChange.subscribe(this.handleChange);
+        shroud?.onChange.subscribe(this.expire);
         this.read();
         this.shown.set(this.goals);
         this.texture.needsUpdate = true;
@@ -36,12 +36,16 @@ export class ShroudPicture {
     /** @param shroud undefined shows the whole map */
     setShroud(shroud: ShroudSource | undefined): void {
         if (shroud !== this.shroud) {
-            this.shroud?.onChange.unsubscribe(this.handleChange);
+            this.shroud?.onChange.unsubscribe(this.expire);
             this.shroud = shroud;
-            shroud?.onChange.subscribe(this.handleChange);
+            shroud?.onChange.subscribe(this.expire);
             this.hasChanged = true;
         }
     }
+    /** Ground has moved up or down: what the player has seen of a cell depends on its height. */
+    readonly expire = (): void => {
+        this.hasChanged = true;
+    };
     /** @param dt Real seconds since the last frame */
     update(dt: number): void {
         this.age += dt;
@@ -53,12 +57,9 @@ export class ShroudPicture {
         }
     }
     dispose(): void {
-        this.shroud?.onChange.unsubscribe(this.handleChange);
+        this.shroud?.onChange.unsubscribe(this.expire);
         this.texture.dispose();
     }
-    private readonly handleChange = (): void => {
-        this.hasChanged = true;
-    };
     private read(): void {
         const { shroud, goals, width } = this;
         for (const tile of this.tiles) {

@@ -3,8 +3,11 @@ import { rampHeights } from "@/game/theater/rampHeights";
 import { LandType } from "@/game/type/LandType";
 import { TerrainType } from "@/engine/type/TerrainType";
 import { TheaterType } from "@/engine/TheaterType";
+import { Loose } from "@/game/breach/GroundPlan";
+import type { BreachCause } from "@/game/breach/groundTypes";
 import { EventDispatcher } from "@/util/event";
 import { sweptRuins } from "./sweptRuins";
+import { findRise, GroundMotion } from "./GroundMotion";
 import { viewFrame } from "./ViewFrame";
 export enum Surface {
     Soil = 0,
@@ -76,6 +79,10 @@ export const SIGHT_WAY = Math.sqrt(1.5);
 const GROOVE = 14;
 /** What is higher above the flat map than this flies, hangs on a parachute or is on a bridge. */
 const IN_THE_AIR = 80;
+/** World units above the ground from which on something lies on a bridge or on a roof. */
+const ON_GROUND = 24;
+/** Ground that no map has in the beginning. */
+const LOOSE = new Map<number, Loose>([[TerrainType.Rubble, Loose.Rubble], [TerrainType.Gravel, Loose.Gravel]]);
 const NONE = -1e6;
 /**
  * Moves a place along the line of sight: on the screen it stays where it is.
@@ -90,8 +97,12 @@ export function moveInSight(place: { x: number; y: number; z: number }, rise: nu
 export class GroundModel {
     readonly width: number;
     readonly height: number;
-    /** Goes up whenever a building or bridge appears or disappears. */
+    /** Goes up whenever a building or bridge appears or disappears, and when ground has moved. */
     version = 0;
+    /** How often ground has moved. */
+    private moves = 0;
+    /** Ground that the match has moved already and that one still sees on its way. */
+    readonly motion: GroundMotion;
     /** Craters and rims on top of the map. */
     relief?: (x: number, z: number) => number;
     /** Depth of the water in craters and puddles. */
@@ -101,6 +112,8 @@ export class GroundModel {
     private base: Float32Array;
     private ramps: Uint8Array;
     private surfaces: Uint8Array;
+    /** `Loose` of every cell. */
+    private broken: Uint8Array;
     private tops: Float32Array;
     private decks: Float32Array;
     private pavings: Uint8Array;
@@ -120,10 +133,12 @@ export class GroundModel {
         }
         this.width = width;
         this.height = height;
+        this.motion = new GroundMotion(width, height);
         const count = width * height;
         this.base = new Float32Array(count);
         this.ramps = new Uint8Array(count);
         this.surfaces = new Uint8Array(count);
+        this.broken = new Uint8Array(count);
         this.tops = new Float32Array(count).fill(NONE);
         this.decks = new Float32Array(count).fill(NONE);
         this.pavings = new Uint8Array(count);
@@ -131,9 +146,14 @@ export class GroundModel {
         for (const tile of tiles) {
             this.exists[tile.rx + tile.ry * width] = 1;
             this.readShape(tile);
+            this.broken[tile.rx + tile.ry * width] = LOOSE.get(tile.terrainType) ?? Loose.None;
             this.updateTile(tile);
         }
         map.tileOccupation.onChange.subscribe(this.handleOccupationChange);
+    }
+    /** Like `version`, for those who look at `motion.turned` when ground has moved. */
+    get builds(): number {
+        return this.version - this.moves;
     }
     /** A map of the snow theater, where it never thaws. */
     get isSnowy(): boolean {
@@ -153,8 +173,12 @@ export class GroundModel {
     groundY(x: number, z: number): number {
         return this.mapY(x, z) + (this.relief?.(x, z) ?? 0);
     }
-    /** Height of the terrain as the map has it. */
+    /** Height of the terrain as the map has it, without its craters. Ground that has just broken is shown on its way down. */
     mapY(x: number, z: number): number {
+        return this.levelY(x, z) + this.motion.lagAt(x, z);
+    }
+    /** The same where the match has it already. Whoever keeps a copy of the ground has to take this. */
+    levelY(x: number, z: number): number {
         const index = this.indexAt(x, z);
         if (index < 0) {
             return 0;
@@ -164,12 +188,7 @@ export class GroundModel {
             return this.base[index];
         }
         const [near, back, right, front] = rampHeights[ramp];
-        const fx = x / TILE - Math.floor(x / TILE);
-        const fz = z / TILE - Math.floor(z / TILE);
-        const rise = fz >= fx
-            ? back + fz * (near - back) + fx * (front - near)
-            : back + fx * (right - back) + fz * (front - right);
-        return this.base[index] + rise * LEVEL;
+        return this.base[index] + findRise(near, back, right, front, x / TILE - Math.floor(x / TILE), z / TILE - Math.floor(z / TILE)) * LEVEL;
     }
     /**
      * Height up to which the near bank of a deep crater hides what is at a place, far below everything if there is none.
@@ -202,7 +221,7 @@ export class GroundModel {
      * what is in one. What is in the air or on a bridge stays where it is.
      */
     shownY(x: number, z: number, y: number): number {
-        return this.relief && y < this.mapY(x, z) + IN_THE_AIR ? y + this.relief(x, z) : y;
+        return y < this.levelY(x, z) + IN_THE_AIR ? y + this.motion.lagAt(x, z) + (this.relief?.(x, z) ?? 0) : y;
     }
     /** Depth of standing water at a place on the ground, 0 on a bridge. Rivers and lakes do not count. */
     poolDepth(x: number, z: number, y: number): number {
@@ -230,6 +249,9 @@ export class GroundModel {
             const upper = z / TILE - Math.floor(z / TILE) >= x / TILE - Math.floor(x / TILE);
             target.x = ((upper ? front - near : right - back) * LEVEL) / TILE;
             target.y = ((upper ? near - back : front - right) * LEVEL) / TILE;
+        }
+        if (this.motion.isMovingAt(index)) {
+            this.motion.lean(index, x / TILE - Math.floor(x / TILE), z / TILE - Math.floor(z / TILE), target);
         }
         if (this.relief) {
             target.x += (this.relief(x + SLOPE_REACH, z) - this.relief(x - SLOPE_REACH, z)) / (2 * SLOPE_REACH);
@@ -269,6 +291,14 @@ export class GroundModel {
     isRamp(index: number): boolean {
         return this.ramps[index] > 0;
     }
+    /** What lies there if the ground has broken in this match. */
+    looseOf(index: number): Loose {
+        return this.broken[index];
+    }
+    /** All cells that have been broken up until now. */
+    findLoose(): number[] {
+        return [...this.broken.keys()].filter((index) => this.broken[index] !== Loose.None);
+    }
     pavingOf(index: number): Paving {
         return this.pavings[index];
     }
@@ -279,8 +309,32 @@ export class GroundModel {
             target[corner] = this.base[index] + rise[corner] * LEVEL;
         }
     }
+    /** The same where one sees them right now. */
+    shownCorners(index: number, target: number[]): void {
+        this.corners(index, target);
+        for (let corner = 0; corner < 4; corner++) {
+            target[corner] += this.motion.lagOfCorner(index, corner);
+        }
+    }
     contains(index: number): boolean {
         return this.exists[index] === 1;
+    }
+    /**
+     * For whatever lies on the ground and keeps its own height: breaking ground takes it along, frame by frame.
+     * @param reach World units above the ground up to which it lies on it, and on nothing else
+     * @returns Whether it has moved
+     */
+    carry(place: { x: number; y: number; z: number }, reach: number = ON_GROUND): boolean {
+        const { x, y, z } = place, step = this.motion.stepAt(x, z), isMoved = step !== 0 && y + step < this.groundY(x, z) + reach;
+        if (isMoved) {
+            place.y += step;
+        }
+        return isMoved;
+    }
+    /** Whether the ground at a place breaks up in this very frame: whatever lies there loses its hold. */
+    breaksAt(x: number, z: number): boolean {
+        const { motion: { turned } } = this, index = turned.length ? this.indexAt(x, z) : -1;
+        return index >= 0 && this.broken[index] !== Loose.None && turned.includes(index);
     }
     /** Call this when a building has collapsed: its rubble stays on the map, but not its height. */
     flatten(building: GroundObject): void {
@@ -288,13 +342,32 @@ export class GroundModel {
             this.readTiles(this.map.tileOccupation.calculateTilesForGameObject(building.tile, building));
         }
     }
-    /** Call this when the ground of some tiles has moved in the match. */
-    reshape(tiles: GroundTile[]): void {
-        tiles.forEach((tile) => this.readShape(tile));
+    /**
+     * Call this when the ground of some tiles has moved in the match.
+     * @param cause Why. Without it nobody sees them move, they are where they are at once
+     */
+    reshape(tiles: GroundTile[], cause?: BreachCause): void {
+        const before = [0, 0, 0, 0], after = [0, 0, 0, 0];
+        for (const tile of tiles) {
+            const index = tile.rx + tile.ry * this.width;
+            this.corners(index, before);
+            this.readShape(tile);
+            this.corners(index, after);
+            // A dirt road whose corner has sunk is still a road, a way that was cleared is always level.
+            this.broken[index] = LOOSE.get(tile.terrainType) ?? (tile.terrainType === TerrainType.Dirt && !tile.rampType ? Loose.Cleared : Loose.None);
+            if (cause === undefined) {
+                this.motion.jump(index);
+            }
+            else {
+                this.motion.start(index, cause, before, after);
+            }
+        }
         this.readTiles(tiles);
+        this.moves++;
         this._onReshape.dispatch(this, tiles.map(({ rx, ry }) => rx + ry * this.width));
     }
     dispose(): void {
+        this.motion.dispose();
         this.map.tileOccupation.onChange.unsubscribe(this.handleOccupationChange);
     }
     private handleOccupationChange = ({ tiles, object }: OccupationChange): void => {

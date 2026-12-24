@@ -132,6 +132,7 @@ function cloneGameOpts(gameOpts: GameOpts): GameOpts {
         multiEngineer: gameOpts.multiEngineer,
         noDogEngiKills: gameOpts.noDogEngiKills,
         burningTrees: gameOpts.burningTrees,
+        breakableTerrain: gameOpts.breakableTerrain,
         instantCapture: gameOpts.instantCapture,
         delayedOils: gameOpts.delayedOils,
         balanceChanges: gameOpts.balanceChanges,
@@ -359,6 +360,7 @@ export class PregameController {
                 ((this.rules as any).general?.engineerDamage || 0.25)) + 1,
             noDogEngiKills: gameOpts.noDogEngiKills,
             burningTrees: gameOpts.burningTrees ?? false,
+            breakableTerrain: gameOpts.breakableTerrain ?? false,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
             unitCount: gameOpts.unitCount,
@@ -425,6 +427,10 @@ export class PregameController {
             },
             onToggleBurningTrees: (value: boolean) => {
                 this.applyGameOption((opts) => (opts.burningTrees = value));
+                onStateChange();
+            },
+            onToggleBreakableTerrain: (value: boolean) => {
+                this.applyGameOption((opts) => (opts.breakableTerrain = value));
                 onStateChange();
             },
             onChangeGameSpeed: (value: number) => {
@@ -543,6 +549,7 @@ export class PregameController {
             multiEngineer: preferredOpts.multiEngineer,
             noDogEngiKills: preferredOpts.noDogEngiKills,
             burningTrees: preferredOpts.burningTrees,
+            breakableTerrain: preferredOpts.breakableTerrain,
             humanPlayers: [
                 {
                     name: this.playerName,

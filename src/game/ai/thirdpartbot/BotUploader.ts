@@ -1,5 +1,5 @@
 import { inflate } from '@/platform/inflate';
-import { BotSandbox } from './BotSandbox';
+import { BotSandbox, type BotFault } from './BotSandbox';
 import { ThirdPartyBotMeta } from './ThirdPartyBotInterface';
 
 /**
@@ -14,16 +14,16 @@ export class BotUploader {
     static async processUpload(file: File): Promise<{
         success: boolean;
         meta?: ThirdPartyBotMeta;
-        errors?: string[];
+        errors?: BotFault[];
     }> {
         // Validate file type
         if (!file.name.endsWith('.zip')) {
-            return { success: false, errors: ['Only .zip files are allowed.'] };
+            return { success: false, errors: [{ code: 'NotZip' }] };
         }
 
         // Validate file size (max 10MB)
         if (file.size > 10 * 1024 * 1024) {
-            return { success: false, errors: ['File too large (max 10MB).'] };
+            return { success: false, errors: [{ code: 'TooLarge' }] };
         }
 
         try {
@@ -50,7 +50,7 @@ export class BotUploader {
             if (!mainFile) {
                 return {
                     success: false,
-                    errors: [`No bot.ts or index.ts found in zip root. Files in zip: [${files.map(f => f.name).join(', ')}]`],
+                    errors: [{ code: 'NoScript', value: files.map(f => f.name).join(', ') }],
                 };
             }
 
@@ -68,15 +68,16 @@ export class BotUploader {
             if (!meta) {
                 return {
                     success: false,
-                    errors: ['Failed to load bot. Check that your bot exports the required interface.'],
+                    errors: [{ code: 'NotABot' }],
                 };
             }
 
             return { success: true, meta };
         } catch (e) {
+            console.error('[BotUploader] The archive could not be read:', e);
             return {
                 success: false,
-                errors: [`Failed to process zip: ${(e as Error).message}`],
+                errors: [{ code: 'Unreadable' }],
             };
         }
     }

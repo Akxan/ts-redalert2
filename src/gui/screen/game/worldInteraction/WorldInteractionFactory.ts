@@ -5,6 +5,7 @@ import { WorldViewportHelper } from '@/engine/util/WorldViewportHelper';
 import { TargetLines } from '@/engine/renderable/entity/TargetLines';
 import { MapPanningHelper } from '@/engine/util/MapPanningHelper';
 import { DefaultActionHandler } from './DefaultActionHandler';
+import { describeRock } from './describeRock';
 import { CameraPanHandler } from './CameraPanHandler';
 import { MapScrollHandler } from './MapScrollHandler';
 import { MapHoverHandler } from './MapHoverHandler';
@@ -34,7 +35,7 @@ export class WorldInteractionFactory {
         const keyboardHandler = new KeyboardHandler(this.keyBinds, this.devMode);
         const mapHoverHandler = new MapHoverHandler(entityIntersectHelper, mapTileIntersectHelper, map, shroud, renderer);
         const mapScrollHandler = new MapScrollHandler(renderer, worldScene.cameraPan, pointer, this.generalOptions.scrollRate, worldScene);
-        const tooltipHandler = new TooltipHandler(mapHoverHandler, this.textColor, pointer, this.uiScene, renderer, this.strings, this.debugText);
+        const tooltipHandler = new TooltipHandler(mapHoverHandler, this.textColor, pointer, this.uiScene, renderer, this.strings, this.debugText, (tile) => describeRock(tile, { game: this.game, strings: this.strings, player: this.localPlayer, getSelectedUnits: () => this.unitSelection.getSelectedUnits() }));
         const arrowScrollHandler = new ArrowScrollHandler(mapScrollHandler);
         const customScrollHandler = new CustomScrollHandler(mapScrollHandler);
         const minimapHandler = new MinimapHandler(this.minimap, map, shroud, worldScene, new MapPanningHelper(map));

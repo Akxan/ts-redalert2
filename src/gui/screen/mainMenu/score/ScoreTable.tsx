@@ -11,6 +11,8 @@ import { PixelArt } from "../component/PixelArt";
 import { SegmentBar } from "../component/SegmentBar";
 import { defeatedSkull, winnerStar } from "./scoreArt";
 import { countShare, countSteps, ScoreGame, ScorePlayer, ScoreRow, summarizeScore } from "./scoreSummary";
+import { getMapTitle } from '@/gui/mapTitle';
+import { formatLabel } from '@/language/formats';
 export interface ScoreTableProps {
     game: ScoreGame;
     localPlayer: ScorePlayer;
@@ -107,8 +109,8 @@ export const ScoreTable: React.FC<ScoreTableProps> = ({ game, localPlayer, side,
         <div className="score-title">
           <div className="game-result">{strings.get(text)}</div>
           <div className="score-header">
-            <span>{strings.get("GUI:Map")}: {game.gameOpts?.mapTitle ?? ""}</span>
-            <span>{strings.get("GUI:Time")}: {formatTimeDuration(seconds)}</span>
+            <span>{formatLabel(strings.get("GUI:Map"))}{game.gameOpts ? getMapTitle(game.gameOpts, strings) : ""}</span>
+            <span>{formatLabel(strings.get("GUI:Time"))}{formatTimeDuration(seconds)}</span>
           </div>
           {waiting && <div className="pending-results">{strings.get("GUI:GameResultWaiting")}</div>}
         </div>

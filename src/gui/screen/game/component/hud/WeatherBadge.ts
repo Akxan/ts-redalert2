@@ -29,7 +29,8 @@ interface WeatherLook {
         string
     ];
 }
-export const WEATHER_BADGE_WIDTH = 108;
+/** Room for "Tormenta eléctrica". The panel itself is only as wide as its word. */
+export const WEATHER_BADGE_WIDTH = 148;
 const MIN_WIDTH = 90;
 const HEIGHT = 36;
 const ICON_SCALE = 2;

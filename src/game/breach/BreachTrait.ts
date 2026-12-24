@@ -3,9 +3,10 @@ import { RockDamageEvent } from '../event/RockDamageEvent';
 import { TerrainBreachEvent } from '../event/TerrainBreachEvent';
 import type { Game } from '../Game';
 import { FacingUtil } from '../gameobject/unit/FacingUtil';
-import type { Tile } from '../map/TileCollection';
+import type { Tile, TileCollection } from '../map/TileCollection';
 import type { WarheadRules } from '../rules/WarheadRules';
 import { NotifyTick } from '../trait/interface/NotifyTick';
+import { LandTargeting } from '../type/LandTargeting';
 import { type Cut, fromFrame } from './Cut';
 import { Excavation, type MovedCells } from './Excavation';
 import { DIRECTIONS, findWall, isEdge, WALL } from './findCut';
@@ -15,7 +16,8 @@ import { BreachCause, type Direction } from './groundTypes';
 import { moveGround } from './moveGround';
 import { RampPictures } from './RampPictures';
 import { hitByRocks } from './rockFall';
-import { CLIFF_STRENGTH, getHalfWidth, getPowerAt, getRockBlast, getStepWork, type RockBlast } from './rockPower';
+import { addWork, CLIFF_STRENGTH, getHalfWidth, getPowerAt, getRockBlast, getStepWork, type RockBlast } from './rockPower';
+import { Rocks } from './rocks';
 import { createSite } from './site';
 /** An explosion that rock feels. */
 export interface Strike extends RockBlast {
@@ -28,12 +30,25 @@ export interface Strike extends RockBlast {
 }
 /** Stages of the cracks in a wall until it falls. */
 const STAGES = 4;
+const NO_ROCKS: ReadonlyMap<number, string> = new Map();
 /** Ticks until ground is tried again that something holds. */
 const RETRY_TICKS = 30;
+/**
+ * How often the shape of the ground is worked out in one tick before the rest has to wait for the next one. A shell needs three at most,
+ * a nuclear strike brings so many walls down that the match would stand still for a moment.
+ */
+const PLANS_PER_TICK = 4;
+/** A wall, by the cell above it, or a cut that a strike sets in motion. */
+interface Fall {
+    readonly strike: Strike;
+    readonly wall?: number;
+    readonly cut?: Cut;
+    readonly power?: number;
+}
 /** What a shot at a tile would work on, for the pointer and for hints. */
 export interface RockState {
-    /** A wall that still stands, or a slope that can go on. */
-    readonly kind: 'wall' | 'slope';
+    /** A wall that still stands, a slope that can go on, or a single rock: a boulder, rocky ground or hard scenery. */
+    readonly kind: 'wall' | 'slope' | 'rock';
     /** Share of the work that is done until it falls or goes on. */
     readonly damage: number;
     /** Something that stands there, or somebody who would be cut off, holds it at the moment. */
@@ -47,42 +62,72 @@ export interface RockState {
  * the hash that players compare.
  *
  * While the shots of a tick are worked out, explosions are only noted down. The ground moves at the end of the tick, for
- * one explosion after the other.
+ * one explosion after the other. When a very big one brings many walls down, some of them fall in the next ticks.
  */
 export class BreachTrait {
     private excavation?: Excavation;
+    private rocks?: Rocks;
+    private tiles?: TileCollection;
     private pictures?: RampPictures;
     private readonly strikes: Strike[] = [];
     /** Work done to the wall below a cell. */
     private readonly cracks = new Map<number, number>();
     /** Walls and cuts that could not move, with the tick in which they are tried again. */
     private readonly held = new Map<number | Cut, number>();
+    /** What is about to move, one after the other. */
+    private readonly falls: Fall[] = [];
+    /** Plans of the ground that were made before this tick. */
+    private plansBefore = 0;
     private hash = 0;
     get cuts(): readonly Cut[] {
         return this.excavation?.cuts ?? [];
     }
+    /** Cells where a boulder was, with its name, or a rocky piece of ground, with nothing. */
+    get brokenRocks(): ReadonlyMap<number, string> {
+        return this.rocks?.broken ?? NO_ROCKS;
+    }
     /** How far the wall below a tile has cracked, 0..1. */
     getDamage({ rx, ry }: Tile): number {
-        return (this.excavation && this.cracks.get(this.excavation.plan.indexOf(rx, ry)) || 0) / CLIFF_STRENGTH;
+        return Math.min(1, (this.excavation && this.cracks.get(this.excavation.plan.indexOf(rx, ry)) || 0) / CLIFF_STRENGTH);
     }
     /** What a shot at a tile would do, nothing if it would do nothing. Only for the display. */
-    describe({ rx, ry }: Tile): RockState | undefined {
+    describe(tile: Tile): RockState | undefined {
         if (!this.excavation) {
             return undefined;
         }
-        const { plan } = this.excavation, cut = this.findCut(plan.indexOf(rx, ry));
+        const { rx, ry } = tile, { plan } = this.excavation, cut = this.findCut(plan.indexOf(rx, ry));
         if (cut) {
             return { kind: 'slope', damage: cut.work / getStepWork(cut.progress), isHeld: this.held.has(cut), stepsLeft: cut.limit - cut.progress };
         }
         const walls = this.findWalls(rx, ry);
-        return walls.length ? { kind: 'wall', damage: Math.max(...walls.map((index) => this.cracks.get(index) ?? 0)) / CLIFF_STRENGTH, isHeld: walls.some((index) => this.held.has(index)) } : undefined;
+        if (walls.length) {
+            return { kind: 'wall', damage: Math.min(1, Math.max(...walls.map((index) => this.cracks.get(index) ?? 0)) / CLIFF_STRENGTH), isHeld: walls.some((index) => this.held.has(index)) };
+        }
+        const damage = this.rocks.getDamage(tile);
+        return damage === undefined ? undefined : { kind: 'rock', damage, isHeld: false };
+    }
+    /**
+     * Where somebody on lower ground has to aim who wants to break the edge of a cliff: he cannot see it, only the wall under it.
+     * @returns The cell before the wall that faces him most, nothing if there is none
+     */
+    findFoot({ rx, ry, z }: Tile, from: Tile): Tile | undefined {
+        const rate = ({ x, y }: Direction) => x * (rx - from.rx) + y * (ry - from.ry);
+        const [wall] = this.excavation && from.z < z
+            ? DIRECTIONS.filter((direction) => rate(direction) > 0 && this.excavation.isBreakable(rx, ry, direction)).sort((a, b) => rate(b) - rate(a))
+            : [];
+        return wall && this.tiles.getByMapCoords(rx - wall.x, ry - wall.y);
     }
     /** See `Warhead.detonate`. */
     onBlast(warhead: WarheadRules, damage: number, spread: number, tile: Tile, attacker: any, game: Game): void {
+        // Torpedoes, depth charges and squids work under water.
+        if (attacker?.obj?.rules.landTargeting === LandTargeting.LandNotOk) {
+            return;
+        }
         const { ivanWarhead, c4Warhead } = game.rules.combatDamage;
         // Engineers and crates borrow the warhead of C4 without any explosion.
         const blast = getRockBlast(warhead, damage, spread, attacker?.weapon ? [ivanWarhead, c4Warhead] : [ivanWarhead]);
-        if (blast) {
+        // Most bullets fly where no rock is, and there are many of them.
+        if (blast && !(blast.isGunfire && (this.describe(tile)?.kind ?? 'slope') === 'slope')) {
             this.strike({ ...blast, tile, attacker, blow: blast.isTotal ? undefined : findBlow(tile, attacker?.obj) });
         }
     }
@@ -91,37 +136,64 @@ export class BreachTrait {
     }
     [NotifyTick.onTick](game: Game): void {
         this.excavation ??= this.prepare(game);
-        if (this.strikes.length) {
+        if (this.strikes.length || this.falls.length) {
+            this.plansBefore = this.excavation.plans;
+            this.goOn(game);
             for (const strike of this.strikes.splice(0)) {
                 this.resolve(strike, game);
             }
-            this.hash = fnv32a([...this.excavation.toNumbers(), ...[...this.cracks].flat()]);
+            this.hash = fnv32a([...this.excavation.toNumbers(), ...[...this.cracks].flat(), ...this.rocks.toNumbers()]);
         }
     }
     getHash(): number {
         return this.hash;
     }
     debugGetState(): object {
-        return { cuts: this.cuts, cracks: [...this.cracks] };
+        return { cuts: this.cuts, cracks: [...this.cracks], held: [...this.held].map(([key, tick]) => [typeof key === 'number' ? key : `cut ${key.id}`, tick]),
+            falls: this.falls.map(({ wall, cut, power }) => cut ? [`cut ${cut.id}`, power] : wall), rocks: this.rocks?.debugGetState() };
     }
     private prepare(game: Game): Excavation {
         const { tiles } = game.map, plan = new GroundPlan(tiles);
         this.pictures = new RampPictures(tiles);
+        this.rocks = new Rocks(game, plan);
+        this.tiles = tiles;
         tiles.brokenGround = {
             isWallBetween: (tile: Tile, neighbour: Tile) => {
                 const index = plan.indexOf(tile.rx, tile.ry), other = plan.indexOf(neighbour.rx, neighbour.ry);
                 return (plan.changed.has(index) || plan.changed.has(other)) && plan.findStep(index, other) >= WALL;
             },
             isEdge: ({ rx, ry }: Tile) => isEdge(plan, rx, ry),
+            getLoose: ({ rx, ry }: Tile) => plan.changed.get(plan.indexOf(rx, ry))?.loose ?? Loose.None,
         };
         return new Excavation(createSite(game, plan));
     }
     private resolve(strike: Strike, game: Game): void {
-        const cuts = this.findCuts(strike);
-        cuts.forEach(([cut, distance]) => this.work(cut, getPowerAt(strike, distance), strike, game));
+        // Bullets do not move what lies on a slope.
+        const cuts = strike.isGunfire ? [] : this.findCuts(strike);
+        cuts.forEach(([cut, distance]) => this.falls.push({ strike, cut, power: getPowerAt(strike, distance) }));
+        this.goOn(game);
         // What is aimed at a slope makes it longer, not wider.
         if (!cuts.length || strike.isTotal) {
             this.crack(strike, game);
+            this.goOn(game);
+        }
+        forAround(strike, (x, y, distance) => {
+            const tile = this.excavation.plan.indexOf(x, y) >= 0 && game.map.tiles.getByMapCoords(x, y);
+            if (tile) {
+                this.rocks.hit(tile, getPowerAt(strike, distance), strike);
+            }
+        });
+    }
+    /** Moves what is about to fall, as much of it as one tick can take. */
+    private goOn(game: Game): void {
+        while (this.falls.length && this.excavation.plans < this.plansBefore + PLANS_PER_TICK) {
+            const { strike, wall, cut, power } = this.falls.shift();
+            if (cut) {
+                this.work(cut, power, strike, game);
+            }
+            else {
+                this.collapse(wall, strike, game);
+            }
         }
     }
     /** The cuts with loose ground in reach that can still go on, and how far away it is. */
@@ -204,7 +276,7 @@ export class BreachTrait {
         forAround(strike, (x, y, distance) => this.findWalls(x, y).forEach((index) => distances.set(index, Math.min(distance, distances.get(index) ?? Infinity))));
         const broken: { index: number; damage: number }[] = [];
         for (const index of [...distances.keys()].filter((wall) => !this.isHeld(wall, game)).sort((a, b) => a - b)) {
-            const before = this.cracks.get(index) ?? 0, damage = before + getPowerAt(strike, distances.get(index));
+            const before = this.cracks.get(index) ?? 0, damage = addWork(before, getPowerAt(strike, distances.get(index)), CLIFF_STRENGTH, strike.isGunfire);
             const stage = Math.floor(damage * STAGES / CLIFF_STRENGTH);
             this.cracks.set(index, damage);
             if (stage >= STAGES) {
@@ -215,13 +287,13 @@ export class BreachTrait {
                 game.events.dispatch(new RockDamageEvent(game.map.tiles.getByMapCoords(x, y), this.findDirection(x, y, strike), stage));
             }
         }
-        broken.sort((a, b) => b.damage - a.damage || a.index - b.index).forEach(({ index }) => this.collapse(index, strike, game));
+        broken.sort((a, b) => b.damage - a.damage || a.index - b.index).forEach(({ index }) => this.falls.push({ strike, wall: index }));
     }
     private collapse(index: number, strike: Strike, game: Game): void {
-        const damage = this.cracks.get(index), place = this.excavation.plan.placeOf(index);
-        const direction = damage && this.findDirection(place.x, place.y, strike);
+        const damage = this.cracks.get(index) ?? 0, place = this.excavation.plan.placeOf(index);
+        const direction = damage >= CLIFF_STRENGTH && this.findDirection(place.x, place.y, strike);
         if (!direction) {
-            // Another piece has taken this one along.
+            // Another piece has taken this one along, or something holds it.
             return;
         }
         const opened = this.excavation.open(place.x, place.y, direction, getHalfWidth(strike));
@@ -233,6 +305,7 @@ export class BreachTrait {
         }
         this.move(BreachCause.Collapse, opened.cells, opened.cut, place, strike, game);
         this.breakThrough(opened.cut, strike, game);
+        followSlope(game, this.excavation.plan, opened.cut);
         this.work(opened.cut, damage - CLIFF_STRENGTH, strike, game);
     }
     /** Into which high ground a wall breaks: along the shot, or else where it is highest. */

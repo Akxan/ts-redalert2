@@ -1,4 +1,5 @@
 import { TerrainType } from "@/engine/type/TerrainType";
+import { Loose } from "@/game/breach/GroundPlan";
 import { Surface, type GroundModel } from "../../core/GroundModel";
 import { PART_CELLS, PART_COLUMNS, type TileParts } from "../TileParts";
 import { SHORE_SAMPLES, type ShoreField, type ShoreSource } from "./ShoreField";
@@ -33,12 +34,30 @@ export class Coast implements ShoreSource {
             this.wet[rx + ry * this.width] = terrainType === TerrainType.Water ? 1 : 0;
         }
     }
+    /** @returns Those of the cells that showed water and are land now, because rock has fallen there */
+    dry(cells: readonly number[], { left, top, columns, rows, picture }: ShoreField): number[] {
+        const { ground, wet, width } = this, stride = columns * SHORE_SAMPLES;
+        return cells.filter((index) => {
+            const column = (index % width) - left, row = Math.floor(index / width) - top;
+            if (ground.looseOf(index) === Loose.None || column < 0 || row < 0 || column >= columns || row >= rows) {
+                return false;
+            }
+            wet[index] = 0;
+            const first = column * SHORE_SAMPLES + row * SHORE_SAMPLES * stride;
+            for (let i = 0; i < SHORE_SAMPLES * SHORE_SAMPLES; i++) {
+                if (picture[first + (i % SHORE_SAMPLES) + Math.floor(i / SHORE_SAMPLES) * stride] > 0) {
+                    return true;
+                }
+            }
+            return false;
+        });
+    }
     contains(index: number): boolean {
         return this.ground.contains(index);
     }
     waterAt(index: number, column: number, row: number): number {
         const { numbers, masks } = this.parts;
-        const mask = numbers[index * 2] + numbers[index * 2 + 1] * 256 - 1;
+        const mask = this.ground.looseOf(index) === Loose.None ? numbers[index * 2] + numbers[index * 2 + 1] * 256 - 1 : -1;
         if (mask < 0) {
             return this.wet[index];
         }

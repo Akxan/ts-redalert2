@@ -11,6 +11,7 @@ import { AttackMoveOrder } from '@/game/order/AttackMoveOrder';
 import { OrderFeedbackType } from '@/game/order/OrderFeedbackType';
 import { GuardAreaOrder } from '@/game/order/GuardAreaOrder';
 import { isQueueing } from './ArmedOrder';
+import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
 /** Whether an order to move turns the building back into a vehicle, like the construction yard. */
 export function isPackable(gameObject: any): boolean {
     return !!(gameObject.isBuilding?.() && gameObject.rules.undeploysInto && !gameObject.rallyTrait?.getRallyPoint());
@@ -94,6 +95,8 @@ export class DefaultActionHandler {
     private forceAttackAction?: any;
     private attackMoveAction?: any;
     private guardAreaAction?: any;
+    /** Tells whether a forced attack on a tile breaks rock there. */
+    private isRock: (tile: any) => boolean = () => false;
     private defaultActions: any[] = [];
     private specialActions: any[] = [];
     private currentTarget?: any;
@@ -118,6 +121,7 @@ export class DefaultActionHandler {
             handler.forceAttackAction = new AttackOrder(game, { forceAttack: true });
             handler.attackMoveAction = new AttackMoveOrder(game, map);
             handler.guardAreaAction = new GuardAreaOrder(game, true);
+            handler.isRock = (tile) => !!game.breachTrait?.describe(tile);
             handler.specialActions = [
                 handler.selectToggleAction,
                 handler.forceMoveAction,
@@ -334,6 +338,9 @@ export class DefaultActionHandler {
             ? this.createOrderTarget(hover)
             : this.mostSignificantAction.target);
         const allowed = this.mostSignificantAction.isAllowed();
+        if (allowed && this.mostSignificantAction === this.forceAttackAction && this.isRock(target.tile)) {
+            controlLessons.learn(Lesson.Breach);
+        }
         if (allowed) {
             if (this.mostSignificantAction instanceof MoveOrder ||
                 (this.mostSignificantAction instanceof AttackMoveOrder && !target.obj?.isTechno?.()) ||

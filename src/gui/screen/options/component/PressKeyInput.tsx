@@ -10,6 +10,7 @@ interface KeyEvent {
     keyCode?: number;
 }
 interface PressKeyInputProps {
+    strings: Parameters<typeof getHumanReadableKey>[1];
     tooltip?: string;
     onChange: (keyEvent: KeyEvent | undefined) => void;
 }
@@ -26,7 +27,7 @@ const forbiddenKeys = [
     "ArrowDown",
     " ",
 ];
-export const PressKeyInput: React.FC<PressKeyInputProps> = ({ tooltip, onChange }) => {
+export const PressKeyInput: React.FC<PressKeyInputProps> = ({ strings, tooltip, onChange }) => {
     const [currentKeyEvent, setCurrentKeyEvent] = useState<KeyEvent | undefined>();
     const updateKeyEvent = (keyEvent: KeyEvent | undefined) => {
         setCurrentKeyEvent(keyEvent);
@@ -37,7 +38,7 @@ export const PressKeyInput: React.FC<PressKeyInputProps> = ({ tooltip, onChange 
             onChange(keyEvent);
         }
     };
-    const displayValue = currentKeyEvent ? getHumanReadableKey(currentKeyEvent) : "";
+    const displayValue = currentKeyEvent ? getHumanReadableKey(currentKeyEvent, strings) : "";
     return (<input type="text" value={displayValue} data-r-tooltip={tooltip} onChange={() => { }} onKeyDown={(e) => {
             e.preventDefault();
             e.stopPropagation();

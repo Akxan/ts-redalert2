@@ -237,7 +237,7 @@ export class ModSelScreen extends MainMenuScreen {
                     try {
                         let file: File;
                         try {
-                            const fileHandle = await FileSystemUtil.showArchivePicker(this.fsAccessLib);
+                            const fileHandle = await FileSystemUtil.showArchivePicker(this.fsAccessLib, this.strings.get('TS:FileTypeArchive'));
                             file = await fileHandle.getFile();
                         }
                         catch (error: any) {

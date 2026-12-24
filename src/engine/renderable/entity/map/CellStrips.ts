@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { getPictureRotation } from "@/engine/gfx/facing";
+import { sendVertices } from "@/engine/gfx/sendVertices";
 /** A strip is 480 pixels high: two or three of them cover the screen, each with one draw call. */
 const STRIP_ROWS = 32;
 /** The visible part of a strip is chosen in steps of 240 pixels, so scrolling rarely changes it. */
@@ -28,8 +29,8 @@ export interface CellStrip {
     /** First slot of every block, plus the end. */
     readonly blockStart: Uint32Array;
     readonly index: THREE.BufferAttribute;
-    readonly bottom: number;
-    readonly top: number;
+    bottom: number;
+    top: number;
     isIndexStale: boolean;
 }
 interface SpriteVertices {
@@ -150,6 +151,22 @@ export class CellStrips extends THREE.Object3D {
     }
     invalidateCell(cell: number): void {
         this.strips[this.stripOf[cell]].isIndexStale = true;
+        this.isStale = true;
+    }
+    /** Puts a cell somewhere else. Its strip and block grow with it and never shrink. */
+    moveCell(cell: number, positions: ArrayLike<number>): void {
+        const { axisX, axisY, verticesPerCell } = this, strip = this.strips[this.stripOf[cell]], block = this.blockOf[cell];
+        const attribute = strip.mesh.geometry.getAttribute("position") as THREE.BufferAttribute, first = this.slotOf[cell] * verticesPerCell;
+        for (let vertex = 0; vertex < verticesPerCell; vertex++) {
+            const x = positions[vertex * 3], y = positions[vertex * 3 + 1], z = positions[vertex * 3 + 2];
+            attribute.setXYZ(first + vertex, x, y, z);
+            const screenX = x * axisX.x + y * axisX.y + z * axisX.z, screenY = x * axisY.x + y * axisY.y + z * axisY.z;
+            this.blockLeft[block] = Math.min(this.blockLeft[block], screenX);
+            this.blockRight[block] = Math.max(this.blockRight[block], screenX);
+            strip.bottom = Math.min(strip.bottom, screenY);
+            strip.top = Math.max(strip.top, screenY);
+        }
+        sendVertices(attribute, first, first + verticesPerCell);
         this.isStale = true;
     }
     /** Runs `onShow` again before the next frame. */

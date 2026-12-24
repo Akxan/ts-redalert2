@@ -25,6 +25,8 @@ export interface Casualty extends Push {
     chute?: boolean;
     /** Its picture in the match. */
     canopy?: ShownPicture;
+    /** A cliff came down with him or on him. */
+    isRockFall?: boolean;
     /** Drove over them. */
     vehicle?: Vehicle;
     /** What the match shows meanwhile. */

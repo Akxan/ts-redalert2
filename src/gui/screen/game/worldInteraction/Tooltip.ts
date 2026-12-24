@@ -23,6 +23,13 @@ const LINE_HEIGHT = 17;
 const ROW_HEIGHT = 18;
 const ROW_SPACING = 12;
 const ICON_SPACING = 5;
+/** The bar of health looks like the one over units. */
+const BAR_PIPS = 20;
+const PIP_WIDTH = 5;
+const PIP_HEIGHT = 5;
+const BAR_SPACE = PIP_HEIGHT + 8;
+const HALF_HEALTH = 0.5;
+const LOW_HEALTH = 0.25;
 const TITLE_FONT = `500 13px ${HUD_FONT}`;
 const ROW_FONT = `500 12px ${HUD_FONT}`;
 const REVEAL_STEPS = 3;
@@ -69,8 +76,9 @@ export class Tooltip extends UiObject {
         ctx.font = ROW_FONT;
         this.rowWidths = details.rows.map((row) => row.icon[0].length * 2 + ICON_SPACING + this.measureRowText(row, measure));
         const rowsWidth = this.rowWidths.reduce((sum, width) => sum + width + ROW_SPACING, -ROW_SPACING);
-        const width = 2 * Math.ceil((Math.max(titleWidth, rowsWidth) + 2 * PADDING_X) / 2);
-        const height = this.titleLines.length * LINE_HEIGHT + (details.rows.length ? ROW_HEIGHT : 0) + 2 * PADDING_Y;
+        const barWidth = details.health === undefined ? 0 : BAR_PIPS * PIP_WIDTH + 1;
+        const width = 2 * Math.ceil((Math.max(titleWidth, rowsWidth, barWidth) + 2 * PADDING_X) / 2);
+        const height = this.titleLines.length * LINE_HEIGHT + (barWidth && BAR_SPACE) + (details.rows.length ? ROW_HEIGHT : 0) + 2 * PADDING_Y;
         this.layer = new CanvasLayer(width, height);
         this.paint(getActiveHudTheme());
         this.layer.commit();
@@ -109,12 +117,29 @@ export class Tooltip extends UiObject {
         this.titleLines.forEach((line, index) => {
             ctx.fillText(line, PADDING_X, PADDING_Y + index * LINE_HEIGHT + LINE_HEIGHT / 2);
         });
-        const top = PADDING_Y + this.titleLines.length * LINE_HEIGHT;
+        let top = PADDING_Y + this.titleLines.length * LINE_HEIGHT;
+        if (this.details.health !== undefined) {
+            this.paintBar(ctx, this.details.health, PADDING_X, top + 2);
+            top += BAR_SPACE;
+        }
         let x = PADDING_X;
         this.details.rows.forEach((row, index) => {
             this.paintRow(ctx, row, x, top + 2, theme);
             x += this.rowWidths[index] + ROW_SPACING;
         });
+    }
+    private paintBar(ctx: CanvasRenderingContext2D, health: number, x: number, y: number): void {
+        const colors = health > HALF_HEALTH ? green : health > LOW_HEALTH ? amber : red, full = Math.ceil(health * BAR_PIPS);
+        ctx.fillStyle = steel[0];
+        ctx.fillRect(x, y, BAR_PIPS * PIP_WIDTH + 1, PIP_HEIGHT + 2);
+        for (let i = 0; i < BAR_PIPS; i++) {
+            ctx.fillStyle = i < full ? colors[4] : steel[1];
+            ctx.fillRect(x + 1 + i * PIP_WIDTH, y + 1, PIP_WIDTH - 1, PIP_HEIGHT);
+            if (i < full) {
+                ctx.fillStyle = colors[2];
+                ctx.fillRect(x + 1 + i * PIP_WIDTH, y + PIP_HEIGHT, PIP_WIDTH - 1, 1);
+            }
+        }
     }
     private paintRow(ctx: CanvasRenderingContext2D, row: TooltipRow, x: number, y: number, theme: HudTheme): void {
         const color = this.getToneColor(row.tone, theme);

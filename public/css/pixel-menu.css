@@ -666,7 +666,8 @@
 #ra2web-root .score-wrapper .score-table th {
     height: 24px;
     font-weight: 400;
-    white-space: nowrap;
+    line-height: 13px;
+    white-space: normal;
 }
 
 #ra2web-root .score-wrapper .score-table td {

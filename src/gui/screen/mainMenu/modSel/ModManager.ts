@@ -2,6 +2,7 @@ import { IniFile } from "data/IniFile";
 import { RouteHelper } from "RouteHelper";
 import { Mod } from "@/gui/screen/mainMenu/modSel/Mod";
 import { ModMeta } from "@/gui/screen/mainMenu/modSel/ModMeta";
+import { compareTexts } from '@/language/formats';
 interface Directory {
     getEntries(): AsyncIterable<string>;
     containsEntry(name: string): Promise<boolean>;
@@ -74,7 +75,7 @@ export class ModManager {
                 mods.push(modMeta);
             }
         }
-        mods.sort((a, b) => a.name!.localeCompare(b.name!));
+        mods.sort((a, b) => compareTexts(a.name!, b.name!));
         return mods;
     }
     async loadModMeta(modId: string): Promise<ModMeta> {

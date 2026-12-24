@@ -16,6 +16,7 @@ import type { GameOpts } from '@/game/gameopts/GameOpts';
 import type { OrderType } from '@/game/order/OrderType';
 import { TileSets } from '@/game/theater/TileSets';
 import { BoxedVar } from '@/util/BoxedVar';
+import { type Landscape, reshape } from './landscape';
 
 const PUBLIC = path.join(import.meta.dir, '../../../public');
 const DATA = path.join(PUBLIC, 'cdn/game-res/v2');
@@ -47,8 +48,8 @@ export interface HeadlessMatch {
     readonly game: Game;
     /** Puts a unit on a cell, or a building with its upper corner there. */
     spawn(name: string, player: number, rx: number, ry: number): any;
-    /** An order to units of one player as if he had clicked at a cell. */
-    order(units: any[], type: OrderType, at: { rx: number; ry: number }): void;
+    /** An order to units of one player as if he had clicked at a cell, or at something that stands there. */
+    order(units: any[], type: OrderType, at: { rx: number; ry: number }, object?: any): void;
     step(ticks: number): void;
     /** Lifts the shroud for a player. Nobody can fire at what he has never seen. */
     reveal(player: number): void;
@@ -60,8 +61,11 @@ export function loadBots(): any {
     new Function('define', 'THREE', readFileSync(path.join(PUBLIC, 'res/spbots-v0.85.0.min.js'), 'utf8'))(define, THREE);
     return bots;
 }
-/** A match without a screen, with two players who do nothing by themselves. */
-export async function startMatch(mapName: string, options: Partial<GameOpts> = {}, bots: any = {}): Promise<HeadlessMatch> {
+/**
+ * A match without a screen, with two players who do nothing by themselves.
+ * @param land Other ground than that of the map, which then only lends its pictures
+ */
+export async function startMatch(mapName: string, options: Partial<GameOpts> = {}, bots: any = {}, land?: Landscape): Promise<HeadlessMatch> {
     await (isReady ??= prepareEngine());
     const { log, info, warn } = console;
     Object.assign(console, { log: () => { }, info: () => { }, warn: () => { } });
@@ -70,6 +74,9 @@ export async function startMatch(mapName: string, options: Partial<GameOpts> = {
         const engine = Engine.getActiveEngine(), theater = Engine.getTheaterSettings(engine, map.theaterType);
         const tileSets = new TileSets(Engine.getTheaterIni(engine, map.theaterType));
         tileSets.loadTileData(Engine.getTileData(), theater.extension);
+        if (land) {
+            reshape(map, tileSets, land);
+        }
         const modes = Engine.getMpModes(), gameMode = 1;
         const opts: GameOpts = {
             gameMode, gameSpeed: 4, credits: 10000, unitCount: 0, shortGame: false, superWeapons: true, buildOffAlly: false, mcvRepacks: true, cratesAppear: false,
@@ -108,11 +115,11 @@ function createMatch(game: Game): HeadlessMatch {
             game.spawnObject(unit, tile);
             return unit;
         },
-        order(units, type, { rx, ry }) {
+        order(units, type, { rx, ry }, object) {
             const player = units[0].owner;
             const selection: any = actions.create(ActionType.SelectUnits), order: any = actions.create(ActionType.OrderUnits);
             Object.assign(selection, { player, unitIds: units.map(({ id }) => id) }).process();
-            Object.assign(order, { player, orderType: type, target: game.createTarget(undefined, game.map.tiles.getByMapCoords(rx, ry)) }).process();
+            Object.assign(order, { player, orderType: type, target: game.createTarget(object, game.map.tiles.getByMapCoords(rx, ry)) }).process();
         },
         step(ticks) {
             for (let i = 0; i < ticks; i++) {

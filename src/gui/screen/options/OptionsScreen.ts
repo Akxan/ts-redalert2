@@ -8,6 +8,7 @@ import { HtmlView } from "@/gui/jsx/HtmlView";
 import { GeneralOpts } from "@/gui/screen/options/component/GeneralOpts";
 import { GeneralOptions } from "@/gui/screen/options/GeneralOptions";
 import { whenPageIsLeft } from "@/gui/pageLeaving";
+import { switchLanguage, type Locale } from "@/language/languages";
 interface ScreenController {
     setSidebarButtons(buttons: SidebarButton[]): void;
     showSidebarButtons(): void;
@@ -24,10 +25,11 @@ interface SidebarButton {
     onClick: () => void;
 }
 interface Strings {
+    locale: string;
     get(key: string): string;
 }
 interface LocalPrefs {
-    setItem(key: StorageKey | string, value: string): void;
+    setItem(key: StorageKey | string, value: string): boolean;
     getItem?(key: StorageKey | string): string | undefined;
 }
 interface FullScreen {
@@ -113,6 +115,10 @@ export class OptionsScreen {
                 strings: this.strings,
                 inGame: this.inGame,
                 localPrefs: this.localPrefs,
+                onLanguage: (locale: Locale) => {
+                    this.save();
+                    switchLanguage(this.localPrefs, locale);
+                },
             },
         }));
         this.controller.setMainComponent(component);

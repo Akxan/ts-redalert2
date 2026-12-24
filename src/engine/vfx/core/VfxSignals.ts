@@ -83,9 +83,28 @@ export interface FarAction {
 /** Time opens, claps shut, bursts open, lets a single thing jump and land; pieces come loose; bolts, machines, rays and foreign wills; canopies that open and fall together; the arms of a squid. */
 export type EnergyNoise = "riftOpen" | "riftClap" | "riftBurst" | "timeJump" | "timeLand" | "timeErase" | "cubeTick" | "arcSnap" | "skyCrack" | "steamBurst" | "machineFire" | "stormThrow"
     | "mirageShift" | "mindTake" | "mindBreak" | "sensePulse" | "grind" | "chuteOpen" | "chuteFall" | "tentacleSlap";
+/** Rock gives way. */
+export interface RockNote extends Place {
+    /** A hit chips something off, a fissure runs, a boulder splits, a wall falls, a block lands, small stones run after it, loose stones are crushed, or a unit moves on them. */
+    kind: "hit" | "crack" | "split" | "fall" | "thud" | "trickle" | "crush" | "grind";
+    /** 1 = a tank shell in a cliff, a section of three cells that falls, a block of a metre. */
+    size: number;
+}
 /** Something drops into water. `size` 1 = a big splinter. */
 export interface Splash extends Place {
     size: number;
+}
+/** A bullet hits rock. */
+export interface RockShot extends Place {
+    /** Out of the rock, of length 1. */
+    readonly nx: number;
+    readonly ny: number;
+    readonly nz: number;
+    /** Cell of the boulder, or the one above the wall. */
+    readonly rx: number;
+    readonly ry: number;
+    /** Where the place is now, if it can move. */
+    readonly locate?: () => { readonly x: number; readonly y: number; readonly z: number; readonly outX: number; readonly outY: number; readonly outZ: number } | undefined;
 }
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
@@ -132,6 +151,10 @@ export class VfxSignals {
     readonly jolt = new Signal<Jolt>();
     /** `strength` 0 to 1. */
     readonly iron = new Signal<Place & { kind: IronEvent; strength: number }>();
+    readonly rock = new Signal<RockNote>();
+    readonly rockShot = new Signal<RockShot>();
+    /** The ground trembles without any explosion. `strength` 1 = as next to a tank that blows up. */
+    readonly tremor = new Signal<{ x: number; y: number; z: number; strength: number; seconds: number }>();
     clear(): void {
         this.blast.clear();
         this.gust.clear();
@@ -158,6 +181,9 @@ export class VfxSignals {
         this.roll.clear();
         this.jolt.clear();
         this.iron.clear();
+        this.rock.clear();
+        this.rockShot.clear();
+        this.tremor.clear();
     }
 }
 /** A tornado: everything within `radius` world units is drawn to it. `strength` 0 to 1. */

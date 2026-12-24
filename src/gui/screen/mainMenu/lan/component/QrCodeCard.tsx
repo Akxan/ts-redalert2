@@ -58,7 +58,8 @@ export const QrCodeCard: React.FC<QrCodeCardProps> = ({ strings, title, payloadT
             .catch((error) => {
                 if (!cancelled) {
                     setDataUrl(undefined);
-                    setErrorText((error as Error).message);
+                    console.error('[QrCodeCard] The code could not be drawn:', error);
+                    setErrorText(strings.get('TS:LanCodeFailed'));
                 }
             });
 

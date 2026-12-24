@@ -50,7 +50,7 @@ export class GameMenuHomeScreen extends GameMenuScreen {
                 },
             },
             {
-                label: strings.get("GUI:Fullscreen", getHumanReadableKey(FullScreen.hotKey)),
+                label: strings.get("GUI:Fullscreen", getHumanReadableKey(FullScreen.hotKey, strings)),
                 tooltip: strings.get("STT:Fullscreen"),
                 disabled: !this.fullScreen.isAvailable(),
                 onClick: () => this.fullScreen.toggle(),

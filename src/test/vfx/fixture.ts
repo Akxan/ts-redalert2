@@ -38,7 +38,8 @@ export function createMap(size: number, spec: (rx: number, ry: number) => TileSp
     const listeners = new Set<(change: OccupationChange) => void>();
     const getTile = (rx: number, ry: number) =>
         rx >= 0 && ry >= 0 && rx < size && ry < size ? tiles[rx + ry * size] : undefined;
-    const map: GroundMap = {
+    const map: GroundMap & { getObjectsOnTile(tile: GroundTile): GroundObject[] } = {
+        getObjectsOnTile: (tile) => map.tileOccupation.getObjectsOnTile(tile),
         tiles: { getAll: () => tiles, getByMapCoords: getTile },
         tileOccupation: {
             getObjectsOnTile: (tile) => [...(occupants.get(tile) ?? [])],

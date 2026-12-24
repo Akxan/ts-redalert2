@@ -12,6 +12,7 @@ import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
 import { getRazing, getSinge, type Blow, type Cause } from "./blow";
 import { slowDown, sweepOff, throwOut, type Flight } from "./blastThrow";
 import { getDustRow, getFabricTypes, getMaterial, type SmallFabric } from "./fabric";
+import { throwBoards } from "./throwBoards";
 export interface SmallDeath extends Footprint {
     look?: ObjectLook;
     color?: OwnerColor;
@@ -68,14 +69,16 @@ export class SmallBreak {
         if (!ctx.view.contains(x, y, z, SEEN_MARGIN)) {
             return;
         }
-        const isInPieces = this.breakUp(death, dirX, dirZ), zero = getRazing(death);
-        const isBurnt = getSinge(death) > 0;
+        const isBurnt = getSinge(death) > 0, zero = getRazing(death), { speed, up } = KICKS[death.cause ?? "shell"];
+        const isInBoards = fabric === "wood" && !zero && !isBurnt && throwBoards(this.tools, look, dirX, dirZ, speed, up);
+        const isInPieces = isInBoards || this.breakUp(death, dirX, dirZ);
         const pictures = look && !isBurnt ? art.getBuilding(look, true) : undefined;
         const row = look && art.getRow(look, death.color);
         const height = Math.min(260, Math.max(30, death.levels * 60));
-        const types = fabric === "sand" ? [] : getFabricTypes(debris, fabric, isBurnt);
+        // A thing that shows its own boards needs no others, only splinters.
+        const types = fabric === "sand" ? [] : isInBoards ? [debris.splinter] : getFabricTypes(debris, fabric, isBurnt);
         for (let n = ctx.amount(isInPieces ? 4 : 8); n > 0; n--) {
-            const ofImage = pictures?.fragments && row !== undefined && (n > 3 || !types.length);
+            const ofImage = pictures?.fragments && row !== undefined && !isInBoards && (n > 3 || !types.length);
             const type = ofImage ? pictures.fragments : types.length ? random.pick(types) : undefined;
             if (type && zero) {
                 const at = { x: x + random.spread(80), z: z + random.spread(80) }, { vx, vy, vz } = blast(zero, at, random, random.next());

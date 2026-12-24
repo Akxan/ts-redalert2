@@ -18,7 +18,7 @@ export function createGameOpts(names: string[], gameSpeed = 6): GameOpts {
     return {
         gameMode: 1, gameSpeed, credits: 10000, unitCount: 0, shortGame: true, superWeapons: true, buildOffAlly: false,
         mcvRepacks: true, cratesAppear: false, hostTeams: false, destroyableBridges: true, multiEngineer: false,
-        noDogEngiKills: false, instantCapture: false, delayedOils: false, balanceChanges: false, burningTrees: false, mapName: "test.map",
+        noDogEngiKills: false, instantCapture: false, delayedOils: false, balanceChanges: false, burningTrees: false, breakableTerrain: false, mapName: "test.map",
         mapTitle: "Test", mapDigest: "ab12", mapSizeBytes: 1000, maxSlots: 8, mapOfficial: true,
         humanPlayers: names.map((name) => ({ name, countryId: 0, colorId: -2, startPos: -2, teamId: -2 })),
         aiPlayers: [],

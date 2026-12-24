@@ -526,6 +526,17 @@ export class Corpses {
         return !!sprite && this.ctx.water.float({ sprite, image, palette, flags, x, y, z, vx, vz, turn: 0, weight: 0.6, isFlesh: true, isDry: burnt });
     }
     private rest(corpse: Corpse, dt: number): boolean {
+        const { ground } = this.ctx, before = corpse.y;
+        if (ground.carry(corpse)) {
+            corpse.bed += corpse.y - before;
+            corpse.laid += corpse.y - before;
+            this.changing = true;
+            if (ground.breaksAt(corpse.x, corpse.z)) {
+                this.reopen(corpse);
+                this.launch(corpse, 0, 0, 0);
+                return true;
+            }
+        }
         corpse.careIn -= dt;
         if (corpse.careIn <= 0) {
             corpse.careIn = CARE_SECONDS * this.ctx.random.range(0.8, 1.2);

@@ -6,6 +6,7 @@ import { getTinder } from "../../weather/tinder";
 import { WeatherKind } from "../../WeatherInfo";
 import { ASH_SECONDS } from "../../terrain/turf/turfRules";
 import { CELL_SIZE, type GrassField } from "./GrassField";
+const TILE = 256;
 const MAX_CELLS = 480;
 const MAX_FIRES = 8;
 /** For each quality tier: cells in flames, fires at the same time, cells that one fire may burn, burnt cells. */
@@ -152,6 +153,21 @@ export class GrassFires {
         for (let i = cells.count - 1; i >= 0; i--) {
             if (isTrampled(cells.cell[i])) {
                 this.burnDown(i, false);
+            }
+        }
+    }
+    /** Where the ground breaks, the flames are gone with the grass. */
+    breakUp(): void {
+        const { cells, field, ctx: { ground } } = this;
+        for (let i = cells.count - 1; i >= 0; i--) {
+            if (ground.breaksAt(cells.x[i], cells.z[i])) {
+                cells.remove(i);
+            }
+        }
+        for (const index of ground.motion.turned) {
+            const x = (index % ground.width) * TILE, z = Math.floor(index / ground.width) * TILE;
+            if (ground.breaksAt(x, z)) {
+                field.wipe(x, z);
             }
         }
     }

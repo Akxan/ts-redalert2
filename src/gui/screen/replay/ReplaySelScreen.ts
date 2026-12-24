@@ -20,6 +20,7 @@ import { FileNotFoundError } from '@/data/vfs/FileNotFoundError';
 import { RouteHelper } from '@/RouteHelper';
 import { GameOptRandomGen } from '@/game/gameopts/GameOptRandomGen';
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
+import { getMapTitle } from '@/gui/mapTitle';
 interface ReplayMeta {
     id: string;
     name: string;
@@ -482,7 +483,7 @@ export class ReplaySelScreen extends MainMenuScreen {
                 gameTimestamp: header.gameTimestamp,
                 engineVersion: header.engineVersion,
                 durationSeconds,
-                mapName: gameOpts?.mapTitle,
+                mapName: gameOpts && getMapTitle(gameOpts, this.strings!),
                 players
             };
             this.form?.applyOptions((options: any) => {

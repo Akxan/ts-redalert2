@@ -2,6 +2,7 @@ import React from 'react';
 import { ChatRecipientType } from '@/network/chat/ChatMessage';
 import { RECIPIENT_TEAM } from '@/network/gservConfig';
 import { ReactFormat } from '@/gui/ReactFormat';
+import { formatTime } from '@/language/formats';
 interface ChatMessageFormatProps {
     strings: {
         get: (key: string, ...args: any[]) => string;
@@ -67,7 +68,7 @@ export class ChatMessageFormat {
                 formattedName = React.createElement("span", { className: "user-link", onClick: () => onUserClick(displayName) }, prefix, formattedName, suffix);
             }
         }
-        const timestamp = this.strings.get("TS:ChatTimestamp", message.time.toLocaleTimeString(undefined, { timeStyle: "short" })) + " ";
+        const timestamp = this.strings.get("TS:ChatTimestamp", formatTime(message.time)) + " ";
         let formatString: string;
         if (message.to.type === ChatRecipientType.Channel) {
             formatString = message.to.name === RECIPIENT_TEAM

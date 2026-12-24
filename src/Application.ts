@@ -6,10 +6,10 @@ import { IniFile } from './data/IniFile';
 import { IniSection } from './data/IniSection';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import type { ComponentProps } from 'react';
-import { CsfFile, CsfLanguage, csfLocaleMap } from './data/CsfFile';
-import { Strings } from './data/Strings';
-import { VirtualFile } from './data/vfs/VirtualFile';
-import { DataStream } from './data/DataStream';
+import type { Strings } from './data/Strings';
+import { getEarlyText } from './language/earlyTexts';
+import { startLanguage, type Locale } from './language/languages';
+import { fetchTexts, loadStrings } from './language/loadStrings';
 import { version as appVersion } from './version';
 import { MixFile } from './data/MixFile';
 import { GameRes } from './engine/gameRes/GameRes';
@@ -103,6 +103,7 @@ export class Application {
     private viewportAdapter: ViewportAdapter;
     public config!: Config;
     private strings!: Strings;
+    private readonly locale: Locale;
     private localPrefs: LocalPrefs;
     private rootEl: HTMLElement | null = null;
     private runtimeVars: MockConsoleVars;
@@ -110,7 +111,6 @@ export class Application {
     private generalOptions: GeneralOptions;
     public routing: Routing;
     private sentry: typeof mockSentry | undefined = mockSentry;
-    private currentLocale: string = 'en-US';
     private fsAccessLib: any;
     private gameResConfig: GameResConfig | undefined;
     private cdnResourceLoader: any;
@@ -154,6 +154,8 @@ export class Application {
         this.routing = new Routing();
         this.splashScreenUpdateCallback = splashScreenUpdateCallback;
         this.localPrefs = new MockLocalPrefs(localStorage);
+        this.locale = startLanguage(this.localPrefs);
+        document.title = getEarlyText('TS:PageTitle');
         this.runtimeVars = new MockConsoleVars();
         this.generalOptions = new GeneralOptions();
         this.loadGeneralOptions();
@@ -178,7 +180,6 @@ export class Application {
             this.config.load(iniFileInstance);
             console.log('[Application] config.ini loaded and parsed successfully.');
             console.log('[Application] Config object dump:', this.config);
-            console.log('[Application] Verification: Default Locale from config:', this.config.defaultLocale);
             console.log('[Application] Verification: Dev Mode from config:', this.config.devMode);
             console.log('[Application] Verification: Servers URL from config:', this.config.serversUrl);
         }
@@ -190,62 +191,11 @@ export class Application {
         }
     }
     private async loadTranslations(): Promise<void> {
-        const currentConfig = this.config;
-        if (!currentConfig) {
-            console.error("[Application] Config not loaded before loadTranslations. Skipping.");
-            this.strings = new Strings();
-            this.currentLocale = 'en-US';
-            return;
-        }
-        let csfFileValue = currentConfig.getGeneralData().get('csfFile') || 'ra2/general.csf';
-        const csfFileName = Array.isArray(csfFileValue) ? csfFileValue[0] : csfFileValue;
-        console.log(`[Application] Attempting to load CSF file: ${csfFileName}`);
-        try {
-            const csfResponse = await fetch(`/${csfFileName}`);
-            if (!csfResponse.ok) {
-                throw new Error(`Failed to fetch CSF file ${csfFileName}: ${csfResponse.status} ${csfResponse.statusText}`);
-            }
-            const arrayBuffer = await csfResponse.arrayBuffer();
-            const dataStream = new DataStream(arrayBuffer, 0, DataStream.LITTLE_ENDIAN);
-            dataStream.dynamicSize = false;
-            const virtualFile = new VirtualFile(dataStream, csfFileName);
-            const csfFileInstance = new CsfFile(virtualFile);
-            this.strings = new Strings(csfFileInstance);
-            this.currentLocale = csfFileInstance.getIsoLocale() || currentConfig.defaultLocale;
-            console.log(`[Application] CSF file "${csfFileName}" loaded. Detected/Set Locale: ${this.currentLocale}. Loaded ${Object.keys(this.strings.getKeys()).length} keys from CSF.`);
-        }
-        catch (error) {
-            console.error(`[Application] Failed to load or parse CSF file "${csfFileName}":`, error);
-            console.warn('[Application] Falling back to empty Strings object for CSF part.');
-            this.strings = new Strings();
-            this.currentLocale = currentConfig.defaultLocale;
-        }
-        const jsonLocaleFile = `res/locale/${this.currentLocale}.json?v=${this.getVersion()}`;
-        console.log(`[Application] Attempting to load JSON locale file: ${jsonLocaleFile}`);
-        try {
-            const jsonResponse = await fetch(`/${jsonLocaleFile}`);
-            if (!jsonResponse.ok) {
-                throw new Error(`Failed to fetch JSON locale ${jsonLocaleFile}: ${jsonResponse.status} ${jsonResponse.statusText}`);
-            }
-            const jsonData = await jsonResponse.json();
-            if (jsonData) {
-                this.strings.fromJson(jsonData);
-                console.log(`[Application] JSON locale file "${jsonLocaleFile}" loaded and merged. Total keys now: ${Object.keys(this.strings.getKeys()).length}.`);
-            }
-            else {
-                console.warn(`[Application] JSON locale file "${jsonLocaleFile}" parsed to null or undefined data.`);
-            }
-        }
-        catch (error) {
-            console.error(`[Application] Failed to load or parse JSON locale file "${jsonLocaleFile}":`, error);
-            console.warn(`[Application] Continuing without strings from ${jsonLocaleFile}.`);
-        }
-        this.strings.locale = this.currentLocale;
-        console.log('[Application] Translations loading finished. Final locale: ', this.currentLocale);
-        console.log('[Application] Sample string GUI:OKAY ->', this.strings.get('GUI:OKAY'));
-        console.log('[Application] Sample string GUI:Cancel ->', this.strings.get('GUI:Cancel'));
-        console.log('[Application] Sample string GUI:LoadingEx ->', this.strings.get('GUI:LoadingEx'));
-        console.log('[Application] First 20 keys in Strings:', this.strings.getKeys().slice(0, 20));
+        const csfFile = this.config.getGeneralData().getString('csfFile') || 'general.csf';
+        this.strings = await loadStrings(this.locale, fetchTexts(this.getVersion(), csfFile));
+        // English may have stepped in.
+        document.title = getEarlyText('TS:PageTitle');
+        console.log(`[Application] ${this.strings.getKeys().length} texts loaded in ${this.strings.locale}`);
     }
     private checkGlobalLibs(): void {
         console.log('[MVP] Skipping Application.checkGlobalLibs().');
@@ -478,8 +428,7 @@ export class Application {
                 width: this.viewport.value.width,
                 height: this.viewport.value.height,
                 parentElement: this.rootEl,
-                // The language is not known yet.
-                loadingText: '…'
+                loadingText: getEarlyText('TS:LoadingStart')
             });
         }
         try {
@@ -489,26 +438,17 @@ export class Application {
         }
         catch (e) {
             console.error("CRITICAL: Application.loadConfig() failed. See previous errors.", e);
-            if (this.rootEl)
-                this.rootEl.innerHTML = "<h1>Error</h1><p>Failed to load critical application configuration. Please check console.</p>";
-            return;
+            throw e;
         }
-        const locale = this.config.defaultLocale;
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback({
                 width: this.viewport.value.width,
                 height: this.viewport.value.height,
                 parentElement: this.rootEl,
-                loadingText: '…'
+                loadingText: getEarlyText('TS:LoadingStart')
             });
         }
-        try {
-            await this.loadTranslations();
-        }
-        catch (e) {
-            console.error(`Missing translation ${locale}.`, e);
-            return;
-        }
+        await this.loadTranslations();
         // The probe may have failed by chance, for example while another page kept the graphics card busy.
         const answer = facts.webgl2 ? undefined : askForContext();
         if (answer && !answer.isGranted) {

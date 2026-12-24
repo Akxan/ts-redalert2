@@ -3,7 +3,7 @@ import type { VfxContext } from '@/engine/vfx/core/VfxContext';
 import type { Rolling } from '@/engine/vfx/core/Underfoot';
 import type { Blast } from '@/engine/vfx/core/VfxSignals';
 import { RiverFlow } from '@/engine/vfx/terrain/water/RiverFlow';
-import { shoreAt, softnessAt } from '@/engine/vfx/terrain/water/ShoreField';
+import { shoreAt, softnessAt, type ShoreBox } from '@/engine/vfx/terrain/water/ShoreField';
 import type { WaterLayer } from '@/engine/vfx/terrain/water/WaterLayer';
 import { findTiles } from '@/engine/vfx/terrain/water/waterMesh';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
@@ -56,7 +56,7 @@ export class Shore3D {
     /** For the land and the water, see BEACH. */
     readonly uniforms: Record<string, THREE.IUniform>;
     private readonly flow: Pick<RiverFlow, 'ways' | 'isStill' | 'at'>;
-    private readonly lines: BankLine[];
+    private lines: BankLine[];
     /** Walls and edges. */
     private edges?: THREE.Mesh;
     private growth?: BankGrowth;
@@ -122,6 +122,21 @@ export class Shore3D {
     /** @param geometry A piece of the water, stays with the caller */
     addWater(geometry: THREE.BufferGeometry): void {
         this.mirror.add(geometry);
+    }
+    swapWater(old: THREE.BufferGeometry, geometry: THREE.BufferGeometry): void {
+        this.mirror.swap(old, geometry);
+    }
+    /** Broken rock lies in some cells that were water until now. What grows there goes below it. */
+    reshape(box: ShoreBox): void {
+        const { traits, edges, ctx: { ground } } = this;
+        traits.reshape(box);
+        this.lines = traceBanks(traits.field);
+        if (edges) {
+            const geometry = createEdgeGeometry(this.lines, traits, ground);
+            edges.geometry.dispose();
+            edges.visible = !!geometry;
+            edges.geometry = geometry ?? new THREE.BufferGeometry();
+        }
     }
     static detailOf(tier: QualityTier): number {
         return DETAILS[tier];

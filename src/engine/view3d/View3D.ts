@@ -19,6 +19,8 @@ export class View3D {
     readonly rotors: Rotors;
     /** Buildings that go up or come down. */
     readonly sites: Sites;
+    /** For the ground, which has pictures of its own on the graphics card. */
+    onContextRestored?: () => void;
     constructor(private readonly view: PipelineView, readonly library: ModelLibrary) {
         this.pipeline = new ViewPipeline(view, library);
         this.figures = new FigureField(this.palette, this.pipeline.uniforms);
@@ -52,6 +54,7 @@ export class View3D {
         this.library.renew();
         this.pipeline.handleContextRestored();
         this.figures.handleContextRestored();
+        this.onContextRestored?.();
     }
     dispose(): void {
         this.sites.dispose();

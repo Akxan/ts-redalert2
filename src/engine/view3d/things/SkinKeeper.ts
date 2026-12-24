@@ -2,21 +2,25 @@ import type { Vector3, Vector3Like } from 'three';
 import type { RenderableManager } from '@/engine/RenderableManager';
 import type { ModelSource, Whirl } from '@/engine/vfx/core/ModelPlaces';
 import { Coords } from '@/game/Coords';
+import { OreOverlayTypes } from '@/game/map/OreOverlayTypes';
 import type { QualityProfile } from '@/performance/quality/VisualQuality';
 import type { Figure } from '../model/Figure';
 import type { LoadedModel } from '../model/ModelLibrary';
 import { AircraftSkin } from './AircraftSkin';
 import type { Body } from './Body';
+import { BoulderSkin } from './BoulderSkin';
 import { BuildingSkin } from './BuildingSkin';
 import { Cover } from './Cover';
 import { hash } from './hash';
 import { findMuzzle, findWindow } from './muzzles';
+import { OreSkin } from './OreSkin';
 import { PersonSkin } from './PersonSkin';
 import { Remains } from './Remains';
 import { OverlaySkin, TreeSkin, type PictureLayer } from './ScenerySkin';
 import { ShotSkin } from './ShotSkin';
 import type { Site } from './site/Site';
 import type { Moment, Skin, Wardrobe } from './Skin';
+import type { SolidStage } from './StoneField';
 import { VehicleSkin } from './VehicleSkin';
 const TILE = Coords.LEPTONS_PER_TILE;
 /** Cells between a vehicle and the corner of the yard that it becomes. */
@@ -31,13 +35,15 @@ export class SkinKeeper implements ModelSource {
     /** By the thing of the classic view that they stand for. */
     private readonly skins = new Map<unknown, Skin>();
     private readonly skinsByThing = new Map<unknown, Skin>();
+    /** What has left the map last, and the model that stood for it. */
+    private gone?: { readonly thing: unknown; readonly figure?: Figure };
     private readonly remains: Remains;
     /** Construction vehicles that have gone in this tick: their yards are put up out of them. */
     private readonly parked: { figure: Figure; into: string }[] = [];
     private readonly stop: () => void;
     private tick = 0;
     constructor(private readonly wardrobe: Wardrobe, renderables: RenderableManager, private readonly layers: MapLayers) {
-        this.remains = new Remains(wardrobe.figures, wardrobe.press, wardrobe.terrain);
+        this.remains = new Remains(wardrobe.figures, wardrobe.press, wardrobe.terrain, wardrobe.ground);
         renderables.locateMuzzle = (shooter, muzzle, isMissile) => {
             try {
                 return this.locateMuzzle(shooter, muzzle, isMissile);
@@ -65,6 +71,7 @@ export class SkinKeeper implements ModelSource {
                     const figure = skin.release();
                     figure && this.parked.push({ figure, into: thing.rules.deploysInto });
                 }
+                this.gone = { thing, figure: skin?.model };
                 skin?.dispose();
                 this.skins.delete(drawn);
                 if (this.skinsByThing.get(thing) === skin) {
@@ -83,8 +90,14 @@ export class SkinKeeper implements ModelSource {
     get isSimple(): boolean {
         return this.wardrobe.figures.simple;
     }
+    get stage(): SolidStage {
+        return this.wardrobe.figures;
+    }
     find(thing: object): Figure | undefined {
         return this.skinsByThing.get(thing)?.model;
+    }
+    findGone(thing: object): Figure | undefined {
+        return this.gone?.thing === thing ? this.gone.figure : undefined;
     }
     make(name: string, color?: number): Figure | undefined {
         return this.wardrobe.make(name, color);
@@ -150,6 +163,7 @@ export class SkinKeeper implements ModelSource {
         }
         this.skins.clear();
         this.skinsByThing.clear();
+        this.gone = undefined;
         this.remains.clear();
     }
     /** Looks for the vehicle that a new building has come out of. */
@@ -202,8 +216,12 @@ export class SkinKeeper implements ModelSource {
         if (thing.isTerrain()) {
             return new TreeSkin(wardrobe, thing, drawn, layers.terrainLayer);
         }
+        // Gold is shown by `OreStones` and the painter of the land for all cells together.
+        if (thing.isOverlay() && thing.isTiberium() && !OreOverlayTypes.isCruentus(thing.overlayId)) {
+            return new OreSkin(wardrobe, thing, drawn, layers.overlayLayer);
+        }
         if (thing.isOverlay() && !thing.rules.isRubble && !thing.isBridgePlaceholder()) {
-            return new OverlaySkin(wardrobe, thing, drawn, layers.overlayLayer);
+            return new (thing.rules.isARock ? BoulderSkin : OverlaySkin)(wardrobe, thing, drawn, layers.overlayLayer);
         }
         if (thing.isProjectile()) {
             return new ShotSkin(wardrobe, thing, drawn);

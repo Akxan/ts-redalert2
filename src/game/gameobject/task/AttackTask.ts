@@ -272,7 +272,8 @@ export class AttackTask extends Task {
                 !this.game.map
                     .getObjectsOnTile(this.target.tile)
                     .find((e: any) => (e.isOverlay() && !e.isBridgePlaceholder()) ||
-                    e.isTerrain())) {
+                    e.isTerrain()) &&
+                !this.game.breachTrait?.describe(this.target.tile)) {
                 this.cancel();
                 return this.onTick(obj);
             }

@@ -73,6 +73,13 @@ export const Select: React.FC<SelectProps> = ({ initialValue, disabled, tooltip,
             }
         }
     }, [hoverValue, placement]);
+    const selectedChild = options.find((option) => option.props.value === value);
+    // Names are longer in some languages: what is too wide for its field gets the narrow letters of the labels.
+    useLayoutEffect(() => {
+        const texts = [...(containerRef.current?.querySelectorAll('.select-value > div, .option > div') ?? [])];
+        texts.forEach((text) => text.classList.remove('tight'));
+        texts.filter((text) => text.scrollWidth > text.clientWidth).forEach((text) => text.classList.add('tight'));
+    }, [selectedChild?.props.label, isOpen, options.length]);
     const choose = (newValue: any) => {
         if (!options.find((option) => option.props.value === newValue)?.props.isAction) {
             setValue(newValue);
@@ -116,7 +123,6 @@ export const Select: React.FC<SelectProps> = ({ initialValue, disabled, tooltip,
         e.preventDefault();
         e.stopPropagation();
     };
-    const selectedChild = options.find((option) => option.props.value === value);
     return (<div style={{ display: 'inline-block', verticalAlign: 'middle' }} className={className}>
       <div className={classNames('select', { disabled, open: isOpen, up: isOpen && placement?.up })} data-r-tooltip={tooltip} ref={containerRef} role="combobox" aria-expanded={isOpen} aria-disabled={disabled} tabIndex={disabled ? undefined : 0} onKeyDown={handleKeyDown}>
         <div className="select-value" onClick={() => !disabled && setIsOpen(!isOpen)}>

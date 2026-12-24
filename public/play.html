@@ -1,16 +1,19 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><meta charset="utf-8"><title>试玩</title>
+<html lang="en-US"><meta charset="utf-8"><title data-zh="试玩" data-en="Trial" data-es="Prueba">ts-redalert2</title>
 <body style="background:#0b0e14;color:#cfd8e3;font:16px sans-serif;display:grid;place-items:center;height:100vh;margin:0">
-<p>正在进入试玩版…</p>
+<p lang="zh-CN">正在进入试玩版……</p>
+<p lang="en-US">Opening the trial version...</p>
+<p lang="es-ES">Abriendo la versión de prueba…</p>
+<script src="/language.js"></script>
 <script>
 // Uses the self-made artwork instead of the player's own game files.
-var game = '/';
+var game = '/' + location.search;
 try {
     localStorage.setItem('_r_gameRes', '1');
 }
 catch (error) {
     // The browser keeps nothing for this page, so the address has to say it.
-    game = '/?play';
+    game += (location.search ? '&' : '?') + 'play';
 }
 location.replace(game);
 </script></body></html>

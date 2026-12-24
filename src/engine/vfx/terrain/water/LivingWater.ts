@@ -71,6 +71,10 @@ export class LivingWater {
             }
         });
     }
+    /** Another ground lies in some cells from now on. */
+    turn(cells: readonly number[]): void {
+        this.run(() => this.layer?.reshape(cells));
+    }
     dispose(): void {
         if (this.layer) {
             this.ground.remove(this.layer.root);

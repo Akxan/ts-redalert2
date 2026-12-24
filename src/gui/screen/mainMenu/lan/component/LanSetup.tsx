@@ -14,6 +14,8 @@ import { createRoomFormProps } from '@/gui/screen/mainMenu/lobby/roomForm';
 import { QrCodeCard } from '@/gui/screen/mainMenu/lan/component/QrCodeCard';
 import { QrScannerPanel } from '@/gui/screen/mainMenu/lan/component/QrScannerPanel';
 import { copyText } from '@/platform/copyText';
+import { getMapTitle } from '@/gui/mapTitle';
+import { formatRecent } from '@/language/formats';
 
 interface Strings {
     get(key: string, ...args: any[]): string;
@@ -101,16 +103,11 @@ function describeDifferences(strings: Strings, parts: FingerprintPart[]): string
 }
 
 function describeError(strings: Strings, error: unknown): string {
-    return error instanceof LanError ? strings.get(`TS:LanError:${error.code}`) : (error as Error).message;
-}
-
-function formatRecentTimestamp(timestamp: number): string {
-    const date = new Date(timestamp);
-    const month = `${date.getMonth() + 1}`.padStart(2, '0');
-    const day = `${date.getDate()}`.padStart(2, '0');
-    const hours = `${date.getHours()}`.padStart(2, '0');
-    const minutes = `${date.getMinutes()}`.padStart(2, '0');
-    return `${month}/${day} ${hours}:${minutes}`;
+    if (error instanceof LanError) {
+        return strings.get(`TS:LanError:${error.code}`);
+    }
+    console.error('[LanSetup] The connection failed:', error);
+    return strings.get('TS:LanError:Unknown');
 }
 
 function describeRecentRole(strings: Strings, role: LanRecentPlayRecord['role']): string {
@@ -515,8 +512,8 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                 {recentSessions.map((record) => (
                                     <ListItem className="lan-entry-recent-item" key={record.gameId}>
                                         <div className="lan-entry-recent-item-top">
-                                            <strong>{record.mapTitle}</strong>
-                                            <span>{formatRecentTimestamp(record.timestamp)}</span>
+                                            <strong>{getMapTitle(record, strings)}</strong>
+                                            <span>{formatRecent(record.timestamp)}</span>
                                         </div>
                                         <div className="lan-entry-recent-item-meta">
                                             <span className={`lan-entry-recent-chip role-${record.role}`}>{describeRecentRole(strings, record.role)}</span>

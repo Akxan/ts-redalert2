@@ -63,7 +63,8 @@ describe('somebody in a crater', () => {
         expect(wadeAt(pool(-80, 0), 0, 0, 40)).toBe(-80);
         expect(wadeAt(pool(-80, 30), 0, 0, 40)).toBe(-80);
         expect(wadeAt(pool(-80, 70), 0, 0, 40)).toBe(-50);
-        expect(wadeAt(pool(15, 0), 0, 0, 40)).toBe(0);
+        // On the humps of broken ground too.
+        expect(wadeAt(pool(15, 0), 0, 0, 40)).toBe(15);
     });
 });
 

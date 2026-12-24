@@ -53,7 +53,7 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
     const isClearing = currentKeyEvent?.keyCode === undefined && !!currentHotKey;
     const renderKeyCap = (commandType: KeyCommandType) => {
         const hotKey = keyBinds.getHotKey(commandType);
-        const text = hotKey && getHumanReadableKey(hotKey);
+        const text = hotKey && getHumanReadableKey(hotKey, strings);
         return text && <span className="key-cap">{text}</span>;
     };
     return (<div className="opts key-opts">
@@ -87,7 +87,7 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
               {strings.get("GUI:CurrentShortcut")}
             </div>
             <div className="key-opts-cur-assign-value fc-well fc-readout">
-              {currentHotKey && getHumanReadableKey(currentHotKey)}
+              {currentHotKey && getHumanReadableKey(currentHotKey, strings)}
             </div>
           </div>
           <div className="key-opts-right">
@@ -99,7 +99,7 @@ export const KeyOpts: React.FC<KeyOptsProps> = ({ strings, keyBinds, onResetAll,
             <div className="key-opts-ch-assign-label">
               {strings.get("GUI:PressShortcut")}
             </div>
-            <PressKeyInput key={inputKey} onChange={(keyEvent) => {
+            <PressKeyInput key={inputKey} strings={strings} onChange={(keyEvent) => {
             setCurrentCommandType(keyEvent ? keyBinds.getCommandType(keyEvent) : undefined);
             setCurrentKeyEvent(keyEvent);
             setErrorMessage(undefined);

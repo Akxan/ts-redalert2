@@ -11,6 +11,8 @@ float snowFall;
 float snowBroad;
 float snowOpen;
 vec2 snowCrumbs;
+/** What sticks out of it besides steep walls, 0..1. Set it before snowAt(). */
+float snowShed = 0.0;
 /**
  * The snow at p. x: how much more lies there than the hollows swallow, up to 0 the ground is bare. y: the same without the
  * small hollows: the thicker it gets, the less is seen of them.
@@ -59,7 +61,7 @@ Snow snowAt(vec2 p, float fall, int kind, float steep, float low, float water, f
     snowFall = fall;
     snowBroad = textureLod(uNoise, p / 4096.0, 0.0).g * 0.36;
     // It slides off steep walls into the pit, the wind blows it from rock, ice and roads, and it lies deep in the lee of buildings.
-    snowOpen = 0.55 * smoothstep(0.45, 1.1, steep) - 0.22 * smoothstep(4.0, 40.0, low) + (kind == ROCK_KIND ? 0.16 : 0.0) + (water > 0.6 ? 0.42 : 0.0);
+    snowOpen = 0.55 * smoothstep(0.45, 1.1, steep) - 0.22 * smoothstep(4.0, 40.0, low) + (kind == ROCK_KIND ? 0.16 : 0.0) + (water > 0.6 ? 0.42 : 0.0) + snowShed;
     // It is shovelled away for a building and lies in a heap around the place.
     float heap = smoothstep(0.015, 0.08, dug) * (1.0 - smoothstep(0.13, 0.24, dug));
     snowOpen += 1.6 * smoothstep(0.15, 0.3, dug) - 0.45 * heap;

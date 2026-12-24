@@ -16,6 +16,8 @@ export interface LoadedPack {
     sizes?: PictureSizes;
     /** Palette index at a texel of the picture, about: read from a small copy. Marks that lie on models have none. */
     findColor?(x: number, y: number): number;
+    /** The first size of the picture. Only of what is cut up in the middle of a match and needs the paint for its broken sides, see `cutRock`. */
+    finest?: { readonly data: Uint8Array; readonly width: number };
     /** Vertices of all models. */
     attributes: Record<string, THREE.BufferAttribute>;
     index: THREE.BufferAttribute;
@@ -236,8 +238,11 @@ function preparePack({ name, index, picture: content, indices, position, part, n
     fillPicture(source, index, content);
     return source;
 }
+/** Packs of models that are cut up in the middle of a match: boulders. Their pictures are small. */
+const CUT_UP = /^TROCK/;
 /** Hands over all sizes of a picture and forgets them as soon as the graphics card has them. */
-function fillPicture({ picture, sizes }: LoadedPack, index: PackIndex, { width, height, levels }: PackPicture): void {
+function fillPicture(source: LoadedPack, index: PackIndex, { width, height, levels }: PackPicture): void {
+    const { picture, sizes } = source;
     const mipmaps = levels.map((data, i) => ({ data: data as Uint8Array<ArrayBuffer> | null, width: width >> i, height: height >> i }));
     // A picture on the graphics card cannot change its size.
     picture.dispose();
@@ -248,6 +253,7 @@ function fillPicture({ picture, sizes }: LoadedPack, index: PackIndex, { width, 
         mipmaps.forEach((mipmap) => (mipmap.data = null));
     };
     picture.needsUpdate = true;
+    source.finest = CUT_UP.test(source.pack.name) ? { data: levels[0], width } : undefined;
     sizes!.uShrink.value = width / index.atlas[0];
     sizes!.uCoarsest.value = levels.length - 1;
 }

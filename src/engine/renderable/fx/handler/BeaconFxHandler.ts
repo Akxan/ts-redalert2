@@ -45,6 +45,8 @@ interface WorldSound {
 }
 interface Beacon {
     tile: Tile;
+    /** Level of the ground the mark stands on. */
+    level: number;
     anim: any;
     startTime?: number;
 }
@@ -86,10 +88,7 @@ export class BeaconFxHandler {
                 this.beacons.set(event.player, beacons);
             }
             let existingBeacon = beacons.find((b) => b.tile === event.tile);
-            const bridge = event.tile.onBridgeLandType
-                ? this.game.map.tileOccupation.getBridgeOnTile(event.tile)
-                : undefined;
-            const position = Coords.tile3dToWorld(event.tile.rx + 0.5, event.tile.ry + 0.5, event.tile.z + (bridge?.tileElevation ?? 0));
+            const position = this.placeOf(event.tile);
             this.worldSound.playEffect(SoundKey.PlaceBeaconSound, position, event.player);
             if (existingBeacon) {
                 existingBeacon.startTime = this.now;
@@ -103,16 +102,26 @@ export class BeaconFxHandler {
                 });
                 beacons.push({
                     tile: event.tile,
+                    level: event.tile.z,
                     anim,
                     startTime: this.now,
                 });
             }
         }
     };
+    private placeOf(tile: Tile) {
+        const bridge = tile.onBridgeLandType ? this.game.map.tileOccupation.getBridgeOnTile(tile) : undefined;
+        return Coords.tile3dToWorld(tile.rx + 0.5, tile.ry + 0.5, tile.z + (bridge?.tileElevation ?? 0));
+    }
     private handleFrame = (time: number) => {
         this.now = time;
         for (const beacons of this.beacons.values()) {
             for (const beacon of beacons.slice()) {
+                // The rock below the mark can have broken away.
+                if (beacon.level !== beacon.tile.z) {
+                    beacon.level = beacon.tile.z;
+                    beacon.anim.setPosition(this.placeOf(beacon.tile));
+                }
                 if (beacon.startTime === undefined) {
                     beacon.startTime = time;
                 }

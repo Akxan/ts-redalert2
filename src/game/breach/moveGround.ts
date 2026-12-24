@@ -22,6 +22,7 @@ export function moveGround(game: Game, plan: GroundPlan, cells: readonly number[
     const moved: Tile[] = cells.map((index) => tiles.getByMapCoords(index % plan.width, Math.floor(index / plan.width)));
     const before = moved.map(readGround);
     moved.forEach((tile, i) => {
+        removeWrecks(game, tile);
         const { corners, loose } = plan.changed.get(cells[i]) ?? { corners: plan.readCorners(cells[i]), loose: Loose.None };
         const { z, rampType } = findRamp(corners);
         if (rampType !== tile.rampType || loose) {
@@ -39,6 +40,15 @@ export function moveGround(game: Game, plan: GroundPlan, cells: readonly number[
     game.mapShroudTrait.moveTiles(moved, before.map(({ z }) => z));
     moved.forEach((tile) => settle(game, tile));
     return moved.map((tile, i) => ({ tile, before: before[i], after: readGround(tile) }));
+}
+/** The wreck of a building is not a part of the match any more, but it lies there for ever. When its ground moves it goes as a whole. */
+function removeWrecks(game: Game, tile: Tile): void {
+    for (const wreck of game.map.getObjectsOnTile(tile)) {
+        if (wreck.isBuilding() && wreck.isDestroyed) {
+            game.map.tileOccupation.unoccupyTileRange(wreck.tile, wreck);
+            game.getWorld().removeObject(wreck);
+        }
+    }
 }
 /** What cannot stand on loose ground goes: ore, boulders, trees, walls and the marks of old explosions. */
 function clearTile(game: Game, tile: Tile): void {

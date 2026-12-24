@@ -34,7 +34,7 @@ export interface PictureLayer {
     setObjectVisible(thing: any, isVisible: boolean): void;
 }
 /** Things of the map that stay where they are: they are set up once and then only looked after when something has changed. */
-abstract class ScenerySkin extends FigureSkin {
+export abstract class ScenerySkin extends FigureSkin {
     protected readonly rx: number;
     protected readonly ry: number;
     /** Middle of its tile. */
@@ -86,7 +86,7 @@ export function wither(figure: Figure, x: number, z: number, rx: number, ry: num
 /** Trees and rocks. */
 export class TreeSkin extends ScenerySkin {
     private isPlaced = false;
-    private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z);
+    private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z, 0, this.wardrobe.ground);
     protected findName(): string | undefined {
         const name = this.thing.art.imageName.toUpperCase();
         return this.wardrobe.has(name) ? name : undefined;
@@ -110,7 +110,7 @@ export class TreeSkin extends ScenerySkin {
             }
         }
         if (this.bedding.look(dt)) {
-            figure.place.y = this.drawn.getPosition().y + this.bedding.level;
+            figure.place.y = this.bedding.mapY(this.drawn.getPosition().y) + this.bedding.level;
         }
         this.scorch.update(figure, dt);
         figure.isVisible = this.drawn.get3DObject().visible;
@@ -136,7 +136,7 @@ export class OverlaySkin extends ScenerySkin {
         super(wardrobe, thing, drawn, layer);
         this.isLoose = thing.isTiberium();
         this.cover = wardrobe.isBeginning || this.isLoose ? undefined : wardrobe.expose(thing, false);
-        this.bedding = thing.isBridge() ? undefined : new Bedding(wardrobe.terrain, this.x, this.z, this.isLoose ? HEAP_REACH : 0);
+        this.bedding = thing.isBridge() ? undefined : new Bedding(wardrobe.terrain, this.x, this.z, this.isLoose ? HEAP_REACH : 0, wardrobe.ground);
     }
     override dispose(): void {
         if (this.cover) {
@@ -171,6 +171,7 @@ export class OverlaySkin extends ScenerySkin {
             figure.place.x += HALF_TILE;
             figure.place.z += HALF_TILE;
         }
+        figure.place.y = bedding?.mapY(figure.place.y) ?? figure.place.y;
         const level = bedding?.level ?? 0;
         if (bedding && this.isLoose) {
             const left = Math.max(0, 1 + level / EMPTIED);

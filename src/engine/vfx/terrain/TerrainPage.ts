@@ -116,6 +116,15 @@ export class TerrainPage {
         this.relief, this.fill, this.water, this.blood, this.oil, this.stain, this.soot, this.soil, this.mire, this.crust,
         this.cover, this.redSnow, this.buried, this.firm, this.grit, this.stir, this.damp, this.packed, this.swell,
     ];
+    /** Only where rock has broken and moved: share of the ground that broken stones cover, 0 = ground of the map, and dust of stones, 0 to 1. */
+    rubble?: Float32Array;
+    dust?: Float32Array;
+    /** Makes room for loose ground. */
+    loosen(): void {
+        if (!this.rubble) {
+            this.fields.push((this.rubble = new Float32Array(CELLS)), (this.dust = new Float32Array(CELLS)));
+        }
+    }
     /** Those that can run over the border. */
     readonly fluids = [this.water, this.blood, this.oil, this.redSnow];
     get isUntouched(): boolean {

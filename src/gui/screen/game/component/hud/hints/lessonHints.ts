@@ -33,6 +33,7 @@ export function getLessonHints(): Record<Lesson, LessonHint> {
         [Lesson.Speed]: { label: "TS:HintSpeed", parts: [command(KeyCommandType.SlowDown), or, command(KeyCommandType.SpeedUp)] },
         [Lesson.IdleMiner]: { label: "TS:HintIdleMiner", parts: [command(KeyCommandType.NextIdleMiner)] },
         [Lesson.Queue]: { label: "TS:HintQueue", parts: [key("Shift"), plus, mouse(Gesture.Click)] },
+        [Lesson.Breach]: { label: "TS:HintBreach", parts: [key("Ctrl"), plus, mouse(Gesture.Click)] },
         [Lesson.AttackMove]: { label: "TS:HintAttackMove", parts: [command(KeyCommandType.ToggleAlliance), then, mouse(Gesture.Click)] },
     };
 }

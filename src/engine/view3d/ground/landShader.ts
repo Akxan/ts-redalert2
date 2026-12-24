@@ -1,4 +1,6 @@
+import { LAG_SHADER } from '@/engine/vfx/core/GroundMotion';
 import { Surface } from '@/engine/vfx/core/GroundModel';
+import { ROAD_DUST, ROAD_PAINTER } from '@/engine/vfx/breach/road/roadPainter';
 import { LEAST_GRIT } from '@/engine/vfx/terrain/crater/strata';
 import { LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
 import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
@@ -15,18 +17,24 @@ import { ASHES, ROOTS, RUSH_BANK, RUSH_PIT, STAGES } from '@/engine/vfx/terrain/
 import { TURF_MAP } from '@/engine/vfx/terrain/turf/turfShader';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
 import { CRACK_SHADER } from './crackShader';
+import { FRAY } from './ore/oreNoise';
+import { ORE_PAINTER } from './ore/orePainter';
 import { PIT_PAINTER } from './pitPainter';
 import { POISON_PAINTER } from './poisonShader';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
 import { BEACH, BEACH_KINDS, BEACH_LAND } from './shore/beachShader';
 import { SITE_GROUND } from './SiteGround';
+import { RIM_SHADER } from './rock/rimShader';
 import { SNOW_COVER } from './snowShader';
 export const LAND_VERTEX_SHADER = `
 in vec3 position;
 in vec2 aTile;
 in vec2 aSlope;
+in float aRim;
 out vec3 vPoint;
 out vec2 vSlope;
+/** How close the edge of a wall is, see RockRim.outline. */
+out float vRim;
 flat out vec2 vTile;
 uniform highp sampler2D uPages;
 #ifdef SHADOW
@@ -37,6 +45,7 @@ invariant gl_Position;
 void main() {
     vPoint = position;
     vSlope = aSlope;
+    vRim = aRim;
     vTile = aTile;
     ivec2 at = ivec2(aTile + 0.5) >> 2;
     vec4 known = floor(texelFetch(uPages, ivec2(at.x * 2, at.y), 0) * 255.0 + 0.5);
@@ -49,7 +58,7 @@ void main() {
 #endif
 }`;
 /** The changes of the ground (craters, tracks, puddles, blood), read from the pages of the terrain grid. */
-const PAGES = `
+export const PAGES = `
 uniform highp sampler2DArray uGround;
 uniform highp sampler2DArray uMarks;
 uniform highp sampler2DArray uMuds;
@@ -88,10 +97,10 @@ vec4 marks(vec2 p) {
     enter(p);
     return slot < 0.5 ? UNTOUCHED_MARKS : textureLod(uMarks, locate(p), 0.0);
 }
-/** Extra water in churned earth, crust of dried mud. */
-vec2 muds(vec2 p) {
+/** Extra water in churned earth, crust of dried mud, broken stones and their dust where the ground has moved. */
+vec4 muds(vec2 p) {
     enter(p);
-    return slot < 0.5 ? vec2(0.0) : textureLod(uMuds, locate(p), 0.0).rg;
+    return slot < 0.5 ? vec4(0.0) : textureLod(uMuds, locate(p), 0.0);
 }
 /** Height of the ground or of the water on it. */
 float heightOf(vec4 g) {
@@ -112,6 +121,7 @@ export const LAND_FRAGMENT_SHADER = `
 const bool HAS_PITS = PITS == 1;
 in vec3 vPoint;
 in vec2 vSlope;
+in float vRim;
 flat in vec2 vTile;
 #ifdef SHADOW
 flat in float vHoles;
@@ -151,10 +161,16 @@ ${PAGES}
 ${SAND_COVER}
 ${PIT_PAINTER}
 ${SCAR_PAINTER}
+#if PITS == 1
+${ROAD_PAINTER}
+#endif
+${ROAD_DUST}
 ${COVER_PAINTER}
 ${POISON_UNIFORMS}
 ${POISON_PAINTER}
+${ORE_PAINTER}
 ${SNOW_COVER}
+${RIM_SHADER}
 #ifdef SHORE
 uniform vec4 uField;
 ${BEACH}
@@ -273,7 +289,7 @@ void main() {
     // Also what has its roots in front of it and hides it.
     landHurt = landHurt || dot(turfAt(p - uView * 48.0), vec4(0.0, 1.0, 1.0, 1.0)) > 0.0;
 #endif
-    vec2 churned = muds(p);
+    vec4 churned = muds(p);
     // Whoever builds in the rain does it in the mud.
     churned.r = max(churned.r, 1.7 * worked * smoothstep(0.15, 0.6, uWeather.x) * (1.0 - steep));
     float dip = uMud + churned.r + uWeather.z > 0.0 ? hollow(p) : 1.0;
@@ -339,8 +355,16 @@ void main() {
     landDrops = uSunny * min(1.0, 2.0 * uWeather.x) * (1.0 - uFrozen);
     bool isSea = isDeep && water > 0.6 && isSeaWater(p);
     isFrozen = isFrozen && !isSea;
-    // Snow that has fallen, or what is left of the snow of a winter map.
-    float fall = surface == ${Surface.Snow} ? 1.0 : uWeather.y;
+    vec2 ragged = frayed * 70.0;
+    // Whatever has blown a hole there has thrown the ore out of it, and waves wash the bank clean.
+    float kept = (1.0 - smoothstep(5.0, 18.0, -relief)) * smoothstep(-8.0, -70.0, bank);
+    Ore ore = oreAt(p, lotAt(p + ragged * ${(FRAY / 70).toFixed(3)}) * vec4(1.0, kept, kept, kept));
+    bool hasOre = ore.worn > 0.0;
+    // Heaps of ore stick out of the snow, and miners tread it down between them.
+    snowShed = 0.72 * ore.rich + 0.12 * ore.worn;
+    // Snow that has fallen, or what is left of the snow of a winter map. Miners and ore have broken it up, so that no border of a cell is seen in a field.
+    float opened = surface == ${Surface.Snow} ? (hasOre ? smoothstep(0.0, 0.5, ore.worn) : 0.0) : 1.0;
+    float fall = mix(1.0, uWeather.y, opened);
     Snow snow = Snow(-1.0, 0.0, vec2(0.0), 0.0);
     // A blast throws it off in one piece, elsewhere it thins out.
     float covered = isPitted ? smoothstep(0.2, 0.8, cover) : cover;
@@ -355,14 +379,15 @@ void main() {
         snow.over -= isBeach ? 2.0 * smoothstep(wash.high + 9.0, wash.high - 3.0, -beach.way + (landFine.g - 0.5) * 20.0) : 0.0;
 #endif
         // No flakes lie yet on earth that was turned over a moment ago.
-        landSnow = surface == ${Surface.Snow} ? 0.0 : fall * covered * (1.0 - smoothstep(0.15, 0.3, works.y));
-        landThaw = surface == ${Surface.Snow} ? 0.0 : 1.0 - smoothstep(0.0, 0.05, uClimate.w);
+        landSnow = opened * fall * covered * (1.0 - smoothstep(0.15, 0.3, works.y));
+        landThaw = opened * (1.0 - smoothstep(0.0, 0.05, uClimate.w));
     }
     float lies = snow.over;
     int kind = surface == ${Surface.Snow} && lies <= 0.0 ? ${Surface.Soil} : surface;
-    vec2 ragged = frayed * 70.0;
     // The turf knows how the grass at the walls of buildings is trodden down.
     float soil = kind == ${Surface.Grass} ? g.b : max(g.b, smoothstep(0.3, 0.62, builtAt(p + ragged)));
+    soil = vRim != 0.0 ? max(soil, bareAt(p, vRim)) : soil;
+    soil = hasOre ? max(soil, wornBy(p, ore)) : soil;
 #if DETAIL > 0
     // Also what stands in front of it may lie, as far as grass is high.
     landLie = pressAt(p);
@@ -411,6 +436,12 @@ void main() {
             int below = kind == ${Surface.Snow} ? ${Surface.Soil} : kind;
             if (isBare || (isPitted && kind < ${Surface.Hard})) {
                 // The crumbs between the blades around a crater are of the same earth as its rim.
+#if PITS == 1
+                if (churned.b > 0.06) {
+                    base = paintRoad(vec3(p.x, relief, p.y), normal, dug, churned.ba, surface, max(wet, mud));
+                }
+                else
+#endif
                 base = paintDug(vec3(p.x, relief, p.y), normal, dug, surface, max(wet, mud));
                 normal = base.normal;
                 if (kind == ${Surface.Grass}) {
@@ -430,9 +461,13 @@ void main() {
                 base = paintHard(p, wet);
             }
             else {
-                base = paintRock(p, wet);
+                base = paintFoot(p, wet);
             }
             base.normal = vec3(0.0, 1.0, 0.0);
+            base.lift = 0.0;
+            if (hasOre) {
+                paintOre(p, ore, max(wet, mud), kind, base);
+            }
             if (landParched > 0.0 && !isBare && soaks && surface != ${Surface.Snow} && mud < 0.2) {
                 float deep = smoothstep(0.0, 0.3, landParched * (surface == ${Surface.Sand} ? 0.3 : 0.62) + 0.2 * smoothstep(3.0, 20.0, -relief) - hollow(p));
                 if (deep > 0.0) {
@@ -445,8 +480,8 @@ void main() {
             if (landSick > 0.0) {
                 base.color = ashOver(base.color);
             }
-            if (landFrost > 0.0 && !isBare && surface != ${Surface.Snow}) {
-                vec4 frost = frostFilm(p) * landFrost * (1.0 - landKilled);
+            if (landFrost > 0.0 && !isBare && opened > 0.0) {
+                vec4 frost = frostFilm(p) * landFrost * opened * (1.0 - landKilled);
                 base.color = frost.rgb + base.color * (1.0 - frost.a);
             }
             if (landSnow > 0.0) {
@@ -458,7 +493,6 @@ void main() {
             }
             // On ground that is white already the edge of a drift is hardly seen.
             base.color *= 1.0 - vec3(0.42, 0.37, 0.28) * snow.shade * (1.0 - 0.8 * min(1.0, 1.4 * landSnow));
-            base.lift = 0.0;
         }
         if (closed > 0.0) {
             Ground white = paintSnowCover(p, snow, mud);
@@ -502,6 +536,8 @@ void main() {
         // What has come up since is clean, and the earth below it takes the soot in.
         burnt *= smoothstep(0.0, 0.4, landAsh) * (1.0 - landYoung) * landSooted;
     }
+    // Rock does not burn, and every shell throws clean pieces over the soot of the last one.
+    burnt = churned.b > 0.06 ? min(0.5, burnt * (0.15 + 0.95 * clump)) : burnt;
     if (kind == ${Surface.Grass} && burnt > 0.0 && lies <= 0.0 && !isBare) {
         // Black at first, with some pale flecks. Soon all of it lies below grey ash, that the wind and the rain take away patch by patch.
         float aged = smoothstep(${ASHES.black.toFixed(2)}, ${ASHES.grey.toFixed(2)}, landAsh + 0.2 * (clump - 0.5));
@@ -520,6 +556,7 @@ void main() {
         color = mix(color, vec3(0.42, 0.405, 0.385) * (0.86 + 0.28 * grain), 0.72 * ash);
         gloss *= 1.0 - ash;
     }
+    color = churned.a > 0.02 && !isBare ? dustOver(p, color, churned.a, max(wet, mud)) : color;
     float stained = stands ? 0.0 : smoothstep(0.0, 0.12, m.a - 0.08 - 0.55 * clump);
     color = stained > 0.0 ? mix(color, pick(${Tone.Stain}, 3.4 + (grain - 0.5)), stained) : color;
     if (oil > 0.08) {
@@ -636,6 +673,7 @@ void main() {
             color *= 1.0 - 0.45 * stone.shade * smoothstep(12.0, 4.0, base.lift - floorAt);
         }
     }
+    color *= vRim > 1.0 ? splitAt(p, vRim) : 1.0;
     gl_FragDepth = gl_FragCoord.z - (height + base.lift) * uNearer;
     // What is white already does not get whiter by the light of a lamp, or all its forms would be lost.
     vec3 light = info.rgb * 1.99;
@@ -651,14 +689,18 @@ export const WALL_VERTEX_SHADER = `
 in vec3 position;
 in vec3 aOut;
 in vec2 aCell;
+in float aHigh;
 out vec3 vPoint;
 flat out vec3 vOut;
 flat out vec2 vCell;
+${LAG_SHADER}
 void main() {
     vPoint = position;
+    // While the ground moves, the upper edge goes with the cell above and the foot with the one below.
+    vPoint.y += mix(lagAt(aCell + aOut.xz, position.xz), lagAt(aCell, position.xz), aHigh);
     vOut = aOut;
     vCell = aCell;
-    gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * viewMatrix * vec4(vPoint, 1.0);
 }`;
 /** Sides of plateaus: layers of rock. */
 export const WALL_FRAGMENT_SHADER = `

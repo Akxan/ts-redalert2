@@ -102,13 +102,22 @@ export class WeatherStage {
      * @param isCovered Whether anything of the weather is drawn on the ground
      */
     update(seconds: number, realSeconds: number, isFoggy: boolean, isCovered: boolean): void {
-        const { fogLayers, weatherDensity } = this.ctx.quality;
+        const { ground, quality: { fogLayers, weatherDensity } } = this.ctx;
+        if (ground.motion.turned.length) {
+            this.puddles.hurry();
+            ground.motion.turned.filter((index) => ground.looseOf(index)).forEach((index) => this.marks.wipe(index % ground.width, Math.floor(index / ground.width)));
+        }
         this.tiles.update(realSeconds, fogLayers > 0 && isFoggy);
         this.grounds.update(realSeconds, !this.ctx.models.isShown);
         this.updateLight(realSeconds);
         if ((isCovered || this.marks.isUsed) && seconds > 0 && fogLayers > 0) {
             this.puddles.update(seconds, Math.round(PUDDLE_LOOKUPS * weatherDensity));
         }
+    }
+    /** Call after the GL context was lost. */
+    invalidate(): void {
+        this.marks.invalidate();
+        this.grounds.invalidate();
     }
     dispose(): void {
         for (const part of [this.tiles, this.grounds, this.puddles, this.front, this.field, this.marks, this.shared.uNoise.value]) {

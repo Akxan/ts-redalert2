@@ -68,7 +68,7 @@ export class GameResBoxApi {
                     onBrowseArchive: async () => {
                         console.log('[GameResBoxApi] onBrowseArchive called');
                         try {
-                            const handle = await FileSystemUtil.showArchivePicker(this.fsAccessLib as any);
+                            const handle = await FileSystemUtil.showArchivePicker(this.fsAccessLib as any, this.strings.get('TS:FileTypeArchive'));
                             handleResolve(handle as FileSystemFileHandle);
                         }
                         catch (e) {

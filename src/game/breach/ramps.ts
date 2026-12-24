@@ -30,10 +30,12 @@ export function readCorners({ z, rampType }: { z: number; rampType: number }, ta
 }
 /** Level and ramp of a cell with these corners. There is one whenever no side of the cell rises by more than one level. */
 export function findRamp(corners: Corners): { z: number; rampType: number } | undefined {
-    const z = Math.min(...corners);
-    if (Math.max(...corners) - z > 2) {
-        return undefined;
-    }
-    const rampType = RAMPS.get(toKey(corners.map((level) => level - z)));
+    const z = Math.min(...corners), rampType = findShape(corners, z);
     return rampType === undefined ? undefined : { z, rampType };
+}
+export function hasRamp(corners: Corners): boolean {
+    return findShape(corners, Math.min(corners[0], corners[1], corners[2], corners[3])) !== undefined;
+}
+function findShape([near, back, right, front]: Corners, z: number): number | undefined {
+    return Math.max(near, back, right, front) - z > 2 ? undefined : RAMPS.get(near - z + 3 * (back - z) + 9 * (right - z) + 27 * (front - z));
 }

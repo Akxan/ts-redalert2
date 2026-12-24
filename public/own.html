@@ -1,7 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN"><meta charset="utf-8"><title>用自己的游戏文件试玩</title>
+<html lang="en-US"><meta charset="utf-8"><title data-zh="用自己的游戏文件试玩" data-en="Play With Your Own Game Files" data-es="Jugar con tus propios archivos">ts-redalert2</title>
 <body style="background:#0b0e14;color:#cfd8e3;font:16px sans-serif;display:grid;place-items:center;height:100vh;margin:0">
-<p>正在切换到你自己的游戏文件…</p>
+<p lang="zh-CN">正在切换到你自己的游戏文件……</p>
+<p lang="en-US">Switching to your own game files...</p>
+<p lang="es-ES">Cambiando a tus propios archivos del juego…</p>
+<script src="/language.js"></script>
 <script>
 // Forgets the self-made artwork. Files imported before are found again, otherwise the game asks for them.
 try {
@@ -10,5 +13,5 @@ try {
 catch (error) {
     // The browser keeps nothing for this page, so there is nothing to forget.
 }
-location.replace('/');
+location.replace('/' + location.search);
 </script></body></html>

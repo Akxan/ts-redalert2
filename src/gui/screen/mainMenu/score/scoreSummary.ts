@@ -20,6 +20,7 @@ export interface ScorePlayer {
 export interface ScoreGame {
     readonly id: string;
     readonly gameOpts?: {
+        readonly mapName?: string;
         readonly mapTitle?: string;
         readonly gameSpeed?: number;
     };

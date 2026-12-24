@@ -30,10 +30,10 @@ export class BurningTree implements TreeState {
     private flare = 0;
     private haste = 0;
     /**
-     * @param x, y, z Foot of the trunk in world units
+     * @param x, y, z Foot of the trunk in world units. Breaking ground takes it along
      * @param height In pixels of its picture
      */
-    constructor(readonly rx: number, readonly ry: number, readonly x: number, readonly y: number, readonly z: number, readonly height: number) { }
+    constructor(readonly rx: number, readonly ry: number, readonly x: number, public y: number, readonly z: number, readonly height: number) { }
     /** From upright, in radians. */
     get lean(): number {
         return this.motion?.lean ?? 0;

@@ -288,7 +288,7 @@ export class MapSelScreen extends MainMenuScreen {
             const fileHandle = await this.fsAccessLib.showOpenFilePicker({
                 types: [
                     {
-                        description: "RA2 Map",
+                        description: this.strings.get("TS:FileTypeMap"),
                         accept: {
                             "text/plain": Engine.supportedMapTypes.map((type) => "." + type),
                         },

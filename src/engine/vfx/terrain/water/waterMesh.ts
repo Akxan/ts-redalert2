@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { GroundModel } from "../../core/GroundModel";
-import { SHORE_SAMPLES, type ShoreField } from "./ShoreField";
+import { Loose } from "@/game/breach/GroundPlan";
+import { SHORE_SAMPLES, type ShoreBox, type ShoreField } from "./ShoreField";
 const TILE = 256;
 /** Tiles along one side of a piece of the mesh. */
 const CHUNK = 48;
@@ -9,15 +10,19 @@ export interface WaterTiles {
     water: number[];
     bank: number[];
 }
-/** @param reach World units on land and on the water that belong to the bank */
-export function findTiles(ground: GroundModel, field: ShoreField, reach: { land: number; water: number }): WaterTiles {
+/**
+ * @param reach World units on land and on the water that belong to the bank
+ * @param box Cells to look at, all of them if it is missing
+ */
+export function findTiles(ground: GroundModel, field: ShoreField, reach: { land: number; water: number }, box: ShoreBox = field): WaterTiles {
     const water: number[] = [];
     const bank: number[] = [];
     const stride = field.columns * SHORE_SAMPLES;
-    for (let row = 0; row < field.rows; row++) {
-        for (let column = 0; column < field.columns; column++) {
+    for (let row = box.top - field.top; row < box.top - field.top + box.rows; row++) {
+        for (let column = box.left - field.left; column < box.left - field.left + box.columns; column++) {
             const index = field.left + column + (field.top + row) * ground.width;
-            if (!ground.contains(index)) {
+            // Broken rock in the water has a slope of its own, on which no water lies.
+            if (!ground.contains(index) || ground.looseOf(index) !== Loose.None) {
                 continue;
             }
             // The samples next to the tile count too: between them the distance runs across its border.
@@ -40,7 +45,7 @@ export function findTiles(ground: GroundModel, field: ShoreField, reach: { land:
     return { water, bank };
 }
 /** Meshes for a list of tiles, one per part of the map so that the ones out of sight are left out. */
-export function createMeshes(ground: GroundModel, tiles: number[], material: THREE.Material, renderOrder: number): THREE.Mesh[] {
+export function createMeshes(ground: GroundModel, tiles: readonly number[], material: THREE.Material, renderOrder: number): THREE.Mesh[] {
     const chunks = new Map<number, number[]>();
     for (const index of tiles) {
         const key = Math.floor((index % ground.width) / CHUNK) + Math.floor(index / ground.width / CHUNK) * 4096;

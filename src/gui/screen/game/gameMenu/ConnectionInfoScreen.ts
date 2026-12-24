@@ -127,7 +127,7 @@ export class ConnectionInfoScreen extends GameMenuScreen {
         }
         this.messages.push({
             text: this.strings.get("GUI:ConnectingToPlayers") +
-                "...\n" +
+                "\n" +
                 this.strings.get("TXT_RECONNECT_HELP2") +
                 " " +
                 this.strings.get("TXT_RECONNECT_HELP2B"),

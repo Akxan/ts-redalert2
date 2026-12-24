@@ -2,6 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { List, ListItem } from '@/gui/component/List';
 import { StorageWarning } from '@/gui/screen/replay/StorageWarning';
 import { ReplayDetailsPane } from '@/gui/screen/replay/ReplayDetailsPane';
+import { formatDateTime } from '@/language/formats';
 interface Replay {
     id: string;
     name: string;
@@ -46,7 +47,7 @@ export const ReplaySel: React.FC<ReplaySelProps> = ({ strings, replays, selected
                   {replay.name}
                 </div>
                 <div className="replay-time" dir="auto">
-                  {new Date(replay.timestamp).toLocaleString()}
+                  {formatDateTime(replay.timestamp)}
                 </div>
               </ListItem>);
         })) : (<ListItem style={{ textAlign: "center" }}>

@@ -13,6 +13,18 @@
     white-space: nowrap;
 }
 
+/* Set by SidebarMenuButton.tsx where the words would run over the lamps of the plate: smaller, and in two lines if need be. */
+#ra2web-root .hud-menu-button.tight {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 0 12px;
+    font-size: 11px;
+    line-height: 10px !important;
+    white-space: normal;
+}
+
 #ra2web-root .hud-menu-button:not(.disabled) {
     cursor: pointer;
 }

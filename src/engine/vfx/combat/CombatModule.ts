@@ -12,6 +12,7 @@ import { FlightFx } from "./FlightFx";
 import { GroundFire } from "./GroundFire";
 import { GroundMatter } from "./GroundMatter";
 import { HitFinder } from "./HitFinder";
+import { RockTargets } from "../breach/shots/RockTargets";
 import { ImpactFx, type HitMaterial } from "./ImpactFx";
 import { MatchHits } from "./MatchHits";
 import { MatchShots } from "./MatchShots";
@@ -81,7 +82,8 @@ export class CombatModule implements VfxModule {
         this.ticks = this.readTicks();
         this.surfaces?.connect(world, this.ctx.models);
         const { ground, random } = this.ctx;
-        const hits = new HitFinder(ground, random, new StandingObjects(world, ground), world.imageFinder && new BuildingEntry(world), this.surfaces);
+        const hits = new HitFinder(ground, random, new StandingObjects(world, ground), world.imageFinder && new BuildingEntry(world), this.surfaces,
+            new RockTargets(world, ground, random, this.surfaces));
         new MatchShots(this.ctx, world, this, hits);
         new MatchHits(this.ctx, world, this, hits);
     }

@@ -52,6 +52,13 @@ export class RockMap {
     crack(rx: number, ry: number, amount: number): void {
         this.spotAt(rx, ry).crackTo = amount;
     }
+    /** The rock beside one that has been hit gives way a little as well. */
+    strain(rx: number, ry: number, amount: number): void {
+        if (rx >= 0 && ry >= 0 && rx < this.width && (rx + ry * this.width) * 4 < this.data.length) {
+            const spot = this.spotAt(rx, ry);
+            spot.crackTo = Math.max(spot.crackTo, amount);
+        }
+    }
     /** The rock has just broken here, what shows now has never seen the sun. */
     breakOpen(rx: number, ry: number, loose: Loose): void {
         Object.assign(this.spotAt(rx, ry), { crack: 0, crackTo: 0, fresh: 1, looseTo: LOOSENESS[loose] });

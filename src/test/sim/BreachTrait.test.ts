@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { BreachCause, type CellChange } from '@/game/breach/groundTypes';
 import { EventType } from '@/game/event/EventType';
 import type { TerrainBreachEvent } from '@/game/event/TerrainBreachEvent';
@@ -16,6 +16,8 @@ const MAP = 'mp03t4.map';
 /** Foot of a straight cliff of four levels. The high ground behind it is 18 cells deep, a ramp leads down on its other side. */
 const FOOT = { rx: 49, ry: 57 };
 const breakable = { breakableTerrain: true };
+// Whole matches take a while on a busy computer.
+setDefaultTimeout(60000);
 
 function recordBreaches({ game }: HeadlessMatch): { tick: number; event: TerrainBreachEvent }[] {
     const breaches: { tick: number; event: TerrainBreachEvent }[] = [], start = game.currentTick;
@@ -88,10 +90,27 @@ describe.skipIf(!hasGameFiles)('BreachTrait', () => {
         // They had to drive on to reach it, and nobody was hurt by his own stones.
         expect(tanks.every((tank) => tank.tile.rx > 55 && tank.healthTrait.health === 100)).toBe(true);
     });
-    test('rifles and flames leave rock alone', async () => {
+    test('rifles crack a wall but never bring it down', async () => {
+        const match = await startMatch(MAP, breakable), breaches = recordBreaches(match), damage = () => match.game.breachTrait!.getDamage(tileAt(match, 50, 57));
+        match.reveal(0);
+        const rifles = Array.from({ length: 12 }, (_, i) => match.spawn(i % 2 ? 'E1' : 'E2', 0, 46 + i % 3, 55 + (i >> 2)));
+        match.step(1);
+        match.order(rifles, OrderType.ForceAttack, FOOT);
+        match.step(300);
+        const early = damage();
+        expect(early).toBeGreaterThan(0);
+        match.step(2700);
+        expect(damage()).toBe(0.75);
+        expect(early).toBeLessThan(0.5);
+        expect(breaches).toHaveLength(0);
+        bomb(match, FOOT, 250);
+        match.step(1);
+        expect(breaches.length).toBeGreaterThan(0);
+    });
+    test('flames, electricity and dogs do nothing to rock', async () => {
         const match = await startMatch(MAP, breakable);
         match.reveal(0);
-        const people = ['E1', 'E2', 'SHK', 'DOG'].map((name, i) => match.spawn(name, 0, 47, 55 + i));
+        const people = ['SHK', 'DOG'].map((name, i) => match.spawn(name, 0, 47, 55 + i));
         match.step(1);
         match.order(people, OrderType.ForceAttack, FOOT);
         match.step(900);
@@ -161,7 +180,8 @@ describe.skipIf(!hasGameFiles)('BreachTrait', () => {
         match.step(1);
         new NukeEffect(undefined as any, match.game.getCombatants()[0] as any, tileAt(match, FOOT.rx, FOOT.ry) as any, 'NukePayload').onStart(match.game);
         match.step(300);
-        expect(breaches.every(({ tick }) => tick === breaches[0].tick)).toBe(true);
+        // It all comes down within a second, but not in a single tick.
+        expect(breaches[breaches.length - 1].tick - breaches[0].tick).toBeLessThanOrEqual(15);
         expect([54, 55, 56, 57, 58, 59, 60, 61].filter((ry) => tileAt(match, 52, ry).z === 0).length).toBeGreaterThan(6);
         expect(hasWay(match, low, { rx: 60, ry: 57 }, SpeedType.Wheel)).toBe(true);
     });
@@ -172,7 +192,7 @@ describe.skipIf(!hasGameFiles)('BreachTrait', () => {
             return Math.ceil(CLIFF_STRENGTH / power);
         };
         expect([count(v3Warhead, 200), count(dMislWarhead, 300), count('BlimpHE', 250), count(ivanWarhead, 400), count(c4Warhead, 2500), count('DemobombWH', 300)]).toEqual([4, 3, 3, 2, 1, 1]);
-        expect(getRockBlast(game.rules.getWarhead('SA'), 100, 0, [])).toBeUndefined();
+        expect(getRockBlast(game.rules.getWarhead('SA'), 100, 0, [])).toEqual({ power: 20, falloff: 0, radius: 0, isTotal: false, isGunfire: true });
     });
     test('a cliff at the border of the map never cracks', async () => {
         const match = await startMatch(MAP, breakable), { tiles } = match.game.map, cracks: any[] = [];

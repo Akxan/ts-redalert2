@@ -8,6 +8,7 @@ import { rectContainsPoint } from "@/util/geometry";
 import { LandType, getLandType } from "@/game/type/LandType";
 import { OccupationBits } from "@/game/rules/TerrainRules";
 import { MapBounds } from "@/game/map/MapBounds";
+import { Islands } from "@/game/map/Islands";
 import { Rules } from "@/game/rules/Rules";
 interface GameObject {
     tile: Tile;
@@ -99,8 +100,15 @@ function calculateHeuristic(nodeA: GraphNode<NodeData>, nodeB: GraphNode<NodeDat
     }
     return distance;
 }
+/** A fixed order of the cells of a graph, the one on a bridge after the one below it. */
+function compareNodes({ data: a }: GraphNode<NodeData>, { data: b }: GraphNode<NodeData>): number {
+    return a.tile.ry - b.tile.ry || a.tile.rx - b.tile.rx || Number(!!a.onBridge) - Number(!!b.onBridge);
+}
+/** Tiles beside a changed one whose ways are worked out again with it, see `updatePassability`. */
+const CONNECTED_WITH = [TileDirection.Right, TileDirection.BottomRight, TileDirection.Bottom, TileDirection.BottomLeft];
 export class Terrain {
     private passabilityGraphs = new Map<string, Graph<NodeData>>();
+    private islands = new WeakMap<Graph<NodeData>, Islands>();
     private invalidatedTiles = new Map<string, Set<Tile>>();
     private tiberiumMayChangePassability = new Set<LandType>();
     constructor(private tiles: TileCollection, private theaterType: any, private mapBounds: MapBounds, private tileOccupation: TileOccupation, private rules: Rules) {
@@ -257,9 +265,15 @@ export class Terrain {
         if (graph) {
             const invalidatedSet = this.invalidatedTiles.get(graphKey);
             if (invalidatedSet?.size) {
-                this.updatePassability([...invalidatedSet], speedType, isInfantry, graph);
+                const tiles = [...invalidatedSet];
                 invalidatedSet.clear();
-                this.computeIslandIds(graph);
+                if (this.tiles.brokenGround) {
+                    this.repairIslands(tiles, speedType, isInfantry, graph);
+                }
+                else {
+                    this.updatePassability(tiles, speedType, isInfantry, graph);
+                    this.computeIslandIds(graph);
+                }
             }
         }
         else {
@@ -271,6 +285,33 @@ export class Terrain {
             this.computeIslandIds(graph);
         }
         return graph;
+    }
+    /** Updates the ways of some tiles and the islands with them, but only looks at the surroundings, see `Islands`. */
+    private repairIslands(tiles: Tile[], speedType: SpeedType, isInfantry: boolean, graph: Graph<NodeData>): void {
+        const nodesOn = (tile: Tile | undefined) => tile ? [graph.getNode(this.getNodeId(tile, false)), graph.getNode(this.getNodeId(tile, true))].filter(isNotNullOrUndefined) : [];
+        const lost = tiles.flatMap((tile) => nodesOn(tile).flatMap((node) => [...node.neighbors]));
+        this.updatePassability(tiles, speedType, isInfantry, graph);
+        // Of two ways of the same length the search takes the one that it sees first. That must not depend on how many changes were
+        // worked out at once, or a computer on which somebody has asked for a way in between would go on with another match.
+        for (const tile of new Set(tiles.flatMap((tile) => [tile, ...this.tiles.getAllNeighbourTiles(tile)]))) {
+            nodesOn(tile).forEach(({ neighbors }) => {
+                const sorted = [...neighbors].sort(compareNodes);
+                neighbors.clear();
+                sorted.forEach((neighbor) => neighbors.add(neighbor));
+            });
+        }
+        const touched = new Set(lost.filter((node) => graph.getNode(node.id) === node));
+        for (const tile of tiles) {
+            // These cells are new. That they were a part of an island says nothing about the rest of it.
+            nodesOn(tile).forEach((node) => node.data.islandId = undefined);
+            for (const beside of [tile, ...CONNECTED_WITH.map((direction) => this.tiles.getNeighbourTile(tile, direction))]) {
+                nodesOn(beside).forEach((node) => {
+                    touched.add(node);
+                    node.neighbors.forEach((neighbor) => touched.add(neighbor));
+                });
+            }
+        }
+        this.islands.get(graph)!.repair(touched);
     }
     private updatePassability(tiles: Tile[], speedType: SpeedType, isInfantry: boolean, graph: Graph<NodeData>, ignoredBlockers: GameObject[] = [], forceLandSpeed?: number): void {
         const affectedTiles = new Set<Tile>();
@@ -415,6 +456,7 @@ export class Terrain {
                 this.floodIslandId(node, islandId++);
             }
         });
+        this.islands.set(graph, new Islands(islandId));
     }
     private floodIslandId(startNode: GraphNode<NodeData>, islandId: number): void {
         const queue = [startNode];
@@ -429,11 +471,11 @@ export class Terrain {
         }
     }
     getIslandIdMap(speedType: SpeedType, isInfantry: boolean) {
-        const graph = this.computePassabilityGraph(speedType, isInfantry);
+        const graph = this.computePassabilityGraph(speedType, isInfantry), islands = this.islands.get(graph)!;
         return {
             get: (tile: Tile, onBridge: boolean): number | undefined => {
                 const nodeId = this.getNodeId(tile, onBridge);
-                return graph.getNode(nodeId)?.data.islandId;
+                return islands.find(graph.getNode(nodeId)?.data.islandId);
             },
         };
     }

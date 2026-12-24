@@ -45,6 +45,19 @@ export class UnitGlide {
         }
         move.to.copy(to);
     }
+    /** Where a unit is right now on its way through the tick. Undefined if it stands where the match has it. */
+    placeOf(unit: DrawnUnit): Point | undefined {
+        const move = this.moves.get(unit);
+        return move && this.place.lerpVectors(move.from, move.to, this.progress);
+    }
+    /** The ground has moved below a unit: it has the same height above it as before, and has not climbed or fallen in this tick. */
+    rebase(unit: DrawnUnit, levelAt: (x: number, z: number) => number): void {
+        const move = this.moves.get(unit);
+        if (move) {
+            const { from, to } = move;
+            from.y = to.y + levelAt(from.x, from.z) - levelAt(to.x, to.z);
+        }
+    }
     forget(unit: DrawnUnit): void {
         this.moves.delete(unit);
     }

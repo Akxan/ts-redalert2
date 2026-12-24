@@ -2,6 +2,7 @@ import React from "react";
 import { Slider } from "@/gui/component/Slider";
 import { ChannelType } from "@/engine/sound/ChannelType";
 import { MusicJukebox } from "@/gui/screen/options/component/MusicJukebox";
+import { formatValue } from "@/language/formats";
 interface Strings {
     get(key: string): string;
 }
@@ -38,7 +39,7 @@ export const SoundOpts: React.FC<SoundOptsProps> = ({ strings, music, mixer }) =
       <legend>{strings.get("TS:VolumeOpts")}</legend>
       {[...channelLabels].map(([channelType, labelKey]) => (<div className="slider-item" key={channelType}>
           <span className="label">{strings.get(labelKey)}</span>
-          <Slider min={0} max={10} value={String(10 * mixer.getVolume(channelType))} onChange={(e) => mixer.setVolume(channelType, Number(e.target.value) / 10)}/>
+          <Slider min={0} max={10} value={String(10 * mixer.getVolume(channelType))} getLabel={formatValue} onChange={(e) => mixer.setVolume(channelType, Number(e.target.value) / 10)}/>
         </div>))}
     </fieldset>
     {music && <MusicJukebox music={music} strings={strings}/>}

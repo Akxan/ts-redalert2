@@ -71,6 +71,19 @@ export class MarkMap {
             }
         });
     }
+    /** The ground of a tile has broken, and whatever was left on it is gone. */
+    wipe(rx: number, ry: number): void {
+        const { data, width } = this;
+        for (let row = ry * MARK_CELLS; this.used && row < (ry + 1) * MARK_CELLS; row++) {
+            const at = (rx * MARK_CELLS + row * width) * CHANNELS;
+            data.fill(0, at, at + MARK_CELLS * CHANNELS);
+            for (let i = at; i < at + MARK_CELLS * CHANNELS; i += CHANNELS) {
+                data[i + Mark.TurnX] = data[i + Mark.TurnZ] = 128;
+            }
+            this.from = Math.min(this.from, row);
+            this.to = Math.max(this.to, row);
+        }
+    }
     /** True as long as there are marks of any kind. */
     get isUsed(): boolean {
         return this.used;

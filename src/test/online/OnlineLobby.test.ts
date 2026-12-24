@@ -183,7 +183,7 @@ test("a name the game has made up is in doubt until the player has said somethin
     expect([openPage().isNameMadeUp, openPage().name]).toEqual([false, lobby.name]);
     lobby.rename(lobby.name);
     expect(lobby.isNameMadeUp).toBe(false);
-    expect(lobby.name).toStartWith("Commander ");
+    expect(lobby.name).toStartWith("PlayerNameOf ");
 });
 
 test("a name counts only if something is left of it", () => {

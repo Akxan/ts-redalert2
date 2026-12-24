@@ -75,7 +75,7 @@ export class FigureField {
     private fixed?: Level;
     /** Buildings that go up in blocks or come down. */
     readonly sites: SiteFigures;
-    constructor(private readonly palette: PaletteTexture, private readonly uniforms: ViewUniforms) {
+    constructor(private readonly palette: PaletteTexture, readonly uniforms: ViewUniforms) {
         this.sites = new SiteFigures(this.group, this.poses, palette.texture, (painted) => this.createMaterial(painted, 'site'));
         this.group.matrixAutoUpdate = false;
         this.phased = new PhasedFigures(this.group, (painted) => this.createMaterial(painted, 'phased'));

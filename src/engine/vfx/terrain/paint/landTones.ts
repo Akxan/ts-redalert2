@@ -36,6 +36,11 @@ export const LAND_TONES = {
     /** The first shoots on bare earth, and those that come up where it has burnt. */
     SPROUT: [0x35501f, 0x4e6f2a, 0x6a8d35, 0x88a944, 0xa6c258, 0xc0d674, 0xd9e79b, 0xeff4cb],
     FRESH: [0x15451f, 0x206128, 0x2f7f2f, 0x449c36, 0x60b741, 0x84cd55, 0xaee07d, 0xdcf3b6],
+    /** The ground of a field of ore: rust, ochre, and the gold itself. */
+    ORE_EARTH: [0x281812, 0x42291b, 0x5e3d22, 0x7a5229, 0x976b33, 0xb58741, 0xd1a555, 0xeac87a],
+    GOLD: [0x5a3a12, 0x7d5417, 0xa3721e, 0xc49128, 0xdfae36, 0xf2c94c, 0xfde27a, 0xfff5c0],
+    /** Dark rock out of which gems grow. */
+    GEM_ROCK: [0x1a1a24, 0x292a38, 0x3a3c4d, 0x4e5163, 0x65697a, 0x7f8393, 0xa0a4b0, 0xc9ccd4],
 };
 export const PETAL_SORTS = LAND_TONES.PETAL.length / 2;
 const WIDTH = LAND_TONES.PETAL.length;

@@ -13,6 +13,7 @@ import { GameResultPopup, GameResultType } from '@/gui/screen/game/component/Gam
 import { getResultWords } from '@/gui/screen/game/component/ResultTitle';
 import { jsx } from '@/gui/jsx/jsx';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
+import { BreachLesson } from './BreachLesson';
 import { StorageKey } from '@/LocalPrefs';
 import { CombatantUi } from '@/gui/screen/game/CombatantUi';
 import { ObserverUi } from '@/gui/screen/game/ObserverUi';
@@ -70,6 +71,7 @@ import { SoundKey } from '@/engine/sound/SoundKey';
 import { PauseReason, type MatchPace } from './pace/MatchPace';
 import { PaceControl, refusePaceKeys } from './pace/PaceControl';
 import * as THREE from 'three';
+import { getMapTitle } from '@/gui/mapTitle';
 const matchOverTexts = new Map<MatchOverReason, string>([
     [MatchOverReason.Dropped, 'TS:NetOverDropped'],
     [MatchOverReason.TooSlow, 'TS:NetOverTooSlow'],
@@ -288,7 +290,7 @@ export class GameScreen extends RootScreen {
         replay.modHash = this.engineModHash;
         replay.timestamp = Date.now();
         const playerNames = (gameOpts.humanPlayers ?? []).map((p: any) => p.name).join(' vs ');
-        const mapTitle = gameOpts.mapTitle ?? gameOpts.mapName ?? 'Unknown';
+        const mapTitle = getMapTitle(gameOpts, this.strings) || 'Unknown';
         replay.name = Replay.sanitizeFileName(`${playerNames} - ${mapTitle}`);
         this.disposables.add(() => this.replay = undefined);
         const replayRecorder = this.replayRecorderInstance = new ReplayRecorder(game, replay);
@@ -1214,6 +1216,7 @@ export class GameScreen extends RootScreen {
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);
         this.initPace(game, messageList);
+        this.disposables.add(new BreachLesson({ game, player: localPlayer, strings: this.strings, messageList, localPrefs: this.localPrefs }));
         if (this.matchSession) {
             const { strings, uiScene, jsxRenderer, viewport } = this;
             const notices = this.matchNotices = new MatchNotices(this.matchSession, this.gameTurnMgr, game, {

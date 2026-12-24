@@ -1,4 +1,5 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import { Coords } from "@/game/Coords";
 import { EventType } from "@/game/event/EventType";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { BurntGround } from "./BurntGround";
@@ -82,7 +83,8 @@ export class FireModule implements VfxModule {
         this.footsteps = new Footsteps(this.field, world.scan);
         this.meadows = new Meadows(world);
         world.on(EventType.WarheadDetonate, ({ target, position: { x, z } }) => {
-            if (target?.rules.bullets) {
+            // On a boulder a bullet is flattened, it does not get into the grass.
+            if (target?.rules.bullets && !isOnRock(world, x, z)) {
                 this.signals.trace(x, z);
             }
         });
@@ -92,6 +94,13 @@ export class FireModule implements VfxModule {
         const lean = Math.min(MOST_LEAN, Math.max(-MOST_LEAN, (wind.x - wind.z) / LEANING_WIND));
         const tilt = Math.round(lean * LEAN_STEPS) / LEAN_STEPS;
         this.watch?.update(dt);
+        const { ground } = this.ctx;
+        for (const { tree } of ground.motion.touched.length ? this.trees.all : []) {
+            ground.carry(tree);
+        }
+        if (ground.motion.turned.length) {
+            this.grass.breakUp();
+        }
         if (dt > 0) {
             this.advance(dt);
         }
@@ -160,4 +169,8 @@ export class FireModule implements VfxModule {
             show();
         }
     }
+}
+function isOnRock({ game: { map } }: VfxWorld, x: number, z: number): boolean {
+    const tile = map.tiles.getByMapCoords(Math.floor(x / Coords.LEPTONS_PER_TILE), Math.floor(z / Coords.LEPTONS_PER_TILE));
+    return !!tile && map.tileOccupation.getObjectsOnTile(tile).some((thing: any) => thing.isOverlay() && thing.rules.isARock);
 }

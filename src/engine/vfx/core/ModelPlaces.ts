@@ -5,6 +5,7 @@ import type { BladesDef } from "@/engine/view3d/model/ModelPack";
 import type { Body } from "@/engine/view3d/things/Body";
 import type { Cover } from "@/engine/view3d/things/Cover";
 import type { Site } from "@/engine/view3d/things/site/Site";
+import type { SolidStage } from "@/engine/view3d/things/StoneField";
 /** The model that stands for a thing of the match in the 3D view. */
 export interface PlacedModel {
     /** Its origin in the world, and how much larger it is shown than the match counts it. */
@@ -57,8 +58,12 @@ export interface EdgeHangings {
 export interface ModelSource {
     /** Only the big shapes of the models are drawn. */
     readonly isSimple: boolean;
+    /** Where an effect puts solid things that are no models. */
+    readonly stage: SolidStage;
     find(thing: object): Figure | undefined;
     findSite(thing: object): Site | undefined;
+    /** The one that something had which has left the map just now. It is no longer drawn, but tells where it stood and how. */
+    findGone(thing: object): Figure | undefined;
     make(name: string, color?: number): Figure | undefined;
     takeBody(thing: object): Body | undefined;
     makeBody(name: string, color: number | undefined, angle: number): Body | undefined;
@@ -99,6 +104,10 @@ export class ModelPlaces {
     get isSimple(): boolean {
         return !!this.current?.isSimple;
     }
+    /** For solid things of an effect that are no models. Undefined in the classic view. */
+    get stage(): SolidStage | undefined {
+        return this.current?.stage;
+    }
     /** Undefined for everything that is shown as a picture, and that is all in the classic view. */
     find(thing: object): Figure | undefined {
         return this.current?.find(thing);
@@ -106,6 +115,10 @@ export class ModelPlaces {
     /** What goes on at a building that goes up or comes down. Undefined for all others, and in the classic view. */
     findSite(building: object): Site | undefined {
         return this.current?.findSite(building);
+    }
+    /** The same for the thing that has left the map last: some leave it without dying, and nobody hears of them before. */
+    findGone(thing: object): Figure | undefined {
+        return this.current?.findGone(thing);
     }
     /**
      * A model that belongs to an effect alone, such as a bird. Whoever makes it has to remove it.

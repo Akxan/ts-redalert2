@@ -139,7 +139,7 @@ export class HomeScreen implements Screen {
                 }
             }
         }, {
-            label: this.strings.get('GUI:Fullscreen', getHumanReadableKey(FullScreen.hotKey)) || 'Fullscreen',
+            label: this.strings.get('GUI:Fullscreen', getHumanReadableKey(FullScreen.hotKey, this.strings)) || 'Fullscreen',
             tooltip: this.strings.get('STT:Fullscreen') || 'Toggle full screen mode',
             isBottom: true,
             disabled: this.fullScreen ? !this.fullScreen.isAvailable() : false,

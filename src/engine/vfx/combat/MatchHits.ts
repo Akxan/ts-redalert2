@@ -141,6 +141,10 @@ export class MatchHits {
         const from = projectile!.fromObject?.position.worldPosition ?? at;
         const seconds = getTracerSeconds(Math.hypot(from.x - hit.x, from.y - hit.y, from.z - hit.z));
         let count = BULLETS[weaponClass] ?? 1;
+        if (hit.rock) {
+            combat.impacts.hitRock(hit.rock, () => this.hits.find(flight).rock, dx, dz, count, seconds);
+            return;
+        }
         if (target?.isInfantry() && hit.material === HitMaterial.Ground) {
             // The first one hits the man, the others the ground behind him.
             count--;
@@ -186,6 +190,7 @@ export class MatchHits {
         const weaponClass = weapon && classifyWeapon(weapon, projectile.fromObject);
         return {
             at, ...getFlight(projectile), fromAbove: weaponClass === WeaponClass.Bomb || weaponClass === WeaponClass.Artillery,
+            isBullet: weapon?.warhead?.rules?.bullets,
             // A torpedo hits below the water line and throws up the water beside the ship.
             target: weaponClass === WeaponClass.Torpedo ? undefined : projectile.target?.obj,
             way: this.combat.flight.getWay(projectile),

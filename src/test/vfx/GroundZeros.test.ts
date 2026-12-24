@@ -3,7 +3,7 @@ import { TheaterType } from '@/engine/TheaterType';
 import { GroundZeros, Ring } from '@/engine/vfx/core/GroundZeros';
 import { scorched } from '@/engine/vfx/core/scorched';
 import { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
-import { CELL, PAGE, STRIDE } from '@/engine/vfx/terrain/TerrainPage';
+import { CELL, PAGE, PAGE_SIZE, STRIDE, type TerrainPage } from '@/engine/vfx/terrain/TerrainPage';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
 import { getSinge } from '@/engine/vfx/wreck/death/blow';
 import type { Figure } from '@/engine/view3d/model/Figure';
@@ -117,16 +117,16 @@ describe('the strongest explosions', () => {
         expect(sootAt(x, z)).toBeGreaterThan(before * 0.9);
     });
 
-    test('let the oldest burnt land grow over before the pages of the ground run out', () => {
+    test('leave burnt land that comes back when somebody looks, however few pages the ground has', () => {
         const quality = getVisualQuality(), { tier } = quality.profile.value;
         quality.setDeviceTier(1);
         const { run, strike, sootAt, grid } = createMatch(128);
         quality.setDeviceTier(tier);
         const places = [[24, 24], [64, 24], [104, 24], [24, 64], [64, 64]].map(([x, z]) => [x * 256, z * 256]);
-        const { remove } = grid as unknown as { remove(page: { left: number; right: number }): void }, cut: number[] = [];
+        const { remove } = grid as unknown as { remove(page: TerrainPage): void }, cut: number[] = [];
         (grid as unknown as { remove: typeof remove }).remove = function (page) {
-            // Whatever is still black there would leave a straight edge.
-            page.left <= page.right && cut.push(page.right - page.left);
+            // Whatever is still black there and not remembered would leave a straight edge.
+            page.soot.some((soot) => soot > 0.15) && !grid.isKept(page) && cut.push(page.right - page.left);
             remove.call(this, page);
         };
         for (const [x, z] of places) {
@@ -135,9 +135,17 @@ describe('the strongest explosions', () => {
         }
         const [[oldX, oldZ]] = places, [newX, newZ] = places[places.length - 1];
         expect(cut).toEqual([]);
-        expect(sootAt(oldX + CORE * 1.9, oldZ)).toBe(0);
         expect(grid.dugAt(newX, newZ)).toBeLessThan(-150);
         expect(sootAt(newX + CORE * 1.4, newZ)).toBeGreaterThan(0.4);
+        const middle = [Math.floor(oldX / PAGE_SIZE), Math.floor(oldZ / PAGE_SIZE)];
+        grid.isNear = (px, pz) => Math.abs(px - middle[0]) <= 1 && Math.abs(pz - middle[1]) <= 1;
+        for (let i = 0; i < 40; i++) {
+            grid.recall();
+        }
+        // As before the pages are drawn.
+        grid.pages.forEach((page) => grid.pullBorder(page));
+        expect(grid.dugAt(oldX, oldZ)).toBeLessThan(-150);
+        expect(sootAt(oldX + CORE * 1.4, oldZ)).toBeGreaterThan(0.3);
     }, 60000);
 
     test('tell how hard a place is hit', () => {

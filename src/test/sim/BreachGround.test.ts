@@ -12,9 +12,9 @@ const SIZE = 32;
 const MIDDLE = SIZE / 2;
 const no = () => false, yes = () => true;
 function dig(spec: (rx: number, ry: number) => CellSpec, { isHeld = no, isOccupied = no }: { isHeld?: (index: number) => boolean; isOccupied?: () => boolean } = {}): Excavation {
-    return new Excavation({ plan: new GroundPlan(createTiles(SIZE, spec)), isHeld, isFixed: no, isLand: yes, isOccupied });
+    return new Excavation({ plan: new GroundPlan(createTiles(SIZE, spec)), isHeld, isFixed: no, isLand: yes, isWater: no, isOccupied });
 }
-const walk = (plan: GroundPlan, x: number, y: number) => findReach({ plan, isLand: yes }, plan.indexOf(x, y));
+const walk = (plan: GroundPlan, x: number, y: number) => findReach({ plan, isLand: yes, isWater: no }, plan.indexOf(x, y));
 /** Every shape is one that the game has a ramp for. */
 function check({ plan }: Excavation): void {
     plan.changed.forEach(({ corners }) => expect(findRamp(corners)).toBeDefined());
@@ -160,6 +160,16 @@ describe('nobody is locked in', () => {
     });
 });
 
+test('only cells that touch each other have a step between them, all others can be asked for as well', () => {
+    const { plan } = dig((x, y) => ({ z: x >= MIDDLE ? 4 : Number(y >= MIDDLE) * 2 })), start = plan.indexOf(MIDDLE - 1, MIDDLE - 1);
+    for (let y = -1; y < SIZE; y++) {
+        for (let x = -1; x < SIZE; x++) {
+            const wayX = x - MIDDLE + 1, wayY = y - MIDDLE + 1, isBeside = Math.max(Math.abs(wayX), Math.abs(wayY)) === 1;
+            expect([x, y, plan.findStep(start, plan.indexOf(x, y))]).toEqual([x, y, !isBeside ? 0 : wayX === 1 ? 4 : wayY === 1 ? 2 : 0]);
+            expect(plan.findStep(plan.indexOf(x, y), start)).toBe(plan.findStep(start, plan.indexOf(x, y)));
+        }
+    }
+});
 test('hits in any order on rough land', () => {
     const random = Prng.factory('7', 1);
     for (let round = 0; round < 60; round++) {

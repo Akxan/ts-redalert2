@@ -466,6 +466,9 @@ export class SolidPieces implements PieceGroup {
             this.trailFire(piece, dt);
             return this.sinking.advance(piece, piece.descent, dt);
         }
+        if (body.isAsleep && ctx.ground.motion.stepAt(body.x, body.z)) {
+            this.ride(piece);
+        }
         if (!piece.isHeld && !body.isAsleep) {
             piece.base = undefined;
             const { x, z } = body;
@@ -534,6 +537,16 @@ export class SolidPieces implements PieceGroup {
         }
         piece.base ??= floors;
     }
+    /** The ground below it breaks. Heaps go down with it, everything else falls and slides by itself. */
+    private ride(piece: Piece): void {
+        const { body, isFixed, floor } = piece, { ground } = this.ctx, before = body.y;
+        if (!isFixed) {
+            body.wake();
+        }
+        else if (ground.carry(body, Infinity) && floor !== undefined) {
+            piece.floor = floor + body.y - before;
+        }
+    }
     /** Things bend down the grass that they lie on. It would rise again in between. */
     private pressGrass({ body: { x, y, z, rotation: r, support }, reach }: Piece): void {
         const { ground, models } = this.ctx;
@@ -574,7 +587,7 @@ export class SolidPieces implements PieceGroup {
     /** The same for rubble that is a model. */
     private clearMound(mound: Mound & { age: number }): void {
         const { x, z, halfX, halfZ, keep, age } = mound, { ground } = this.ctx;
-        if (age >= keep || !hitsWall(ground, x, ground.groundY(x, z) + 1, z)) {
+        if (age >= keep || (!hitsWall(ground, x, ground.groundY(x, z) + 1, z) && !ground.breaksAt(x, z))) {
             return;
         }
         mound.keep = age;
