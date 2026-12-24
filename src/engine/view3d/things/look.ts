@@ -1,3 +1,4 @@
+import { MOSSY_SECONDS } from '@/engine/vfx/terrain/turf/turfRules';
 import type { Figure } from '../model/Figure';
 import type { Cover } from './Cover';
 import type { Moment } from './Skin';
@@ -16,6 +17,8 @@ export class Wear {
     private flash = 0;
     /** Goes up with everything that has hit it, and down when it is repaired. */
     private soot = 0;
+    /** What has grown over it since it lies in ruins, 0..1. */
+    private moss = 0;
     /** @param age Seconds it has stood there before the match began */
     constructor(private readonly age = 0) { }
     /** @param health 0..100 @param cover What lies on it, a hit shakes some of it off */
@@ -32,6 +35,12 @@ export class Wear {
         figure.soot = this.soot;
         figure.rust = Math.min(1, DRY_RUST * (1 - Math.exp(-(time - this.born) / RUST_TIME)) + this.soot * 0.25);
         figure.flash = this.flash * 0.5;
+        if (figure.state === 'ruin') {
+            // Wind and rain take the soot away, and in the joints of old rubble moss grows while the grass around it comes back.
+            this.moss = Math.min(1, this.moss + dt / MOSSY_SECONDS);
+            figure.soot *= 1 - 0.8 * this.moss;
+            figure.rust = Math.max(figure.rust, this.moss);
+        }
     }
 }
 /** Fire that a model of a rocket brings along. */

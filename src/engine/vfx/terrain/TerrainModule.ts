@@ -8,7 +8,7 @@ import { PitFx } from "./crater/PitFx";
 import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
 import { MapCraters } from "./MapCraters";
-import { MudClimate } from "./MudClimate";
+import { getSunshine, MudClimate } from "./MudClimate";
 import { landAir } from "./paint/LandAir";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
@@ -105,6 +105,7 @@ export class TerrainModule implements VfxModule {
         this.watchScene(world);
     }
     onContextRestored(): void {
+        this.grid.turf.invalidate();
         this.picture.invalidate();
         this.canvas.release();
     }
@@ -120,6 +121,7 @@ export class TerrainModule implements VfxModule {
             this.pitFx.update(dt);
             this.grid.update(dt, this.detail.work, this.picture.isVisible);
         }
+        this.grid.turf.send(realDt, this.picture.isVisible);
         this.picture.updateShader(this.renderer?.getWebGLRenderer?.());
         this.picture.wind.update(this.ctx.wind, dt);
         this.picture.update(time, realDt, this.water.isShown ? 0 : this.detail.waves, this.detail.uploads);
@@ -154,6 +156,7 @@ export class TerrainModule implements VfxModule {
         this.water.dispose();
         this.canvas.dispose();
         this.picture.dispose();
+        this.grid.turf.dispose();
     }
     /** Another camera than that of the match, like the one of the 3D view, sees the ground without the canvas. */
     private watchScene({ worldScene, guard, onDispose }: VfxWorld): void {
@@ -177,6 +180,7 @@ export class TerrainModule implements VfxModule {
         const { climate } = this.grid;
         this.mud.update(dt, weather, Math.hypot(wind.x, wind.z));
         Object.assign(climate, { rain, snowfall, wetness, snow, heat, parched, gale });
+        this.grid.turf.sun = getSunshine(weather.kind) * (1 - rain) * (1 - snowfall);
         snowCover.value = snow;
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;

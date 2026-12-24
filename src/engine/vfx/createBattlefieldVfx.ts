@@ -11,6 +11,7 @@ import { LifeModule } from "./life/LifeModule";
 import { MotionModule } from "./motion/MotionModule";
 import { OutdoorsModule } from "./outdoors/OutdoorsModule";
 import { PatinaModule } from "./patina/PatinaModule";
+import { RegrowthModule } from "./regrowth/RegrowthModule";
 import { ScreenModule } from "./screen/ScreenModule";
 import { SeaModule } from "./sea/SeaModule";
 import { VfxSoundModule } from "./sound/VfxSoundModule";
@@ -39,6 +40,7 @@ function createModules(): VfxModule[] {
         new ExposureModule(),
         new LifeModule(),
         new OutdoorsModule(),
+        new RegrowthModule(),
         new WarModule(),
         new VfxSoundModule(),
         new ScreenModule(),

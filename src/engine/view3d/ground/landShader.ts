@@ -7,6 +7,8 @@ import { PUDDLE_DEPTH } from '@/engine/vfx/terrain/TerrainFlow';
 import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage';
 import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/engine/vfx/terrain/terrainShader';
 import { Tone, TONE_STEPS } from '@/engine/vfx/terrain/terrainTones';
+import { ASHES, ROOTS, RUSH_BANK, RUSH_PIT, STAGES } from '@/engine/vfx/terrain/turf/turfRules';
+import { TURF_MAP } from '@/engine/vfx/terrain/turf/turfShader';
 import { COVER_PAINTER, COVER_UNIFORMS } from './coverShader';
 import { PIT_PAINTER } from './pitPainter';
 import { PRESS_REACH, PRESS_ZERO } from './PressField';
@@ -111,6 +113,8 @@ uniform float uNearer;
 uniform vec4 uClimate;
 /** Where feet, tracks and bodies press the grass flat. */
 uniform sampler2D uPress;
+${LAND_KINDS}
+${TURF_MAP}
 ${COVER_UNIFORMS}
 #define PRESSED_GRASS
 /** The direction in which the grass lies, as long as it lies flat. A tornado leaves whole lanes of it. */
@@ -122,7 +126,6 @@ vec2 pressAt(vec2 p) {
     }
     return lie;
 }
-${LAND_KINDS}
 ${LAND_PAINTER}
 ${LAND_AIR}
 ${PAGES}
@@ -226,25 +229,41 @@ void main() {
     float water = g.g * ${(255 / WATER_SCALE).toFixed(1)};
     float steep = smoothstep(0.08, 0.32, length(vSlope));
     bool soaks = surface != ${Surface.Hard} && surface != ${Surface.Rock};
+    // Its cells are larger than a tuft: their edges are frayed.
+    vec4 turf = turfAt(p + (textureLod(uNoise, p / 420.0, 0.0).rg - 0.5) * 44.0 + (textureLod(uNoise, p / 1900.0, 0.0).gr - 0.5) * 40.0);
+    landBare = turf.g;
+    landAsh = turf.b;
+    landWintry = surface == ${Surface.Snow};
+    landWithered = turf.a;
+    landHurt = landBare + landAsh + landWithered > 0.0;
+#if DETAIL > 0
+    // Also what has its roots in front of it and hides it.
+    landHurt = landHurt || dot(turfAt(p - uView * 30.0) + turfAt(p - uView * 62.0), vec4(0.0, 1.0, 1.0, 1.0)) > 0.0;
+#endif
     vec2 churned = muds(p);
     float dip = uMud + churned.r + uWeather.z > 0.0 ? hollow(p) : 1.0;
-    float mud = soaks ? clamp(uMud * (1.5 + 0.6 * g.b) - 0.8 * dip - 0.45 * steep + churned.r, 0.0, 1.0) : 0.0;
+    // Living turf holds the earth: under grass it only gets wet.
+    float roots = surface == ${Surface.Grass} ? ${ROOTS.toFixed(2)} * (1.0 - landBare) : 0.0;
+    float mud = soaks ? clamp(uMud * (1.5 + 0.6 * g.b) - 0.8 * dip - 0.45 * steep - roots + churned.r, 0.0, 1.0) : 0.0;
     float crust = churned.g * (1.0 - mud);
-    // The ground around a puddle is soaked, with a soft edge.
-    float soaking = smoothstep(0.0, 1.2, water);
     if (uWeather.z > 0.0 && steep < 1.0 && surface <= ${Surface.Hard}) {
         // Sand swallows most of it.
         float share = surface == ${Surface.Grass} ? 0.7 : surface == ${Surface.Sand} ? 0.45 : 1.0;
         float level = (uWeather.z - dip / share - steep) * ${PUDDLE_DEPTH}.0 - max(max(relief, -relief - 6.0), 0.0);
         water = max(water, level);
-        soaking = max(soaking, smoothstep(-5.0 - 4.0 * g.b, 0.6, level));
     }
     float blood = m.r * BLOOD;
     float oil = m.g * BLOOD;
     float cover = min(1.0, m.b * COVER);
     float red = max(0.0, m.b * 255.0 - ${COVER_FULL + 1}.0) / ${RED_SCALE}.0;
     float wet = max(uWeather.x, smoothstep(-70.0, -8.0, bank) * 0.8);
-    landRise = clamp(dot(vSlope, uView), -0.4, 0.8);
+    // Only what a hit has moved comes from somewhere, not what wheels have pressed down.
+    vec4 dug = HAS_PITS ? pit(p) : UNTOUCHED_PIT;
+    bool isPitted = HAS_PITS && dug.g > ${LEAST_GRIT / 2} && (dug.r > 0.02 || relief < -2.0);
+    bool isDeep = isPitted && relief < -7.0;
+    landDug = isPitted;
+    landRise = clamp(dot(isPitted ? slope : vSlope, uView), -0.4, 0.8);
+    landWet = uWeather.x * (1.0 - uFrozen);
     landCrust = crust;
     landFrost = uFrozen;
     landRain = uWeather.w;
@@ -257,10 +276,6 @@ void main() {
     landParched = uCovers.z;
     landBeaten = uCovers.x;
     landDrops = uSunny * min(1.0, 2.0 * uWeather.x) * (1.0 - uFrozen);
-    // Only what a hit has moved comes from somewhere, not what wheels have pressed down.
-    vec4 dug = HAS_PITS ? pit(p) : UNTOUCHED_PIT;
-    bool isPitted = HAS_PITS && dug.g > ${LEAST_GRIT / 2} && (dug.r > 0.02 || relief < -2.0);
-    bool isDeep = isPitted && relief < -7.0;
     bool isSea = isDeep && water > 0.6 && isSeaWater(p);
     isFrozen = isFrozen && !isSea;
     // Snow that has fallen, or what is left of the snow of a winter map.
@@ -278,7 +293,8 @@ void main() {
     float lies = snow.over;
     int kind = surface == ${Surface.Snow} && lies <= 0.0 ? ${Surface.Soil} : surface;
     vec2 ragged = (textureLod(uNoise, p / 420.0, 0.0).rg - 0.5) * 70.0;
-    float soil = max(g.b, smoothstep(0.3, 0.62, builtAt(p + ragged)));
+    // The turf knows how the grass at the walls of buildings is trodden down.
+    float soil = kind == ${Surface.Grass} ? g.b : max(g.b, smoothstep(0.3, 0.62, builtAt(p + ragged)));
 #if DETAIL > 0
     // Also what stands in front of it may lie, as far as grass is high.
     landLie = pressAt(p);
@@ -286,9 +302,14 @@ void main() {
     float laid = length(landLie);
     landTrench = laid > 0.2 ? max(0.0, laid - length(pressAt(p + SUNWARD * 24.0))) : 0.0;
     landTrodden = max(laid, max(length(pressAt(p - uView * 28.0)), length(pressAt(p - uView * 56.0)))) > 0.03;
+    // Rushes stand in the shallow water of a hole, on its banks and on the bottom of deep ones. The turf knows where they have had time to grow.
+    landMarsh = 0.0;
+    if (isPitted && relief < ${RUSH_BANK.toFixed(1)} && landBare > 0.0) {
+        float fallen = length(slope);
+        float damp = max(dug.b, fallen > 0.02 ? pit(p - slope / fallen * 44.0).b : 0.0);
+        landMarsh = smoothstep(0.004, 0.03, landBare) * max(smoothstep(0.55, 0.9, 2.0 * damp), smoothstep(${(-RUSH_PIT - 6).toFixed(1)}, ${(-RUSH_PIT + 6).toFixed(1)}, -relief));
+    }
 #endif
-    // Fire leaves stubble.
-    soil = kind == ${Surface.Grass} ? max(soil, 0.66 * smoothstep(0.08, 0.7, g.a)) : soil;
     float soaked = isSoft(kind) && water > 0.0 ? max(mud, min(1.0, 0.35 + water * 0.12)) : mud;
     float grain = landGrain;
     float clump = textureLod(uNoise, p / 1330.0, 0.0).g * 0.7 + grain * 0.3;
@@ -299,7 +320,10 @@ void main() {
     Ground base;
     // The first snow falls between the blades, and they vanish in it as it gets deeper. The dry tufts of a winter map never do.
     float sunk = (3.0 + 2.2 * snow.high) * (kind == ${Surface.Grass} ? mix(0.28, 1.0, smoothstep(0.08, 0.62, fall * covered)) : 1.0);
-    bool stood = !isBare && paintStanding(p, kind, soil, soaked, base);
+    // In a hole in a road the earth is open: after some time there are weeds on it.
+    landWeeds = isPitted && surface == ${Surface.Hard} ? 0.65 * smoothstep(4.0, 11.0, -relief) * smoothstep(0.42, 0.62, landFine.g) : 0.0;
+    // Holes grow over too, from the rim down.
+    bool stood = (!isBare || landBare < ${STAGES.sprouts}) && paintStanding(p, kind, soil, soaked, base);
     if (!stood || (lies > 0.0 && surface != ${Surface.Snow} && base.lift <= sunk)) {
         float closed = smoothstep(0.0, mix(0.1, 0.05, landThaw), lies);
         if (closed < 1.0 && !stood) {
@@ -308,6 +332,14 @@ void main() {
                 // The crumbs between the blades around a crater are of the same earth as its rim.
                 base = paintDug(vec3(p.x, relief, p.y), normal, dug, surface, max(wet, mud));
                 normal = base.normal;
+                if (kind == ${Surface.Grass}) {
+                    growOver(p, base.color);
+                }
+                else if (landWeeds > 0.0) {
+                    vec3 green = base.color;
+                    growOver(p, green);
+                    base.color = mix(base.color, green, landWeeds);
+                }
             }
             else if (isSoft(below)) {
                 base = paintFloor(p, below, soil, soaked, wet, -1.0);
@@ -350,16 +382,27 @@ void main() {
         }
     }
     vec3 color = base.color;
+    if (stood && isPitted) {
+        // Less of the sky shines into a hollow: an old crater stays a dark bowl in the meadow, with a light rim.
+        color *= 1.0 - vec3(0.35, 0.28, 0.27) * smoothstep(3.0, 48.0, -relief) + 0.1 * smoothstep(2.0, 14.0, relief);
+    }
     float gloss = base.gloss;
     // Blades that stand in it stay visible.
     bool stands = base.lift > 14.0 && lies <= 0.0;
     // Soot on the walls lets the layers shine through.
     float burnt = isDeep ? min(0.62, g.a * (0.45 + 0.65 * smoothstep(-0.1, 0.1, g.a - 0.1 - 0.6 * clump))) : min(0.88, g.a * (0.7 + clump));
+    if (kind == ${Surface.Grass}) {
+        // The turf remembers every fire, also where nothing is known of the ground.
+        burnt = isDeep ? burnt : min(0.88, max(g.a, landAsh) * (0.7 + clump));
+        // What has come up since is clean, and the earth below it takes the soot in.
+        burnt *= smoothstep(0.0, 0.4, landAsh) * (1.0 - landYoung) * landSooted;
+    }
     if (kind == ${Surface.Grass} && burnt > 0.0 && lies <= 0.0 && !isBare) {
-        // At the edge the heat has only dried it, then come black stubble and patches of ash.
-        color = mix(color, vec3(1.02, 0.74, 0.38) * dot(color, vec3(0.32, 0.5, 0.18)), 0.85 * smoothstep(0.02, 0.26, burnt));
-        float ash = smoothstep(0.52, 0.8, textureLod(uNoise, p / 760.0, 0.0).g * 0.75 + grain * 0.25);
-        color = mix(color, vec3(0.045, 0.037, 0.032) + color * 0.17 + vec3(0.15, 0.142, 0.135) * ash, smoothstep(0.14, 0.62, burnt));
+        // Black at first, with some pale flecks. Soon all of it lies below grey ash, that the wind and the rain take away patch by patch.
+        float aged = smoothstep(${ASHES.black.toFixed(2)}, ${ASHES.grey.toFixed(2)}, landAsh + 0.2 * (clump - 0.5));
+        float fleck = textureLod(uNoise, p / 760.0, 0.0).g * 0.75 + grain * 0.25;
+        float ash = smoothstep(0.56 - 0.5 * aged, 0.82 - 0.3 * aged, fleck) * (0.55 + 0.45 * aged) * (1.0 - 0.6 * landWet);
+        color = mix(color, vec3(0.045, 0.037, 0.032) + color * (0.17 + 0.1 * aged) + vec3(0.28, 0.284, 0.29) * ash * (0.75 + 0.5 * landFine.r), smoothstep(0.1, 0.56, burnt));
         gloss *= 1.0 - burnt;
     }
     else {
@@ -379,14 +422,14 @@ void main() {
         color = mix(color, mix(vec3(0.42, 0.04, 0.035), vec3(0.62, 0.17, 0.15), wet), min(0.72, blood * 6.5));
     }
     normal = normalize(normal + vec3(base.normal.x, 0.0, base.normal.z));
-    float film = lies > 0.0 || base.lift > 2.0 || isFrozen ? 0.0 : max(max(wet, mud), isPitted ? min(0.7, 1.4 * dug.b) : 0.0);
+    float film = lies > 0.0 || base.lift > 2.0 || isFrozen || (stood && isPitted) ? 0.0 : max(max(wet, mud), isPitted ? min(0.7, 1.4 * dug.b) : 0.0);
     if (film > 0.02) {
         shineWet(p, normal, film, kind == ${Surface.Hard}, color, gloss);
     }
     vec3 glow = isDeep ? embers(p, dug, water) : vec3(0.0);
     // Shallow water is only a wet place, and blades stand in it: the deeper it gets the fewer of them reach out.
     float rim = water - (isDeep ? 0.6 + 1.4 * clump : 0.25 + 0.5 * clump);
-    bool isPool = rim > 0.0 && base.lift < water + (isDeep ? 24.0 : 3.0 + 30.0 * smoothstep(1.5, 11.0, water - 3.0 * clump)) && (!isFrozen || lies <= 0.0);
+    bool isPool = rim > 0.0 && base.lift < water + (isDeep ? mix(24.0, 3.0, landMarsh) : 3.0 + 30.0 * smoothstep(1.5, 11.0, water - 3.0 * clump)) && (!isFrozen || lies <= 0.0);
     if (isPool) {
         float mixed = 1.0 - exp(-2.4 * blood / (0.12 + water * 0.022));
         vec2 tilt = vec2(0.0);

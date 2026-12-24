@@ -161,6 +161,7 @@ export class TerrainPicture {
             uGroundMap: { value: this.landMap },
             uLandTones: { value: this.landTones },
             uNoise: { value: this.noise },
+            uTurf: { value: grid.turf.texture },
             uTones: { value: this.tones },
             uOrigin: { value: new THREE.Vector4() },
             uPixel: { value: 1 },
@@ -264,7 +265,7 @@ export class TerrainPicture {
             this.entriesOutdated = true;
         }
     }
-    isVisible = (page: TerrainPage): boolean => {
+    isVisible = (page: Pick<TerrainPage, "px" | "pz">): boolean => {
         const x = (page.px + 0.5) * PAGE_SIZE;
         const z = (page.pz + 0.5) * PAGE_SIZE;
         return this.view.contains(x, this.ground.mapY(x, z), z, 150);

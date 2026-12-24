@@ -37,6 +37,7 @@ export function stepPits(page: TerrainPage, dt: number, { frozen, rain, wetness,
     const cooling = dt / (COOLING * (1 - QUENCHING * rain));
     const crumbling = dt * (1 / CRUMBLING + rain / WASHING);
     let busy = false;
+    page.isWet = false;
     for (let row = page.top; row <= page.bottom; row++) {
         for (let i = page.left + row * STRIDE; i <= page.right + row * STRIDE; i++) {
             if (relief[i] < firm[i]) {
@@ -70,6 +71,7 @@ export function stepPits(page: TerrainPage, dt: number, { frozen, rain, wetness,
             }
             if (wet) {
                 damp[i] = 1;
+                page.isWet ||= grit[i] > 0;
             }
             else if (damp[i] > 0) {
                 damp[i] = Math.max(0, damp[i] - drying * getDrying(bed[i], relief[i]));

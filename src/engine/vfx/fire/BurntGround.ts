@@ -1,5 +1,6 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import { BatchMode, NEARER_PER_DEPTH, SpriteBatch, SpriteFlag } from "../core/SpriteBatch";
+import { Demise } from "../core/Terrain";
 import type { VfxContext } from "../core/VfxContext";
 import { viewFrame } from "../core/ViewFrame";
 import type { RemainsSprites } from "./sprites/remainsSprites";
@@ -74,6 +75,10 @@ export class BurntGround {
         this.z[i] = z + random.spread(SCATTER);
         this.born[i] = this.time;
         this.blackened[i] = viewFrame.isSolid ? 0 : SOOT.length;
+        if (!viewFrame.isSolid) {
+            // The patch is the soot of the classic view. When it fades the grass has to grow first.
+            this.ctx.terrain.killTurf(x, z, SOOT_RADIUS, 0.95, Demise.Burnt);
+        }
         this.since[i] = this.fallen;
         this.life[i] = seconds;
         this.image[i] = random.int(0, this.sprites.burnt.variants * this.sprites.shoot.variants - 1);

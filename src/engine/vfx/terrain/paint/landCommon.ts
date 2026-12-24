@@ -55,6 +55,21 @@ float landParched = 0.0;
 float landBeaten = 0.0;
 /** Sun on drops that hang in the grass, 0..1. */
 float landDrops = 0.0;
+/**
+ * What is missing of the turf here, what is left of a fire and how much dead grass stands, 0..1, see TurfMap. Whether any of
+ * that is so close by, and whether a hit has dug here.
+ */
+float landBare = 0.0;
+float landAsh = 0.0;
+/** On ground where it is always winter only dry tufts come up. */
+bool landWintry = false;
+/** Weeds in a hole that a hit has torn into a road: the share of the ground on which they have come up. */
+float landWeeds = 0.0;
+float landWithered = 0.0;
+bool landHurt = false;
+bool landDug = false;
+/** Rain on the blades of the 3D view, 0..1. */
+float landWet = 0.0;
 bool landPlain = false;
 /** Filled by survey(): one look at the ground serves all painters. */
 vec2 landRight;

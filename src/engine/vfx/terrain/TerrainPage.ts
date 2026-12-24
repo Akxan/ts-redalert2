@@ -70,6 +70,8 @@ export class TerrainPage {
     /** What `Climate.mud` has to overcome until untouched ground gets soft here. Endless on roads, rock and sand. */
     readonly firmness = new Float32Array(CELLS);
     readonly bed = new Uint8Array(CELLS);
+    /** 1 where a meadow is at home. How much of it is left knows the `TurfMap`. */
+    readonly meadow = new Uint8Array(CELLS);
     /** Tiles near open water, one bit each: the sea fills their hollows and does not freeze there. */
     coast = 0;
     /** Layer of the textures. */
@@ -85,6 +87,9 @@ export class TerrainPage {
     moving = false;
     /** Has a crater. Such pages are kept longer. */
     dug = false;
+    /** Water stands in a hole of it, and match seconds when the turf has been told so the last time. */
+    isWet = false;
+    soakedAt = -Infinity;
     /** `Climate.mud` at the last flow step. */
     mud?: number;
     /** Match seconds of the last flow step and of the last change from outside. */

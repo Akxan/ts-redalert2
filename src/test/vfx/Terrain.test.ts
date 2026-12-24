@@ -368,7 +368,11 @@ describe('tracks', () => {
         expect(mud).toBeLessThan(dry * 2);
         expect(grid.reliefAt(8.5 * 256, CENTER)).toBe(0);
         grid.climate.wetness = 0;
+        // The groove stays as a shallow trace while the grass closes above it.
         run(500);
+        expect(grid.reliefAt(CENTER, CENTER + 200)).toBeLessThan(-0.1);
+        expect(grid.reliefAt(CENTER, CENTER + 200)).toBeGreaterThan(mud * 0.4);
+        run(900);
         expect(grid.reliefAt(CENTER, CENTER + 200)).toBeGreaterThan(-0.1);
     });
 

@@ -26,6 +26,9 @@ export const LAND_TONES = {
     /** The meadow of thin blades: fresher and with less contrast, because every blade adds its own. */
     MEADOW_SUN: [0x1d4a28, 0x2f632c, 0x447a31, 0x5c9037, 0x76a63e, 0x92ba4b, 0xb3cd63, 0xdde79a],
     MEADOW_SHADE: [0x123a2f, 0x1c4f38, 0x296441, 0x397949, 0x4c8d50, 0x64a059, 0x86b66b, 0xbad69a],
+    /** The first shoots on bare earth, and those that come up where it has burnt. */
+    SPROUT: [0x35501f, 0x4e6f2a, 0x6a8d35, 0x88a944, 0xa6c258, 0xc0d674, 0xd9e79b, 0xeff4cb],
+    FRESH: [0x15451f, 0x206128, 0x2f7f2f, 0x449c36, 0x60b741, 0x84cd55, 0xaee07d, 0xdcf3b6],
 };
 export const PETAL_SORTS = LAND_TONES.PETAL.length / 2;
 const WIDTH = LAND_TONES.PETAL.length;

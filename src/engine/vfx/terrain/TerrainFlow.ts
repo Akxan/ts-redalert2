@@ -3,6 +3,7 @@ import { levelPools } from "./crater/levelPools";
 import { getDrying, getHeatFactor } from "./crater/pitFlow";
 import { getOoze, MudFlow, SOFT } from "./MudFlow";
 import { Bed, getTileBit, PAGE, STRIDE, type TerrainPage } from "./TerrainPage";
+import type { TurfMap } from "./turf/TurfMap";
 /** What the sky does to the ground. */
 export interface Climate {
     /** 0 to 1, falls right now. */
@@ -41,12 +42,19 @@ const SNOW_WATER = 0.45;
 /** Height of blood of thickness 1. */
 const FLUID_HEIGHT = 3;
 const TRACK_SECONDS = 90;
+/** The groove itself stays longer than its fresh earth: a shallow trace in the grass. */
+const GROOVE_SECONDS = 280;
 /** The same for earth that a hit has thrown there. */
 const CRUMB_SECONDS = 420;
-/** Nothing grows in mud, and what is left of it below a crust is as hard as stone. */
-const HARD_TRACK_SECONDS = 2400;
+/** What is left of a track in mud and below a crust is as hard as stone. */
+const HARD_TRACK_SECONDS = 1100;
 /** Ground with less bare soil than this grows over. Craters have more. */
 const FIRM_SOIL = 0.75;
+/** Heaps of a hit that are higher than this keep their shape for good, as its hole does, also below new grass. */
+const LASTING_HEAP = 4.5;
+/** Bare earth, soot and crust that a meadow hides below its blades. Where it closes nothing more than this is left of them. */
+const HIDDEN_SOIL = 0.16;
+const HIDDEN_SOOT = 0.05;
 /** Ground above this level is not a hollow. */
 const FLAT = -0.5;
 /** Water deeper than this carries blood and swallows snow. */
@@ -81,12 +89,12 @@ export function getPuddleDepth(level: number, hollow: number, relief: number): n
  * hollows, blood dries, mixes with water and soaks into snow, tracks fade. The border cells
  * must be up to date; what flows out of the page is found in them afterwards.
  */
-export function stepPage(page: TerrainPage, dt: number, climate: Climate): void {
+export function stepPage(page: TerrainPage, dt: number, climate: Climate, turf: TurfMap): void {
     if (page.isUntouched) {
         page.lively = page.flowing = false;
         return;
     }
-    const { relief, fill, water, blood, oil, stain, soot, soil, mire, crust, cover, redSnow, buried, base, hollow, bed, grit } = page;
+    const { relief, fill, water, blood, oil, stain, soot, soil, mire, crust, cover, redSnow, buried, base, hollow, bed, grit, firm, meadow } = page;
     const { rain, snowfall, wetness, snow, frozen, gale } = climate;
     const thaw = frozen || snowfall ? 0 : THAW * dt;
     const rainStep = frozen ? 0 : rain * RAIN_INFLOW * dt;
@@ -95,6 +103,7 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
     const drying = rain || frozen ? 0 : EVAPORATION * getHeatFactor(climate.heat) * dt;
     const coverStep = 1 - Math.exp((-snowfall * dt) / COVER_SECONDS);
     const regrowth = Math.exp(-dt / TRACK_SECONDS);
+    const settled = Math.exp(-dt / GROOVE_SECONDS);
     const crumbled = Math.exp(-dt / CRUMB_SECONDS);
     const hardened = Math.exp(-dt / HARD_TRACK_SECONDS);
     const wash = Math.exp((-rain * dt) / 20);
@@ -113,7 +122,7 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
             pools[i] = Math.max(water[i], getPuddleDepth(puddles, hollow[i], relief[i]));
         }
     }
-    mudFlow.begin(page, dt, climate);
+    mudFlow.begin(page, dt, climate, turf);
     let lively = false;
     let usedLeft = PAGE + 1;
     let usedRight = 0;
@@ -221,15 +230,26 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
             stain[i] = left;
             lively = true;
         }
+        if (meadow[i] && (soil[i] > HIDDEN_SOIL || soot[i] > HIDDEN_SOOT || crust[i] > HIDDEN_SOIL)) {
+            // The grass closes over what was torn up or burnt.
+            const bare = turf.bareOf(page, i);
+            soil[i] = Math.min(soil[i], HIDDEN_SOIL + bare);
+            crust[i] = Math.min(crust[i], HIDDEN_SOIL + bare);
+            soot[i] = Math.min(soot[i], HIDDEN_SOOT + turf.ashOf(page, i));
+        }
         if (soot[i] > 0) {
             soot[i] = soot[i] < 0.02 ? 0 : soot[i] * sootWash;
             lively = true;
         }
-        if (soil[i] < FIRM_SOIL && (soil[i] > 0 || relief[i] !== 0)) {
-            const grown = grit[i] > 0 ? crumbled : regrowth;
-            const left = grown + (hardened - grown) * Math.min(1, 2 * Math.max(mud, crust[i]));
-            soil[i] = soil[i] < 0.02 && !mire[i] ? 0 : soil[i] * left;
-            relief[i] = Math.abs(relief[i]) < 0.2 ? 0 : relief[i] * left;
+        // Craters keep their shape, whatever grows in them.
+        const isShaped = grit[i] > 0 && (firm[i] < 0 || relief[i] > LASTING_HEAP);
+        if (soil[i] < FIRM_SOIL && (soil[i] > 0 || (relief[i] !== 0 && !isShaped))) {
+            const isThrown = grit[i] > 0, grown = isThrown ? crumbled : regrowth, sunk = isThrown ? crumbled : settled;
+            const hard = Math.min(1, 2 * Math.max(mud, crust[i]));
+            soil[i] = soil[i] < 0.02 && !mire[i] ? 0 : soil[i] * (grown + (hardened - grown) * hard);
+            if (!isShaped) {
+                relief[i] = Math.abs(relief[i]) < 0.2 ? 0 : relief[i] * (sunk + (hardened - sunk) * hard);
+            }
             lively = true;
         }
         if (relief[i] || soil[i] || water[i] || blood[i] || stain[i] || soot[i] || cover[i] !== 1 || fill[i] || redSnow[i] || buried[i] || oil[i] ||

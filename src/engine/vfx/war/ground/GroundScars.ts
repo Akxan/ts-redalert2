@@ -37,7 +37,8 @@ export class GroundScars {
         this.uniforms = {
             uNoise: { value: this.noise }, uWar: { value: map.texture }, uLight: { value: this.light },
             uSize: { value: new THREE.Vector2(map.columns * CELL, map.rows * CELL) },
-            uShore: { value: null }, uField: { value: new THREE.Vector4() },
+            uShore: { value: null }, uField: { value: new THREE.Vector4() }, uTurf: { value: null },
+            uTurfSize: { value: new THREE.Vector2() },
         };
     }
     update(isShown: boolean): void {
@@ -47,6 +48,9 @@ export class GroundScars {
         this.light.set((tint & 255) / 128, ((tint >> 8) & 255) / 128, ((tint >> 16) & 255) / 128);
         const { shore } = ctx.water;
         this.uniforms.uShore.value = shore?.texture ?? null;
+        const { turfPicture } = ctx.terrain, { width, height } = ctx.ground;
+        this.uniforms.uTurf.value = turfPicture ?? null;
+        turfPicture ? this.uniforms.uTurfSize.value.set(width * TILE, height * TILE) : this.uniforms.uTurfSize.value.set(0, 0);
         shore ? this.uniforms.uField.value.copy(shore.area) : this.uniforms.uField.value.set(0, 0, 0, 0);
         if (this.version === map.version && isShown) {
             return;
