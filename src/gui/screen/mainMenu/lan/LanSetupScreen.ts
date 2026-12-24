@@ -257,7 +257,14 @@ export class LanSetupScreen extends MainMenuScreen {
 
     private async handleCreateRoom(): Promise<void> {
         if (!this.pregameController.isInitialized()) {
-            await this.pregameController.initialize();
+            try {
+                await this.pregameController.initialize();
+            }
+            catch (error) {
+                console.error('[LanSetupScreen] No map for a new room', error);
+                this.messageBoxApi.show(this.strings.get('TXT_DOWNLOAD_FAILED'), this.strings.get('GUI:Ok'));
+                return;
+            }
         }
         this.pregameController.updateSelfName(this.meshSession.getSelf().name);
         await this.controller.pushScreen(MainMenuScreenType.MapSelection, {

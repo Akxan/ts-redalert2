@@ -332,7 +332,14 @@ export class OnlineScreen extends MainMenuScreen {
     private async openCreateDialog(): Promise<void> {
         // The last room may have been somebody else's, with his map.
         const pregame = this.createPregame();
-        await pregame.initialize();
+        try {
+            await pregame.initialize();
+        }
+        catch (error) {
+            console.error('[OnlineScreen] No map for a new room', error);
+            this.tell('TXT_DOWNLOAD_FAILED');
+            return;
+        }
         if (!this.client.room) {
             this.pregame = pregame;
             const title = this.strings.get('TS:OnlineRoomOf', this.lobby.name);
