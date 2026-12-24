@@ -1,5 +1,6 @@
 import { SnowHold } from "@/engine/gfx/material/snowCover";
 import { getPace } from "@/engine/gfx/sway/flagPace";
+import { sweptRuins } from "@/engine/vfx/core/sweptRuins";
 import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import * as ShpBuilder from "@/engine/renderable/builder/ShpBuilder";
 import * as DamageType from "@/engine/renderable/entity/building/DamageType";
@@ -711,7 +712,7 @@ export class Building {
         l
             ? (this.objectRules.leaveRubble &&
                 this.rubbleObj &&
-                (this.rubbleObj.get3DObject().visible = true),
+                (this.rubbleObj.get3DObject().visible = !sweptRuins.has(this.gameObject)),
                 this.mainObj && (this.mainObj.get3DObject().visible = false))
             : this.gameObject.wallTrait
                 ? this.updateWallImage(this.gameObject.wallTrait.wallType, o)

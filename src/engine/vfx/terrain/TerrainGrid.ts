@@ -26,6 +26,8 @@ const BUMPS = 9;
 /** Match seconds between two steps of a page where liquids run, and of one that only dries and fades. */
 const FLOW_SECONDS = 0.16;
 const FADE_SECONDS = 1.4;
+/** The same where only soot and bare earth are left. Nobody sees what fades in this time. */
+const CALM_SECONDS = 5;
 /** Liquid that has to cross the edge of a page to open the next one. */
 const SPILL = 0.8;
 /** Sum over the outermost cells of a side that has to change before the neighbour is drawn again. */
@@ -47,6 +49,8 @@ const CLOUDS = 1.5;
 const CRACKS = 0.17;
 /** Water is as brown as it can be from here on, and ice breaks into floes that still carry. Only a hit does more. */
 const MOST_STIRRED = 0.6;
+/** Ground with so much soot stays as it is below a new building. */
+const BURNT = 0.35;
 /** World units of ice that carry a vehicle. */
 const CARRYING = 2;
 /** Heavy rain lets the walls around some place slip so many times per second. */
@@ -225,10 +229,15 @@ export class TerrainGrid implements TerrainSurface {
         if (page) {
             const column = (rx % PAGE_TILES) * TILE_CELLS + 1;
             const row = (ry % PAGE_TILES) * TILE_CELLS + 1;
+            // Its outline must not show on black earth when the building is gone one day.
+            const { soot, soil, grit, cover } = page, colors = [soot, soil, grit, cover];
             for (let j = row; j < row + TILE_CELLS; j++) {
                 for (let i = column; i < column + TILE_CELLS; i++) {
+                    const k = i + j * STRIDE, isBurnt = soot[k] > BURNT;
                     for (const field of page.fields) {
-                        field[i + j * STRIDE] = field === page.cover ? 1 : 0;
+                        if (!isBurnt || !colors.includes(field)) {
+                            field[k] = field === cover ? 1 : 0;
+                        }
                     }
                 }
             }
@@ -326,10 +335,10 @@ export class TerrainGrid implements TerrainSurface {
         for (let checked = 0; checked < all.length && budget > 0; checked++) {
             this.cursor = (this.cursor + 1) % all.length;
             const page = all[this.cursor];
-            const age = this.time - page.steppedAt;
-            if (page.lively && age >= (page.flowing && isVisible(page) ? FLOW_SECONDS : FADE_SECONDS)) {
+            const age = this.time - page.steppedAt, rest = page.isCalm ? CALM_SECONDS : FADE_SECONDS;
+            if (page.lively && age >= (page.flowing && isVisible(page) ? FLOW_SECONDS : rest)) {
                 budget -= STEP_COST + (page.right - page.left + 3) * (page.bottom - page.top + 3);
-                this.step(page, Math.min(2 * FADE_SECONDS, age));
+                this.step(page, Math.min(2 * rest, age));
             }
         }
     }
@@ -480,7 +489,45 @@ export class TerrainGrid implements TerrainSurface {
             }
         }
     }
+    /** Like `stamp`, but only for cells from `inner` up to `outer` away from the place. Rings one after the other leave no cell out. */
+    stampRing(x: number, z: number, inner: number, outer: number, stamp: Stamp): void {
+        this.followMap();
+        const lastX = Math.min(this.pagesWide - 1, Math.floor((x + outer) / PAGE_SIZE));
+        const lastZ = Math.min(this.pagesHigh - 1, Math.floor((z + outer) / PAGE_SIZE));
+        for (let pz = Math.max(0, Math.floor((z - outer) / PAGE_SIZE)); pz <= lastZ; pz++) {
+            for (let px = Math.max(0, Math.floor((x - outer) / PAGE_SIZE)); px <= lastX; px++) {
+                const left = px * PAGE_SIZE, top = pz * PAGE_SIZE;
+                const nearest = Math.hypot(Math.max(left - x, 0, x - left - PAGE_SIZE), Math.max(top - z, 0, z - top - PAGE_SIZE));
+                const furthest = Math.hypot(Math.max(x - left, left + PAGE_SIZE - x), Math.max(z - top, top + PAGE_SIZE - z));
+                const page = nearest < outer && furthest >= inner ? this.open(px, pz) : undefined;
+                if (!page) {
+                    continue;
+                }
+                const run = (from: number, to: number, row: number): void => {
+                    from = Math.max(0, from);
+                    to = Math.min(PAGE - 1, to);
+                    for (let column = from; column <= to; column++) {
+                        stamp(page, column + 1 + (row + 1) * STRIDE, left + (column + 0.5) * CELL, top + (row + 0.5) * CELL);
+                    }
+                    if (from <= to) {
+                        page.include(from + 1, row + 1, to + 1, row + 1);
+                    }
+                };
+                const middle = (x - left) / CELL - 0.5;
+                for (let row = 0; row < PAGE; row++) {
+                    const across = (top + (row + 0.5) * CELL - z) ** 2;
+                    if (across < outer * outer) {
+                        const far = Math.sqrt(outer * outer - across) / CELL, near = Math.sqrt(Math.max(0, inner * inner - across)) / CELL;
+                        run(Math.ceil(middle - far), Math.ceil(near ? middle - near + 1e-6 : middle) - 1, row);
+                        run(Math.ceil(middle + near), Math.ceil(middle + far) - 1, row);
+                    }
+                }
+                this.touch(page);
+            }
+        }
+    }
     private stir(page: TerrainPage): void {
+        page.isCalm = false;
         if (!page.lively) {
             page.steppedAt = this.time;
         }

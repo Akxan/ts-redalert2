@@ -246,6 +246,23 @@ export class DecalPool {
             }
         }
     }
+    /**
+     * Nothing lies within a radius any more but what is there for ever.
+     * @param isAtOnce Nobody sees it. Otherwise it goes like everything whose time is over
+     */
+    sweep(x: number, z: number, radius: number, isAtOnce: boolean): void {
+        this.decals.forEach((decal, index) => {
+            if (!decal.alive || decal.expires === Infinity || (decal.x - x) ** 2 + (decal.z - z) ** 2 > radius * radius) {
+                return;
+            }
+            if (isAtOnce) {
+                this.remove(index);
+            }
+            else {
+                decal.expires = Math.min(decal.expires, this.time + (decal.lying ? LEAVE_SECONDS : FADE_SECONDS));
+            }
+        });
+    }
     /** Takes away all loose pieces of some kinds. */
     clear(isUnwanted: (type: BodyType) => boolean): void {
         this.decals.forEach(({ loose }, index) => {

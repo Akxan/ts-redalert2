@@ -5,6 +5,7 @@ import { ShroudType } from "@/game/map/MapShroud";
 import { BodyPool } from "./BodyPool";
 import { DecalPool } from "./DecalPool";
 import { GroundModel } from "./GroundModel";
+import { GroundZeros } from "./GroundZeros";
 import type { LampBatches } from "./LampLight";
 import { LightGrid } from "./LightGrid";
 import { ModelPlaces } from "./ModelPlaces";
@@ -66,6 +67,7 @@ export class VfxSystem {
     private world?: MatchView;
     private scan?: SceneScan;
     private signals = new VfxSignals();
+    private zeros = new GroundZeros();
     private canvas?: HTMLCanvasElement;
     constructor(private source: VfxSource) {
         const random = new VfxRandom();
@@ -106,7 +108,7 @@ export class VfxSystem {
             source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,
             view: this.view, wind,
             particles: this.particles, bodies: this.bodies, decals: this.decals, kit, root: this.root,
-            models, pieces: maker, traction: new Map(), signals: this.signals,
+            models, pieces: maker, traction: new Map(), signals: this.signals, zeros: this.zeros,
             weather: { kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0 },
             weatherPoses: new Map(),
             get quality() {
@@ -203,6 +205,7 @@ export class VfxSystem {
         this.canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
         this.closeAll();
         this.signals.clear();
+        this.zeros.clear();
         for (const batch of [this.solid, this.glow, this.lights, this.marks]) {
             batch.dispose();
         }
@@ -225,6 +228,7 @@ export class VfxSystem {
                 this.run(slot, () => slot.module.update!(frame as VfxFrame));
             }
         }
+        this.zeros.update(frame.dt);
         if (frame.dt > 0) {
             const { weather } = this.ctx;
             this.decals.weather.snowfall = weather.snowfall;

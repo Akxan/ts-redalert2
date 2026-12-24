@@ -3,13 +3,14 @@ import { WEATHERING } from '../material/weathering.glsl';
 import { SURFACE_NUMBER } from '../material/surfacePicture';
 import { SUN_DIRECTION } from '../light/Sun';
 import { RAMP_START } from './MasterPalette';
+import { EVEN_SOOT, FIRE_SHADES, FIRE_WAYS } from './FigureBatch';
 import { POSITION_STEP } from './ModelPack';
 /**
  * One instance = one thing on the map. Its parts are placed by matrices of three texels each in `uPoses`.
  * aPart   number of the part, material (weathering in the lower three bits, surface above them), how far it sways, see PIECE
  * aPlace  place in the world, scale
  * aTurn   rotation as a quaternion
- * aWear   rust, soot, mud, snow and ice (see `packShares`, below 0 = as on everything around)
+ * aWear   rust, soot (see `packSoot`), mud, snow and ice (see `packShares`, below 0 = as on everything around)
  * aLook   row of the player's colour, number for the outline, white flash, share that is built (1 = finished)
  * aMore   share that can be seen, power, number of the first part in the poses, water and dust
  *
@@ -65,6 +66,16 @@ vec2 folded(vec3 n) {
     vec2 e = n.y >= 0.0 ? n.xz : (1.0 - abs(n.zx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.z >= 0.0 ? 1.0 : -1.0);
     return (e * 127.0 + 128.0) / 255.0;
 }
+/** A great fire has blackened the sides towards it, and the roofs a little less. */
+float sootOn(vec3 normal) {
+    if (aWear.y < 2.0) {
+        return aWear.y;
+    }
+    int steps = int(aWear.y) - 2;
+    float from = float(steps / ${FIRE_SHADES}) * ${((Math.PI * 2) / FIRE_WAYS).toFixed(6)};
+    float facing = smoothstep(-0.2, 0.55, dot(normal, vec3(cos(from), 0.3, sin(from))));
+    return max(fract(aWear.y) / ${EVEN_SOOT}, float(steps % ${FIRE_SHADES}) / ${FIRE_SHADES - 1}.0 * facing);
+}
 void main() {
     int part = int(aMore.z + 0.5) + int(aPart.x);
     ivec2 at = ivec2((part & 255) * 3, part >> 8);
@@ -97,7 +108,7 @@ void main() {
     vNormal = vec3(0.0, 1.0, 0.0);
 #else
     vNormal = turned(aTurn, normalize(vec3(dot(a.xyz, aNormal), dot(b.xyz, aNormal), dot(c.xyz, aNormal))));
-    vMarks.x = four(vec4(aWear.xyz, aLook.z));
+    vMarks.x = four(vec4(aWear.x, sootOn(vNormal), aWear.z, aLook.z));
     vMarks.y = four(vec4(unpack(aWear.w, vec2(uClimate.x, uFrost.x)) * vec2(0.5, 1.0), unpack(aMore.w, vec2(uClimate.y, uFrost.y))));
     vMarks.w = four(vec4(folded(turned(aTurn, vec3(a.x, b.x, c.x))), folded(turned(aTurn, vec3(a.y, b.y, c.y)))));
 #endif

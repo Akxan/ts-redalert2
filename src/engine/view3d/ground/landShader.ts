@@ -3,6 +3,7 @@ import { LEAST_GRIT } from '@/engine/vfx/terrain/crater/strata';
 import { LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
 import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
 import { LAND_PAINTER } from '@/engine/vfx/terrain/paint/landPainter';
+import { SCAR_PAINTER, SCAR_UNIFORMS } from '@/engine/vfx/terrain/paint/LandScars';
 import { PUDDLE_DEPTH } from '@/engine/vfx/terrain/TerrainFlow';
 import { CELL, PAGE, PAGE_SIZE, STRIDE } from '@/engine/vfx/terrain/TerrainPage';
 import { COVER_FULL, FLUID_SCALE, RED_SCALE, RELIEF_ZERO, WATER_SCALE } from '@/engine/vfx/terrain/terrainShader';
@@ -112,6 +113,7 @@ uniform vec4 uClimate;
 /** Where feet, tracks and bodies press the grass flat. */
 uniform sampler2D uPress;
 ${COVER_UNIFORMS}
+${SCAR_UNIFORMS}
 #define PRESSED_GRASS
 /** The direction in which the grass lies, as long as it lies flat. A tornado leaves whole lanes of it. */
 vec2 pressAt(vec2 p) {
@@ -120,6 +122,10 @@ vec2 pressAt(vec2 p) {
         vec4 trail = trailAt(p);
         lie = trail.g > length(lie) ? (trail.ba * 2.0 - 1.0) * min(1.0, trail.g * 1.15) : lie;
     }
+    if (uScarCount > 0) {
+        vec2 blown = blownDown(p);
+        lie = dot(blown, blown) > dot(lie, lie) ? blown : lie;
+    }
     return lie;
 }
 ${LAND_KINDS}
@@ -127,6 +133,7 @@ ${LAND_PAINTER}
 ${LAND_AIR}
 ${PAGES}
 ${PIT_PAINTER}
+${SCAR_PAINTER}
 ${COVER_PAINTER}
 ${SNOW_COVER}
 #ifdef SHORE
@@ -365,6 +372,11 @@ void main() {
     else {
         color = mix(color, grain > 0.96 ? vec3(0.3, 0.28, 0.27) : vec3(0.045, 0.035, 0.03), burnt);
     }
+    if (uScarCount > 0 && lies <= 0.0 && !isDeep) {
+        float ash = ashAt(p) * (base.lift > 4.0 ? 0.35 : 1.0);
+        color = mix(color, vec3(0.42, 0.405, 0.385) * (0.86 + 0.28 * grain), 0.72 * ash);
+        gloss *= 1.0 - ash;
+    }
     float stained = stands ? 0.0 : smoothstep(0.0, 0.12, m.a - 0.08 - 0.55 * clump);
     color = stained > 0.0 ? mix(color, pick(${Tone.Stain}, 3.4 + (grain - 0.5)), stained) : color;
     if (oil > 0.08) {
@@ -384,6 +396,9 @@ void main() {
         shineWet(p, normal, film, kind == ${Surface.Hard}, color, gloss);
     }
     vec3 glow = isDeep ? embers(p, dug, water) : vec3(0.0);
+    if (isDeep && uScarCount > 0 && lies <= 0.0) {
+        glow = max(glow, paintMelt(p, length(slope), water, color, normal, gloss));
+    }
     // Shallow water is only a wet place, and blades stand in it: the deeper it gets the fewer of them reach out.
     float rim = water - (isDeep ? 0.6 + 1.4 * clump : 0.25 + 0.5 * clump);
     bool isPool = rim > 0.0 && base.lift < water + (isDeep ? 24.0 : 3.0 + 30.0 * smoothstep(1.5, 11.0, water - 3.0 * clump)) && (!isFrozen || lies <= 0.0);

@@ -16,6 +16,9 @@ export class Figure implements PlacedModel {
     rust = 0;
     soot = 0;
     mud = 0;
+    /** More soot on one side: how much, 0..1, and the way along the ground to where the fire was, `Math.atan2(z, x)`. */
+    seared = 0;
+    searedFrom = 0;
     /**
      * What the weather has left on it. Snow may be more than 1, then it hides what lies there. Below 0 it has as much
      * of snow and ice, or of water and dust, as everything that has always stood on the map.

@@ -13,6 +13,18 @@ const FINE = 64;
 export function packShares(first: number, second: number): number {
     return first < 0 ? -1 : Math.min(255, Math.round(first * COARSE)) + Math.min(FINE - 1, Math.round(second * (FINE - 1))) / FINE;
 }
+/** Ways to a fire and shades of soot that the shader can tell apart, and what is left for the soot on all sides. */
+export const FIRE_WAYS = 64;
+export const FIRE_SHADES = 16;
+export const EVEN_SOOT = 0.99;
+/** Soot as the shader reads it. From 2 on the whole steps tell which side has more of it. */
+function packSoot({ soot, seared, searedFrom }: Figure): number {
+    const shade = Math.round(seared * (FIRE_SHADES - 1));
+    if (shade <= 0) {
+        return soot;
+    }
+    return 2 + (Math.round((searedFrom / (Math.PI * 2)) * FIRE_WAYS) & (FIRE_WAYS - 1)) * FIRE_SHADES + shade + EVEN_SOOT * Math.min(1, soot);
+}
 /** All visible figures of one model in one state: a single draw call. */
 export class FigureBatch {
     readonly mesh: THREE.Mesh;
@@ -45,7 +57,7 @@ export class FigureBatch {
         let at = this.count++ * FLOATS;
         at = this.put(at, place.x, place.y, place.z, figure.scale);
         at = this.put(at, turn.x, turn.y, turn.z, turn.w);
-        at = this.put(at, figure.rust, figure.soot, figure.mud, packShares(figure.snow, figure.ice));
+        at = this.put(at, figure.rust, packSoot(figure), figure.mud, packShares(figure.snow, figure.ice));
         at = this.put(at, figure.team, hasLine ? figure.id : 0, figure.flash, this.isPiece ? packShares(figure.heat, figure.eaten) : figure.built);
         this.put(at, figure.opacity, figure.hasPower ? 1 : 0, slot, packShares(figure.wet, figure.dust));
     }

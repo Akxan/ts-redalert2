@@ -9,7 +9,7 @@ import type { Figure } from '../model/Figure';
 import { ClipPlayer } from './ClipPlayer';
 import type { Cover } from './Cover';
 import { hash } from './hash';
-import { Wear } from './look';
+import { Scorch, Wear } from './look';
 import { findVehicleScale } from './proportions';
 import { findRotors, type RotorDrive } from './Rotors';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
@@ -46,6 +46,7 @@ export class VehicleSkin extends FigureSkin {
     private readonly direction = new TickValue(360);
     private readonly aim = new TickValue(360);
     private readonly wear = new Wear();
+    private readonly scorch: Scorch;
     private readonly cover: Cover;
     private readonly up = new THREE.Vector3(0, 1, 0);
     private readonly last = new THREE.Vector3();
@@ -68,6 +69,7 @@ export class VehicleSkin extends FigureSkin {
     /** @param unit Vehicle of the match, @param drawn its renderable */
     constructor(wardrobe: Wardrobe, private readonly unit: any, private readonly drawn: any) {
         super(wardrobe);
+        this.scorch = new Scorch(unit);
         const { rules } = unit;
         this.image = OWN_MODELS.has(unit.name) && wardrobe.has(unit.name) ? unit.name : unit.art.imageName.toUpperCase();
         if (rules.unloadingClass && drawn.rules.hasObject(rules.unloadingClass, ObjectType.Vehicle)) {
@@ -110,6 +112,7 @@ export class VehicleSkin extends FigureSkin {
         figure.mud = dirtOf(unit);
         figure.state = unit.healthTrait?.health <= 50 ? 'damaged' : '';
         const degrees = this.direction.at(unit.direction, moment), angle = (degrees + 90) * DEGREE;
+        this.scorch.update(figure, moment.dt, unit.healthTrait?.health, angle);
         this.tilt(moment.dt);
         ahead.set(Math.cos(angle), 0, -Math.sin(angle));
         side.crossVectors(ahead, this.up).normalize();

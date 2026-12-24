@@ -6,6 +6,7 @@ import type { TheaterType } from "@/engine/TheaterType";
 import type { BodyPool } from "./BodyPool";
 import type { DecalPool } from "./DecalPool";
 import type { GroundMap, GroundModel } from "./GroundModel";
+import type { GroundZeros } from "./GroundZeros";
 import type { LightGrid, LightSource } from "./LightGrid";
 import type { ParticlePool, Wind } from "./ParticlePool";
 import type { SceneScan } from "./SceneScan";
@@ -54,6 +55,8 @@ export interface VfxContext {
     readonly kit: VfxKit;
     /** Messages between modules, so that they need not know each other. */
     readonly signals: VfxSignals;
+    /** Where the strongest explosions hit, and what they do around that place. */
+    readonly zeros: GroundZeros;
     readonly weather: WeatherState;
     /** Parent for meshes of a module. */
     readonly root: THREE.Object3D;

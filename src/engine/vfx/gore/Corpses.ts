@@ -197,6 +197,14 @@ export class Corpses {
             this.launch(corpse, dirX * speed * 0.45, speed * this.ctx.random.range(0.6, 0.95), dirZ * speed * 0.45);
         }
     }
+    /** Nobody lies within a radius any more. @param isAtOnce Nobody sees it */
+    sweep(x: number, z: number, radius: number, isAtOnce: boolean): void {
+        for (const corpse of this.corpses) {
+            if (corpse.pose === Pose.Lying && Math.hypot(corpse.x - x, corpse.z - z) < radius) {
+                corpse.left = isAtOnce ? 0 : Math.min(corpse.left, FADE_SECONDS);
+            }
+        }
+    }
     /** Vehicles do not stop for the dead. */
     runOver(vehicles: readonly (Vehicle & { rules?: { crusher?: boolean } })[]): void {
         for (const vehicle of vehicles) {

@@ -19,7 +19,10 @@ const RUIN_HEIGHT = 34;
  * @param seconds In which it grows, while the building comes down on it
  */
 export function pileUp(tools: WreckTools, death: BuildingDeath, height: number, seconds: number): void {
-    const { solids } = tools, { x, z, width, depth, leavesRuin } = death;
+    const { solids } = tools, { x, z, width, depth, leavesRuin, load } = death;
+    if (load) {
+        return;
+    }
     const middle = { x: x + width / 2, z: z + depth / 2, halfX: width / 2, halfZ: depth / 2, seconds, keep: KEEP_SECONDS };
     if (leavesRuin) {
         solids.raiseMound({ ...middle, height: RUIN_HEIGHT });

@@ -3,6 +3,7 @@ import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
 import { landAir } from '@/engine/vfx/terrain/paint/LandAir';
 import { landCovers } from '@/engine/vfx/terrain/paint/LandCovers';
+import { landScars } from '@/engine/vfx/terrain/paint/LandScars';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { shoreAt, softnessAt } from '@/engine/vfx/terrain/water/ShoreField';
 import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
@@ -69,6 +70,7 @@ export class Ground3D {
             uniforms: {
                 ...picture.uniforms, ...(layer && { uShore: layer.uniforms.uShore, uField: layer.uniforms.uField }), ...own,
                 uBuilt: { value: this.built.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms,
+                ...landScars.uniforms,
             },
         });
         this.land = createLand(0);

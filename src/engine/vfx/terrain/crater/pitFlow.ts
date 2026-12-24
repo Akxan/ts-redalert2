@@ -36,7 +36,8 @@ export function stepPits(page: TerrainPage, dt: number, { frozen, rain, wetness,
     const drying = (dt / DRYING) * (1 - Math.max(rain, wetness * 0.8)) * getHeatFactor(heat);
     const cooling = dt / (COOLING * (1 - QUENCHING * rain));
     const crumbling = dt * (1 / CRUMBLING + rain / WASHING);
-    let busy = false;
+    const isSealed = page.steppedAt < page.sealedUntil;
+    let busy = false, slow = false;
     for (let row = page.top; row <= page.bottom; row++) {
         for (let i = page.left + row * STRIDE; i <= page.right + row * STRIDE; i++) {
             if (relief[i] < firm[i]) {
@@ -54,7 +55,7 @@ export function stepPits(page: TerrainPage, dt: number, { frozen, rain, wetness,
             }
             if (packed[i] > 0) {
                 packed[i] = Math.max(0, packed[i] - crumbling);
-                busy = true;
+                slow = true;
             }
             const wet = water[i] > 0.5;
             const rest = wet && grit[i] && !frozen ? TURBID * getMud(mud, firmness[i], soil[i], mire[i]) : 0;
@@ -73,12 +74,12 @@ export function stepPits(page: TerrainPage, dt: number, { frozen, rain, wetness,
             }
             else if (damp[i] > 0) {
                 damp[i] = Math.max(0, damp[i] - drying * getDrying(bed[i], relief[i]));
-                busy = true;
+                slow = true;
             }
             if (frozen || bed[i] >= Bed.Drain) {
                 continue;
             }
-            if (relief[i] + fill[i] < -WATER_TABLE && water[i] < GROUND_WATER) {
+            if (!isSealed && relief[i] + fill[i] < -WATER_TABLE && water[i] < GROUND_WATER) {
                 water[i] += SEEPING * dt;
                 busy = true;
             }
@@ -87,7 +88,8 @@ export function stepPits(page: TerrainPage, dt: number, { frozen, rain, wetness,
             }
         }
     }
-    page.lively ||= busy;
+    page.lively ||= busy || slow;
+    page.isCalm &&= !busy;
 }
 /** Brown water drifts into clear water, further in some places than in others. */
 function spread({ water, stir }: TerrainPage, i: number, share: number): void {

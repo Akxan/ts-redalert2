@@ -1,3 +1,4 @@
+import { scorched, type Burn } from '@/engine/vfx/core/scorched';
 import type { Figure } from '../model/Figure';
 import type { Cover } from './Cover';
 import type { Moment } from './Skin';
@@ -9,6 +10,13 @@ const FLASH_TIME = 0.14;
 const HARDEST_HIT = 35;
 /** Share of the health a hit has to cost to shake off all that lies loose. */
 const SHATTERING = 45;
+/** Seconds in which the heat of one of the strongest explosions blackens something, and after which a third of that is left. */
+const SINGEING = 1.2;
+const FADING = 900;
+/** Percent of its health that have to come back until it is clean again. */
+const CLEANING = 70;
+/** Steps in which that goes away, each of them is work for the graphics card. */
+const STEPS = 48;
 /** Signs of age and of the fight that all things show in the same way. */
 export class Wear {
     private born?: number;
@@ -32,6 +40,40 @@ export class Wear {
         figure.soot = this.soot;
         figure.rust = Math.min(1, DRY_RUST * (1 - Math.exp(-(time - this.born) / RUST_TIME)) + this.soot * 0.25);
         figure.flash = this.flash * 0.5;
+    }
+}
+/** The side that one of the strongest explosions has burnt on a thing that has outlasted it. Rain and wind wash it off, new leaves grow. */
+export class Scorch {
+    private burn?: Burn;
+    private seen = 0;
+    /** The way to the fire as the thing sees it, it may turn. */
+    private from = 0;
+    private heat = 0;
+    private left = 0;
+    private lastHealth = Infinity;
+    constructor(private readonly thing: object) { }
+    /** Call it after everything else that sets soot. @param angle Of the figure, if it can turn */
+    update(figure: Figure, dt: number, health = 0, angle = 0): void {
+        if (this.seen !== scorched.version) {
+            this.seen = scorched.version;
+            const burn = scorched.burns.get(this.thing);
+            if (burn && burn !== this.burn) {
+                this.burn = burn;
+                this.from = burn.from + angle;
+                this.left = 1;
+            }
+        }
+        const { burn } = this, healed = Math.max(0, health - this.lastHealth);
+        this.lastHealth = health;
+        if (!burn) {
+            return;
+        }
+        this.heat = Math.min(1, this.heat + dt / SINGEING);
+        this.left *= Math.max(0, 1 - healed / CLEANING) * Math.exp(-dt / FADING);
+        const share = Math.round(this.heat * this.left * STEPS) / STEPS;
+        figure.soot = Math.max(figure.soot, burn.soot * share);
+        figure.seared = burn.side * share;
+        figure.searedFrom = this.from - angle;
     }
 }
 /** Fire that a model of a rocket brings along. */

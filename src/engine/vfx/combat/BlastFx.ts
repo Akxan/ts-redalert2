@@ -1,5 +1,6 @@
 import { PACE } from "@/engine/view3d/things/proportions";
 import { Surface } from "../core/GroundModel";
+import { RAZING_POWER } from "../core/GroundZeros";
 import type { VfxContext } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
 import { getCraterDepth, getCraterRadius, getScorchRadius } from "./blastClass";
@@ -34,7 +35,7 @@ export class BlastFx {
         private crowd: Crowd, private groundFire: GroundFire, private nuke: NukeFx, private matter: GroundMatter) { }
     /** @param visible False for a place nobody sees: only the ground changes then */
     explode(blast: HitBlast, visible: boolean): void {
-        const { x, y, z, power, material } = blast;
+        const { x, y, z, power, kind, material } = blast;
         const place = this.findPlace(x, y, z, material);
         const armored = material === HitMaterial.Metal && power < 0.8;
         const share = visible ? this.crowd.enter(x, z, power) : 0;
@@ -42,7 +43,11 @@ export class BlastFx {
             this.show(blast, share, place, armored);
         }
         // After that, because everything flies off the ground as it was before.
-        if (place === Place.Ground || place === Place.Pool) {
+        if (kind === "nuke" && power >= RAZING_POWER && place !== Place.Air) {
+            // Also on a roof: nothing is left of the house.
+            this.ctx.zeros.strike({ x, y: this.ctx.ground.groundY(x, z), z }, power, getCraterRadius(power, kind));
+        }
+        else if (place === Place.Ground || place === Place.Pool) {
             this.markGround(blast, armored);
         }
         if (visible) {

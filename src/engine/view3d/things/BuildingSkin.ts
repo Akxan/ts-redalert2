@@ -3,12 +3,13 @@ import { AnimationType } from '@/engine/renderable/entity/building/AnimationType
 import { DamageType } from '@/engine/renderable/entity/building/DamageType';
 import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
 import { BoxIntersectObject3D } from '@/engine/renderable/entity/BoxIntersectObject3D';
+import { sweptRuins } from '@/engine/vfx/core/sweptRuins';
 import { Coords } from '@/game/Coords';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
 import type { Cover } from './Cover';
 import { hash } from './hash';
-import { Wear } from './look';
+import { Scorch, Wear } from './look';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 import { TickValue } from './TickValue';
 const DEGREE = Math.PI / 180;
@@ -37,6 +38,7 @@ const MOST_LAMPS = 5;
 const place = new THREE.Vector3();
 export class BuildingSkin extends FigureSkin {
     private readonly wear: Wear;
+    private readonly scorch: Scorch;
     private readonly cover: Cover;
     private readonly aim = new TickValue(360);
     private readonly image: string;
@@ -58,6 +60,7 @@ export class BuildingSkin extends FigureSkin {
             this.house = `HOUSE_${width}x${height}_${1 + Math.floor(hash(tile.rx, tile.ry) * HOUSES)}`;
         }
         this.wear = new Wear(unit.owner.isNeutral ? OLD * (0.5 + hash(tile.ry, tile.rx)) : 0);
+        this.scorch = new Scorch(unit);
         // What somebody builds is clean at first, and rooms that are heated melt some of the snow above them.
         this.cover = wardrobe.expose(unit, unit.owner.isNeutral || wardrobe.isBeginning, unit.owner.isNeutral ? 1 : 0.8 + hash(tile.rx, tile.ry, 5) * 0.14);
         this.picked = this.createTarget(width, height, Math.max(1, unit.art.height ?? 2));
@@ -97,7 +100,7 @@ export class BuildingSkin extends FigureSkin {
         const { unit, drawn } = this, { model: { def } } = figure;
         const damage: DamageType = drawn.computeDamageType(unit.healthTrait.health);
         const isRuin = damage === DamageType.DESTROYED;
-        figure.isVisible = drawn.get3DObject().visible && (!isRuin || !!def.states?.ruin);
+        figure.isVisible = drawn.get3DObject().visible && (!isRuin || !!def.states?.ruin && !sweptRuins.has(unit));
         if (!figure.isVisible) {
             return;
         }
@@ -106,6 +109,7 @@ export class BuildingSkin extends FigureSkin {
         figure.team = this.wardrobe.figures.team(this.color);
         figure.hasPower = drawn.powered && !isRuin;
         this.wear.update(figure, isRuin ? 30 : unit.healthTrait.health, moment, this.cover);
+        this.scorch.update(figure, moment.dt, unit.healthTrait.health);
         drawn.poseObj.updateWorldMatrix(true, false);
         figure.place.setFromMatrixPosition(drawn.poseObj.matrixWorld);
         this.build(figure, moment.dt);

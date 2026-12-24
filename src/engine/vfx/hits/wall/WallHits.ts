@@ -44,6 +44,8 @@ const SHOCK_SECONDS = 1.8;
 const QUAKE = 0.45;
 const LANDSLIDE = 0.75;
 const SLIDING_PARTS = 5;
+/** Places on a wall that one of the strongest explosions blackens, besides one for every cell of its sides. */
+const SEARED = 7;
 /** Hits on buildings: what breaks out of the wall, what stays there, and what the damage does afterwards. */
 export class WallHits {
     private marks: WallMarks;
@@ -67,8 +69,34 @@ export class WallHits {
         if (!isBlocked && row.push * blow.force > QUAKE) {
             this.shake(target, row.push * blow.force);
         }
+        if (!isBlocked) {
+            this.sear(blow);
+        }
         state.burning = Math.max(state.burning, row.burning ? row.burning * 1.6 : 0);
         state.shocked = Math.max(state.shocked, row.shocked ?? 0);
+    }
+    /** The heat of the strongest explosions blackens the walls towards them and leaves no window whole. */
+    private sear(blow: Blow): void {
+        const { ctx: { zeros, random, kit, palette, particles, amount }, surfaces, timeline } = this.tools;
+        const { target } = blow, { x, z } = target.position.worldPosition;
+        const zero = zeros.findFresh(x, z);
+        if (!zero || target.wallTrait) {
+            return;
+        }
+        const { width, height } = target.art?.foundation ?? { width: 1, height: 1 };
+        const near = 1 - 0.6 * Math.min(1, zero.distanceTo(x, z) / zero.reach);
+        for (let i = Math.round((SEARED + width + height) * near); i > 0; i--) {
+            const struck = surfaces.find(target, blow, SEARED * i, 0);
+            timeline.after(zero.delayAt(x, z) + random.next() * 0.1, () => {
+                if (!struck || !target.isSpawned) {
+                    return;
+                }
+                this.mark(target, struck.point, i % 5 ? MarkKind.Scorch : random.pick(LOOSE_ENDS), random.range(1.1, 1.8), 0);
+                for (let n = amount(2); n > 0; n--) {
+                    particles.spawn(kit.chip, struck.x, struck.y, struck.z, struck.outX * 200 + random.spread(180), random.range(0, 200), struck.outZ * 200 + random.spread(180), 1, palette.row("steam"));
+                }
+            });
+        }
     }
     /**
      * Marks of hits that nobody has seen, for buildings that come into view damaged.

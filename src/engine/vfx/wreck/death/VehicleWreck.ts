@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Figure } from "@/engine/view3d/model/Figure";
 import { PACE } from "@/engine/view3d/things/proportions";
 import type { BodyType } from "../../core/BodyPool";
+import { Ring } from "../../core/GroundZeros";
 import { Fluid } from "../../core/Terrain";
 import type { OwnerColor } from "../art/ArtSource";
 import type { MachineArt } from "../art/machineArt";
@@ -9,9 +10,10 @@ import type { TurretArt, VehicleArt } from "../art/vehicleArt";
 import { VOXEL, type VehicleLook } from "../art/WreckArt";
 import { WheelKind } from "../pieces/RollingWheels";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
-import type { Blow } from "./blow";
+import { getRazing, type Blow } from "./blow";
 import { Crowding } from "./Crowding";
 import { ACTS, type Fate } from "./machine/acts";
+import { hurl, rollOver } from "./machine/blastActs";
 import { getChances, type Build, type Load } from "./machine/fates";
 import { MachineScene, type MachineEnd } from "./machine/MachineScene";
 import { getRobotChances, ROBOT_ACTS, type RobotFate } from "./machine/robotActs";
@@ -82,7 +84,8 @@ export class VehicleWreck {
         if (this.play(death)) {
             return;
         }
-        if (death.hasBlast) {
+        const zero = getRazing(death);
+        if (death.hasBlast && !zero) {
             signals.blast.emit({ x, y: y + 24, z, power: size, kind: "shell" });
         }
         const pictures = look && art.getVehicle(look);
@@ -99,7 +102,7 @@ export class VehicleWreck {
             this.throwParts(death, pictures ? share : share * 2);
             this.throwSparks(death);
         }
-        if (y - ground.groundY(x, z) < AIR_HEIGHT) {
+        if (y - ground.groundY(x, z) < AIR_HEIGHT && death.blow?.ring !== Ring.Core) {
             this.leaveHull(death, pictures, !losesTurret, share);
         }
     }
@@ -128,9 +131,13 @@ export class VehicleWreck {
     }
     private playMachine(machine: MachineArt, row: number, end: MachineEnd): boolean {
         const scene = MachineScene.create(this.tools, machine, row, end);
-        const { blow: { cause }, type = "", build = "tank", load = "none", ore = 0, gems = 0 } = end;
+        const { blow: { cause, ring }, type = "", build = "tank", load = "none", ore = 0, gems = 0 } = end, zero = getRazing(end);
         if (!scene) {
             return false;
+        }
+        if (zero) {
+            (ring === Ring.Core ? hurl : rollOver)(scene, zero);
+            return true;
         }
         const fate = this.fates.choose(type, getChances(cause, build, load)) ?? "burst";
         this.tools.ctx.signals.ruin.emit({

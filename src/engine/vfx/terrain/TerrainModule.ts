@@ -5,6 +5,7 @@ import { Surface, type GroundObject, type OccupationChange } from "../core/Groun
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { PitFx } from "./crater/PitFx";
+import { StrikeCraters } from "./crater/StrikeCraters";
 import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
 import { MapCraters } from "./MapCraters";
@@ -49,6 +50,7 @@ export class TerrainModule implements VfxModule {
     private mud!: MudClimate;
     private renderer?: { getWebGLRenderer?(): THREE.WebGLRenderer };
     private pitFx!: PitFx;
+    private strikes!: StrikeCraters;
     private detail!: Detail;
     private lastWeather = "";
     private lastLight = 0;
@@ -70,6 +72,8 @@ export class TerrainModule implements VfxModule {
         this.updateDepth();
         this.pitFx = new PitFx(ctx, this.grid);
         this.grid.slides.onSlide = this.pitFx.slide;
+        this.strikes = new StrikeCraters(ctx, this.grid);
+        ctx.zeros.onStrike.on((zero) => this.strikes.start(zero));
         ctx.ground.relief = (x, z) => this.grid.reliefAt(x, z);
         ctx.ground.pool = (x, z) => this.grid.waterAt(x, z);
         ctx.terrain.install(this.grid);
@@ -119,6 +123,7 @@ export class TerrainModule implements VfxModule {
         if (dt > 0) {
             this.pitFx.update(dt);
             this.grid.update(dt, this.detail.work, this.picture.isVisible);
+            this.strikes.update(dt, this.detail.work);
         }
         this.picture.updateShader(this.renderer?.getWebGLRenderer?.());
         this.picture.wind.update(this.ctx.wind, dt);
@@ -151,6 +156,7 @@ export class TerrainModule implements VfxModule {
         snowCover.value = 0;
         ctx.root.remove(this.ground, this.canvas.cover);
         this.craters?.dispose();
+        this.strikes?.clear();
         this.water.dispose();
         this.canvas.dispose();
         this.picture.dispose();

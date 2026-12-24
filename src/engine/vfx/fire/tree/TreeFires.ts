@@ -13,9 +13,12 @@ const MAX_TREES = 160;
 /** Of a tree without a picture, in pixels. */
 const USUAL_HEIGHT = 50;
 /** Radians per second with which a burnt tree gives way and with which a shell pushes it over, meant as `PACE` says. */
-const PUSH = { weak: [0.4, 0.8], hard: [0.9, 1.6] } as const;
-/** Share of the fire that is over when an explosion of fire kills a tree at once. */
+const PUSH = { weak: [0.4, 0.8], hard: [0.9, 1.6], blasted: [4, 6.5] } as const;
+/** Share of the fire that is over when an explosion of fire kills a tree at once, and when one of the strongest does it. */
 const FLARE = 0.3;
+const BLASTED = 0.62;
+/** Seconds that its black wood lies there then: it was no fire that has gone through it. */
+const LYING_SECONDS = [130, 190] as const;
 /** A tree that fire has touched or that was felled, with what is needed to draw it. */
 export interface TreeFigure {
     /** In the match. */
@@ -51,6 +54,8 @@ export interface TreeFall {
     isElsewhere?: boolean;
     /** Its model in the 3D view. */
     figure?: Figure;
+    /** One of the strongest explosions has pressed it down. */
+    isBlasted?: boolean;
 }
 /** All trees of a match that burn, fall or have left a stump. */
 export class TreeFires {
@@ -76,18 +81,23 @@ export class TreeFires {
             this.events.caughtFire(figure);
         }
     }
-    fell(object: MatchObject, { dirX, dirZ, isHot = false, isElsewhere = false, figure: standing }: TreeFall, pictures?: TreePictures): void {
+    /** Nothing is left of it. */
+    forget(object: MatchObject): void {
+        const { x, z } = getPlace(object);
+        this.figures.delete(Math.floor(x / TILE) + Math.floor(z / TILE) * ROW);
+    }
+    fell(object: MatchObject, { dirX, dirZ, isHot = false, isElsewhere = false, figure: standing, isBlasted = false }: TreeFall, pictures?: TreePictures): void {
         const { random } = this.ctx;
         const known = this.find(object);
         const figure = known ?? this.add(object, isElsewhere, pictures, standing);
-        const [weakest, strongest] = figure.tree.burnt > 0.9 ? PUSH.weak : PUSH.hard;
+        const [weakest, strongest] = isBlasted ? PUSH.blasted : figure.tree.burnt > 0.9 ? PUSH.weak : PUSH.hard;
         if (isHot) {
-            figure.tree.flareUp(FLARE);
+            figure.tree.flareUp(isBlasted ? BLASTED : FLARE);
         }
         if (isHot && !known) {
             this.events.caughtFire(figure);
         }
-        figure.tree.topple(dirX, dirZ, PACE * random.range(weakest, strongest));
+        figure.tree.topple(dirX, dirZ, PACE * random.range(weakest, strongest), isBlasted ? random.range(...LYING_SECONDS) : undefined);
         if (!figure.isElsewhere) {
             this.events.broke(figure);
         }
@@ -98,6 +108,14 @@ export class TreeFires {
                 this.events.landed(figure);
             }
             if (figure.tree.isGone) {
+                this.figures.delete(key);
+            }
+        }
+    }
+    /** What lies within a radius is gone, and stumps with it. */
+    sweep(x: number, z: number, radius: number): void {
+        for (const [key, { tree }] of this.figures) {
+            if (tree.lean && Math.hypot(tree.x - x, tree.z - z) < radius) {
                 this.figures.delete(key);
             }
         }

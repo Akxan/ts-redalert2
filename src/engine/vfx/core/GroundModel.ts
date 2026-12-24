@@ -3,6 +3,7 @@ import { rampHeights } from "@/game/theater/rampHeights";
 import { LandType } from "@/game/type/LandType";
 import { TerrainType } from "@/engine/type/TerrainType";
 import { TheaterType } from "@/engine/TheaterType";
+import { sweptRuins } from "./sweptRuins";
 import { viewFrame } from "./ViewFrame";
 export enum Surface {
     Soil = 0,
@@ -305,6 +306,9 @@ export class GroundModel {
         let paving = Paving.None;
         for (const object of this.map.tileOccupation.getObjectsOnTile(tile)) {
             if (object.isBuilding()) {
+                if (sweptRuins.has(object)) {
+                    continue;
+                }
                 const height = object.rules.wall ? WALL_HEIGHT : (object.art.height ?? 0) * LEVEL;
                 if (height > 0) {
                     top = Math.max(top, object.isDestroyed ? ground : ground + height);

@@ -4,6 +4,7 @@ import type { Figure } from '../model/Figure';
 import { Bedding } from './Bedding';
 import type { Cover } from './Cover';
 import { hash } from './hash';
+import { Scorch } from './look';
 import { TREE_SCALE } from './proportions';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 const HALF_TILE = Coords.LEPTONS_PER_TILE / 2;
@@ -29,10 +30,12 @@ abstract class ScenerySkin extends FigureSkin {
     /** Middle of its tile. */
     protected readonly x: number;
     protected readonly z: number;
+    protected readonly scorch: Scorch;
     private readonly wasVisible = new Map<any, boolean>();
     constructor(wardrobe: Wardrobe, protected readonly thing: any, protected readonly drawn: any, private readonly layer?: PictureLayer) {
         super(wardrobe);
         ({ rx: this.rx, ry: this.ry } = thing.tile);
+        this.scorch = new Scorch(thing);
         this.x = this.rx * Coords.LEPTONS_PER_TILE + HALF_TILE;
         this.z = this.ry * Coords.LEPTONS_PER_TILE + HALF_TILE;
     }
@@ -72,6 +75,8 @@ export class TreeSkin extends ScenerySkin {
         if (this.bedding.look(dt)) {
             figure.place.y = this.drawn.getPosition().y + this.bedding.level;
         }
+        figure.soot = 0;
+        this.scorch.update(figure, dt);
         figure.isVisible = this.drawn.get3DObject().visible;
         const { anims } = figure.model.def;
         if (anims && (figure.isInView || figure.slot < 0)) {
@@ -113,6 +118,8 @@ export class OverlaySkin extends ScenerySkin {
             cover.update(dt);
             cover.apply(figure);
         }
+        figure.soot = 0;
+        this.scorch.update(figure, dt);
         const key = overlayId * 1000 + value * 2 + (isDamaged ? 1 : 0);
         const hasMoved = bedding?.look(dt);
         if (key === this.shown && !hasMoved) {

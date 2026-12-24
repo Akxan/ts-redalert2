@@ -81,6 +81,8 @@ export class TerrainPage {
     lively = true;
     /** Something runs or rises right now. Otherwise things only dry and fade slowly. */
     flowing = true;
+    /** Only soot, dried blood and bare earth are left, which take many minutes to go. */
+    isCalm = false;
     /** Earth slides or waves run: the picture has to keep up. */
     moving = false;
     /** Has a crater. Such pages are kept longer. */
@@ -90,6 +92,8 @@ export class TerrainPage {
     /** Match seconds of the last flow step and of the last change from outside. */
     steppedAt = 0;
     touchedAt = 0;
+    /** Until then the bottom of its hole is molten and lets no ground water in. */
+    sealedUntil = 0;
     /** Everything that differs from untouched ground lies in this box, columns and rows count from 1 to PAGE. */
     left = PAGE + 1;
     right = 0;

@@ -21,8 +21,14 @@ export function getDustRow(palette: VfxPalette, fabric: SmallFabric): number {
 export function getMaterial(fabric: SmallFabric): Material {
     return MATERIALS[fabric];
 }
-/** Loose pieces that such a structure breaks into. Common ones are in the list more than once. */
-export function getFabricTypes(debris: DebrisTypes, fabric: Fabric): BodyType[] {
+/**
+ * Loose pieces that such a structure breaks into. Common ones are in the list more than once.
+ * @param isCharred One of the strongest explosions has torn it apart
+ */
+export function getFabricTypes(debris: DebrisTypes, fabric: Fabric, isCharred = false): BodyType[] {
+    if (isCharred) {
+        return debris.charred[fabric];
+    }
     switch (fabric) {
         case "wood":
             return [debris.plank, debris.plank, debris.burningPlank, debris.brick, debris.splinter];

@@ -1,8 +1,9 @@
 import { EventType } from "@/game/event/EventType";
 import { WeaponType } from "@/game/WeaponType";
+import { RAZING_POWER } from "../core/GroundZeros";
 import type { VfxContext, VfxWorld } from "../core/VfxContext";
 import { getHitRise } from "../energy/weaponEnergy";
-import { NUKE_POWER, classifyBlast, estimateDamage, type BlastClass } from "./blastClass";
+import { classifyBlast, estimateDamage, getCraterRadius, type BlastClass } from "./blastClass";
 import type { CombatModule } from "./CombatModule";
 import { EndingShots } from "./EndingShots";
 import type { Flight, Hit, HitFinder } from "./HitFinder";
@@ -30,7 +31,10 @@ export class MatchHits {
     private causes = new WeakMap<MatchDetonation, { projectile?: MatchProjectile }>();
     constructor(private ctx: VfxContext, private world: VfxWorld, private combat: CombatModule, private hits: HitFinder) {
         this.ending = new EndingShots(world.game);
-        world.on(EventType.ObjectDestroy, ({ target }: { target: MatchObject }) => this.ending.add(target));
+        world.on(EventType.ObjectDestroy, ({ target }: { target: MatchObject }) => {
+            this.ending.add(target);
+            this.announce(target);
+        });
         world.on(EventType.WarheadDetonate, (event: MatchDetonation) => this.handleDetonation(event));
         this.guide(world.explosions, world.renderableManager);
     }
@@ -45,6 +49,20 @@ export class MatchHits {
             drawings.locateGround = world.guard((place) => hits.bringNearer({ x: place.x, y: hits.findGroundY(place), z: place.z }));
             drawings.isPainted = isPainted;
             world.onDispose(() => (drawings.locateGround = drawings.isPainted = undefined));
+        }
+    }
+    /**
+     * Whatever dies of one of the strongest explosions is reported before it, but the missile ends before all of that,
+     * and so does whatever blows itself up.
+     */
+    private announce(target: MatchObject): void {
+        const projectile: MatchProjectile | undefined = target.isProjectile() ? target : undefined;
+        const weapon = projectile ? projectile.fromWeapon : target.explodes ? target.armedTrait?.deathWeapon : undefined;
+        const warhead = weapon?.warhead?.rules;
+        const damage = projectile || !weapon ? undefined : weapon.rules.damage * (target.rules?.deathWeaponDamageModifier ?? 1);
+        const blast = warhead && classifyBlast(warhead, damage ?? getDamage(warhead, projectile, undefined));
+        if (blast?.kind === "nuke" && blast.power >= RAZING_POWER) {
+            this.ctx.zeros.expect(getShownPlace(target.position.worldPosition, this.ctx.ground), blast.power, getCraterRadius(blast.power, blast.kind));
         }
     }
     private locate(event: MatchDetonation): Readonly<Point> {
@@ -172,7 +190,7 @@ export function getFlight({ fromObject, direction = 0, position }: MatchProjecti
 }
 /** The cloud of a nuclear missile outlasts the building it hits, and whatever blows itself up stands on the ground. */
 function isOnGround(blast: BlastClass | undefined, projectile: MatchProjectile | undefined): boolean {
-    return (blast?.power ?? 0) >= NUKE_POWER || projectile?.fromWeapon?.type === WeaponType.DeathWeapon;
+    return (blast?.power ?? 0) >= RAZING_POWER && blast!.kind === "nuke" || projectile?.fromWeapon?.type === WeaponType.DeathWeapon;
 }
 function classify({ target, explodeAnim }: MatchDetonation, projectile: MatchProjectile | undefined): BlastClass | undefined {
     const warhead = target?.rules;

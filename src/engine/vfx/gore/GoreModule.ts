@@ -99,6 +99,7 @@ export class GoreModule implements VfxModule {
             this.corpses.blast(blast);
             this.dying.blast(blast);
         });
+        ctx.zeros.onClear.on(({ x, z, radius, isHidden }) => this.corpses.sweep(x, z, radius, isHidden));
         ctx.source.settings.gore.onChange.subscribe(this.handleSwitch);
     }
     connect(world: VfxWorld): void {

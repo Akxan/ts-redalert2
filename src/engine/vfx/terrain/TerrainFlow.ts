@@ -114,7 +114,7 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
         }
     }
     mudFlow.begin(page, dt, climate);
-    let lively = false;
+    let lively = false, fading = false;
     let usedLeft = PAGE + 1;
     let usedRight = 0;
     let usedTop = PAGE + 1;
@@ -131,6 +131,16 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
         const i = column + row * STRIDE;
         if (bed[i] >= Bed.Drain) {
             water[i] = blood[i] = oil[i] = redSnow[i] = buried[i] = 0;
+            if (soot[i] > 0 && bed[i] === Bed.Built) {
+                // Burnt ground pales below a house as it does around it, or its outline would show there one day.
+                soot[i] = soot[i] < 0.02 ? 0 : soot[i] * sootWash;
+                soil[i] *= soil[i] < FIRM_SOIL ? crumbled : 1;
+                fading = true;
+                usedLeft = Math.min(usedLeft, column);
+                usedRight = Math.max(usedRight, column);
+                usedTop = Math.min(usedTop, row);
+                usedBottom = Math.max(usedBottom, row);
+            }
             continue;
         }
         const cold = bed[i] === Bed.Snowy ? 1 : snow;
@@ -219,18 +229,19 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
             const left = stain[i] < 0.02 && !blood[i] ? 0 : stain[i] * (wet ? 1 - 0.12 * dt : stainWash);
             blood[i] += wet || rain > 0.2 ? (stain[i] - left) * 0.4 : 0;
             stain[i] = left;
-            lively = true;
+            lively ||= wet;
+            fading = true;
         }
         if (soot[i] > 0) {
             soot[i] = soot[i] < 0.02 ? 0 : soot[i] * sootWash;
-            lively = true;
+            fading = true;
         }
         if (soil[i] < FIRM_SOIL && (soil[i] > 0 || relief[i] !== 0)) {
             const grown = grit[i] > 0 ? crumbled : regrowth;
             const left = grown + (hardened - grown) * Math.min(1, 2 * Math.max(mud, crust[i]));
             soil[i] = soil[i] < 0.02 && !mire[i] ? 0 : soil[i] * left;
             relief[i] = Math.abs(relief[i]) < 0.2 ? 0 : relief[i] * left;
-            lively = true;
+            fading = true;
         }
         if (relief[i] || soil[i] || water[i] || blood[i] || stain[i] || soot[i] || cover[i] !== 1 || fill[i] || redSnow[i] || buried[i] || oil[i] ||
             mire[i] || crust[i]) {
@@ -240,13 +251,14 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate): void 
             usedBottom = Math.max(usedBottom, row);
         }
     }
-    page.lively = lively;
+    page.lively = lively || fading;
+    page.isCalm = !lively && !rain;
     page.left = usedLeft;
     page.right = usedRight;
     page.top = usedTop;
     page.bottom = usedBottom;
     page.flowing = levelPools(page, heights) || flowing;
-    if (lively && usedLeft <= usedRight) {
+    if (page.lively && usedLeft <= usedRight) {
         // Cells that got something after their own turn.
         page.include(usedLeft - 1, usedTop - 1, usedRight + 1, usedBottom + 1);
     }

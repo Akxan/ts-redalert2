@@ -70,6 +70,7 @@ export class FireModule implements VfxModule {
         this.grassView = new GrassFireView(ctx, kit, this.stage, this.burnt, this.glow, this.grass);
         this.signals = new GrassSignals(ctx, this.grass);
         this.state = new FireState(this.trees, this.field);
+        ctx.zeros.onClear.on(({ x, z, radius }) => this.trees.sweep(x, z, radius));
     }
     connect(world: VfxWorld): void {
         this.isRevealed = world.isRevealed;
@@ -87,7 +88,7 @@ export class FireModule implements VfxModule {
         const { wind } = this.ctx;
         const lean = Math.min(MOST_LEAN, Math.max(-MOST_LEAN, (wind.x - wind.z) / LEANING_WIND));
         const tilt = Math.round(lean * LEAN_STEPS) / LEAN_STEPS;
-        this.watch?.update();
+        this.watch?.update(dt);
         if (dt > 0) {
             this.advance(dt);
         }
