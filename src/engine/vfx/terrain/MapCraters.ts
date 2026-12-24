@@ -7,6 +7,8 @@ const TILE = 256;
 const PATIENCE = 0.6;
 /** Pages kept free for the fight when old craters of the map are turned into real ones. */
 const RESERVE = 24;
+/** An image of a burn or a crater is not shown again once so much of the grass has grown over it. */
+const HEALED = 0.4;
 interface Crater {
     smudge: any;
     x: number;
@@ -70,7 +72,7 @@ export class MapCraters {
             return;
         }
         for (const crater of this.craters.values()) {
-            if (crater.real && this.grid.isInside(page, crater.x, crater.z)) {
+            if (crater.real && this.grid.isInside(page, crater.x, crater.z) && this.grid.turfAt(crater.x, crater.z) < HEALED) {
                 this.show(crater, true);
             }
         }

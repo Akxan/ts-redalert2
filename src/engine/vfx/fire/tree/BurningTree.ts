@@ -22,6 +22,8 @@ export class BurningTree implements TreeState {
     fallZ = 0;
     private motion?: Toppling;
     private rest = 0;
+    /** Seconds that it lies there when nothing burns any more. */
+    private stay?: number;
     private isAlight = false;
     private target = 0;
     /**
@@ -77,9 +79,11 @@ export class BurningTree implements TreeState {
     /**
      * @param dirX, dirZ Unit vector along the ground
      * @param push Radians per second
+     * @param stay Seconds until its remains crumble. If left out, it depends on whether it has burnt
      */
-    topple(dirX: number, dirZ: number, push: number): void {
+    topple(dirX: number, dirZ: number, push: number, stay?: number): void {
         if (!this.motion) {
+            this.stay = stay;
             this.fallX = dirX;
             this.fallZ = dirZ;
             this.motion = new Toppling(this.height * PIXEL_RISE, push);
@@ -102,7 +106,7 @@ export class BurningTree implements TreeState {
             return false;
         }
         this.rest += dt;
-        this.crumbled = Math.min(1, Math.max(0, (this.rest - (this.isAlight ? LIE_SECONDS.black : LIE_SECONDS.green)) / CRUMBLE_SECONDS));
+        this.crumbled = Math.min(1, Math.max(0, (this.rest - (this.stay ?? (this.isAlight ? LIE_SECONDS.black : LIE_SECONDS.green))) / CRUMBLE_SECONDS));
         return false;
     }
 }

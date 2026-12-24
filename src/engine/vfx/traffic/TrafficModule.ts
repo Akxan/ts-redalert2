@@ -1,7 +1,8 @@
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
-import { Dirt } from "./Dirt";
+import { Airflow } from "./Airflow";
+import { Dirt, passDirt } from "./Dirt";
 import { Downdraft } from "./Downdraft";
 import { Engine } from "./Engine";
 import { Flight } from "./Flight";
@@ -36,6 +37,7 @@ export class TrafficModule implements VfxModule {
     private steps!: Steps;
     private wake!: Wake;
     private downdraft!: Downdraft;
+    private airflow!: Airflow;
     private flight!: Flight;
     private harvest!: Harvest;
     private litter!: Litter;
@@ -56,6 +58,7 @@ export class TrafficModule implements VfxModule {
         this.steps = new Steps(kit, this.splashes);
         this.wake = new Wake(kit);
         this.downdraft = new Downdraft(kit, this.wake);
+        this.airflow = new Airflow(ctx);
         this.flight = new Flight(kit);
         this.harvest = new Harvest(kit);
         this.litter = new Litter(kit);
@@ -71,6 +74,11 @@ export class TrafficModule implements VfxModule {
         world.on(EventType.ObjectLiftOff, ({ gameObject }) => this.handleGust(gameObject));
         world.on(EventType.ObjectLand, ({ gameObject }) => this.handleGust(gameObject));
         world.on(EventType.ShipSubmergeChange, ({ target }) => this.handleDive(target));
+        // A yard is as dirty as the truck that it was, and the truck as the yard.
+        world.on(EventType.ObjectMorph, ({ from, to }) => {
+            passDirt(from, to);
+            this.ctx.covers?.pass(from, to);
+        });
         // It comes back as a new unit at its new place, without a trail between the two.
         world.on(EventType.ObjectTeleport, ({ target }) => this.roster.movers.delete(target?.id));
     }
@@ -143,6 +151,7 @@ export class TrafficModule implements VfxModule {
         this.kit.dispose();
     }
     private trace(mover: Mover, dt: number): void {
+        this.airflow.update(mover);
         this.litter.update(mover);
         switch (mover.unit.profile.drive) {
             case Drive.Tracks:

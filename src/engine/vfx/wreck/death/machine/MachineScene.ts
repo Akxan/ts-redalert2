@@ -321,7 +321,7 @@ export class MachineScene {
         for (let n = random.int(1, 3); n > 0; n--) {
             const { x, y, z } = this.locate(random.spread(0.9), side * 1.1, 0.3);
             const kick = PACE * random.range(160, 420);
-            wheels.add(WheelKind.Road, x, y, z, vx + outward.x * kick + random.spread(120 * PACE), PACE * random.range(160, 420), vz + outward.z * kick + random.spread(120 * PACE));
+            wheels.add(WheelKind.Road, x, y, z, vx + outward.x * kick + random.spread(120 * PACE), PACE * random.range(160, 420), vz + outward.z * kick + random.spread(120 * PACE), this.worn);
         }
     }
     /** The track of a model breaks in a few places, some of the wheels behind it come off as well. */
@@ -350,6 +350,11 @@ export class MachineScene {
             });
         }
     }
+    /** What is on it now: parts that come off take it along. */
+    private get worn(): Pick<Piece, "mud" | "cover"> {
+        const { mud, cover } = this.hull;
+        return { mud, cover };
+    }
     /** Takes parts of its model off the hull. Their place is that in the hull, undefined if there is nothing left of either. */
     private strip(numbers: readonly number[]): Part | undefined {
         const { body, body: { solid, x, y, z }, hull, lost } = this;
@@ -371,7 +376,7 @@ export class MachineScene {
             const { x, y, z } = hull.locate(place.x - origin.x, place.y - origin.y, place.z - origin.z);
             const outward = this.turnIntoWorld(random.spread(0.9), side, 0), kick = speed * random.range(0.6, 1.2);
             rolling.add(this.hasTracks ? WheelKind.Road : WheelKind.Tyre, x + outward.x * 12, y, z + outward.z * 12,
-                vx + outward.x * kick, PACE * random.range(120, 420), vz + outward.z * kick, { model, size: scale, rust: hull.rust * 2, soot: 0.3 });
+                vx + outward.x * kick, PACE * random.range(120, 420), vz + outward.z * kick, { model, size: scale, rust: hull.rust * 2, soot: 0.3, ...this.worn });
         }
     }
     /** All wheels leave to their sides. */
@@ -388,7 +393,7 @@ export class MachineScene {
                 const { x, y, z } = this.locate(front, side * 1.1, 0.2);
                 const outward = this.turnIntoWorld(random.spread(0.9), side, 0);
                 const kick = PACE * speed * random.range(0.6, 1.2);
-                wheels.add(WheelKind.Tyre, x, y, z, (this.end.vx ?? 0) + outward.x * kick, PACE * random.range(140, 480), (this.end.vz ?? 0) + outward.z * kick);
+                wheels.add(WheelKind.Tyre, x, y, z, (this.end.vx ?? 0) + outward.x * kick, PACE * random.range(140, 480), (this.end.vz ?? 0) + outward.z * kick, this.worn);
             }
         }
     }

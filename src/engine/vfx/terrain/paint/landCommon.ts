@@ -1,5 +1,6 @@
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import { WIND_WRAP } from "./LandWind";
+import { GROUND_MAP } from "./landKinds";
 import { nameRamps } from "./landTones";
 /**
  * GLSL shared by the painters of all kinds of ground: uniforms, random numbers, and what they all
@@ -7,7 +8,7 @@ import { nameRamps } from "./landTones";
  */
 export const LAND_COMMON = `
 uniform highp sampler2D uNoise;
-uniform highp sampler2D uGroundMap;
+${GROUND_MAP}
 uniform highp sampler2D uLandTones;
 /** Seconds, wraps at 2048. */
 uniform float uTime;
@@ -53,8 +54,22 @@ float landThaw = 0.0;
 float landIced = 0.0;
 float landParched = 0.0;
 float landBeaten = 0.0;
+/** Killed by radiation, and what grows there again after a long time, 0..1. */
+float landKilled = 0.0;
+float landHealing = 0.0;
 /** Sun on drops that hang in the grass, 0..1. */
 float landDrops = 0.0;
+/**
+ * What is missing of the turf here, what is left of a fire and how much dead grass stands, 0..1, see TurfMap. Whether any of
+ * that is so close by, and whether a hit has dug here.
+ */
+float landBare = 0.0;
+float landAsh = 0.0;
+float landWithered = 0.0;
+bool landHurt = false;
+bool landDug = false;
+/** Rain on the blades of the 3D view, 0..1. */
+float landWet = 0.0;
 bool landPlain = false;
 /** Filled by survey(): one look at the ground serves all painters. */
 vec2 landRight;
@@ -62,7 +77,7 @@ vec2 landRight;
 float landDepth;
 vec4 landBroad;
 vec4 landFine;
-/** Kind of ground, distance to water, distance to rock, lushness. */
+/** Distance to water in the second part, lushness in the last one. */
 vec4 landFacts;
 /** Random number of this pixel. */
 float landGrain;

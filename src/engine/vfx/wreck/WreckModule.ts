@@ -1,7 +1,9 @@
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
+import type { GroundZero } from "../core/GroundZeros";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { MatchArt, type ArtSource } from "./art/ArtSource";
 import { WreckArt } from "./art/WreckArt";
+import { CoreSweep } from "./CoreSweep";
 import { CrashTrails } from "./damage/CrashTrails";
 import { DamageFx } from "./damage/DamageFx";
 import { AircraftCrash } from "./death/AircraftCrash";
@@ -11,6 +13,7 @@ import { addDustColors } from "./death/fabric";
 import { ShipWreck, type ShipDeath } from "./death/ShipWreck";
 import { SmallBreak, type SmallDeath } from "./death/SmallBreak";
 import { TreeBreak, type TreeDeath } from "./death/TreeBreak";
+import type { Blow } from "./death/blow";
 import { Turns } from "./death/Turns";
 import { VehicleWreck, type VehicleDeath } from "./death/VehicleWreck";
 import { GroundFires } from "./fire/GroundFires";
@@ -38,6 +41,7 @@ import type { WreckTools } from "./WreckTools";
 /** Share of what a frame can do that it takes to break something into pieces. */
 const BUILDING_COST = 1;
 const VEHICLE_COST = 1 / 3;
+const SMALL_COST = 1 / 12;
 /** Damaged and destroyed vehicles, ships, aircraft, buildings and trees. */
 export class WreckModule implements VfxModule {
     readonly name = "wreck";
@@ -84,6 +88,7 @@ export class WreckModule implements VfxModule {
             ctx, art, debris, slabs, turrets, wheels, trees, solids, ribbons, crew, effects, fires, schedule: new Schedule(), parts,
             machine, rubble, nature, sea, goods: new HouseholdGoods(ctx, debris, defineHouseSprites(sprites)), dust: new DustFronts(ctx, debris.rollingDust),
         };
+        new CoreSweep(this.tools);
         this.damage = new DamageFx(this.tools);
         this.crashes = new CrashTrails(this.tools);
         this.vehicles = new VehicleWreck(this.tools);
@@ -103,7 +108,7 @@ export class WreckModule implements VfxModule {
     update({ dt, realDt }: VfxFrame): void {
         const { art, schedule, fires } = this.tools;
         art.update(realDt);
-        this.turns.update();
+        this.turns.update(dt);
         this.watch?.update(dt, realDt);
         if (dt > 0) {
             schedule.update(dt);
@@ -134,17 +139,17 @@ export class WreckModule implements VfxModule {
         this.tools?.crew.dispose();
     }
     wreckVehicle(death: VehicleDeath): void {
-        this.turns.take(death, VEHICLE_COST, (own) => this.vehicles.explode(own));
+        this.turns.take(death, VEHICLE_COST, (own) => this.vehicles.explode(own), getDelay(death));
     }
     wreckShip(death: ShipDeath): void {
         this.ships.sink(death);
     }
     collapseBuilding(death: BuildingDeath): void {
-        this.turns.take(death, BUILDING_COST, (own) => this.buildings.collapse(own));
+        this.turns.take(death, BUILDING_COST, (own) => this.buildings.collapse(own), getDelay(death));
     }
     /** For walls and other small things. `dirX, dirZ` is the way they were pushed over. */
     crumble(death: SmallDeath, dirX: number, dirZ: number): void {
-        this.smallThings.crumble(death, dirX, dirZ);
+        this.turns.take(death, SMALL_COST, (own) => this.smallThings.crumble(own, dirX, dirZ), getDelay(death));
     }
     /** A piece of a bridge falls. */
     dropDeck(death: DeckDeath): void {
@@ -152,6 +157,10 @@ export class WreckModule implements VfxModule {
     }
     fellTree(death: TreeDeath): void {
         this.trees.fell(death);
+    }
+    /** Nothing stays of a tree but what flies out of the hole. */
+    tearTree(tree: Pick<TreeDeath, "x" | "y" | "z">, zero: GroundZero): void {
+        this.trees.tear(tree, zero);
     }
     /** Leaves fly off a tree beside an explosion. `strength` 1 = a tank blew up. */
     shakeTree(tree: Pick<TreeDeath, "x" | "y" | "z" | "look">, strength: number): void {
@@ -163,6 +172,10 @@ export class WreckModule implements VfxModule {
     }
 }
 const NO_ART: ArtSource = { getPalette: () => undefined, getModel: () => undefined, getImage: () => undefined, getLayers: () => [] };
+/** Seconds that something still stands, because the front of a very strong explosion has a way to go. */
+function getDelay({ blow, x, z, width = 0, depth = 0 }: { blow?: Pick<Blow, "zero">; x: number; z: number; width?: number; depth?: number }): number {
+    return blow?.zero?.delayAt(x + width / 2, z + depth / 2) ?? 0;
+}
 /** Slow devices only show pictures that were ready in time. */
 function getTypesPerSecond({ tier }: QualityProfile): number {
     return tier >= EffectsQuality.High ? 3 : tier === EffectsQuality.Medium ? 1 : 0;

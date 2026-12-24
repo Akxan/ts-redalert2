@@ -5,6 +5,8 @@ import type { ObjectLook } from "../art/ArtSource";
 const PER_FRAME = 1;
 interface Waiting {
     cost: number;
+    /** On the clock of the match. */
+    due: number;
     /** Shows it until then. */
     figure: Figure;
     version: number;
@@ -15,16 +17,21 @@ interface Waiting {
  * to break in the same frame, the others stand there for some frames more. Nobody sees that, a stop of the picture everybody does.
  */
 export class Turns {
+    /** Whatever is due first comes first. */
     private waiting: Waiting[] = [];
     private spent = 0;
+    private time = 0;
     constructor(private readonly models: ModelPlaces) { }
     get count(): number {
         return this.waiting.length;
     }
-    /** @param cost Share of what a frame can do */
-    take<T extends { look?: ObjectLook }>(death: T, cost: number, run: (death: T) => void): void {
-        const { look } = death, { models } = this;
-        const isBusy = this.waiting.length > 0 || this.spent + cost > PER_FRAME + 0.01;
+    /**
+     * @param cost Share of what a frame can do
+     * @param delay Seconds that it still stands, because what kills it has a way to go
+     */
+    take<T extends { look?: ObjectLook }>(death: T, cost: number, run: (death: T) => void, delay = 0): void {
+        const { look } = death, { models, waiting } = this;
+        const isBusy = delay > 0 || waiting.length > 0 || this.spent + cost > PER_FRAME + 0.01;
         const figure = isBusy && look?.figure && models.show(look.figure.model);
         if (!figure) {
             this.spent += cost;
@@ -32,11 +39,13 @@ export class Turns {
             return;
         }
         copyLook(look.figure!, figure);
-        this.waiting.push({ cost, figure, version: models.version, run: (figure) => run({ ...death, look: { ...look, figure } }) });
+        const due = this.time + delay, next = waiting.findIndex((other) => other.due > due);
+        waiting.splice(next < 0 ? waiting.length : next, 0, { cost, due, figure, version: models.version, run: (figure) => run({ ...death, look: { ...look, figure } }) });
     }
     /** Once in every frame, after everything that died before it. */
-    update(): void {
-        while (this.waiting.length && this.spent + this.waiting[0].cost <= PER_FRAME + 0.01) {
+    update(dt: number): void {
+        this.time += dt;
+        while (this.waiting.length && this.waiting[0].due <= this.time && this.spent + this.waiting[0].cost <= PER_FRAME + 0.01) {
             const { cost, figure, version, run } = this.waiting.shift()!;
             this.spent += cost;
             // After a change of the view there is no model any more.

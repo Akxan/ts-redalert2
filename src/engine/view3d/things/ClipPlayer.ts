@@ -37,6 +37,10 @@ export class ClipPlayer {
     /** @param again Begins it from the start, even if it is the one that is playing */
     play(figure: Figure, name: string, again = false): void {
         const { model } = figure;
+        if (model !== this.model && model.def.parts === this.model?.def.parts) {
+            // Somebody has lost his helmet, that stops nobody.
+            this.model = model;
+        }
         if (model === this.model && name === this.name && !again) {
             return;
         }

@@ -1,10 +1,12 @@
 import { PACE, TREE_SCALE } from "@/engine/view3d/things/proportions";
 import { Surface } from "../../core/GroundModel";
+import type { GroundZero } from "../../core/GroundZeros";
 import type { PieceModel } from "../../core/pieces/LoosePiece";
 import type { ObjectLook } from "../art/ArtSource";
 import { cutTree } from "../skin/cutTree";
 import type { Foliage } from "../sprites/natureSprites";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
+import { slowDown, throwOut } from "./blastThrow";
 /** Of a tree without pictures, in pixels. */
 const USUAL_HEIGHT = 45;
 const STUMP_SECONDS = 240;
@@ -66,6 +68,14 @@ export class TreeBreak {
                 }
             },
         });
+    }
+    /** One of the strongest explosions tears it out of the ground: burning wood that comes down outside of the hole. */
+    tear({ x, y, z }: Pick<TreeDeath, "x" | "y" | "z">, zero: GroundZero): void {
+        const { ctx: { random, bodies, view, amount }, debris } = this.tools;
+        for (let n = view.contains(x, y, z, SEEN_MARGIN) ? amount(2.5) : 0; n > 0; n--) {
+            const { vx, vy, vz } = slowDown(throwOut(zero, { x, z }, random, random.range(40, 900), 1));
+            bodies.spawn(random.pick(debris.charred.log), x + random.spread(60), y + random.range(20, 160), z + random.spread(60), vx, vy, vz);
+        }
     }
     /** A blast shakes a standing tree. `strength` 1 = a tank blew up beside it. */
     shake({ x, y, z, look }: Pick<TreeDeath, "x" | "y" | "z" | "look">, strength: number): void {

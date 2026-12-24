@@ -29,12 +29,12 @@ export class GroundFire {
     get count(): number {
         return this.spots.length;
     }
-    /** Sets a round area on fire. */
-    ignite(x: number, y: number, z: number, radius: number, count: number): void {
+    /** Sets a round area on fire. @param inner Up to here nothing burns */
+    ignite(x: number, y: number, z: number, radius: number, count: number, inner = 0): void {
         const { random } = this.ctx;
         for (let i = 0; i < count; i++) {
             const angle = random.next() * Math.PI * 2;
-            const away = i ? radius * Math.sqrt(random.next()) : 0;
+            const away = i || inner ? Math.sqrt(inner * inner + (radius * radius - inner * inner) * random.next()) : 0;
             this.light(x + Math.cos(angle) * away, y, z + Math.sin(angle) * away, random.range(0.6, 1.1), 2);
         }
     }

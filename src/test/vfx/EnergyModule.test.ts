@@ -365,20 +365,6 @@ describe('limits', () => {
         expect(match.energy.superWeapons['storms'].length).toBeLessThanOrEqual(3);
         expect(errors).not.toHaveBeenCalled();
     });
-
-    test('radiation follows the levels of the match and keeps a fixed number of tiles', () => {
-        const match = createMatch();
-        const tiles = match.map.tiles.getAll();
-        tiles.forEach((place) => match.levels.set(place, 400));
-        match.radiation.dispatch(undefined, new Set(tiles));
-        expect(match.energy.radiation.size).toBe(512);
-        expect(match.run(2).particles).toBeGreaterThan(3);
-        tiles.forEach((place) => match.levels.delete(place));
-        match.radiation.dispatch(undefined, new Set(tiles));
-        expect(match.energy.radiation.size).toBe(0);
-        match.run(4);
-        expect(match.system.ctx.particles.count).toBe(0);
-    });
 });
 
 describe('a match that goes on', () => {

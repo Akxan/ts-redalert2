@@ -49,23 +49,6 @@ function drawBubble(canvas: IndexedCanvas, frame: number): void {
         canvas.set(center + dx, bottom + dy, isOpen ? 5 : 4);
     }
 }
-const MOTE_REACH = [0, 1, 1, 2, 1, 1, 0];
-/** Speck that glows up and goes out again. */
-function drawMote(canvas: IndexedCanvas, frame: number): void {
-    const center = Math.floor(canvas.width / 2);
-    const reach = MOTE_REACH[frame];
-    for (let step = 1; step <= reach; step++) {
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-            canvas.set(center + dx * step, center + dy * step, step > 1 ? 4 : 6);
-        }
-    }
-    if (reach > 1) {
-        for (const [dx, dy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-            canvas.set(center + dx, center + dy, 5);
-        }
-    }
-    canvas.set(center, center, 8);
-}
 const HAZE_FRAMES = 7;
 /** Flat strands of vapour that creep over the ground and tear apart. */
 function drawHaze(canvas: IndexedCanvas, frame: number, random: VfxRandom): void {
@@ -192,7 +175,6 @@ function drawDome(canvas: IndexedCanvas, frame: number, random: VfxRandom): void
 export interface EnergySprites {
     glint: SpriteRef;
     bubble: SpriteRef;
-    mote: SpriteRef;
     haze: SpriteRef;
     plume: SpriteRef;
     cloud: SpriteRef;
@@ -202,7 +184,6 @@ export function defineEnergySprites(bank: SpriteBank): EnergySprites {
     return {
         glint: bank.define("energy-glint", { width: 17, height: 17, frames: GLINT_REACH.length }, drawGlint),
         bubble: bank.define("energy-bubble", { width: 13, height: 12, frames: 6, lift: 5 }, drawBubble),
-        mote: bank.define("energy-mote", { width: 5, height: 5, frames: MOTE_REACH.length }, drawMote),
         haze: bank.define("energy-haze", { width: 34, height: 12, frames: HAZE_FRAMES, variants: 4 },
             (canvas, frame, _variant, random) => drawHaze(canvas, frame, random)),
         plume: bank.define("energy-plume", { width: 28, height: 32, frames: PLUME_FRAMES, variants: 5, lift: 13 },

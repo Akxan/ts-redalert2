@@ -3,10 +3,14 @@ import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, WeatherMode, type QualityProfile, type QualityTier } from "@/performance/quality/VisualQuality";
 import type { Signal } from "../core/Signal";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { Bodies } from "./Bodies";
 import { Blows } from "./Blows";
+import { EnergySound } from "./EnergySound";
 import { Fires } from "./Fires";
+import { Fallout } from "./Fallout";
 import { Gusts } from "./Gusts";
 import { Impacts } from "./Impacts";
+import { IronSound } from "./IronSound";
 import type { SingleName } from "./levels";
 import { VERSION } from "./library";
 import { Listener } from "./Listener";
@@ -31,6 +35,7 @@ const BACKGROUND = 1500;
 const PRELOAD_DELAY = 3;
 const LIKELY: readonly SingleName[] = [
     "stepPaved", "stepRock", "brassOnStone", "brassOnSoil", "magazineClick", "breechClack", "stoneSmall", "metalPlate", "metalPipe", "metalSoft", "flesh",
+    "bulletLight", "bulletHard", "fallSoft", "helmetRing", "whipCrack",
 ];
 const LIKELY_ON_SNOW: readonly SingleName[] = ["stepSnow", "snowPuff", ...LIKELY];
 const LIKELY_ON_SAND: readonly SingleName[] = ["stepSand", "sandPuff", ...LIKELY];
@@ -70,9 +75,13 @@ export class VfxSoundModule implements VfxModule {
     private rolling!: RollingSound;
     private impacts!: Impacts;
     private blows!: Blows;
+    private bodies!: Bodies;
     private trees!: Trees;
     private fires!: Fires;
+    private fallout!: Fallout;
     private nature!: Nature;
+    private iron!: IronSound;
+    private energy!: EnergySound;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
     private isOver = false;
@@ -94,8 +103,12 @@ export class VfxSoundModule implements VfxModule {
         this.rolling = new RollingSound(tools);
         this.impacts = new Impacts(tools);
         this.blows = new Blows(tools);
+        this.bodies = new Bodies(tools);
         this.fires = new Fires(tools);
+        this.fallout = new Fallout(tools);
         this.nature = new Nature(tools);
+        this.iron = new IronSound(tools);
+        this.energy = new EnergySound(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
         globalThis.document?.addEventListener("visibilitychange", this.handleVisibility);
@@ -140,7 +153,10 @@ export class VfxSoundModule implements VfxModule {
         this.impacts.update(dt);
         this.blows.update(dt);
         this.fires.update(dt);
+        this.fallout.update(dt);
         this.nature.update(dt);
+        this.iron.update(dt);
+        this.energy.update(dt);
         this.rolling.update(realDt);
         voices.update(realDt);
     }
@@ -156,7 +172,7 @@ export class VfxSoundModule implements VfxModule {
         this.isOver = true;
         globalThis.document?.removeEventListener("visibilitychange", this.handleVisibility);
         this.tools?.voices.stop();
-        [this.weather, this.rare, this.rolling, this.fires, this.nature].forEach((loops) => loops?.stop());
+        [this.weather, this.rare, this.rolling, this.fires, this.fallout, this.nature, this.iron, this.energy].forEach((loops) => loops?.stop());
         this.desk.dispose();
     }
     private listen(): void {
@@ -167,12 +183,16 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.splash, ({ x, y, z, size }) => this.impacts.splash(x, y, z, size));
         this.hear(signals.reload, ({ x, y, z, heavy }) => this.impacts.reload(x, y, z, heavy));
         this.hear(signals.strike, (strike) => this.blows.strike(strike));
+        this.hear(signals.body, (noise) => this.bodies.hear(noise));
         this.hear(signals.creak, (creak) => this.blows.creak(creak));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));
+        this.hear(signals.iron, (iron) => this.iron.play(iron));
         this.hear(signals.fire, ({ x, y, z, seconds, size }) => this.fires.burn(x, y, z, seconds, size));
-        this.hear(signals.lightning, ({ x, z, strength }) => {
-            if (this.hasWeather) {
+        this.hear(signals.corrode, ({ x, y, z, strength }) => this.fallout.corrode(x, y, z, strength));
+        this.hear(signals.energy, (noise) => this.energy.play(noise));
+        this.hear(signals.lightning, ({ x, z, strength, isMade }) => {
+            if (this.hasWeather || isMade) {
                 this.thunder.strike(x, z, strength);
             }
         });

@@ -141,7 +141,8 @@ export class TerrainPicture {
         this.tones = createTable(tones.data, TONE_STEPS, tones.rows);
         this.partNumbers = createTable(new Uint8Array(width * height * 2), width, height, THREE.RGFormat);
         this.parts = createTable(new Uint8Array(1), 1, 1, THREE.RedFormat);
-        this.landMap = createTable(new Uint8Array(width * height * 4).fill(255), width, height);
+        // No parts yet, and far from everything.
+        this.landMap = createTable(new Uint8Array(width * height * 4).map((_, i) => (i % 2 ? 255 : 0)), width, height);
         this.landMap.magFilter = this.landMap.minFilter = THREE.LinearFilter;
         const landTones = createLandTones();
         this.landTones = createTable(landTones.data, landTones.width, landTones.height);
@@ -161,6 +162,7 @@ export class TerrainPicture {
             uGroundMap: { value: this.landMap },
             uLandTones: { value: this.landTones },
             uNoise: { value: this.noise },
+            uTurf: { value: grid.turf.texture },
             uTones: { value: this.tones },
             uOrigin: { value: new THREE.Vector4() },
             uPixel: { value: 1 },
@@ -264,7 +266,7 @@ export class TerrainPicture {
             this.entriesOutdated = true;
         }
     }
-    isVisible = (page: TerrainPage): boolean => {
+    isVisible = (page: Pick<TerrainPage, "px" | "pz">): boolean => {
         const x = (page.px + 0.5) * PAGE_SIZE;
         const z = (page.pz + 0.5) * PAGE_SIZE;
         return this.view.contains(x, this.ground.mapY(x, z), z, 150);

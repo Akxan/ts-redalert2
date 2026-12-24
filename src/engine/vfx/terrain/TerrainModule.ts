@@ -5,11 +5,12 @@ import { Surface, type GroundObject, type OccupationChange } from "../core/Groun
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { PitFx } from "./crater/PitFx";
+import { StrikeCraters } from "./crater/StrikeCraters";
 import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
+import { Levelling } from "./Levelling";
 import { MapCraters } from "./MapCraters";
-import { MudClimate } from "./MudClimate";
-import { landAir } from "./paint/LandAir";
+import { getSunshine, MudClimate } from "./MudClimate";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
 import { getTileParts } from "./TileParts";
@@ -49,7 +50,9 @@ export class TerrainModule implements VfxModule {
     private mud!: MudClimate;
     private renderer?: { getWebGLRenderer?(): THREE.WebGLRenderer };
     private pitFx!: PitFx;
+    private strikes!: StrikeCraters;
     private detail!: Detail;
+    private levelling!: Levelling;
     private lastWeather = "";
     private lastLight = 0;
     /** The 3D view draws the ground. */
@@ -60,16 +63,18 @@ export class TerrainModule implements VfxModule {
         this.mud = new MudClimate(ctx.ground.isSnowy);
         this.grid = new TerrainGrid(ctx.ground, ctx.random, this.detail.pages);
         this.picture = new TerrainPicture(this.grid, ctx.ground, ctx.light, ctx.view, this.getPictureDetail(ctx.quality));
+        this.levelling = new Levelling(this.grid, ctx.models);
         this.grid.onPage = (page, exists) => {
             this.picture.addPage(page, exists);
             if (!exists) {
                 this.craters?.restore(page);
             }
         };
-        this.grid.onBlast = (x, z, radius) => landAir.blast(x, z, radius);
         this.updateDepth();
         this.pitFx = new PitFx(ctx, this.grid);
         this.grid.slides.onSlide = this.pitFx.slide;
+        this.strikes = new StrikeCraters(ctx, this.grid);
+        ctx.zeros.onStrike.on((zero) => this.strikes.start(zero));
         ctx.ground.relief = (x, z) => this.grid.reliefAt(x, z);
         ctx.ground.pool = (x, z) => this.grid.waterAt(x, z);
         ctx.terrain.install(this.grid);
@@ -79,6 +84,7 @@ export class TerrainModule implements VfxModule {
         ctx.root.add(this.ground, this.canvas.cover);
         this.water = new LivingWater(ctx, this.ground);
         ctx.source.map.tileOccupation.onChange.subscribe(this.handleOccupation);
+        ctx.ground.onReshape.subscribe(this.handleReshape);
     }
     connect(world: VfxWorld): void {
         const { tileSets, isoPalette } = world.theater;
@@ -105,6 +111,7 @@ export class TerrainModule implements VfxModule {
         this.watchScene(world);
     }
     onContextRestored(): void {
+        this.grid.turf.invalidate();
         this.picture.invalidate();
         this.canvas.release();
     }
@@ -114,12 +121,15 @@ export class TerrainModule implements VfxModule {
     }
     update({ dt, time, realDt }: VfxFrame): void {
         this.readWeather(dt);
+        this.levelling.update();
         this.craters?.update(time);
         this.water.update(dt, time);
         if (dt > 0) {
             this.pitFx.update(dt);
             this.grid.update(dt, this.detail.work, this.picture.isVisible);
+            this.strikes.update(dt, this.detail.work);
         }
+        this.grid.turf.send(realDt, this.picture.isVisible);
         this.picture.updateShader(this.renderer?.getWebGLRenderer?.());
         this.picture.wind.update(this.ctx.wind, dt);
         this.picture.update(time, realDt, this.water.isShown ? 0 : this.detail.waves, this.detail.uploads);
@@ -146,14 +156,17 @@ export class TerrainModule implements VfxModule {
     dispose(): void {
         const { ctx } = this;
         ctx.source.map.tileOccupation.onChange.unsubscribe(this.handleOccupation);
+        ctx.ground.onReshape.unsubscribe(this.handleReshape);
         ctx.terrain.install();
         ctx.ground.relief = ctx.ground.pool = undefined;
         snowCover.value = 0;
         ctx.root.remove(this.ground, this.canvas.cover);
         this.craters?.dispose();
+        this.strikes?.clear();
         this.water.dispose();
         this.canvas.dispose();
         this.picture.dispose();
+        this.grid.turf.dispose();
     }
     /** Another camera than that of the match, like the one of the 3D view, sees the ground without the canvas. */
     private watchScene({ worldScene, guard, onDispose }: VfxWorld): void {
@@ -177,6 +190,7 @@ export class TerrainModule implements VfxModule {
         const { climate } = this.grid;
         this.mud.update(dt, weather, Math.hypot(wind.x, wind.z));
         Object.assign(climate, { rain, snowfall, wetness, snow, heat, parched, gale });
+        this.grid.turf.sun = getSunshine(weather.kind) * (1 - rain) * (1 - snowfall);
         snowCover.value = snow;
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;
@@ -187,11 +201,12 @@ export class TerrainModule implements VfxModule {
             this.grid.wake();
         }
     }
+    private readonly handleReshape = (cells: readonly number[]): void => this.grid.reshape(cells);
     private handleOccupation = ({ type, tiles, object }: OccupationChange): void => {
         if (type === "added" && object.isBuilding()) {
             for (const { rx, ry } of tiles) {
                 if (this.ctx.ground.surfaceAt((rx + 0.5) * 256, (ry + 0.5) * 256) !== Surface.Water) {
-                    this.grid.level(rx, ry);
+                    this.levelling.add(rx, ry, object);
                 }
             }
         }

@@ -5,7 +5,7 @@ import { BatchMode, SpriteFlag } from "./SpriteBatch";
 import type { SpriteBank, SpriteRef } from "./SpriteBank";
 import type { VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
-export type LightColor = "fire" | "gold" | "electric" | "toxic" | "blood" | "steam";
+export type LightColor = "fire" | "gold" | "electric" | "toxic" | "acid" | "blood" | "steam";
 /** Sprites and particle types that more than one effect needs. */
 export class VfxKit {
     readonly sprites: KitSprites;

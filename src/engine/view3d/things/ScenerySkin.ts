@@ -1,9 +1,12 @@
 import { Coords } from '@/game/Coords';
 import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
+import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import type { Figure } from '../model/Figure';
 import { Bedding } from './Bedding';
 import type { Cover } from './Cover';
+import { Aging, OLD } from './Aging';
 import { hash } from './hash';
+import { Scorch } from './look';
 import { TREE_SCALE } from './proportions';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 const HALF_TILE = Coords.LEPTONS_PER_TILE / 2;
@@ -15,6 +18,14 @@ const HEAP_REACH = 90;
 const EMPTIED = 110;
 /** World units that the last nuggets look out of the earth in a crater. */
 const LAID_BARE = 14;
+/** Seconds in which the leaves of a tree on dead land have fallen, and in which new ones grow when the land has healed. */
+const WITHERING = 9;
+const GROWING = 50;
+/** How dead the land has to be for the first leaf to turn brown, and for the last one to fall. */
+const WEAK = 0.15;
+const DEAD = 0.75;
+/** A few shreds never let go. */
+const BARE = [0.88, 0.99] as const;
 /** Numbers of a high bridge along one direction: whole, then more and more broken. */
 const BRIDGE_STATES = 9;
 /** The layer of the classic view in which many things of the map share one mesh. */
@@ -29,12 +40,18 @@ abstract class ScenerySkin extends FigureSkin {
     /** Middle of its tile. */
     protected readonly x: number;
     protected readonly z: number;
+    protected readonly scorch: Scorch;
     private readonly wasVisible = new Map<any, boolean>();
+    /** The map is old, only what appears during the match is new. */
+    protected readonly aging: Aging;
     constructor(wardrobe: Wardrobe, protected readonly thing: any, protected readonly drawn: any, private readonly layer?: PictureLayer) {
         super(wardrobe);
         ({ rx: this.rx, ry: this.ry } = thing.tile);
+        this.scorch = new Scorch(thing);
         this.x = this.rx * Coords.LEPTONS_PER_TILE + HALF_TILE;
         this.z = this.ry * Coords.LEPTONS_PER_TILE + HALF_TILE;
+        const { rx, ry } = this, age = wardrobe.isBeginning ? OLD * (0.5 + hash(ry, rx)) : 0;
+        this.aging = new Aging(wardrobe.surroundings, { rx, ry, width: 1, height: 1 }, age);
     }
     protected showPicture(isShown: boolean): void {
         if (this.layer?.hasObject(this.thing)) {
@@ -49,7 +66,24 @@ abstract class ScenerySkin extends FigureSkin {
         }
     }
 }
-/** Trees and rocks. Each one looks to another side, and none is exactly as tall as the next. */
+/** Each tree looks to another side, and none is exactly as tall as the next. */
+export function plant(figure: Figure, rx: number, ry: number): void {
+    figure.face(hash(rx, ry) * Math.PI * 2);
+    figure.scale = TREE_SCALE * (0.9 + hash(rx, ry, 1) * 0.22);
+}
+/** On land that radiation has killed every tree dies at its own pace. */
+export function wither(figure: Figure, x: number, z: number, rx: number, ry: number, dt: number): void {
+    const dead = landPoison.deadAt(x, z);
+    if (dead <= 0 && figure.withered <= 0) {
+        return;
+    }
+    const pace = 0.6 + 0.8 * hash(rx, ry, 5), most = BARE[0] + (BARE[1] - BARE[0]) * hash(rx, ry, 6);
+    const way = most * Math.min(1, Math.max(0, (dead - WEAK) / (DEAD - WEAK))) - figure.withered;
+    figure.isPlant = true;
+    figure.withered += way > 0 ? Math.min(way, dt * pace / WITHERING) : Math.max(way, -dt * pace / GROWING);
+    figure.taint = 0.6 * landPoison.glowAt(x, z);
+}
+/** Trees and rocks. */
 export class TreeSkin extends ScenerySkin {
     private isPlaced = false;
     private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z);
@@ -57,7 +91,9 @@ export class TreeSkin extends ScenerySkin {
         const name = this.thing.art.imageName.toUpperCase();
         return this.wardrobe.has(name) ? name : undefined;
     }
-    protected dress(figure: Figure, { time, dt }: Moment): void {
+    protected dress(figure: Figure, moment: Moment): void {
+        const { time, dt } = moment;
+        this.aging.update(figure, moment);
         if (!this.isPlaced) {
             this.isPlaced = true;
             const { rx, ry } = this;
@@ -65,14 +101,20 @@ export class TreeSkin extends ScenerySkin {
             figure.place.x += HALF_TILE;
             figure.place.z += HALF_TILE;
             // Signs and traffic lights stand along the streets.
-            const isGrown = /^(TREE|TIBTRE|TROCK)/.test(figure.model.name);
-            figure.face(isGrown ? hash(rx, ry) * Math.PI * 2 : 0);
-            figure.scale = isGrown ? TREE_SCALE * (0.9 + hash(rx, ry, 1) * 0.22) : 1;
+            if (/^(TREE|TIBTRE|TROCK)/.test(figure.model.name)) {
+                plant(figure, rx, ry);
+            }
+            else {
+                figure.face(0);
+                figure.scale = 1;
+            }
         }
         if (this.bedding.look(dt)) {
             figure.place.y = this.drawn.getPosition().y + this.bedding.level;
         }
+        this.scorch.update(figure, dt);
         figure.isVisible = this.drawn.get3DObject().visible;
+        wither(figure, this.x, this.z, this.rx, this.ry, dt);
         const { anims } = figure.model.def;
         if (anims && (figure.isInView || figure.slot < 0)) {
             figure.pose.reset();
@@ -88,12 +130,12 @@ export class OverlaySkin extends ScenerySkin {
     private readonly isLoose: boolean;
     /** What it lies on. Bridges have nothing below them. */
     private readonly bedding?: Bedding;
-    /** Walls somebody has built during the match are clean at first. Everything else looks like the land around it. */
+    /** What comes during the match is clean at first: walls, crates, the piece of a bridge that has been repaired. All else looks like the land around it. */
     private readonly cover?: Cover;
     constructor(wardrobe: Wardrobe, thing: any, drawn: any, layer?: PictureLayer) {
         super(wardrobe, thing, drawn, layer);
-        this.cover = thing.wallTrait && !wardrobe.isBeginning ? wardrobe.expose(thing, false) : undefined;
         this.isLoose = thing.isTiberium();
+        this.cover = wardrobe.isBeginning || this.isLoose ? undefined : wardrobe.expose(thing, false);
         this.bedding = thing.isBridge() ? undefined : new Bedding(wardrobe.terrain, this.x, this.z, this.isLoose ? HEAP_REACH : 0);
     }
     override dispose(): void {
@@ -106,13 +148,16 @@ export class OverlaySkin extends ScenerySkin {
         const { thing } = this, name = this.nameModel(thing.art.imageName.toUpperCase());
         return this.wardrobe.has(name) ? name : undefined;
     }
-    protected dress(figure: Figure, { dt }: Moment): void {
-        const { thing, cover, bedding } = this, { overlayId, value } = thing, isDamaged = thing.healthTrait?.health <= 50;
+    protected dress(figure: Figure, moment: Moment): void {
+        const { dt } = moment, { thing, cover, bedding } = this, { overlayId, value } = thing, isDamaged = thing.healthTrait?.health <= 50;
+        this.aging.update(figure, moment, thing.healthTrait?.health);
         figure.isVisible = this.drawn.get3DObject().visible;
+        figure.taint = landPoison.isHot ? -1 : 0;
         if (cover) {
             cover.update(dt);
             cover.apply(figure);
         }
+        this.scorch.update(figure, dt);
         const key = overlayId * 1000 + value * 2 + (isDamaged ? 1 : 0);
         const hasMoved = bedding?.look(dt);
         if (key === this.shown && !hasMoved) {

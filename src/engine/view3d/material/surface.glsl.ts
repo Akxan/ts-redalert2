@@ -18,7 +18,13 @@ vec2 packNormal(vec3 n) {
  * id      0 = ground, grass and everything without an outline, else 1..255, different for things next to each other
  */
 void writeSurface(vec3 color, vec3 normal, float gloss, float glow, int id) {
-    outColor = vec4(color, glow);
+    // The lowest steps mean something else, see below.
+    outColor = vec4(color, glow < 0.04 ? 0.0 : glow);
+    outShape = vec4(packNormal(normal), gloss, float(id) / 255.0);
+}
+/** Iron whose edges glow: 1..5 dark red, more = pale, by as much as is above 5. */
+void writeSeams(vec3 color, vec3 normal, float gloss, float seams, int id) {
+    outColor = vec4(color, floor(clamp(seams, 0.0, 9.0) + 0.5) / 255.0);
     outShape = vec4(packNormal(normal), gloss, float(id) / 255.0);
 }
 `;

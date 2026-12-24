@@ -13,8 +13,6 @@ uniform float uTrailed;
 uniform vec2 uTrailScale;
 /** Sun that comes through the clouds while the ground may be wet. */
 uniform float uSunny;
-/** Where buildings stand. */
-uniform highp sampler2D uBuilt;
 /** On the ground towards the sun, and the length of the shadow of something as high as 1. */
 const vec2 SUNWARD = vec2(${(SUN_DIRECTION.x / horizontal).toFixed(5)}, ${(SUN_DIRECTION.z / horizontal).toFixed(5)});
 const float CAST = ${(horizontal / SUN_DIRECTION.y).toFixed(4)};
@@ -26,9 +24,9 @@ vec4 trailAt(vec2 p) {
 }
 /** 1 where a building stands, falls off over the cell around it. */
 float builtAt(vec2 p) {
-    return textureLod(uBuilt, p / 256.0 / vec2(textureSize(uBuilt, 0)), 0.0).r;
+    return turfAt(p).r;
 }`;
-/** GLSL: hailstones, ice, cracked clay and swept ground. Expects the painter of the land and COVER_UNIFORMS. */
+/** GLSL: hailstones, ice, cracked clay and swept ground. Expects the painter of the land, COVER_UNIFORMS and SITE_GROUND. */
 export const COVER_PAINTER = `
 /** What is seen of the hailstones at a place. */
 struct Stone {
@@ -94,7 +92,7 @@ Stone hailAt(vec2 p, float share, float floorAt) {
 float hailShare(vec2 p, int kind, float low, float water) {
     const float KEEPS[7] = float[7](0.85, 1.0, 0.5, 0.45, 0.85, 0.75, 0.0);
     float share = 0.08 + 0.42 * smoothstep(0.3, 0.62, 1.0 - hollow(p)) + 0.75 * smoothstep(0.55, 0.8, 1.0 - hollow(p));
-    float walls = builtAt(p + (landFine.rg - 0.5) * 60.0);
+    float walls = standsAt(p + (landFine.rg - 0.5) * 60.0);
     share += 0.75 * smoothstep(0.03, 0.3, walls) * (1.0 - smoothstep(0.4, 0.65, walls)) + 0.5 * smoothstep(8.0, 40.0, low);
     return uCovers.x * min(1.25, share * KEEPS[min(kind, 6)]) * (water > 0.6 ? 0.15 : 1.0);
 }

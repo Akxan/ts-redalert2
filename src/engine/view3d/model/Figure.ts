@@ -1,7 +1,16 @@
 import * as THREE from 'three';
 import type { PlacedModel } from '@/engine/vfx/core/ModelPlaces';
+import type { Phase } from '../phase/Phase';
+import type { IronShell } from './IronShell';
 import type { LoadedModel } from './ModelLibrary';
 import { Pose } from './Pose';
+/** While something is built: how far the blocks of each part have come, twelve numbers per part (see `SITE_VERTEX`). */
+export interface FigureWork {
+    readonly values: Float32Array;
+    /** First part in the pose texture. */
+    slot: number;
+    needsUpload: boolean;
+}
 /** One thing on the map that is drawn as a model. Change the fields at any time, the next frame shows them. */
 export class Figure implements PlacedModel {
     /** Origin of the model in the world. */
@@ -16,6 +25,9 @@ export class Figure implements PlacedModel {
     rust = 0;
     soot = 0;
     mud = 0;
+    /** More soot on one side: how much, 0..1, and the way along the ground to where the fire was, `Math.atan2(z, x)`. */
+    seared = 0;
+    searedFrom = 0;
     /**
      * What the weather has left on it. Snow may be more than 1, then it hides what lies there. Below 0 it has as much
      * of snow and ice, or of water and dust, as everything that has always stood on the map.
@@ -24,16 +36,27 @@ export class Figure implements PlacedModel {
     ice = 0;
     wet = -1;
     dust = 0;
+    /** How much of the poison of radiation is on it, 0..1: skin glows, on a hull lies fallout. Below 0 as much as there is around whatever stands still. */
+    taint = 0;
+    /** Radiation eats its flesh, see `withered`, or the leaves of a plant. */
+    isWithering = false;
+    isPlant = false;
     /** White flash 0..1. */
     flash = 0;
     /** Share that is built, 1 = finished. What is not built yet lies below the ground. */
     built = 1;
+    /** Only of a building that goes up or comes down in blocks. `built` is below 0 then. */
+    work?: FigureWork;
     hasPower = true;
+    /** Swims, hovers or flies: no snow piles up at its feet. */
+    isAfloat = false;
     isVisible = true;
     /** An effect shows another model in its place. */
     isReplaced = false;
     /** Less than 1: one can look through it, without a shadow. */
     opacity = 1;
+    /** On its way through time it falls into cubes, as long as this is set. */
+    phase?: Phase;
     /** Share of it that a fire has eaten, in holes that grow. Only pieces that were cut out of another model can have them. */
     eaten = 0;
     /** How much the hot places of such a piece glow, 0..1. */
@@ -42,14 +65,29 @@ export class Figure implements PlacedModel {
     reach?: number;
     /** What lies on it like paint, such as the marks of hits: models whose vertices belong to the parts of this one. */
     coats?: readonly LoadedModel[];
+    /** Covers it as long as it is set. */
+    iron?: IronShell;
+    /** Has the last word on where its parts are, as long as it is set: for effects that know more about a building than its model. */
+    guide?: (pose: Pose) => void;
     /** Was the thing or its shadow in the picture in the last frame? */
     isInView = false;
     /** First part in the pose texture. */
     slot = -1;
     private ownPose?: Pose;
-    /** @param id Number for the outline, 1..255 */
-    constructor(readonly model: LoadedModel, readonly id: number, team: number) {
+    /**
+     * @param model Can be changed for another one with the same parts, such as the same soldier without his helmet
+     * @param id Number for the outline, 1..255
+     */
+    constructor(public model: LoadedModel, readonly id: number, team: number) {
         this.team = team;
+    }
+    /** What radiation has eaten of it, 0..1. Such a thing does not rust, so its share stands in the place of the rust. */
+    get withered(): number {
+        return this.isWithering ? this.rust : 0;
+    }
+    set withered(share: number) {
+        this.isWithering = share > 0;
+        this.rust = share;
     }
     /** Parts that move on their own. Only ask for it if they do: figures without one share the pose at rest. */
     get pose(): Pose {
@@ -78,6 +116,15 @@ export class Figure implements PlacedModel {
         }
         const place = number % point.at.length;
         this.pose.locate(point.parts?.[place] ?? point.part, point.at[place], target);
+        return target.multiplyScalar(this.scale).applyQuaternion(this.turn).add(this.place);
+    }
+    /** The same for any place on one of its parts. @param at Seen from the joint of the part, in the units of the model */
+    locateOn(part: string, at: readonly number[], target: THREE.Vector3): THREE.Vector3 | undefined {
+        const index = this.pose.part(part);
+        if (index < 0) {
+            return undefined;
+        }
+        this.pose.locate(index, at, target);
         return target.multiplyScalar(this.scale).applyQuaternion(this.turn).add(this.place);
     }
 }

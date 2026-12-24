@@ -1,6 +1,7 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import { PACE } from "@/engine/view3d/things/proportions";
 import { BatchMode, NEARER_PER_DEPTH, PIXEL_RISE, SpriteBatch, SpriteFlag } from "../../core/SpriteBatch";
+import { getMuddy } from "../../core/pieces/mire";
 import type { SpriteBank } from "../../core/SpriteBank";
 import type { VfxContext } from "../../core/VfxContext";
 import type { VfxPalette } from "../../core/VfxPalette";
@@ -45,6 +46,9 @@ const LOUD_SPEED = 170 * PACE;
 const DENT_SPEED = 420 * PACE;
 /** Pieces with fewer voxels raise less dust when they hit the ground. */
 const HEAVY_VOXELS = 600;
+/** Seconds after which a thing that lies there looks whether it still has ground below it, and how far that can sink before it follows. */
+const LOOK_SECONDS = 0.3;
+const LOST = 6;
 /** Nothing is held for longer. */
 const MAX_HOLD = 12;
 const CRUMBLE_SECONDS = 5;
@@ -155,6 +159,10 @@ export class SolidPieces implements PieceGroup {
     get space(): number {
         return this.limits.pieces - this.pieces.filter(({ isFixed, isLanded }) => !isFixed && !isLanded).length;
     }
+    /** The same for what lies on the ground from the start. */
+    get yardRoom(): number {
+        return MAX_HEAPS - this.pieces.filter(({ isFixed }) => isFixed).length;
+    }
     /** Whether the next machine can be taken to pieces. Old remains make room for it. */
     get canShowMachines(): boolean {
         return this.limits.pieces > 0 && this.room >= 0;
@@ -165,6 +173,16 @@ export class SolidPieces implements PieceGroup {
     /** Height of whatever a falling thing would meet below this place in the world. */
     getFloor({ x, y, z }: { x: number; y: number; z: number }): number {
         return this.floorAt(x, y, z);
+    }
+    /** What lies within a radius. */
+    around(x: number, z: number, radius: number): Piece[] {
+        return this.landed.filter(({ body }) => Math.hypot(body.x - x, body.z - z) < radius);
+    }
+    /** Takes the rubble away that has its middle within a radius. Loose things on it fall. */
+    level(x: number, z: number, radius: number): void {
+        for (const mound of this.mounds) {
+            mound.keep = Math.hypot(mound.x - x, mound.z - z) < radius ? Math.min(mound.keep, mound.age) : mound.keep;
+        }
     }
     raiseMound(mound: Mound): void {
         this.mounds.push({ ...mound, seconds: Math.max(0.01, mound.seconds), age: 0 });
@@ -434,6 +452,7 @@ export class SolidPieces implements PieceGroup {
             return this.sinking.advance(piece, piece.descent, dt);
         }
         if (!piece.isHeld && !body.isAsleep) {
+            piece.base = undefined;
             const { x, z } = body;
             if (hitsWall(ctx.ground, x + body.vx * dt, body.y, z + body.vz * dt)) {
                 body.vx *= -0.3;
@@ -460,6 +479,7 @@ export class SolidPieces implements PieceGroup {
                 this.lay(piece);
                 piece.onRest?.(piece);
             }
+            this.keepUp(piece, dt);
             this.clearSite(piece);
         }
         if (piece.isSkinned && !piece.isAloft && piece.reach > PRESS_REACH && Math.floor(piece.age / PRESS_SECONDS) !== Math.floor((piece.age - dt) / PRESS_SECONDS)) {
@@ -479,6 +499,18 @@ export class SolidPieces implements PieceGroup {
             return share < 1;
         }
         return wear.gone < 255;
+    }
+    /** What has lost the ground below it falls: a hole was torn there, or the rubble that it lay on is gone. */
+    private keepUp(piece: Piece, dt: number): void {
+        const { body, body: { x, y, z }, restedFor, isFixed } = piece;
+        if (isFixed || (piece.base !== undefined && Math.floor(restedFor / LOOK_SECONDS) === Math.floor((restedFor - dt) / LOOK_SECONDS))) {
+            return;
+        }
+        const floor = this.floorAt(x, y, z);
+        piece.base ??= floor;
+        if (floor < piece.base - LOST) {
+            body.wake();
+        }
     }
     /** Things bend down the grass that they lie on. It would rise again in between. */
     private pressGrass({ body: { x, y, z, rotation: r, support }, reach }: Piece): void {
@@ -563,8 +595,12 @@ export class SolidPieces implements PieceGroup {
         }
     }
     /** Snow, ice, water and dust gather on a model. What burns or glows dries at once. */
-    private expose({ cover, wear, burn, descent }: Piece, dt: number): void {
+    private expose(piece: Piece, dt: number): void {
+        const { cover, wear, burn, descent } = piece;
         if (cover) {
+            if (piece.isLanded && !descent) {
+                piece.mud = getMuddy(piece.mud, this.ctx.terrain.mudAt(piece.body.x, piece.body.z), dt);
+            }
             const warmth = Math.max(wear.heat / 255, burn > 0 ? 0.7 : 0);
             cover.update(dt, { warmth, isInWater: !!descent });
             if (warmth > GLOWING) {

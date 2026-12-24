@@ -15,6 +15,8 @@ export interface LoadedPack {
     index: THREE.BufferAttribute;
     /** The pack whose picture this one uses. Only pieces that were cut out of another model have that. */
     base?: LoadedPack;
+    /** The same for a whole model that was made from one of that pack: it is drawn just like the others. */
+    twin?: LoadedPack;
 }
 export interface LoadedModel {
     name: string;
@@ -26,6 +28,8 @@ export interface LoadedModel {
     range(state: string, level: Level): Range;
     /** Height of the highest point of every part above the ground, everything at rest. */
     readonly tops: Float32Array;
+    /** Every state of it is shown by one figure at most, and nothing on it moves: a piece that broke off something. */
+    readonly isUnique?: boolean;
 }
 interface PackList {
     /** Models that two packs hold under the same name have a second one here: "DTRUCK=TRUCKA". */

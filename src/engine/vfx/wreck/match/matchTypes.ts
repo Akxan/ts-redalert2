@@ -12,6 +12,7 @@ export interface Point {
 export interface MatchObject {
     name?: string;
     isSpawned?: boolean;
+    isDestroyed?: boolean;
     isCrashing?: boolean;
     deathType?: DeathType;
     /** Degrees. */

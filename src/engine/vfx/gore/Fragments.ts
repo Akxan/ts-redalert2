@@ -7,7 +7,7 @@ import { getSmokes } from "./bodySmoke";
 import { HULL_PIECES } from "../wreck/pieces/DebrisTypes";
 import { Limb } from "./figureCutter";
 import { Helmet, HELMET_MODELS, Weapon, WEAPON_MODELS, type GoreSprites } from "./goreSprites";
-import { LimbPieces } from "./LimbPieces";
+import { LimbPieces, type Worn } from "./LimbPieces";
 import type { Picture } from "./SoldierArt";
 import type { Smears } from "./Smears";
 import type { Stains } from "./Stains";
@@ -37,12 +37,14 @@ export interface Tearing {
     heat?: number;
     /** Height of the body compared to one that stands. */
     lift?: number;
+    /** Snow, water, dust and mud on him. */
+    worn?: Worn;
 }
 /** Everything that flies around when somebody is hit: spray, drops, limbs, helmet and weapon. */
 export class Fragments {
-    private drop: ParticleType;
-    private spurt: ParticleType;
-    private mist: ParticleType;
+    readonly drop: ParticleType;
+    readonly spurt: ParticleType;
+    readonly mist: ParticleType;
     private reek: ParticleType;
     private types = new Map<string, BodyType>();
     private limbs: LimbPieces;
@@ -114,7 +116,7 @@ export class Fragments {
         }
     }
     /** Throws parts of the picture that `SoldierArt.limbs` cut. */
-    tearOff({ x, y, z, dirX, dirZ }: Push, { sprite, palette }: Picture, limbs: readonly Limb[], { force, heat = 0, lift = 1 }: Tearing): void {
+    tearOff({ x, y, z, dirX, dirZ }: Push, { sprite, palette }: Picture, limbs: readonly Limb[], { force, heat = 0, lift = 1, worn }: Tearing): void {
         const { bodies, random } = this.ctx;
         const getType = (smokes: boolean) => this.getFlesh(sprite.name + (smokes ? ":hot" : ""), {
             sprite, palette, radius: 13, weight: 0.8, bounce: 0.24, friction: 0.55, floats: true, isFlesh: true, onImpact: this.bleedOnImpact,
@@ -128,7 +130,7 @@ export class Fragments {
             const smokes = random.chance(heat);
             bodies.spawn(getType(smokes), x, y + height * lift, z, (dirX * 0.7 + Math.cos(angle) * 0.7) * speed,
                 PACE * force * reach * random.range(0.9, 1.6), (dirZ * 0.7 + Math.sin(angle) * 0.7) * speed, limb, palette,
-                this.limbs.makeFor(sprite, palette, limb, smokes, limbs.length < 3));
+                this.limbs.makeFor(sprite, palette, limb, smokes, limbs.length < 3, worn));
         });
     }
     /** Parts of a machine: they smoke and ring. */
@@ -143,26 +145,38 @@ export class Fragments {
             bodies.spawn(type, x, y + height, z, random.spread(speed), speed * reach * random.range(0.8, 1.5), random.spread(speed), part, palette);
         }
     }
-    dropHelmet({ x, y, z, dirX, dirZ }: Push, helmet: Helmet, force: number): void {
+    /** @param worn What the weather has left on him */
+    dropHelmet({ x, y, z, dirX, dirZ }: Push, helmet: Helmet, force: number, worn?: Worn): void {
         const { bodies, random } = this.ctx;
         const type = this.getType("helmet", {
             sprite: this.sprites.helmet, palette: this.ctx.palette.row("master"), radius: 8, weight: 0.7, bounce: 0.5,
             friction: 0.3, onImpact: this.clatterOnImpact, models: HELMET_MODELS,
         });
         const speed = 35 + force * random.range(0.23, 0.46);
-        bodies.spawn(type, x, y + 130, z, dirX * speed + random.spread(50), 125 + force * random.range(0.3, 0.6),
-            dirZ * speed + random.spread(50), helmet);
+        if (bodies.spawn(type, x, y + 130, z, dirX * speed + random.spread(50), 125 + force * random.range(0.3, 0.6),
+            dirZ * speed + random.spread(50), helmet)) {
+            this.dress(worn);
+        }
     }
-    /** @param owner Player colour, some weapons are painted */
-    dropWeapon({ x, y, z, dirX, dirZ }: Push, weapon: Weapon, owner: number, force: number): void {
+    /** @param owner Player colour, some weapons are painted, @param worn as above */
+    dropWeapon({ x, y, z, dirX, dirZ }: Push, weapon: Weapon, owner: number, force: number, worn?: Worn): void {
         const { bodies, palette, random } = this.ctx;
         const type = this.getType("weapon", {
             sprite: this.sprites.weapon, palette: palette.row("master"), radius: 8, weight: 1, bounce: 0.3,
             friction: 0.4, onImpact: this.clatterOnImpact, models: WEAPON_MODELS,
         });
         const speed = 25 + force * random.range(0.12, 0.32);
-        bodies.spawn(type, x, y + 80, z, dirX * speed + random.spread(65), 70 + force * random.range(0.23, 0.5),
-            dirZ * speed + random.spread(65), weapon, palette.teamRow(owner));
+        if (bodies.spawn(type, x, y + 80, z, dirX * speed + random.spread(65), 70 + force * random.range(0.23, 0.5),
+            dirZ * speed + random.spread(65), weapon, palette.teamRow(owner))) {
+            this.dress(worn);
+        }
+    }
+    /** What was thrown last has the snow, the water and the dust of its owner on it. */
+    private dress(worn: Worn | undefined): void {
+        if (worn && worn.snow >= 0) {
+            const { bodies } = this.ctx;
+            bodies.pieceOf(bodies.count - 1)?.wear(worn, worn.mud);
+        }
     }
     /** Takes limbs and bits off the ground. */
     clean(): void {

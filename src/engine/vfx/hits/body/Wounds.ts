@@ -33,6 +33,11 @@ export function createWound(dx: number, dz: number, direction: number, force: nu
         size: 0.5 + force, turn: 0, heat: 0, seed: random.int(1, 1e6),
     };
 }
+/** The same on the model that shows somebody. @param piece Number of the arm, the leg or the head that was hit, left out for his body, @param isLow In the belly, @param isBurn His clothes are burnt there */
+export function createModelWound(dx: number, dz: number, direction: number, force: number, piece: number | undefined, isLow: boolean, isBurn: boolean, random: VfxRandom): Omit<HitMark, "born"> {
+    const wound = createWound(dx, dz, direction, force, random);
+    return { ...wound, kind: isBurn ? MarkKind.Scorch : wound.kind, piece, y: isLow ? LOW : HIGH };
+}
 /**
  * Dark patches on the uniform of somebody who stands or walks.
  * @param figure From the space around his feet to where he is drawn

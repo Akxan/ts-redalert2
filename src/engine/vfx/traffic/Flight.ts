@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Figure } from "@/engine/view3d/model/Figure";
 import type { Mover } from "./Mover";
 import type { TrafficKit } from "./TrafficKit";
 import { Drive } from "./UnitProfile";
@@ -11,10 +12,15 @@ const JET_SECONDS = 1 / 30;
 const SMOKE_SECONDS = 0.2;
 /** Height of the flame on the back of a jetpack trooper. It reaches below his boots. */
 const PACK_HEIGHT = 24;
+/** The same place seen from the pack on his model, and one further along the flame. Whoever is hit up there tumbles, and his flame with him. */
+const PACK = "gear";
+const PACK_END = [-8, -49, 0];
+const ALONG = [-8, -60, 0];
+const FUMES = 40;
 const SIDES = [-1, 1];
 /** Size of the flame if there are many of them. */
 const SMALL_NOZZLE = 0.6;
-const nozzle = new THREE.Vector3();
+const nozzle = new THREE.Vector3(), aim = new THREE.Vector3();
 /** Wing tips that draw lines into damp air, the flames of jets and jetpacks. */
 export class Flight {
     constructor(private kit: TrafficKit) { }
@@ -61,17 +67,23 @@ export class Flight {
     }
     jetpack(mover: Mover): void {
         const { kit } = this;
-        const { clock } = mover;
-        const { particles, random } = kit.ctx;
-        const x = mover.x - mover.dirX * 14;
-        const z = mover.z - mover.dirZ * 14;
-        const y = mover.y + PACK_HEIGHT;
+        const { clock, unit: { thing } } = mover;
+        const { particles, random, models } = kit.ctx, figure = thing && models.find(thing) as Figure | undefined;
+        if (figure?.locateOn?.(PACK, PACK_END, nozzle) && figure.locateOn(PACK, ALONG, aim)) {
+            aim.sub(nozzle).normalize();
+        }
+        else {
+            nozzle.set(mover.x - mover.dirX * 14, mover.y + PACK_HEIGHT, mover.z - mover.dirZ * 14);
+            aim.set(0, -1, 0);
+        }
+        const { x, y, z } = nozzle;
         for (let mark = clock.first(JET_SECONDS); mark <= clock.last(JET_SECONDS); mark++) {
-            kit.hover(x, y, z, mover.vx, mover.vy, mover.vz);
+            kit.hover(x, y, z, mover.vx, mover.vy, mover.vz, aim.x, aim.y, aim.z);
         }
         for (let mark = clock.first(SMOKE_SECONDS); mark <= clock.last(SMOKE_SECONDS); mark++) {
             if (kit.amount(0.6)) {
-                particles.spawn(kit.fumes, x, y - 40, z, mover.vx * 0.2 + random.spread(15), -90, mover.vz * 0.2 + random.spread(15), 1, -1, 0.8);
+                particles.spawn(kit.fumes, x + aim.x * FUMES, y + aim.y * FUMES, z + aim.z * FUMES, mover.vx * 0.2 + aim.x * 90 + random.spread(15), aim.y * 90,
+                    mover.vz * 0.2 + aim.z * 90 + random.spread(15), 1, -1, 0.8);
             }
         }
     }

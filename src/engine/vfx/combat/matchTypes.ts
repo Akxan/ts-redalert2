@@ -24,6 +24,9 @@ export interface MatchObject extends ShooterData {
     cloakableTrait?: { isCloaked(): boolean };
     submergibleTrait?: { isSubmerged(): boolean };
     garrisonTrait?: { isOccupied(): boolean };
+    /** A weapon of its own goes off when it dies. */
+    explodes?: boolean;
+    armedTrait?: { deathWeapon?: MatchWeapon };
     isBuilding(): boolean;
     isVehicle(): boolean;
     isTerrain(): boolean;

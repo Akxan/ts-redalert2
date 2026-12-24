@@ -3,11 +3,17 @@ import type { BoxedVar } from "@/util/BoxedVar";
 import type { EventType } from "@/game/event/EventType";
 import type { PixelFilter, QualityProfile, WeatherMode } from "@/performance/quality/VisualQuality";
 import type { TheaterType } from "@/engine/TheaterType";
+import type { AirField } from "../air/AirField";
 import type { BodyPool } from "./BodyPool";
 import type { DecalPool } from "./DecalPool";
 import type { GroundMap, GroundModel } from "./GroundModel";
+import type { GroundZeros } from "./GroundZeros";
+import type { LampBatches } from "./LampLight";
 import type { LightGrid, LightSource } from "./LightGrid";
+import type { ModelPlaces } from "./ModelPlaces";
+import type { OpenWater } from "./OpenWater";
 import type { ParticlePool, Wind } from "./ParticlePool";
+import type { PieceMaker } from "./pieces/PieceMaker";
 import type { SceneScan } from "./SceneScan";
 import type { SpriteBank } from "./SpriteBank";
 import type { Terrain } from "./Terrain";
@@ -16,6 +22,8 @@ import type { VfxPalette } from "./VfxPalette";
 import type { VfxRandom } from "./VfxRandom";
 import type { VfxSignals, WeatherState } from "./VfxSignals";
 import type { ViewWindow } from "./ViewWindow";
+import type { WeatherCovers } from "./WeatherCover";
+import type { Traction } from "../traction/Traction";
 export interface VfxSettings {
     weather: BoxedVar<WeatherMode>;
     gore: BoxedVar<boolean>;
@@ -43,17 +51,31 @@ export interface VfxContext {
     readonly ground: GroundModel;
     /** Craters, tracks, puddles, snow cover, blood. `ground` already contains its craters. */
     readonly terrain: Terrain;
+    readonly water: OpenWater;
     readonly light: LightGrid;
+    readonly lamps: LampBatches;
     readonly view: ViewWindow;
     /** World units per second. The weather sets it, particles with `wind` follow it. */
     readonly wind: Wind;
+    /** All the air of the battlefield: gusts, tornado, rotors, explosions, engines, fires. Ask it for the wind at a place. */
+    readonly air: AirField;
     readonly particles: ParticlePool;
     readonly bodies: BodyPool;
     readonly decals: DecalPool;
+    /** The models of the 3D view that stand for things of the match, what the weather has left on them, and what cuts them into pieces. */
+    readonly models: ModelPlaces;
+    covers?: WeatherCovers;
+    readonly pieces: PieceMaker;
+    /** How the units on the screen get on with the ground, by their number. */
+    readonly traction: Map<number, Traction>;
+    /** How the wind moves units, by their number. */
+    readonly weatherPoses: Map<number, any>;
     /** Ready-made sprites and particle types. */
     readonly kit: VfxKit;
     /** Messages between modules, so that they need not know each other. */
     readonly signals: VfxSignals;
+    /** Where the strongest explosions hit, and what they do around that place. */
+    readonly zeros: GroundZeros;
     readonly weather: WeatherState;
     /** Parent for meshes of a module. */
     readonly root: THREE.Object3D;

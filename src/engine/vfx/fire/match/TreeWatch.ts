@@ -1,3 +1,4 @@
+import { Ring } from "../../core/GroundZeros";
 import type { VfxContext, VfxWorld } from "../../core/VfxContext";
 import { MatchArt } from "../../wreck/art/ArtSource";
 import { type FelledTree, FelledTrees } from "../../wreck/match/FelledTrees";
@@ -5,25 +6,33 @@ import type { Direction } from "../../wreck/match/TreePush";
 import { TreePictures } from "../tree/TreePictures";
 import type { TreeFires } from "../tree/TreeFires";
 import { getFires } from "./matchFires";
+import { StrikeFires } from "./StrikeFires";
 /** World units per second from which the wind decides where a burnt tree falls. */
 const PUSHING_WIND = 60;
 /** Follows what the match does to its trees. */
 export class TreeWatch {
     private pictures: TreePictures;
     private felled: FelledTrees;
+    private strikes: StrikeFires;
     constructor(private ctx: VfxContext, private world: VfxWorld, private trees: TreeFires) {
         this.pictures = new TreePictures(ctx, new MatchArt(world));
         this.felled = new FelledTrees(world, ctx, (felled) => this.fell(felled));
+        this.strikes = new StrikeFires(ctx, world, trees);
     }
-    update(): void {
+    update(dt: number): void {
         for (const { tree, steps, stepsLeft } of getFires(this.world.game)) {
             this.trees.burn(tree, 1 - stepsLeft / steps, this.pictures);
         }
+        this.strikes.update(dt, this.pictures);
         this.felled.update();
     }
-    private fell({ tree, attacker, isHot, push, figure }: FelledTree): void {
+    private fell({ tree, attacker, isHot, push, figure, ring }: FelledTree): void {
         const isBurntThrough = isHot && !attacker;
-        this.trees.fell(tree, { ...(isBurntThrough ? this.blowOver() : push), isHot, isElsewhere: !isHot, figure }, this.pictures);
+        if (ring === Ring.Core) {
+            this.trees.forget(tree);
+            return;
+        }
+        this.trees.fell(tree, { ...(isBurntThrough ? this.blowOver() : push), isHot, isElsewhere: !isHot, figure, isBlasted: ring === Ring.Flat }, this.pictures);
     }
     /** Nothing pushes it but the wind. */
     private blowOver(): Direction {

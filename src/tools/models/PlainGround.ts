@@ -92,7 +92,7 @@ export class PlainGround {
             uniforms: {
                 ...shared, uKind: this.kind, uWindWay: { value: this.wind.way },
                 uLandTones: { value: createTexture(tones.data, tones.width, tones.height, false) },
-                uGroundMap: { value: createTexture(new Uint8Array([Surface.Grass, 255, 255, 190]), 1, 1, false) },
+                uGroundMap: { value: createTexture(new Uint8Array([0, 255, 0, 190]), 1, 1, false) },
             },
         }), false);
         this.water = createSolidMesh(geometry, new SolidMaterial({

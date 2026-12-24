@@ -392,6 +392,8 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const waitingMode = Boolean(room) || meshSnapshot.isInRoom;
     const customMapTransfer = describeCustomMapTransfer(strings, room);
     const strangers = room?.members.filter((member) => member.differences.length) ?? [];
+    // Only maps of players travel over the line, for the others nobody has to wait.
+    const withoutMap = room?.options.mapOfficial ? room.members.filter((member) => member.hasMap === false) : [];
     const latestRecentSession = recentSessions[0];
     const hasReplyCode = meshSnapshot.activeQrPayloadKind === 'join-response';
     const waitingStatusStrip = waitingMode ? (
@@ -422,6 +424,11 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                     {customMapTransfer.text}
                 </div>
             ) : null}
+            {withoutMap.map((member) => (
+                <div className="lan-status-chip tone-bad" key={`map-${member.id}`}>
+                    {strings.get('TS:OnlineMapMissing', member.name)}
+                </div>
+            ))}
         </div>
     ) : null;
 

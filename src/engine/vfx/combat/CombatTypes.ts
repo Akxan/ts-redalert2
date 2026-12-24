@@ -122,7 +122,7 @@ export class CombatTypes {
             coverage: [0.9, 0.85, 0.6, 0.25],
         });
         this.gas = new ParticleType({
-            ...smoke, sprite: kit.puff, palettes: [row("toxic")], life: [1.4, 2.8], drag: 2.4, gravity: 6, wind: 0.7,
+            ...smoke, sprite: kit.puff, palettes: [row("acid-fume")], life: [1.4, 2.8], drag: 2.4, gravity: 6, wind: 0.7,
             coverage: [0.6, 0.5, 0.35, 0.12],
         });
         this.burst = sprites.burst.map((sprite, i) => new ParticleType({

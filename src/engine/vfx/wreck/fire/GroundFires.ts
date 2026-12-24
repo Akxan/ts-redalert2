@@ -58,6 +58,10 @@ export class GroundFires {
             this.ctx.signals.fire.emit({ x, y, z, seconds: seconds * (1 - SMOULDER_SHARE), size, isOily });
         }
     }
+    /** Nothing burns within a radius any more. */
+    sweep(x: number, z: number, radius: number): void {
+        this.fires = this.fires.filter((fire) => Math.hypot(fire.x - x, fire.z - z) > radius);
+    }
     update(dt: number): void {
         const { weather, view, kit, random } = this.ctx;
         this.flicker += dt;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { Demise } from "../core/Terrain";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
 import { getGloom } from "../life/gloom";
@@ -70,7 +71,7 @@ export class WarModule implements VfxModule {
         this.map = new WarMap(ctx.ground.width, ctx.ground.height);
         this.stage = new LifeStage(ctx);
         this.columns = new SmokeColumns(ctx);
-        this.houses = new BurningHouses(this.columns, this.bases);
+        this.houses = new BurningHouses(this.columns, this.bases, ctx.air);
         this.light = new WarLight(ctx, this.map);
         this.scars = new GroundScars(ctx, this.map);
         this.cinders = new Cinders(ctx, this.map, sprites);
@@ -172,6 +173,8 @@ export class WarModule implements VfxModule {
         map.add(Trace.Litter, x, z, Math.min(0.6, 0.12 * power), 500 + 200 * force);
         if (kind !== "electric" && kind !== "toxic") {
             map.add(Trace.Burn, x, z, Math.min(0.7, 0.14 * power), 420 + 260 * force);
+            // Heat and splinters: under fire for long a meadow dies far beyond the craters.
+            this.ctx.terrain.killTurf(x, z, 420 + 260 * force, Math.min(0.3, 0.05 * power), Demise.Withered);
             this.cinders.burst(x, y, z, power);
             if (power >= FAR_LIGHT) {
                 this.light.flash(x, z, Math.min(4200, 900 + 900 * force), FIRE_LIGHT, 0.4 + 0.3 * force, Math.min(0.75, 0.24 + 0.1 * power));

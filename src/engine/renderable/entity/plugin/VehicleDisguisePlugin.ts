@@ -142,11 +142,12 @@ export class VehicleDisguisePlugin {
                 this.renderable.mainObj.visible = false;
             }
             this.renderable.posObj.visible = this.canSeeThroughDisguise;
+            this.renderable.treePose = this.treeLook && { image: this.treeLook.art.imageName.toUpperCase(), opacity: this.opacity };
             if (this.disguiseObj) {
                 this.disguiseObj.visible = true;
-                // Its own picture is for the moments of change, and for the mouse.
-                const isInLayer = this.opacity === 1 && !!this.treeLook && this.posingTree.show(this.treeLook);
-                if (!isInLayer) {
+                // Its own picture is for the moments of change, and for the mouse. In the 3D view a model stands there.
+                const isInLayer = !!this.renderable.hasModelTree || this.opacity === 1 && !!this.treeLook && this.posingTree.show(this.treeLook);
+                if (!isInLayer || this.renderable.hasModelTree) {
                     this.posingTree.hide();
                 }
                 this.disguiseRenderable?.setOpacity(isInLayer ? 0 : this.opacity);
@@ -156,6 +157,7 @@ export class VehicleDisguisePlugin {
             this.setMainVehicleOpacity(1);
         } else {
             this.posingTree.hide();
+            this.renderable.treePose = undefined;
             // Tank form active
             if (this.renderable.mainObj) {
                 this.renderable.mainObj.visible = true;
@@ -247,6 +249,7 @@ export class VehicleDisguisePlugin {
 
     onRemove(): void {
         this.posingTree.hide();
+        this.renderable.treePose = undefined;
         this.setMainVehicleOpacity(1);
         if (this.disguiseObj) {
             this.renderable.get3DObject().remove(this.disguiseObj);
