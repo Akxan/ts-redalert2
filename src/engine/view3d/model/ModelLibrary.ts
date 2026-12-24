@@ -15,6 +15,8 @@ export interface LoadedPack {
     index: THREE.BufferAttribute;
     /** The pack whose picture this one uses. Only pieces that were cut out of another model have that. */
     base?: LoadedPack;
+    /** The same for a whole model that was made from one of that pack: it is drawn just like the others. */
+    twin?: LoadedPack;
 }
 export interface LoadedModel {
     name: string;

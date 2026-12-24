@@ -64,6 +64,8 @@ export class PersonSkin extends FigureSkin {
     private health = 100;
     private rest = 0;
     private isReleased = false;
+    /** What hits do to him on top of his movements. */
+    private layer?: Movement['layer'];
     /** World units per second. */
     private readonly pace: [x: number, z: number] = [0, 0];
     /** @param unit Infantry of the match, @param drawn its renderable */
@@ -167,10 +169,13 @@ export class PersonSkin extends FigureSkin {
             pose.reset();
             this.player.apply(figure);
             this.kneel(figure);
+            const layer = this.layer = movement?.layer;
+            layer?.bend(figure);
             if (def.anims) {
                 pose.animate({ time: moment.time, way: 0 });
             }
             pose.compute();
+            layer?.finish(figure);
         }
     }
     /**
@@ -227,6 +232,8 @@ export class PersonSkin extends FigureSkin {
     }
     private fall(figure: Figure): void {
         if (this.death === undefined) {
+            // He falls from where the last blow has brought him.
+            this.layer?.recall(figure);
             const { infDeathType, zone } = this.unit;
             const ways = zone === ZoneType.Water ? DROWNING : DEATHS[infDeathType as InfDeathType] ?? DEATHS[InfDeathType.Gunfire]!;
             this.death = ways[this.number % ways.length];

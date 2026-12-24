@@ -40,9 +40,9 @@ export interface Tearing {
 }
 /** Everything that flies around when somebody is hit: spray, drops, limbs, helmet and weapon. */
 export class Fragments {
-    private drop: ParticleType;
-    private spurt: ParticleType;
-    private mist: ParticleType;
+    readonly drop: ParticleType;
+    readonly spurt: ParticleType;
+    readonly mist: ParticleType;
     private reek: ParticleType;
     private types = new Map<string, BodyType>();
     private limbs: LimbPieces;

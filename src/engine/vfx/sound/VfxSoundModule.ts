@@ -3,6 +3,7 @@ import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, WeatherMode, type QualityProfile, type QualityTier } from "@/performance/quality/VisualQuality";
 import type { Signal } from "../core/Signal";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { Bodies } from "./Bodies";
 import { Blows } from "./Blows";
 import { Fires } from "./Fires";
 import { Gusts } from "./Gusts";
@@ -31,6 +32,7 @@ const BACKGROUND = 1500;
 const PRELOAD_DELAY = 3;
 const LIKELY: readonly SingleName[] = [
     "stepPaved", "stepRock", "brassOnStone", "brassOnSoil", "magazineClick", "breechClack", "stoneSmall", "metalPlate", "metalPipe", "metalSoft", "flesh",
+    "bulletLight", "bulletHard", "fallSoft", "helmetRing", "whipCrack",
 ];
 const LIKELY_ON_SNOW: readonly SingleName[] = ["stepSnow", "snowPuff", ...LIKELY];
 const LIKELY_ON_SAND: readonly SingleName[] = ["stepSand", "sandPuff", ...LIKELY];
@@ -70,6 +72,7 @@ export class VfxSoundModule implements VfxModule {
     private rolling!: RollingSound;
     private impacts!: Impacts;
     private blows!: Blows;
+    private bodies!: Bodies;
     private trees!: Trees;
     private fires!: Fires;
     private nature!: Nature;
@@ -94,6 +97,7 @@ export class VfxSoundModule implements VfxModule {
         this.rolling = new RollingSound(tools);
         this.impacts = new Impacts(tools);
         this.blows = new Blows(tools);
+        this.bodies = new Bodies(tools);
         this.fires = new Fires(tools);
         this.nature = new Nature(tools);
         this.onQualityChange(ctx.quality);
@@ -167,6 +171,7 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.splash, ({ x, y, z, size }) => this.impacts.splash(x, y, z, size));
         this.hear(signals.reload, ({ x, y, z, heavy }) => this.impacts.reload(x, y, z, heavy));
         this.hear(signals.strike, (strike) => this.blows.strike(strike));
+        this.hear(signals.body, (noise) => this.bodies.hear(noise));
         this.hear(signals.creak, (creak) => this.blows.creak(creak));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.farAction, (action) => this.blows.farAction(action));

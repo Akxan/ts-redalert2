@@ -1,0 +1,98 @@
+import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { Budget } from "../../gore/Budget";
+import { Force, getForceLevel } from "../hitTable";
+import type { HitTools } from "../HitTools";
+import type { HitTarget } from "../matchTypes";
+import type { Blow } from "../MatchBlows";
+import type { PeopleHits } from "./PeopleHits";
+/** World units around somebody who is hit in which others notice it, and in which they make room for him when he comes down. */
+const NOTICED = 620;
+const IN_THE_WAY = 120;
+/** World units in which somebody feels that he himself could have been hit. */
+const CLOSE = 340;
+/** World units to where they look when they look for whoever has shot. */
+const FAR = 3000;
+/** Share of those who look for the shooter. The others look at the one who was hit. */
+const WARY = 0.6;
+/** Seconds between two looks at the tanks, and world units: ahead of one, behind its middle, and to each side of its way. */
+const WATCH = 0.15;
+const AHEAD = 440;
+const BEHIND = 40;
+const BESIDE = 105;
+/** World units ahead of a tank at which even those who shoot think of nothing else, and to the side up to which a step is not enough. */
+const LAST_MOMENT = 340;
+const TRACKS = 75;
+/** Chance per look that somebody saves himself from the tank of an enemy, and from one of his own side. */
+const FROM_ENEMY = 0.75;
+const FROM_FRIEND = 0.12;
+/** Those around somebody who is hit: they look at him or for the shooter, step aside when he falls, and save themselves from tanks that nearly run over them. */
+export class Bystanders {
+    private readonly glances = new Budget(10, 7);
+    private readonly frights = new Budget(5, 4);
+    /** Whoever saves himself from a tank does not have to wait for all the others. */
+    private readonly moves = new Budget(5, 4);
+    private wait = 0;
+    constructor(private readonly tools: HitTools, private readonly people: PeopleHits) { }
+    /** Somebody was hit, and it was seen. */
+    watch({ target, dx, dz, force, health }: Blow, others: readonly HitTarget[]): void {
+        const { random } = this.tools.ctx, { x, y, z } = target.position.worldPosition, isFalling = health <= 0 || getForceLevel(force) === Force.Heavy;
+        for (const other of others) {
+            if (other === target || !isFree(other)) {
+                continue;
+            }
+            const place = other.position.worldPosition, wayX = place.x - x, wayZ = place.z - z, distance = Math.hypot(wayX, wayZ);
+            if (distance > NOTICED || Math.abs(place.y - y) > IN_THE_WAY) {
+                continue;
+            }
+            if (isFalling && distance < IN_THE_WAY && distance > 1 && this.moves.take()) {
+                this.evade(other, wayX / distance, wayZ / distance, 0.2);
+            }
+            else if (distance < CLOSE && random.chance((1 - distance / CLOSE) * (0.35 + 0.6 * force)) && this.frights.take()) {
+                this.people.frighten(other, this.tools.hits.open(other), dx, dz, 0.25 * (1 - distance / CLOSE), false);
+            }
+            if (random.chance((1 - distance / NOTICED) * (0.4 + 0.6 * force)) && this.glances.take()) {
+                const isWary = (dx !== 0 || dz !== 0) && random.chance(WARY);
+                // Whoever was never hit himself has to be followed from here on.
+                this.tools.hits.open(other);
+                this.people.look(other, isWary ? place.x - dx * FAR : x, isWary ? place.z - dz * FAR : z, isWary ? random.range(1.4, 3.2) : random.range(0.8, 1.8), isWary);
+            }
+        }
+    }
+    update(dt: number, vehicles: readonly HitTarget[], others: readonly HitTarget[]): void {
+        this.glances.refill(dt);
+        this.frights.refill(dt);
+        this.moves.refill(dt);
+        this.wait -= dt;
+        if (this.wait > 0 || dt <= 0) {
+            return;
+        }
+        this.wait = WATCH;
+        for (const vehicle of vehicles) {
+            if (vehicle.isMoving && vehicle.isSpawned && (vehicle.zone ?? ZoneType.Ground) === ZoneType.Ground) {
+                this.clear(vehicle, others);
+            }
+        }
+    }
+    /** Whoever stands in the way of a tank gets out of it, in the picture. Where he really is, the match decides. */
+    private clear(vehicle: HitTarget, others: readonly HitTarget[]): void {
+        const { random } = this.tools.ctx, { x, y, z } = vehicle.position.worldPosition, heading = ((vehicle.direction ?? 0) * Math.PI) / 180, aheadX = Math.sin(heading), aheadZ = Math.cos(heading);
+        for (const other of others) {
+            const place = other.position.worldPosition, wayX = place.x - x, wayZ = place.z - z, ahead = wayX * aheadX + wayZ * aheadZ, beside = wayX * aheadZ - wayZ * aheadX;
+            if (ahead < -BEHIND || ahead > AHEAD || Math.abs(beside) > BESIDE || Math.abs(place.y - y) > IN_THE_WAY || !isFree(other, ahead < LAST_MOMENT)) {
+                continue;
+            }
+            const isFriend = other.owner === vehicle.owner;
+            if (random.chance(isFriend ? FROM_FRIEND : FROM_ENEMY) && this.moves.take()) {
+                const side = beside < 0 ? -1 : 1;
+                this.evade(other, aheadZ * side, -aheadX * side, isFriend || Math.abs(beside) > TRACKS ? 0.3 : 1);
+            }
+        }
+    }
+    private evade(other: HitTarget, dx: number, dz: number, urgency: number): void {
+        this.people.evade(other, this.tools.hits.open(other), dx, dz, urgency);
+    }
+}
+/** Nobody looks round or steps aside while he shoots, unless his life depends on it. */
+function isFree({ isSpawned, isFiring, zone }: HitTarget, isUrgent = false): boolean {
+    return !!isSpawned && (!isFiring || isUrgent) && (zone ?? ZoneType.Ground) === ZoneType.Ground;
+}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
+import type { Movement } from '@/engine/vfx/hits/body/movement';
 import { AttackState } from '@/game/gameobject/trait/AttackTrait';
 import { HarvesterStatus } from '@/game/gameobject/trait/HarvesterTrait';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
@@ -205,7 +206,15 @@ export class VehicleSkin extends FigureSkin {
                 }
             });
         }
+        // Dolphins and squids answer blows with their whole body.
+        const movement: Movement | undefined = this.drawn.movement;
+        this.drawn.movement = undefined;
+        if (movement?.beside) {
+            figure.place.add(movement.beside as THREE.Vector3);
+        }
+        movement?.layer?.bend(figure);
         pose.compute();
+        movement?.layer?.finish(figure);
         if (this.wardrobe.rotors) {
             rotors.show(figure, this.wardrobe.rotors, this.groundAt);
         }

@@ -1,7 +1,7 @@
 import { EventType } from "@/game/event/EventType";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { InfDeathType } from "@/game/gameobject/infantry/InfDeathType";
-import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { getWorldPlace } from "../core/drawnPlace";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { Aftermath } from "./Aftermath";
@@ -30,8 +30,14 @@ import { SoldierArt } from "./SoldierArt";
 import { Smears } from "./Smears";
 import { Stains } from "./Stains";
 import { Wounded } from "./Wounded";
+import { WoundSpray } from "./WoundSpray";
 const MAX_WAITING = 64;
 const MAX_PER_FRAME = 8;
+/** Wounds that bleed at the same time at most, and per second, for those whom models show. */
+const WOUNDS: Record<EffectsQuality, readonly [number, number]> = {
+    [EffectsQuality.Auto]: [14, 24], [EffectsQuality.Minimal]: [0, 0], [EffectsQuality.Low]: [8, 14], [EffectsQuality.Medium]: [14, 24],
+    [EffectsQuality.High]: [22, 36], [EffectsQuality.Ultra]: [34, 54],
+};
 /** Seconds between two sprays from the same soldier. */
 const HIT_PAUSE = 0.18;
 /** World units between the middle of a vehicle and its passengers. */
@@ -66,6 +72,8 @@ export class GoreModule implements VfxModule {
     /** Those the match does not draw any more. */
     private taken: Casualty[] = [];
     private hits = new Budget(8, 14);
+    /** The same for those whom models show. */
+    private wounds = new Budget(0, 0);
     /** A full transport blows up: a few of its passengers are enough to see. */
     private passengers = new Budget(5, 1.5);
     /** Direction in which the last one was thrown, in radians. */
@@ -95,6 +103,12 @@ export class GoreModule implements VfxModule {
         this.blasts = new RecentBlasts(ctx);
         this.crews = new VehicleCrews(ctx, { art, bleeding: this.bleeding, corpses: this.corpses, fragments: this.fragments, stains: this.stains });
         this.passers = new Passers(ctx);
+        const spray = new WoundSpray(ctx, this.fragments, this.stains, this.smears);
+        ctx.signals.wound.on((wound) => {
+            if (ctx.source.settings.gore.value && (wound.kind === "drip" || this.wounds.take(wound.kind === "stitch" || wound.kind === "pulse" ? 0.5 : 1))) {
+                spray.spray(wound);
+            }
+        });
         ctx.signals.blast.on((blast) => {
             this.corpses.blast(blast);
             this.dying.blast(blast);
@@ -162,6 +176,7 @@ export class GoreModule implements VfxModule {
         this.time += dt;
         this.crowd *= Math.exp(-dt);
         this.hits.refill(dt);
+        this.wounds.refill(dt);
         this.passengers.refill(dt);
         this.blasts.update(dt);
         this.taken.splice(0).forEach((casualty) => this.dieInOwnWay(casualty));
@@ -195,6 +210,7 @@ export class GoreModule implements VfxModule {
         }
     }
     onQualityChange(profile: QualityProfile): void {
+        this.wounds.resize(...WOUNDS[profile.tier]);
         this.crews.applyQuality();
         this.stains.applyQuality(profile);
         this.smears.applyQuality(profile);
@@ -259,6 +275,10 @@ export class GoreModule implements VfxModule {
         casualty.doll = this.corpses.dolls.make(casualty.look, casualty, casualty.facing);
     }
     private handleHit(reader: CasualtyReader, soldier: Soldier, attacker: Attacker | undefined, damage: number): void {
+        if (this.ctx.quality.tier > EffectsQuality.Minimal && this.ctx.models.find(soldier)) {
+            // The blow itself tells where on his model the wound is, and when the shot arrives there.
+            return;
+        }
         const cause = attacker?.weapon?.warhead?.rules?.infDeath;
         const last = this.lastHits.get(soldier) ?? -1;
         if (this.time - last < HIT_PAUSE || (cause !== undefined && BLOODLESS.includes(cause)) || !this.hits.take()) {

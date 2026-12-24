@@ -204,7 +204,7 @@ export class FigureField {
         return coat;
     }
     private getMaterial(pack: LoadedPack): SolidMaterial {
-        const source = pack.base ?? pack, materials = pack.base ? this.pieceMaterials : this.materials;
+        const source = pack.base ?? pack.twin ?? pack, materials = pack.base ? this.pieceMaterials : this.materials;
         let material = materials.get(source);
         if (!material) {
             material = this.createMaterial(source.picture, pack.base && { side: THREE.DoubleSide, defines: { PIECE: '' } });

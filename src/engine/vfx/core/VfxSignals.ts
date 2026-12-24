@@ -39,6 +39,24 @@ export interface Clatter {
     material: Material;
     surface: Surface;
 }
+/** How blood leaves a body: a bullet, one of many, one that goes right through him, teeth and saws, an explosion, what the heart pumps out afterwards, and what drops out later. */
+export type WoundKind = "shot" | "stitch" | "pierced" | "torn" | "blown" | "pulse" | "drip";
+/** Something draws blood from somebody whom a model shows. */
+export interface Wound extends Place {
+    /** Way of the shot along the ground, a unit vector, 0/0 = to all sides. */
+    dirX: number;
+    dirZ: number;
+    /** 0 to 1. */
+    strength: number;
+    kind: WoundKind;
+}
+/** What is heard of the body of somebody: hits, falls, what he wears and carries. Never a voice. */
+export type BodySound = "bullet" | "pierce" | "blow" | "tear" | "helmet" | "helmetDrop" | "hatDrop" | "gear" | "cloth" | "fall" | "knees" | "breath" | "rifle" | "pat" | "whip" | "arc";
+export interface BodyNoise extends Place {
+    sound: BodySound;
+    /** 0 to 1, how hard. */
+    force: number;
+}
 /** A shot arrives on armour, on a wall or on a body. */
 export interface Strike {
     x: number;
@@ -75,6 +93,8 @@ export class VfxSignals {
     /** Something on the ground begins to burn for some seconds. `size` 1 = a tank. Oil and rubber smoke black. */
     readonly fire = new Signal<{ x: number; y: number; z: number; seconds: number; size: number; isOily?: boolean }>();
     readonly strike = new Signal<Strike>();
+    readonly wound = new Signal<Wound>();
+    readonly body = new Signal<BodyNoise>();
     /** A hull or a building that is badly damaged groans. `size` 1 = a tank. */
     readonly creak = new Signal<{ x: number; y: number; z: number; size: number }>();
     /** Somebody welds or hammers at a damaged place. */
@@ -100,6 +120,8 @@ export class VfxSignals {
         this.lightning.clear();
         this.fire.clear();
         this.strike.clear();
+        this.wound.clear();
+        this.body.clear();
         this.creak.clear();
         this.mend.clear();
         this.surge.clear();

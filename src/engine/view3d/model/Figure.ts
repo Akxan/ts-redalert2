@@ -47,8 +47,11 @@ export class Figure implements PlacedModel {
     /** First part in the pose texture. */
     slot = -1;
     private ownPose?: Pose;
-    /** @param id Number for the outline, 1..255 */
-    constructor(readonly model: LoadedModel, readonly id: number, team: number) {
+    /**
+     * @param model Can be changed for another one with the same parts, such as the same soldier without his helmet
+     * @param id Number for the outline, 1..255
+     */
+    constructor(public model: LoadedModel, readonly id: number, team: number) {
         this.team = team;
     }
     /** Parts that move on their own. Only ask for it if they do: figures without one share the pose at rest. */
@@ -78,6 +81,15 @@ export class Figure implements PlacedModel {
         }
         const place = number % point.at.length;
         this.pose.locate(point.parts?.[place] ?? point.part, point.at[place], target);
+        return target.multiplyScalar(this.scale).applyQuaternion(this.turn).add(this.place);
+    }
+    /** The same for any place on one of its parts. @param at Seen from the joint of the part, in the units of the model */
+    locateOn(part: string, at: readonly number[], target: THREE.Vector3): THREE.Vector3 | undefined {
+        const index = this.pose.part(part);
+        if (index < 0) {
+            return undefined;
+        }
+        this.pose.locate(index, at, target);
         return target.multiplyScalar(this.scale).applyQuaternion(this.turn).add(this.place);
     }
 }
