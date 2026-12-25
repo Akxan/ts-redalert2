@@ -2116,6 +2116,7 @@
     "ts:scorerecording": "Repetición",
     "ts:scorerecorded": "Esta partida está guardada. Puedes volver a verla en Repeticiones, en el menú principal.",
     "ts:replayfinished": "Fin de la repetición",
+    "ts:replaydiverged": "A partir de aquí, la repetición ya no coincide con la partida original.",
     "ts:replayagain": "Ver otra vez",
     "ts:tryagain": "Reintentar",
     "ts:errordetails": "Detalles técnicos",

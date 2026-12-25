@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { Coords } from "@/game/Coords";
 import { BILLOWS } from "../../core/cloudShader";
+import { getHeaps } from "../../core/heaps";
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import { viewFrame } from "../../core/ViewFrame";
 import { HEIGHT_RANGE } from "../TileMap";
@@ -277,6 +278,7 @@ export class WhirlLayer extends QuadLayer {
             vertexShader: VERTEX_SHADER,
             fragmentShader: FRAGMENT_SHADER,
             uniforms: {
+                uHeaps: { value: getHeaps() },
                 ...shared,
                 uBody: list(MAX_COLUMNS, () => new THREE.Vector4()), uMotion: list(MAX_COLUMNS, () => new THREE.Vector4()),
                 uAir: list(MAX_COLUMNS, () => new THREE.Vector4()), uLean: list(MAX_COLUMNS, () => new THREE.Vector2()),

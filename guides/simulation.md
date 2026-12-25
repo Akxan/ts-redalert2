@@ -74,6 +74,7 @@
 2. 读取录像时补上旧行为，参考 [Replay.ts](../src/network/gamestate/Replay.ts) 对 `calmFires` 的处理：雨雪熄灭树火是后来加的规则，旧录像保持原样。
 3. 在大厅加开关和三种语言的文字，联机时由房主的设置统一决定。
 4. 会改变玩法的改动要先征得项目主人同意。
+5. 有意改变规则后，用 `bun scripts/recordings/record.ts 新名字` 再录一局小对战，和规则一起提交；[已有的录像](../src/test/replay/recordings)不删除也不重录，它们证明旧录像仍按旧规则播放。
 
 纯优化不能改变结果：改动前后用同一局对战比较 `getHash()`。
 
@@ -83,6 +84,7 @@
 | --- | --- |
 | 没有画面的完整对战 | [headlessMatch.ts](../src/test/sim/headlessMatch.ts)，需要规则文件，见[测试](testing.md) |
 | 录像重放结果不变 | [ReplayFidelity.test.ts](../src/test/replay/ReplayFidelity.test.ts) |
+| 以前录下的对战仍和当时一样，不需要游戏素材 | [OldRecordings.test.ts](../src/test/replay/OldRecordings.test.ts) |
 | 两台电脑天气一致 | [WeatherTwoComputers.test.ts](../src/test/sim/WeatherTwoComputers.test.ts) |
 | 更新顺序 | [UpdateOrder.test.ts](../src/test/sim/UpdateOrder.test.ts) |
 | 地形破坏后仍一致 | [BreachReplay.test.ts](../src/test/sim/BreachReplay.test.ts) |

@@ -1691,6 +1691,7 @@
     "ts:scorerecording": "Replay",
     "ts:scorerecorded": "This match is saved. Watch it again under Replays in the main menu.",
     "ts:replayfinished": "Replay Over",
+    "ts:replaydiverged": "From here on, this replay no longer matches the original battle.",
     "ts:replayagain": "Watch Again",
     "ts:tryagain": "Try Again",
     "ts:errordetails": "Technical Details",

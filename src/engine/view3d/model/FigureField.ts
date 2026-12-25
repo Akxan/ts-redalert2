@@ -38,6 +38,8 @@ const AWAY = 0.94;
  * one sees of it: people of eighteen pixels, whose triangles are smaller than the pixels, and small pieces.
  */
 const TINY = 62;
+/** From the middle of a person to the end. Dogs and giants are larger, but their triangles are as small. */
+const PERSON = 50;
 /** So much nearer people and animals already do so in a crowd, whose small triangles cost a graphics card more than all the rest. */
 const CROWD = 2.1;
 const NO_COATS: readonly LoadedModel[] = [];
@@ -319,7 +321,7 @@ export class FigureField {
     private createEntry(model: LoadedModel): ModelEntry {
         const { bounds: [x0, y0, z0, x1, y1, z1], parts, kind } = model.def, isAlive = kind === 'person' || kind === 'animal';
         const spread = 1 + (hash(this.entries.size, parts.length) - 0.5) * 2 * NEAR_SPREAD, near = NEAR * spread;
-        const radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, tiny = TINY / Math.max(1, radius) * spread;
+        const radius = Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, tiny = TINY / Math.max(1, isAlive ? Math.min(PERSON, radius) : radius) * spread;
         const entry: ModelEntry = {
             model, isUnique: !!model.isUnique, airy: model.def.airy, states: model.def.states, isForgotten: false,
             batches: new Map(), ironed: new Map(), restSlot: model.isUnique ? -1 : this.poses.allocate(parts.length),

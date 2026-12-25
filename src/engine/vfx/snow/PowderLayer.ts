@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { SUN_DIRECTION } from "@/engine/view3d/light/Sun";
 import { BILLOWS } from "../core/cloudShader";
+import { getHeaps } from "../core/heaps";
 import { viewFrame } from "../core/ViewFrame";
 const FLOATS = 16;
 /** The drawn square is this much larger than the ball, for its ragged edge. */
@@ -173,6 +174,7 @@ export class PowderLayer {
     private readonly buffer: THREE.InstancedInterleavedBuffer;
     private readonly geometry = new THREE.InstancedBufferGeometry();
     private readonly uniforms: Record<string, THREE.IUniform> = {
+        uHeaps: { value: getHeaps() },
         uSolidDepth: { value: null }, uFar: { value: 1 }, uSunSeen: viewFrame.uniforms.uSunSeen, uSunlit: { value: 1 }, uFine: { value: 1 }, uSun: { value: SUN_DIRECTION },
         uEye: { value: null }, uRight: { value: null }, uUp: { value: null }, uBack: { value: null }, uFrame: { value: null },
     };

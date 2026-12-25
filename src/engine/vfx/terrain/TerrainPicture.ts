@@ -54,8 +54,11 @@ const origin = new THREE.Vector3();
 /** Heights of the corners of a tile, and of its neighbour. */
 const corners = [0, 0, 0, 0];
 const others = [0, 0, 0, 0];
-/** Filled while the cells of a page are written: changed tiles, those where shells have dug, deepest and highest place. */
-const found = { mask: 0, wide: 0, dug: 0, lowest: 0, highest: 0 };
+/** Filled while the cells of a page are written: changed tiles, those where shells have dug, deepest and highest place, and which layers have other bytes now, by their numbers. */
+const found = { mask: 0, wide: 0, dug: 0, lowest: 0, highest: 0, layers: 0 };
+/** Order of the layers of a page. */
+const enum Layer { Grounds, Marks, Muds, Pits }
+const ALL_LAYERS = 0b1111;
 interface Upload {
     at: number;
     /** When its waves were sent the last time, alone or with everything else. */
@@ -107,6 +110,8 @@ export class TerrainPicture {
     /** Extra water in churned earth, crust, broken stones and their dust. */
     private muds: THREE.DataArrayTexture;
     private pits: PitLayer;
+    /** The bytes of the first three layers, all four of a place at once. */
+    private places: Uint32Array[];
     private pages: THREE.DataTexture;
     private tiles: THREE.DataTexture;
     private noise: THREE.DataTexture;
@@ -156,6 +161,7 @@ export class TerrainPicture {
         this.marks = layer();
         this.muds = layer(MUD_BYTES);
         this.pits = new PitLayer(grid.maxPages);
+        this.places = [this.grounds, this.marks, this.muds].map(({ image }) => new Uint32Array((image.data as Uint8Array).buffer));
         this.pages = createTable(new Uint8Array(this.pagesWide * 2 * this.pagesHigh * 4), this.pagesWide * 2, this.pagesHigh);
         this.tiles = createTable(new Uint8Array(width * height * 4).fill(128), width, height);
         this.noise = createTable(getTerrainNoise(), NOISE_SIZE, NOISE_SIZE);
@@ -172,6 +178,8 @@ export class TerrainPicture {
         this.landRows = new TextureParts(this.landMap);
         const landTones = createLandTones();
         this.landTones = createTable(landTones.data, landTones.width, landTones.height);
+        // Whoever wants a tone between two of them gets it in one reading.
+        this.landTones.minFilter = this.landTones.magFilter = THREE.LinearFilter;
         dugGround.dugPages.value = this.pages;
         dugGround.dugLevels.value = this.grounds;
         dugGround.dugFormat.value.set(PAGE_SIZE, CELL, STRIDE, RELIEF_ZERO);
@@ -454,6 +462,8 @@ export class TerrainPicture {
         const top = Math.min(page.top, last?.top ?? page.top);
         const bottom = Math.max(page.bottom, last?.bottom ?? page.bottom);
         found.mask = found.wide = found.dug = found.lowest = found.highest = 0;
+        // The place of a new page is cleared, and what was there before is still on the card.
+        found.layers = last ? 0 : ALL_LAYERS;
         for (let row = top; row <= bottom; row++) {
             this.writeCells(page, left, right, row);
         }
@@ -474,17 +484,23 @@ export class TerrainPicture {
             mask: found.mask, wide: found.wide, dug: found.dug, depth: Math.ceil(-found.lowest), rim: Math.ceil(found.highest),
         });
         this.entriesOutdated = true;
-        for (const texture of this.layers) {
-            this.send(texture, page);
-        }
+        // Water that rises and earth that dries need many frames for the next step of a byte.
+        this.layers.forEach((texture, number) => {
+            if (found.layers & 1 << number) {
+                this.send(texture, page);
+            }
+        });
     }
     /** Waves change nothing but the height of the water, which is in the layer of the pits. */
     private writeWaves(page: TerrainPage, last: Upload): void {
         this.grid.pullWaves(page);
+        let hasChanged = false;
         for (let row = Math.max(0, page.top - 1); row <= Math.min(STRIDE - 1, page.bottom + 1); row++) {
-            this.pits.write(page, Math.max(0, page.left - 1), Math.min(STRIDE - 1, page.right + 1), row);
+            hasChanged = this.pits.write(page, Math.max(0, page.left - 1), Math.min(STRIDE - 1, page.right + 1), row) || hasChanged;
         }
-        this.send(this.pits.texture, page);
+        if (hasChanged) {
+            this.send(this.pits.texture, page);
+        }
         last.rippledAt = this.clock;
         page.rippled = false;
     }
@@ -497,14 +513,17 @@ export class TerrainPicture {
     }
     private writeCells(page: TerrainPage, from: number, to: number, row: number): void {
         const { relief, fill, water, blood, oil, stain, soot, soil, cover, redSnow, grit } = page;
-        this.pits.write(page, from, to, row);
+        if (this.pits.write(page, from, to, row)) {
+            found.layers |= 1 << Layer.Pits;
+        }
         const grounds = this.grounds.image.data as Uint8Array;
         const marks = this.marks.image.data as Uint8Array;
         const muds = this.muds.image.data as Uint8Array;
+        const [groundPlaces, markPlaces, mudPlaces] = this.places;
         const { mire, crust, rubble, dust } = page;
         let at = page.slot * PAGE_BYTES + (from + row * STRIDE) * 4;
         for (let column = from; column <= to; column++, at += 4) {
-            const i = column + row * STRIDE;
+            const i = column + row * STRIDE, place = at >> 2, ground = groundPlaces[place], mark = markPlaces[place], muddy = mudPlaces[place];
             const level = relief[i] + fill[i];
             const red = redSnow[i];
             const lies = Math.min(1, cover[i]);
@@ -522,6 +541,7 @@ export class TerrainPicture {
             muds[at + 1] = Math.min(255, dried * 255);
             muds[at + 2] = rubble ? rubble[i] * 255 : 0;
             muds[at + 3] = dust ? dust[i] * 255 : 0;
+            found.layers |= (groundPlaces[place] !== ground ? 1 << Layer.Grounds : 0) | (markPlaces[place] !== mark ? 1 << Layer.Marks : 0) | (mudPlaces[place] !== muddy ? 1 << Layer.Muds : 0);
             if (level || (dust && dust[i] > 0.02) || lies < 0.98 || water[i] > 0.1 || soil[i] > 0.02 || soot[i] > 0.02 || stain[i] > 0.02 || blood[i] > 0.01 ||
                 oil[i] > 0.02 || red > 0.01 || mud > 0.02 || dried > 0.02) {
                 found.lowest = Math.min(found.lowest, level);

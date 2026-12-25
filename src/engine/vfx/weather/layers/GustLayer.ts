@@ -124,6 +124,7 @@ export class GustLayer extends GroundLayer {
     constructor(view: ViewWindow, highest: number, private direction: number, shared: Uniforms, renderOrder: number) {
         super(view, highest, {
             surfaces: [Surface.Soil, Surface.Grass, Surface.Hard, Surface.Sand, Surface.Water],
+            isOnlyWet: true,
             fragmentShader: FRAGMENT_SHADER,
             uniforms: { ...shared, uForce: { value: 0 }, uSnow: { value: 0 }, uTravel: { value: 0 }, uTime: { value: 0 }, uAlong: { value: null } },
             renderOrder,

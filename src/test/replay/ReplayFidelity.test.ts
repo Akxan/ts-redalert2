@@ -40,7 +40,7 @@ function roundTrip(replay: Replay): Replay {
     return load(replay.serialize());
 }
 
-function play(replay: Replay, hashes: Record<number, number>): void {
+function play(replay: Replay, hashes: Record<number, number>, onDiverged?: (tick: number) => void): void {
     const game: any = {
         currentTick: 0,
         speed: { value: 1 },
@@ -49,6 +49,7 @@ function play(replay: Replay, hashes: Record<number, number>): void {
         getHash() { return hashes[this.currentTick - 1]; },
     };
     const turnManager = new ReplayTurnManager(game, replay, {});
+    onDiverged && turnManager.onDiverged.subscribe(onDiverged);
     turnManager.init();
     while (turnManager.doGameTurn(0)) { }
 }
@@ -142,6 +143,29 @@ describe("replay of a match from before a rule was part of every match", () => {
         expect(load(old).gameOpts).toMatchObject({ steadyPower: true, firmBridges: true, burningTrees: false });
         expect(load(old).serialize()).toBe(old);
     });
+
+    test("bridges fall in the recordings of the hours before they were named", () => {
+        const record = (day: string, rules: string, scale = 1) => {
+            const replay = createReplay();
+            replay.gameTimestamp = Date.parse(day) / scale;
+            const { gameOpts } = load(replay.serialize().replace(`RULES ${LATER_RULES}`, `RULES ${rules}`)) as any;
+            return [gameOpts.firmBridges, gameOpts.steadyPower];
+        };
+        expect(record("2026-12-24T23:45:00Z", "burningTrees")).toEqual([true, true]);
+        expect(record("2026-12-25T05:00:00Z", "burningTrees")).toEqual([false, true]);
+        expect(record("2026-12-25T05:00:00Z", "burningTrees", 1000)).toEqual([false, true]);
+        // The fires that rain puts out came after them, whatever the clock of that computer said.
+        expect(record("2026-12-01T05:00:00Z", "burningTrees,weatherFires")).toEqual([false, true]);
+        expect(record("2027-01-01T00:00:00Z", "burningTrees,weatherFires,damagedPower")).toEqual([true, false]);
+    });
+
+    test("the format before this one is older than all of them", () => {
+        const bytes: number[] = [], number = (value: number, size: number) => { for (let i = 0; i < size; i++) bytes.push(value / 2 ** (8 * i) & 255); };
+        const text = (value: string) => { number(value.length, 2); bytes.push(...Buffer.from(value)); };
+        number(0x52324152, 4), number(1, 2), text("0.85.0"), text("0"), text("0"), number(1, 4), number(601, 4), number(0, 8);
+        text(JSON.stringify(createReplay().gameOpts)), text("old"), number(0, 4), number(0, 4), number(0, 4);
+        expect(load(btoa(String.fromCharCode(...bytes))).gameOpts).toMatchObject({ steadyPower: true, firmBridges: true });
+    });
 });
 
 describe("replay hash checkpoints", () => {
@@ -181,6 +205,22 @@ describe("replay hash checkpoints", () => {
             play(loaded, { 300: 4294967295, 600: 1 });
             expect(warn).toHaveBeenCalledTimes(1);
             expect(warn.mock.calls[0][0]).toContain("Desync detected at tick 600");
+        }
+        finally {
+            warn.mockRestore();
+        }
+    });
+
+    test("the first one that is missed is told once, a match that stays the same tells nothing", () => {
+        const replay = createReplay();
+        replay.hashCheckpoints = hashCheckpoints;
+        const loaded = roundTrip(replay), told: number[] = [];
+        const warn = spyOn(console, "warn").mockImplementation(() => { });
+        try {
+            play(loaded, { 300: 4294967295, 600: 0 }, (tick) => told.push(tick));
+            expect(told).toEqual([]);
+            play(loaded, { 300: 5, 600: 5 }, (tick) => told.push(tick));
+            expect(told).toEqual([300]);
         }
         finally {
             warn.mockRestore();

@@ -2043,6 +2043,7 @@
     "ts:scorerecording": "录像",
     "ts:scorerecorded": "这一局已经自动保存，可以在“录像回放”里重看。",
     "ts:replayfinished": "录像结束",
+    "ts:replaydiverged": "从这里起，录像画面与当时的对局不再一致。",
     "ts:replayagain": "重看",
     "ts:tryagain": "重试",
     "ts:errordetails": "技术信息",

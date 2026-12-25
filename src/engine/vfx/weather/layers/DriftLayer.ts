@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { VEIL_INPUT, type Veil } from "@/engine/view3d/pipeline/Veil";
+import { Surface } from "../../core/GroundModel";
 import { viewFrame } from "../../core/ViewFrame";
 import type { ViewWindow } from "../../core/ViewWindow";
 import { FIELD_SIZE } from "../FogField";
@@ -146,6 +147,32 @@ void main() {
     vec3 color = line > 0.5 ? TONES[int(line)] : TONES[0];
     fragColor = vec4(color * uLight * cover, 1.0 - cover);
 }`;
+/** Tiles around one that its edges are blurred with, see `spot` in the shader. */
+const BLURRED = 2;
+/** Over what the wind takes nothing from there is nothing to draw: often that is all the land, and only the sea sprays. */
+const IS_BARE = `
+#ifdef LOOSE_LIST
+uniform highp sampler2D uFaces;
+uniform float uAmount;
+uniform float uSpray;
+const float LOOSE[7] = float[7](LOOSE_LIST);
+bool isBare(ivec2 tile) {
+    for (int i = 0; i < ${(BLURRED * 2 + 1) ** 2}; i++) {
+        // The tile itself comes first.
+        int number = (i + ${((BLURRED * 2 + 1) ** 2 - 1) / 2}) % ${(BLURRED * 2 + 1) ** 2};
+        ivec2 at = tile + ivec2(number % ${BLURRED * 2 + 1}, number / ${BLURRED * 2 + 1}) - ${BLURRED};
+        int face = min(6, int(texelFetch(uFaces, clamp(at, ivec2(0), ivec2(uTileCount) - 1), 0).a * 255.0 + 0.5) & 7);
+        if (uSolid < 0.5 || LOOSE[face] * uAmount > 0.0 || (face == ${Surface.Water} && uSpray > 0.0)) {
+            return false;
+        }
+    }
+    return true;
+}
+#else
+bool isBare(ivec2 tile) {
+    return false;
+}
+#endif`;
 export interface DriftStyle {
     rise: number;
     /** Dark to light: the veil, the edge and the core of a streak. */
@@ -171,6 +198,7 @@ export class DriftLayer extends BlanketLayer {
     constructor(view: ViewWindow, highest: number, private style: DriftStyle, shared: Uniforms, renderOrder: number, veil: Veil) {
         super(view, highest, style.rise, {
             fragmentShader: FRAGMENT_SHADER,
+            isBare: IS_BARE,
             defines: {
                 TONE_LIST: toGlsl(style.tones),
                 ...(style.loose ? { LOOSE_LIST: [...style.loose, 0].map((share) => share.toFixed(2)).join(", ") } : {}),

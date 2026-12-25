@@ -48,11 +48,12 @@ vec2 toPlaneOf(vec2 at, vec2 tile) {
 }`;
 /**
  * What is too fast for the eye is a stroke. In the 3D view it is a thin line in the direction in which it is seen to fly.
- * `toStroke` gives the corner of its quad from the head, `at` = pixels from its middle line and from its head.
+ * `toStroke` gives the corner of its quad from the head, `at` = pixels from its middle line and from its head. Half a point of
+ * the screen around it is as far as a soft edge goes: of so thin a line, more of it would be more than the line.
  */
 export const STROKE_SHAPE = `
 vec2 toStroke(vec2 corner, vec2 back, float wide, out vec2 at) {
-    float far = max(length(back), 0.001), margin = 1.0 / uPixel;
+    float far = max(length(back), 0.001), margin = 0.5 / uPixel;
     vec2 way = back / far;
     at = vec2((corner.x - 0.5) * (wide + 2.0 * margin), corner.y * (far + 2.0 * margin) - margin);
     return way * at.y + vec2(-way.y, way.x) * at.x;

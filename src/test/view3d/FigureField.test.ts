@@ -104,6 +104,15 @@ describe('the models on the map', () => {
         expect(draw(3, 1)).toEqual(['detail', 'detail']);
     });
 
+    test('a giant does so at the same moment as people do', () => {
+        const giant = createMachine('ZBOSS', [['body', undefined, [0, 0, 0], { half: [45, 100, 45] }]]);
+        giant.def.kind = 'person';
+        const { field, draw } = setup([{ ...giant, range: (_state, level = 'detail') => RANGES[level] }]);
+        field.setFinest('fine');
+        field.isCrowded = true;
+        expect([2.3, 3].map((zoom) => draw(zoom, 1)[0])).toEqual(['core', 'detail']);
+    });
+
     test('never show more than the device can draw, however near they are', () => {
         const { field, draw } = setup();
         expect([1, 4].map((zoom) => draw(zoom)[0])).toEqual(['detail', 'detail']);

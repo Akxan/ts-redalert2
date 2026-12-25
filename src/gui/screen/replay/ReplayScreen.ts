@@ -233,6 +233,8 @@ interface GameMenuType {
 const LIST = new MainMenuRoute(MainMenuScreenType.ReplaySelection, undefined);
 /** So long the words for the end stand over the battle. */
 const SIGN_MS = 2200;
+/** Long enough for somebody who looks at the battle. */
+const DIVERGED_SECONDS = 20;
 export class ReplayScreen extends RootScreen {
     private disposables = new CompositeDisposable();
     private params?: ReplayParams;
@@ -352,6 +354,7 @@ export class ReplayScreen extends RootScreen {
         };
         gameTurnMgr.onReplayEvent.subscribe(handleReplayEvent);
         this.disposables.add(() => gameTurnMgr.onReplayEvent.unsubscribe(handleReplayEvent));
+        this.watchCourse(gameTurnMgr, messageList);
         // Behind the loading screen: in the match the picture would stand still for it.
         this.disposables.add(() => this.renderer.stopRehearsal());
         await this.renderer.rehearse(worldScene, tellRehearsal(loadingScreenApi, this.strings));
@@ -365,6 +368,10 @@ export class ReplayScreen extends RootScreen {
         });
         DevToolsApi.registerVar("speed", game.desiredSpeed as any);
         this.disposables.add(() => DevToolsApi.unregisterCommand("reset"), () => DevToolsApi.unregisterVar("speed"));
+    }
+    /** Whoever watches is told when the match of today is no longer the one that was recorded. */
+    private watchCourse(gameTurnMgr: ReplayTurnManager, messageList: MessageList): void {
+        gameTurnMgr.onDiverged.subscribeOnce(() => messageList.addSystemMessage(this.strings.get("TS:ReplayDiverged"), "grey", DIVERGED_SECONDS));
     }
     onViewportChange(): void {
         this.loadingScreenApi?.updateViewport();

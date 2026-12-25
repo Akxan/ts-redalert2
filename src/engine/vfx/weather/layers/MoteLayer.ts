@@ -28,6 +28,8 @@ const DRIFT_ROUND = CELL * 64 * PACES;
 const FINER = 1.8;
 /** Seconds that a flake in fast air is smeared over. */
 const SMEARED = 0.045;
+/** Pixels around a flake for its soft edge, however it is seen. The strokes of fast ones are longer. */
+const BESIDE = 24;
 const VERTEX_SHADER = `
 uniform float uSunk;
 uniform float uSway;
@@ -86,6 +88,10 @@ void main() {
     // Between the tiles too, so that the wind lifts them smoothly over a cliff.
     float level = textureLod(uTiles, place / uTileCount, 0.0).a * ${HEIGHT_RANGE.toFixed(1)} + height;
     float left = level - map.r * ${HEIGHT_RANGE.toFixed(1)};
+    // Those beside the picture need no more than this, unless something carries them into it.
+    if (uRushCount == 0 && any(greaterThan(abs(toClip(lift(fromTile(place), level))), 1.0 + (${BESIDE}.0 + uStyle.w * abs(uDash.x)) * uPixel * 2.0 / uViewport))) {
+        return;
+    }
     // The wind drives them together to waves with clear gaps between.
     float rest = uWaves > 0.0 ? (1.0 - uWaves * (1.0 - smoothstep(0.06, 0.42, gustAt(place))) - fract(dice.x * 7.0)) * 14.0 : 9.0;
     if (map.g == 0.0 || left < 0.0 || rest < 0.0) {

@@ -36,7 +36,7 @@ export class Gale implements WeatherPart {
         const { x, y } = toGroundPixels(wind.steadyX, wind.steadyZ);
         this.gusts.update(dt, Math.sqrt(force), Math.hypot(x, y) * PACE, ground.snow, this.stage.hasPuddles);
         const dryness = Math.max(0, 1 - Math.max(ground.wetness, ground.snow, weather.rain * 4) / DRY);
-        this.dust.update(dt, Math.min(0.72, force) * dryness, x * PACE * wind.force, y * PACE * wind.force, force * (1 - ground.snow * 0.3));
+        this.dust.update(dt, Math.min(0.72, force) * dryness, x * PACE * wind.force, y * PACE * wind.force, this.stage.hasWater ? force * (1 - ground.snow * 0.3) : 0);
         this.parts.forEach((part) => part.update(frame));
     }
     dispose(): void {

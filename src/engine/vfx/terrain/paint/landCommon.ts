@@ -120,11 +120,12 @@ int tone8(float tone) {
 vec3 ink(int ramp, int at) {
     return texelFetch(uLandTones, ivec2(at, ramp), 0).rgb;
 }
-/** The same without steps between the tones. */
+/** The same without steps between the tones: the graphics card mixes those beside each other in a single reading, and so it does with rows. */
+vec3 blend(float ramp, float tone) {
+    return textureLod(uLandTones, (vec2(clamp(tone, 0.0, 7.0), ramp) + 0.5) / vec2(textureSize(uLandTones, 0)), 0.0).rgb;
+}
 vec3 blend(int ramp, float tone) {
-    float at = clamp(tone, 0.0, 7.0);
-    int low = int(at);
-    return mix(ink(ramp, low), ink(ramp, min(7, low + 1)), at - float(low));
+    return blend(float(ramp), tone);
 }
 vec3 ink(int ramp, float tone) {
 #ifdef GRADUAL

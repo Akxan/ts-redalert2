@@ -1,4 +1,5 @@
 import { GRAVITY } from "@/engine/view3d/things/proportions";
+import { HEAPS } from "../../core/heaps";
 /** Places where the ground was torn up lately: what lay there is gone. */
 export const HOLES = 8;
 /** Numbers for each grain in the buffer. */
@@ -29,7 +30,17 @@ export enum Grain {
     Dust = 8
 }
 /** These let through what is behind them, so they are drawn after the others and leave no depth. */
-export const SOFT: readonly Grain[] = [Grain.Flake, Grain.Drop, Grain.Foam, Grain.Dust];
+export const SOFT: readonly Grain[] = [Grain.Flake, Grain.Drop, Grain.Foam];
+/** Sorts of grains by what the graphics card has to do for them. Each has a shader that knows nothing of the others. */
+export enum GrainSort {
+    Solid = 0,
+    Soft = 1,
+    /** Few, but so large that most of the pixels of all grains belong to them. */
+    Dust = 2
+}
+export function sortOf(looks: Grain): GrainSort {
+    return looks === Grain.Dust ? GrainSort.Dust : SOFT.includes(looks) ? GrainSort.Soft : GrainSort.Solid;
+}
 /**
  * Every grain knows from the beginning how it will fly, so nothing has to be moved or sent again: where it is follows
  * from the time alone. The air slows it down by a share of its speed, the wind takes some of them along.
@@ -58,6 +69,11 @@ flat out vec3 vColor;
 flat out vec2 vAxis;
 /** What it is, a number of its own, share of its flight, how much of it is left */
 flat out vec4 vForm;
+#if SORT == ${GrainSort.Dust}
+/** Which size of the picture of the noise is right for it */
+flat out float vLevel;
+${HEAPS}
+#endif
 const float PULL = ${GRAVITY.toFixed(1)};
 void main() {
     float age = uTime - aStart.w, flight = aLand.x, rest = aLand.y;
@@ -107,6 +123,13 @@ void main() {
     vColor = vec3(floor(color / 65536.0), floor(mod(color / 256.0, 256.0)), mod(color, 256.0)) / 255.0;
     vAxis = axis;
     vForm = vec4(kind, seed, min(1.0, age / flight), kind == ${Grain.Dust}.0 ? min(1.0, age * 12.0) * pow(1.0 - min(1.0, age / flight), 1.3) : left);
+#if SORT == ${GrainSort.Dust}
+    vLevel = heapLevel(size / uPixel / 3.0);
+    // At its last it is largest, and too thin for anybody to see.
+    if (vForm.w < 0.028) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    }
+#endif
 }`;
 export const GRAIN_FRAGMENT_SHADER = `
 precision highp float;
@@ -117,6 +140,10 @@ flat in vec3 vColor;
 flat in vec2 vAxis;
 flat in vec4 vForm;
 out vec4 fragColor;
+#if SORT == ${GrainSort.Dust}
+flat in float vLevel;
+${HEAPS}
+#endif
 float scatter(vec2 p) {
     return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
 }
@@ -136,6 +163,28 @@ void main() {
     float seed = vForm.y, r = length(p), alpha = 1.0;
     vec3 color = vColor;
     int kind = int(vForm.x + 0.5);
+#if SORT == ${GrainSort.Dust}
+    // It does not turn with its way, or it would jump when it comes to rest.
+    vec2 q = vec2(vAxis.x * p.x - vAxis.y * p.y, vAxis.y * p.x + vAxis.x * p.y);
+    float torn = evenAt(q * 1.7 + seed * 80.0, vLevel) * 0.6 + evenAt(q * 4.3 + seed * 47.0, vLevel + 1.3) * 0.4;
+    alpha = smoothstep(1.0, 0.25, r + (torn - 0.5) * 0.9) * 0.72 * vForm.w;
+    color *= mix(0.78, 1.12, shine(p, 1.05));
+#elif SORT == ${GrainSort.Soft}
+    if (kind == ${Grain.Flake}) {
+        float torn = r + 0.42 * (noise(p * 2.6 + seed * 50.0) - 0.5);
+        alpha = smoothstep(0.95, 0.5, torn);
+        color *= mix(0.84, 1.06, shine(p, 1.05));
+    }
+    else if (kind == ${Grain.Drop}) {
+        alpha = smoothstep(1.0, 0.66, r) * 0.92;
+        color = mix(color, vec3(1.0), step(0.62, shine(p, 1.02)) * 0.45);
+    }
+    else {
+        float holes = noise(p * 2.3 + seed * 60.0) * 0.65 + noise(p * 5.1 + seed * 31.0) * 0.35;
+        alpha = smoothstep(0.0, 0.16, holes - 0.16 - 0.46 * vForm.z - r * r * 0.42) * 0.88;
+        color *= mix(0.86, 1.05, step(0.4, holes));
+    }
+#else
     if (kind == ${Grain.Lump}) {
         float a = atan(p.y, p.x), edge = 0.8 + 0.13 * sin(a * 3.0 + seed * 40.0) + 0.07 * sin(a * 5.0 + seed * 91.0);
         if (r > edge) {
@@ -152,15 +201,6 @@ void main() {
         float face = p.x * (seed - 0.5) * 1.6 + p.y + (seed - 0.5) * 0.4 > 0.0 ? 1.0 : 0.0;
         color *= mix(0.66, 1.24, abs(face - step(0.0, dot(vec2(-vAxis.y, vAxis.x), -uSunSeen.xy))));
     }
-    else if (kind == ${Grain.Flake}) {
-        float torn = r + 0.42 * (noise(p * 2.6 + seed * 50.0) - 0.5);
-        alpha = smoothstep(0.95, 0.5, torn);
-        color *= mix(0.84, 1.06, shine(p, 1.05));
-    }
-    else if (kind == ${Grain.Drop}) {
-        alpha = smoothstep(1.0, 0.66, r) * 0.92;
-        color = mix(color, vec3(1.0), step(0.62, shine(p, 1.02)) * 0.45);
-    }
     else if (kind == ${Grain.String}) {
         // Thick in front, thin behind.
         float width = 0.92 * sqrt(max(0.0, 1.0 - p.x * p.x)) * mix(0.42, 1.0, smoothstep(-0.9, 0.5, p.x));
@@ -169,11 +209,6 @@ void main() {
         }
         float lit = shine(p, 1.02);
         color = color * mix(0.6, 1.2, lit) + step(0.95, lit) * 0.16;
-    }
-    else if (kind == ${Grain.Foam}) {
-        float holes = noise(p * 2.3 + seed * 60.0) * 0.65 + noise(p * 5.1 + seed * 31.0) * 0.35;
-        alpha = smoothstep(0.0, 0.16, holes - 0.16 - 0.46 * vForm.z - r * r * 0.42) * 0.88;
-        color *= mix(0.86, 1.05, step(0.4, holes));
     }
     else if (kind == ${Grain.Plate}) {
         vec2 q = vec2(p.x, p.y * (1.1 + seed));
@@ -185,13 +220,6 @@ void main() {
         color = mix(color * 0.92, vec3(1.0), max(step(0.72, side) * 0.55, step(0.93, flash) * 0.8));
         alpha = side > 0.72 ? 0.95 : 0.72;
     }
-    else if (kind == ${Grain.Dust}) {
-        // It does not turn with its way, or it would jump when it comes to rest.
-        vec2 q = vec2(vAxis.x * p.x - vAxis.y * p.y, vAxis.y * p.x + vAxis.x * p.y);
-        float torn = noise(q * 1.7 + seed * 80.0) * 0.6 + noise(q * 4.3 + seed * 47.0) * 0.4;
-        alpha = smoothstep(1.0, 0.25, r + (torn - 0.5) * 0.9) * 0.72 * vForm.w;
-        color *= mix(0.78, 1.12, shine(p, 1.05));
-    }
     else {
         // White hot, then orange, then a cinder.
         float heat = 1.0 - vForm.z;
@@ -200,7 +228,10 @@ void main() {
         }
         color = mix(mix(vec3(0.16, 0.09, 0.06), vec3(0.95, 0.36, 0.06), smoothstep(0.05, 0.45, heat)), vec3(1.0, 0.9, 0.55), smoothstep(0.5, 0.95, heat - r * 0.3));
     }
-    alpha *= kind == ${Grain.Dust} ? 1.0 : smoothstep(0.0, 0.35, vForm.w);
+#endif
+#if SORT != ${GrainSort.Dust}
+    alpha *= smoothstep(0.0, 0.35, vForm.w);
+#endif
     if (alpha < 0.02) {
         discard;
     }

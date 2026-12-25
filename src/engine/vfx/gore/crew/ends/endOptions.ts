@@ -1,7 +1,7 @@
 import type { DeathFx } from "../../dying/DeathFx";
 import type { Death } from "../../dying/moves";
 import type { Victim } from "../../dying/Victim";
-import { blownOn, deafened, flungBurning, halfOfHim, inPieces, jumpsInTime, leftHisLegs, shotUp, sweptOut } from "./byBlast";
+import { blownOn, deafened, flungBurning, halfOfHim, inPieces, jumpsInTime, leftHisLegs, looksOutTooLate, shotUp, sweptOut } from "./byBlast";
 import { crawlsFromCockpit, jumpsWithChute, jumpsWithoutChute, throughTheGlass, thrownInFuel, walksFromWreck } from "./byFall";
 import {
     beatsFlames, burnsInHatch, chokesOnSmoke, crawlsBurning, goesBack, rollsItOut, runsInFlames, runsToWater, sinksBack, standsAsTorch,
@@ -94,7 +94,10 @@ export const END_OPTIONS: Record<Cause, readonly EndOption[]> = {
         { name: "leftHisLegs", end: leftHisLegs, weight: 0.8, fits: isFrom("below") },
         { name: "deafened", end: deafened, weight: 0.9, fits: (stage) => (stage.isLast ? 1 : 0) * isUntorn(stage) },
     ],
-    [Cause.Fuse]: [{ name: "jumpsInTime", end: jumpsInTime, weight: 1 }],
+    [Cause.Fuse]: [
+        { name: "jumpsInTime", end: jumpsInTime, weight: 1 },
+        { name: "looksOutTooLate", end: looksOutTooLate, weight: 0.8, fits: isHatch },
+    ],
     [Cause.Current]: [
         { name: "jerksInHatch", end: jerksInHatch, weight: 1.2, isInHatch: true },
         { name: "thrownStiff", end: thrownStiff, weight: 1.1 },
