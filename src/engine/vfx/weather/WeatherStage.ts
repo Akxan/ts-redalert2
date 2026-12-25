@@ -1,6 +1,8 @@
 import * as THREE from "three";
+import { findGrain, Veil } from "@/engine/view3d/pipeline/Veil";
 import { Paving, type Surface } from "../core/GroundModel";
 import type { VfxContext } from "../core/VfxContext";
+import { viewFrame } from "../core/ViewFrame";
 import type { TileParts } from "../terrain/TileParts";
 import { FogField } from "./FogField";
 import { GroundTiles } from "./GroundTiles";
@@ -54,6 +56,9 @@ export class WeatherStage {
     readonly marks: MarkMap;
     /** The player has asked the system for less motion: nothing flickers or wobbles. */
     readonly isGentle = !!globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    /** What fills the whole air of the 3D view: fog, and dust that the wind chases over the ground. Snow is brighter than the dim light of the sky. */
+    readonly veil = new Veil(Order.Fog);
+    readonly paleVeil = new Veil(Order.Pale);
     private tiles: TileMap;
     private grounds: GroundTiles;
     private puddles: PuddleMap;
@@ -66,6 +71,7 @@ export class WeatherStage {
         this.tiles = new TileMap(ground, terrain, view);
         this.highest = this.tiles.highest;
         this.grounds = new GroundTiles(ground, light, view, this.highest);
+        ctx.root.add(this.veil.cover, this.paleVeil.cover);
         const isBridge = (x: number, z: number) => ground.pavingOf(ground.indexAt(x, z)) === Paving.LowBridge;
         this.puddles = new PuddleMap({
             waterAt: (x, z) => (isBridge(x, z) ? 0 : terrain.waterAt(x, z)),
@@ -90,6 +96,10 @@ export class WeatherStage {
             ...this.grounds.uniforms,
         };
     }
+    /** Whether there is water on the ground in the view that one could see ripples on. */
+    get hasPuddles(): boolean {
+        return this.puddles.isWet;
+    }
     /** What the ground looks like at a place: the map calls beaches and fields plain ground. */
     lookAt(x: number, z: number): Surface {
         return this.grounds.lookAt(x, z);
@@ -102,7 +112,10 @@ export class WeatherStage {
      * @param isCovered Whether anything of the weather is drawn on the ground
      */
     update(seconds: number, realSeconds: number, isFoggy: boolean, isCovered: boolean): void {
-        const { ground, quality: { fogLayers, weatherDensity } } = this.ctx;
+        const { ground, quality: { tier, fogLayers, weatherDensity } } = this.ctx;
+        this.veil.grain = this.paleVeil.grain = findGrain(tier);
+        this.veil.follow(viewFrame.stage);
+        this.paleVeil.follow(viewFrame.stage);
         if (ground.motion.turned.length) {
             this.puddles.hurry();
             ground.motion.turned.filter((index) => ground.looseOf(index)).forEach((index) => this.marks.wipe(index % ground.width, Math.floor(index / ground.width)));
@@ -120,6 +133,8 @@ export class WeatherStage {
         this.grounds.invalidate();
     }
     dispose(): void {
+        this.veil.dispose(viewFrame.stage);
+        this.paleVeil.dispose(viewFrame.stage);
         for (const part of [this.tiles, this.grounds, this.puddles, this.front, this.field, this.marks, this.shared.uNoise.value]) {
             part.dispose();
         }

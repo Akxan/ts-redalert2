@@ -1,8 +1,10 @@
 import * as THREE from "three";
 import { Surface } from "../../core/GroundModel";
+import { viewFrame } from "../../core/ViewFrame";
 import type { ViewWindow } from "../../core/ViewWindow";
 import { GUST_FRONTS } from "../GustFront";
 import { toGroundPixels } from "../places";
+import { RIPPLE_DEPTH } from "../PuddleMap";
 import { GroundLayer } from "./GroundLayer";
 import type { Uniforms } from "./WeatherLayer";
 /** Less than that nobody would see. */
@@ -84,7 +86,7 @@ void main() {
         discard;
     }
     float depth = surface == ${Surface.Water} ? 9.0 : puddle;
-    if (depth > 0.3) {
+    if (depth > ${RIPPLE_DEPTH}) {
         ruffle(gust, surface == ${Surface.Water});
         return;
     }
@@ -132,8 +134,9 @@ export class GustLayer extends GroundLayer {
      * @param force 0 to 1, how strong the wind is
      * @param speed Pixels per second the air moves
      * @param snow 0 to 1, what covers the grass
+     * @param hasPuddles In the 3D view the ripples on them are all that is drawn here
      */
-    update(seconds: number, force: number, speed: number, snow: number): void {
+    update(seconds: number, force: number, speed: number, snow: number, hasPuddles: boolean): void {
         this.travel = (this.travel + speed * RIPPLE_PACE * seconds) % PERIOD;
         this.time = (this.time + seconds) % SECONDS_PERIOD;
         this.uniforms.uForce.value = force;
@@ -143,6 +146,6 @@ export class GustLayer extends GroundLayer {
         // As the pixels of the ground run, see `GroundLayer`.
         const { x, y } = toGroundPixels(Math.cos(this.direction), Math.sin(this.direction));
         this.uniforms.uAlong.value.set(x, y / 2).normalize();
-        this.cover(force > WEAKEST);
+        this.cover(force > WEAKEST && (hasPuddles || !viewFrame.isSolid));
     }
 }

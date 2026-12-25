@@ -20,6 +20,7 @@ import { LightingDirector } from '@/engine/gfx/lighting/LightingDirector';
 import { WarheadDetonateFxHandler } from '@/engine/renderable/fx/handler/WarheadDetonateFxHandler';
 import { SuperWeaponFxHandler } from '@/engine/renderable/fx/handler/SuperWeaponFxHandler';
 import { CrateFxHandler } from '@/engine/renderable/fx/handler/CrateFxHandler';
+import { TriggerActionFxHandler } from '@/engine/renderable/fx/handler/TriggerActionFxHandler';
 import { BeaconFxHandler } from '@/engine/renderable/fx/handler/BeaconFxHandler';
 import { SpriteSamples } from '@/engine/renderable/builder/SpriteSamples';
 import { VxlBuilderFactory } from '@/engine/renderable/builder/VxlBuilderFactory';
@@ -134,6 +135,9 @@ export class WorldView {
         const crateFxHandler = new CrateFxHandler(this.game, renderableManager as any);
         crateFxHandler.init();
         this.disposables.add(crateFxHandler);
+        const triggerFxHandler = new TriggerActionFxHandler(this.game, renderableManager as any);
+        triggerFxHandler.init();
+        this.disposables.add(triggerFxHandler);
         const beaconFxHandler = new BeaconFxHandler(this.game, this.viewer, renderableManager as any, this.renderer, worldSound);
         beaconFxHandler.init();
         this.disposables.add(beaconFxHandler);

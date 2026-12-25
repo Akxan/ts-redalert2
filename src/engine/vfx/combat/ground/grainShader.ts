@@ -29,7 +29,7 @@ export enum Grain {
     Dust = 8
 }
 /** These let through what is behind them, so they are drawn after the others and leave no depth. */
-const SOFT = [Grain.Flake, Grain.Drop, Grain.Foam, Grain.Dust];
+export const SOFT: readonly Grain[] = [Grain.Flake, Grain.Drop, Grain.Foam, Grain.Dust];
 /**
  * Every grain knows from the beginning how it will fly, so nothing has to be moved or sent again: where it is follows
  * from the time alone. The air slows it down by a share of its speed, the wind takes some of them along.
@@ -63,8 +63,7 @@ void main() {
     float age = uTime - aStart.w, flight = aLand.x, rest = aLand.y;
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     float pack = aLook.y, kind = mod(pack, ${KINDS}.0);
-    bool isSoft = ${SOFT.map((kind) => `kind == ${kind}.0`).join(" || ")};
-    if (age < 0.0 || age > flight + rest || isSoft != (SOFT > 0)) {
+    if (age < 0.0 || age > flight + rest) {
         return;
     }
     float drag = aSpeed.w, t = min(age, flight), slowed = exp(-drag * t);

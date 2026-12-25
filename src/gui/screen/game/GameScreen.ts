@@ -1005,6 +1005,12 @@ export class GameScreen extends RootScreen {
             const renderableManager = uiInitResult.worldViewInitResult.renderableManager;
             const worldInteractionFactory = new A.WorldInteractionFactory(undefined, game, game.unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, this.runtimeVars.freeCamera, this.runtimeVars.debugPaths, this.config.devMode, document, this.minimap, this.strings, hud.getTextColor?.(), this.runtimeVars.debugText, this.battleControlApi);
             this.playerUi = new ObserverUi(game, undefined, this.sidebarModel, this.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi);
+            this.playerUi.onPlayerChange.subscribe(({ player = localPlayer, sidebarModel }: any) => {
+                this.sidebarModel = sidebarModel;
+                this.rerenderHud();
+                this.worldView?.changeLocalPlayer(player);
+                this.minimap?.changeLocalPlayer(player);
+            });
         }
         else {
             const worldScene = uiInitResult.worldViewInitResult.worldScene;

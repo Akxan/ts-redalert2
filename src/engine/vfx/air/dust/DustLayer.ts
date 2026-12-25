@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { SURFACE_INPUT } from "@/engine/view3d/material/surface.glsl";
+import { COVERING_IN_VEIL, findGrain, Veil } from "@/engine/view3d/pipeline/Veil";
 import { EffectsQuality, type QualityTier } from "@/performance/quality/VisualQuality";
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import { viewFrame } from "../../core/ViewFrame";
@@ -20,15 +21,16 @@ const SHADOW_ORDER = 2.9;
 const UNSEEN = 0.02;
 /** Places in the order from back to front. */
 const RANKS = 1024;
-/** Draws the clouds of dust in the 3D view: from back to front in one call, and before that their shadows in another one. */
+/** Draws the clouds of dust in the 3D view: from back to front in one call and in larger pixels, and below them their shadows in another one. */
 export class DustLayer {
     readonly root = new THREE.Object3D();
+    private readonly veil = new Veil(ORDER);
     private readonly values: Float32Array;
     private readonly buffer: THREE.InstancedInterleavedBuffer;
     private readonly geometry = new THREE.InstancedBufferGeometry();
     private readonly clouds: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>;
     private readonly shadows: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>;
-    private readonly uniforms: SceneUniforms = { ...createScene(), uBillows: { value: null }, uPixelSize: { value: 1 } };
+    private readonly uniforms: SceneUniforms = { ...createScene(), uBillows: { value: null }, uPixelSize: { value: 1 }, uVeil: this.veil.grid };
     private readonly ranks: Uint16Array;
     private readonly seen: Uint16Array;
     private readonly order: Uint16Array;
@@ -51,25 +53,30 @@ export class DustLayer {
         ["aPlace", "aForm", "aBody", "aColor", "aGlow"].forEach((name, i) => this.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, 4, i * 4)));
         this.geometry.instanceCount = 0;
         this.uniforms.uBillows.value = getBillows();
-        this.shadows = this.createMesh(SHADOW_VERTEX, createShadowFragment(SURFACE_INPUT), SHADOW_ORDER);
-        this.clouds = this.createMesh(CLOUD_VERTEX, CLOUD_FRAGMENT, ORDER);
+        this.shadows = this.createMesh(SHADOW_VERTEX, createShadowFragment(SURFACE_INPUT), COVERING);
+        this.shadows.renderOrder = SHADOW_ORDER;
+        this.clouds = this.createMesh(CLOUD_VERTEX, CLOUD_FRAGMENT, COVERING_IN_VEIL);
         this.root.matrixAutoUpdate = false;
         this.root.visible = false;
-        this.root.add(this.shadows, this.clouds);
+        this.clouds.visible = false;
+        this.veil.scene.add(this.clouds);
+        this.root.add(this.shadows, this.veil.cover);
     }
     setQuality(tier: QualityTier): void {
         this.clouds.material.defines = { STEPS: STEPS[tier] };
         this.clouds.material.needsUpdate = true;
         this.hasShadows = tier >= EffectsQuality.Medium;
+        this.veil.grain = findGrain(tier);
         this.isReady = false;
     }
     /** Hands over what is in the view. */
     draw(view: ViewWindow): void {
-        const { root, geometry, shadows } = this, { surfaces } = viewFrame, isShown = viewFrame.isSolid && !!surfaces;
+        const { root, geometry, shadows, clouds, veil } = this, { surfaces, stage } = viewFrame, isShown = viewFrame.isSolid && !!surfaces;
         const count = isShown && this.dust.count ? this.fill(view) : 0;
         geometry.instanceCount = count;
-        root.visible = isShown && (count > 0 || !this.isReady);
+        clouds.visible = root.visible = isShown && (count > 0 || !this.isReady);
         shadows.visible = this.hasShadows;
+        veil.follow(stage);
         if (!root.visible) {
             return;
         }
@@ -84,6 +91,7 @@ export class DustLayer {
         this.geometry.dispose();
         this.clouds.material.dispose();
         this.shadows.material.dispose();
+        this.veil.dispose(viewFrame.stage);
         this.root.removeFromParent();
     }
     /** @returns How many of them are seen */
@@ -91,12 +99,14 @@ export class DustLayer {
         const { dust, light: { glow }, values, seen, order } = this, { x, y, z, size, long, tall, wayX, wayZ, roll, seed, color, floor } = dust;
         const back = viewFrame.surfaces!.uBack.value as THREE.Vector3;
         let count = 0, nearest = -Infinity, farthest = Infinity;
+        this.veil.beginBox(view);
         for (let i = 0; i < dust.count; i++) {
             if (dust.thicknessOf(i) > UNSEEN && view.contains(x[i], y[i], z[i], size[i] * long[i] / PIXEL_IN_WORLD + (y[i] - floor[i]) * 0.2)) {
                 const depth = this.depths[i] = x[i] * back.x + y[i] * back.y + z[i] * back.z;
                 nearest = Math.max(nearest, depth);
                 farthest = Math.min(farthest, depth);
                 seen[count++] = i;
+                this.veil.include(x[i], y[i], z[i], size[i] * Math.max(1, long[i], tall[i]));
             }
         }
         this.sort(count, farthest, nearest);
@@ -141,13 +151,12 @@ export class DustLayer {
             order[starts[ranks[n]]++] = seen[n];
         }
     }
-    private createMesh(vertexShader: string, fragmentShader: string, renderOrder: number): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> {
+    private createMesh(vertexShader: string, fragmentShader: string, blending: THREE.ShaderMaterialParameters): THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial> {
         const material = new THREE.RawShaderMaterial({
             glslVersion: THREE.GLSL3, vertexShader, fragmentShader, uniforms: this.uniforms, defines: { STEPS: 2 },
-            depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide, ...COVERING,
+            depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide, ...blending,
         });
         const mesh = new THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>(this.geometry, material);
-        mesh.renderOrder = renderOrder;
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;
         mesh.raycast = () => { };
@@ -157,7 +166,7 @@ export class DustLayer {
     private updateUniforms(material: THREE.RawShaderMaterial): void {
         const { uniforms } = this;
         updateScene(uniforms);
-        uniforms.uPixelSize.value = uniforms.uFrame.value.z;
+        uniforms.uPixelSize.value = uniforms.uFrame.value.z * this.veil.grain;
         material.uniformsNeedUpdate = true;
     }
 }

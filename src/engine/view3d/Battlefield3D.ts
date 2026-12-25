@@ -149,6 +149,8 @@ export class Battlefield3D {
     /** @param shroud What the player has seen, undefined shows everything */
     setShroud(shroud: ShroudSource | undefined): void {
         this.shroud.setShroud(shroud);
+        // The classic view may have made a new layer for it just now.
+        this.hidePictures(true);
     }
     dispose(): void {
         if (this.isDisposed) {

@@ -15,6 +15,7 @@ import { FullScreen } from './FullScreen';
 import { getScreenRate } from '@/engine/gfx/ScreenRate';
 import { Sharpness, type PixelSizes } from './Sharpness';
 import { beginTarget, forget, Targets } from './Targets';
+import type { Veil } from './Veil';
 import { createViewUniforms, type ViewUniforms } from './ViewUniforms';
 interface Area {
     x: number;
@@ -81,6 +82,8 @@ export class ViewPipeline implements ScenePipeline {
     readonly area = new ViewArea();
     readonly scenes: readonly THREE.Scene[];
     lens?: Lens;
+    /** Soft things that are drawn in larger pixels. Their covers belong into the scene of the effects. */
+    readonly veils = new Set<Veil>();
     private readonly targets = new Targets();
     private readonly camera = new THREE.OrthographicCamera();
     private readonly landCamera = new THREE.OrthographicCamera();
@@ -208,6 +211,10 @@ export class ViewPipeline implements ScenePipeline {
         this.recorder.mark('solids');
         renderer.render(solids, this.camera);
         this.bindSurfaces();
+        if (this.veils.size) {
+            this.recorder.enter('veils');
+            this.veils.forEach((veil) => veil.draw(renderer, this.camera, targets.width, targets.height, this.surfaceUniforms));
+        }
         this.recorder.enter('light');
         beginTarget(renderer, targets.picture);
         this.light.render(renderer, targets.picture);
@@ -235,7 +242,7 @@ export class ViewPipeline implements ScenePipeline {
             return [];
         }
         this.hasNewShaders = false;
-        const scenes = this.lens ? [...this.scenes, this.lens.scene] : this.scenes;
+        const scenes = [...this.scenes, ...this.lens ? [this.lens.scene] : [], ...[...this.veils].map(({ scene }) => scene)];
         return [
             ...this.sun.listShaders(renderer, this.land, this.solids),
             ...scenes.map((scene) => () => void renderer.compile(scene, this.camera)),
