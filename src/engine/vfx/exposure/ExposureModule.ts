@@ -137,6 +137,7 @@ export class ExposureModule implements VfxModule {
     }
     dispose(): void {
         this.clear();
+        senses.end();
         this.things?.dispose();
         this.outdoors = undefined;
         this.kit?.dispose();

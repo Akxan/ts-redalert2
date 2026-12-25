@@ -153,4 +153,25 @@ describe('audio system', () => {
         loop.stop();
         expect(mutes).toEqual([true, false]);
     });
+
+    test('no piece of music stays in the memory after the next one has begun', async () => {
+        const element = { src: '', play: async () => { }, pause: () => { }, addEventListener: () => { }, removeEventListener: () => { } };
+        (globalThis as any).document = { createElement: () => element };
+        const { audioSystem, context } = createAudioSystem();
+        (context as any).createMediaElementSource = (mediaElement: any) => Object.assign(new FakeNode(), { mediaElement });
+        const kept = new Set<string>();
+        const create = spyOn(URL, 'createObjectURL').mockImplementation((file: any) => {
+            kept.add(`blob:${file}`);
+            return `blob:${file}`;
+        });
+        const revoke = spyOn(URL, 'revokeObjectURL').mockImplementation((url: string) => void kept.delete(url));
+        for (const name of ['first', 'second', 'third']) {
+            await audioSystem.playMusicFile({ asFile: () => name } as any, false);
+            expect([element.src, [...kept]]).toEqual([`blob:${name}`, [`blob:${name}`]]);
+        }
+        audioSystem.stopMusic();
+        expect(kept.size).toBe(0);
+        create.mockRestore();
+        revoke.mockRestore();
+    });
 });

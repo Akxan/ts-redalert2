@@ -15,7 +15,7 @@ import { LandWind } from "./paint/LandWind";
 import { ShaderSwap, type Defines } from "./ShaderSwap";
 import { getPuddleLevel } from "./TerrainFlow";
 import type { TerrainGrid } from "./TerrainGrid";
-import { CELL, getTileBit, PAGE, PAGE_SIZE, PAGE_TILES, SIDES, STRIDE, type Side, type TerrainPage } from "./TerrainPage";
+import { CELL, getTileBit, getTileBits, getTileLines, PAGE, PAGE_SIZE, PAGE_TILES, SIDES, STRIDE, type Side, type TerrainPage } from "./TerrainPage";
 import { getTerrainNoise, NOISE_SIZE } from "./terrainNoise";
 import { COVER_FULL, FLUID_SCALE, OVERLAP, RED_SCALE, RELIEF_ZERO, TERRAIN_FRAGMENT_SHADER, TERRAIN_VERTEX_SHADER, WATER_SCALE } from "./terrainShader";
 import { createToneTable, TONE_STEPS } from "./terrainTones";
@@ -38,6 +38,11 @@ const MOVING_UPLOAD = 0.064;
 const SEAM_UPLOAD = 0.5;
 /** The highest rim is seen this many cells further up the screen, the bottom of the deepest hole as many further down. */
 const RIM_CELLS = 3;
+/** Cells around a changed one that take something from it: colours go over into each other, and slopes are measured from one to the next. */
+const SOFT_CELLS = 2;
+/** Cells that something as high as 1 hides behind it at most, when the 3D view looks from as low as it can. */
+const HIDDEN_CELLS = 3.1 / CELL;
+const ALL_TILES = 0xffff;
 const PIT_CELLS = 14;
 /** Rows of a chunk that get their light worked out again per frame. */
 const LIGHT_ROWS = 14;
@@ -50,8 +55,8 @@ const origin = new THREE.Vector3();
 /** Heights of the corners of a tile, and of its neighbour. */
 const corners = [0, 0, 0, 0];
 const others = [0, 0, 0, 0];
-/** Filled while the cells of a page are written: changed tiles, deepest and highest place, whether shells have dug there. */
-const found = { mask: 0, lowest: 0, highest: 0, isDug: false };
+/** Filled while the cells of a page are written: changed tiles, those where shells have dug, deepest and highest place. */
+const found = { mask: 0, wide: 0, dug: 0, lowest: 0, highest: 0 };
 interface Upload {
     at: number;
     /** When its waves were sent the last time, alone or with everything else. */
@@ -63,9 +68,12 @@ interface Upload {
     bottom: number;
     /** One bit per changed tile, depth of the deepest and height of the highest place. */
     mask: number;
+    /** The same for the 3D view, which looks from any side: tiles in which anything is seen of what has changed. */
+    wide: number;
     depth: number;
     rim: number;
-    isDug: boolean;
+    /** Those of them in which anything is seen of what shells have dug. */
+    dug: number;
 }
 /** What the ground grid may know about mud. */
 interface Muddy {
@@ -446,8 +454,7 @@ export class TerrainPicture {
         const right = Math.max(page.right, last?.right ?? page.right);
         const top = Math.min(page.top, last?.top ?? page.top);
         const bottom = Math.max(page.bottom, last?.bottom ?? page.bottom);
-        found.mask = found.lowest = found.highest = 0;
-        found.isDug = false;
+        found.mask = found.wide = found.dug = found.lowest = found.highest = 0;
         for (let row = top; row <= bottom; row++) {
             this.writeCells(page, left, right, row);
         }
@@ -465,7 +472,7 @@ export class TerrainPicture {
         }
         this.uploads.set(page, {
             at: this.clock, rippledAt: this.clock, left: page.left, right: page.right, top: page.top, bottom: page.bottom,
-            mask: found.mask, depth: Math.ceil(-found.lowest), rim: Math.ceil(found.highest), isDug: found.isDug,
+            mask: found.mask, wide: found.wide, dug: found.dug, depth: Math.ceil(-found.lowest), rim: Math.ceil(found.highest),
         });
         this.entriesOutdated = true;
         for (const texture of this.layers) {
@@ -518,19 +525,21 @@ export class TerrainPicture {
             muds[at + 3] = dust ? dust[i] * 255 : 0;
             if (level || (dust && dust[i] > 0.02) || lies < 0.98 || water[i] > 0.1 || soil[i] > 0.02 || soot[i] > 0.02 || stain[i] > 0.02 || blood[i] > 0.01 ||
                 oil[i] > 0.02 || red > 0.01 || mud > 0.02 || dried > 0.02) {
-                found.isDug ||= grit[i] > 0;
                 found.lowest = Math.min(found.lowest, level);
                 found.highest = Math.max(found.highest, level + water[i]);
                 // The rim of a crater is seen a little further up the screen.
                 found.mask |= getTileBit(column, row) | getTileBit(column - RIM_CELLS, row - RIM_CELLS);
+                const seen = getTileBits(column, row, SOFT_CELLS + Math.ceil(Math.max(0, level + water[i]) * HIDDEN_CELLS));
+                found.wide |= seen;
+                found.dug |= grit[i] > 0 ? seen : 0;
             }
         }
     }
-    /** Tells the shader where the pages are, how deep and high the ground is that is seen in their tiles, and whether anything dug is. */
+    /** Tells the shader where the pages are, how deep and high the ground is that is seen in their tiles, and where anything dug is. */
     private writeEntries(): void {
         const data = this.pages.image.data as Uint8Array, isTurning = !this.root.visible;
         data.fill(0);
-        this.uploads.forEach(({ mask, depth, rim, isDug }, page) => {
+        this.uploads.forEach(({ mask, wide, dug, depth, rim }, page) => {
             if (page.px >= this.pagesWide || page.pz >= this.pagesHigh) {
                 return;
             }
@@ -540,13 +549,19 @@ export class TerrainPicture {
                 const other = this.uploads.get(this.grid.neighbour(page, side)!);
                 if (other && (isTurning || (dx <= 0 && dz <= 0)) && isNear(other, side, PIT_CELLS)) {
                     depth = Math.max(depth, other.depth);
-                    isDug ||= other.isDug;
+                    // What is seen of it from here is seen through cells of this page, which count themselves.
+                    dug ||= isTurning ? 0 : other.dug;
                 }
                 if (other && (isTurning || (dx >= 0 && dz >= 0)) && isNear(other, side, RIM_CELLS)) {
                     rim = Math.max(rim, other.rim);
+                    if (other.rim > 0) {
+                        wide = ALL_TILES;
+                        dug = other.dug ? ALL_TILES : dug;
+                    }
                 }
             }
-            const entry = [page.slot + 1, Math.min(255, depth), Math.min(255, rim), isDug ? 255 : 0, mask & 255, mask >> 8, page.coast & 255, page.coast >> 8];
+            mask = isTurning ? wide : mask;
+            const entry = [page.slot + 1, Math.min(255, depth), Math.min(255, rim), isTurning ? getTileLines(dug) : dug && 255, mask & 255, mask >> 8, page.coast & 255, page.coast >> 8];
             data.set(entry, (page.px + page.pz * this.pagesWide) * 8);
         });
         this.pages.needsUpdate = true;

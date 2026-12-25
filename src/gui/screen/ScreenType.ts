@@ -6,7 +6,6 @@ export enum ScreenType {
 export enum MainMenuScreenType {
     Home = 0,
     Skirmish = 1,
-    Login = 4,
     MapSelection = 7,
     ReplaySelection = 10,
     ModSelection = 11,

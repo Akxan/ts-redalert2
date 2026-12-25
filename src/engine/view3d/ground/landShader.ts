@@ -2,7 +2,7 @@ import { LAG_SHADER } from '@/engine/vfx/core/GroundMotion';
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { ROAD_DUST, ROAD_PAINTER } from '@/engine/vfx/breach/road/roadPainter';
 import { LEAST_GRIT } from '@/engine/vfx/terrain/crater/strata';
-import { LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
+import { BREAK_BITS, LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
 import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
 import { POISON_UNIFORMS } from '@/engine/vfx/terrain/paint/LandPoison';
 import { TONE_ROWS } from '@/engine/vfx/terrain/paint/landTones';
@@ -30,6 +30,7 @@ import { SITE_GROUND } from './SiteGround';
 import { RIM_SHADER } from './rock/rimShader';
 import { SNOW_COVER } from './snowShader';
 import { WET_AIR } from './wetAirShader';
+import { KEPT_LAND } from '../pipeline/LandPicture';
 export const LAND_VERTEX_SHADER = `
 in vec3 position;
 in vec2 aTile;
@@ -40,10 +41,13 @@ out vec2 vSlope;
 /** How close the edge of a wall is, see RockRim.outline. */
 out float vRim;
 flat out vec2 vTile;
+/** What the grid of the terrain knows about the page of this tile, see PAGES. Nothing if none of its changes are seen in this tile. */
+flat out vec4 vKnown;
 uniform highp sampler2D uPages;
 #ifdef SHADOW
 /** Number of the page of changes with holes in it, 0 for all others. */
 flat out float vHoles;
+uniform highp sampler2D uTiles;
 #endif
 invariant gl_Position;
 void main() {
@@ -53,12 +57,24 @@ void main() {
     vTile = aTile;
     ivec2 at = ivec2(aTile + 0.5) >> 2;
     vec4 known = floor(texelFetch(uPages, ivec2(at.x * 2, at.y), 0) * 255.0 + 0.5);
+    ivec2 changed = ivec2(texelFetch(uPages, ivec2(at.x * 2 + 1, at.y), 0).rg * 255.0 + 0.5), tile = ivec2(aTile + 0.5) & 3;
+    // Where shells have dug is told by the columns and the rows of the tiles.
+    known.a = float(int(known.a) >> tile.x & int(known.a) >> (4 + tile.y) & 1);
+    vKnown = ((changed.x | changed.y << 8) >> (tile.x + tile.y * 4) & 1) == 1 ? known : vec4(0.0);
     gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 #ifdef SHADOW
     vHoles = known.g > 4.0 ? known.r : 0.0;
+    // Light that gets below the ground has come through a wall, for no slope is steeper than the sun is high. So only the tiles
+    // beside a step throw a shadow, with the edge that reaches over it, and those with a hole or with one behind them.
+    bool isLid = vHoles > 0.5 || (int(texelFetch(uTiles, ivec2(aTile + 0.5), 0).a * 255.0 + 0.5) & ${BREAK_BITS.reduce((all, bit) => all | bit)}) != 0;
+    for (int i = 1; i < 4; i++) {
+        ivec2 behind = max(ivec2(aTile + 0.5) + ivec2(i & 1, -(i >> 1)), ivec2(0)) >> 2;
+        isLid = isLid || texelFetch(uPages, ivec2(behind.x * 2, behind.y), 0).g * 255.0 > 4.5;
+    }
+    gl_Position = isLid ? gl_Position : vec4(2.0, 2.0, 2.0, 1.0);
 #else
     // Two shaders share the land: one draws the tiles in reach of a crater, the other one all the rest.
-    gl_Position = (known.a > 0.5) == (PITS == 1) ? gl_Position : vec4(2.0, 2.0, 2.0, 1.0);
+    gl_Position = (vKnown.a > 0.5) == (PITS == 1) ? gl_Position : vec4(2.0, 2.0, 2.0, 1.0);
 #endif
 }`;
 /** The changes of the ground (craters, tracks, puddles, blood), read from the pages of the terrain grid. */
@@ -127,6 +143,7 @@ in vec3 vPoint;
 in vec2 vSlope;
 in float vRim;
 flat in vec2 vTile;
+flat in vec4 vKnown;
 #ifdef SHADOW
 flat in float vHoles;
 #endif
@@ -185,7 +202,8 @@ ${BEACH}
 ${BEACH_KINDS}
 ${BEACH_LAND}
 #endif
-void main() {
+${KEPT_LAND}
+void paint() {
     ivec2 tile = ivec2(vTile + 0.5);
     vec2 place = clamp(vPoint.xz, vec2(tile) * 256.0 + 0.5, vec2(tile) * 256.0 + 255.5);
     vec4 info = texelFetch(uTiles, tile, 0);
@@ -223,9 +241,9 @@ void main() {
     surface = landPlain ? surface : bordered(place, surface);
     // What the pictures of the map show as water beyond the smooth line of the bank is wet sand or mud.
     surface = surface == ${Surface.Water} ? ${Surface.Sand} : surface;
-    ivec2 at = tile >> 2;
-    vec3 known = floor(texelFetch(uPages, ivec2(at.x * 2, at.y), 0).rgb * 255.0 + 0.5);
-    page = vec2(at);
+    vec3 known = vKnown.rgb;
+    // Where nothing has changed here whoever asks for a place beside it has to look for its page.
+    page = known.r > 0.5 ? vec2(tile >> 2) : vec2(-1.0);
     slot = known.r;
     vec2 p = place;
     float height = 0.0;
@@ -297,7 +315,7 @@ void main() {
     // Also what has its roots in front of it and hides it.
     landHurt = landHurt || dot(turfAt(p - uView * 48.0), vec4(0.0, 1.0, 1.0, 1.0)) > 0.0;
 #endif
-    vec4 churned = muds(p);
+    vec4 churned = known.r > 0.5 ? muds(p) : vec4(0.0);
     // Whoever builds in the rain does it in the mud.
     churned.r = max(churned.r, 1.7 * worked * smoothstep(0.15, 0.6, uWeather.x) * (1.0 - steep));
     float dip = uMud + churned.r + uWeather.z > 0.0 ? hollow(p) : 1.0;
@@ -410,7 +428,7 @@ void main() {
     float lies = snow.over;
     int kind = surface == ${Surface.Snow} && lies <= 0.0 ? ${Surface.Soil} : surface;
     // The turf knows how the grass at the walls of buildings is trodden down.
-    float soil = kind == ${Surface.Grass} ? g.b : max(g.b, smoothstep(0.3, 0.62, builtAt(p + ragged)));
+    float soil = kind == ${Surface.Grass} ? g.b : max(g.b, smoothstep(0.3, 0.62, turf.r));
     soil = vRim != 0.0 ? max(soil, bareAt(p, vRim)) : soil;
     soil = hasOre ? max(soil, wornBy(p, ore)) : soil;
     if (uRushCount > 0) {
@@ -438,7 +456,8 @@ void main() {
 #endif
     float soaked = isSoft(kind) && water > 0.0 ? max(mud, min(1.0, 0.35 + water * 0.12)) : mud;
     float grain = landGrain;
-    float clump = textureLod(uNoise, p / 1330.0, 0.0).g * 0.7 + grain * 0.3;
+    // Nothing but what has happened here asks for it.
+    float clump = known.r > 0.5 || water > 0.0 || landAsh > 0.0 ? textureLod(uNoise, p / 1330.0, 0.0).g * 0.7 + grain * 0.3 : 0.5;
     if (uSites > 0) {
         // The grass goes as far as somebody has got with the floor, not in the moment in which the building is ordered.
         float opened = max(smoothstep(0.3, 0.62, builtAt(p + ragged) - works.x), 0.66 * smoothstep(0.08, 0.7, g.a));
@@ -579,7 +598,7 @@ void main() {
         color = mix(color, vec3(0.045, 0.037, 0.032) + color * (0.17 + 0.1 * aged) + vec3(0.28, 0.284, 0.29) * ash * (0.75 + 0.5 * landFine.r), smoothstep(0.1, 0.56, burnt));
         gloss *= 1.0 - burnt;
     }
-    else {
+    else if (burnt > 0.0) {
         // Flakes of ash. Where they are hardly larger than a pixel only their mean is shown: they would jump from pixel to pixel whenever the view moves.
         float flakes = mix(smoothstep(0.66, 0.84, textureLod(uNoise, p / 1700.0, 0.0).a), 0.17, smoothstep(3.6, 6.5, uPixel3.x));
         color = mix(color, vec3(0.045, 0.035, 0.03) + vec3(0.115, 0.108, 0.104) * flakes, burnt);
@@ -743,6 +762,15 @@ void main() {
     float shines = max(glow.r, max(glow.g, glow.b));
     writeSurface(mix(color * light, glow / max(shines, 0.001), min(1.0, shines)), normal, gloss, min(1.0, shines), 0);
 #endif
+}
+void main() {
+#ifndef SHADOW
+    if (isKept()) {
+        discard;
+    }
+    else
+#endif
+    paint();
 }`;
 export const WALL_VERTEX_SHADER = `
 in vec3 position;

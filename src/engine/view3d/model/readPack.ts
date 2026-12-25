@@ -2,6 +2,7 @@ import { loosenParts } from './looseParts';
 import { parseModelPack, VERTEX_BYTES, VertexOffset, type ModelPack, type PackIndex } from './ModelPack';
 import { findLoose } from './cloth/findLoose';
 import { createSizes, type PackPicture } from './readPicture';
+import { isClosed, sortTriangles } from './sortTriangles';
 import { unseal } from './unseal';
 /** Older packs do not say how many sizes of their picture keep the models apart. */
 const OLD_SIZES = 2;
@@ -56,6 +57,8 @@ export function arrangePack({ name, index, vertices: bytes, indices }: ModelPack
     // The second one makes more parts, with vertices of their own.
     findLoose(index, indices, position, normal, part);
     loosenParts(pack);
+    sortTriangles(pack);
+    Object.values(index.models).forEach((def) => def.isClosed = isClosed(def, pack));
     return pack;
 }
 /** What can be handed over instead of being copied. */

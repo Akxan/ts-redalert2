@@ -145,6 +145,26 @@ export function getTileBit(column: number, row: number): number {
     const ty = Math.floor((row - 1) / TILE_CELLS);
     return tx < 0 || ty < 0 || tx >= PAGE_TILES || ty >= PAGE_TILES ? 0 : 1 << (tx + ty * PAGE_TILES);
 }
+/** Bits of all tiles that are not further away from a cell than some others, at least one. */
+export function getTileBits(column: number, row: number, reach: number): number {
+    const left = Math.max(0, Math.floor((column - 1 - reach) / TILE_CELLS)), right = Math.min(PAGE_TILES - 1, Math.floor((column - 1 + reach) / TILE_CELLS));
+    const top = Math.max(0, Math.floor((row - 1 - reach) / TILE_CELLS)), bottom = Math.min(PAGE_TILES - 1, Math.floor((row - 1 + reach) / TILE_CELLS));
+    const line = (2 << right) - (1 << left);
+    let bits = 0;
+    for (let ty = top; ty <= bottom; ty++) {
+        bits |= line << (ty * PAGE_TILES);
+    }
+    return bits;
+}
+/** Columns and rows of the tiles of a page in which any bit is set, four bits each: as much as fits into one channel of a texture. */
+export function getTileLines(bits: number): number {
+    const columns = (bits | bits >> 4 | bits >> 8 | bits >> 12) & 15;
+    let rows = 0;
+    for (let ty = 0; ty < PAGE_TILES; ty++) {
+        rows |= (bits >> (ty * PAGE_TILES) & 15 ? 1 : 0) << ty;
+    }
+    return columns | rows << 4;
+}
 /** One side or corner of a page: its border cells and, `shift` further, the cells of the neighbour they repeat. */
 export interface Side {
     dx: number;

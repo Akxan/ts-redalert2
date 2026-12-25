@@ -84,6 +84,7 @@ export class VfxSystem {
     private signals = new VfxSignals();
     private zeros = new GroundZeros();
     private canvas?: HTMLCanvasElement;
+    private readonly forget: () => void;
     private stopReshaping?: () => void;
     /** What stands on breaking ground. */
     private ride?: GroundRide;
@@ -122,7 +123,7 @@ export class VfxSystem {
             kit.splash(x, y, z, size);
             this.signals.splash.emit({ x, y, z, size });
         };
-        getFlightRecorder().describe("effects", () => {
+        this.forget = getFlightRecorder().describe("effects", () => {
             const { frame, particles, bodies, solid, glow, lights, marks, ctx: { weather } } = this;
             return { time: frame.time, speed: source.speed.value, weather, particles: particles.count, bodies: bodies.count,
                 drawn: [solid.count, glow.count, lights.count, marks.count], failed: this.slots.filter((slot) => slot.failed).map((slot) => slot.module.name) };
@@ -235,6 +236,7 @@ export class VfxSystem {
         this.quality.profile.onChange.unsubscribe(this.applyQuality);
         this.canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
         this.closeAll();
+        this.forget();
         this.stopReshaping?.();
         airField.clear();
         this.signals.clear();

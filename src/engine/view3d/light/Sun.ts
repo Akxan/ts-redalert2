@@ -12,6 +12,10 @@ const HIGHEST_CASTER = 2600;
 const SIZES = 4;
 /** World units by which something has to be nearer to the sun to throw a shadow. */
 const BIAS = 0.8;
+/** Texels of the map per pixel of the picture along its longer side, which are enough for smooth edges, and the steps in which its size grows. */
+const TEXELS_PER_PIXEL = 1.3, SIZE_STEP = 256;
+/** By how much the ground that a picture shows is deeper than the picture is high. */
+const DEPTH = 1.6;
 /**
  * The shadow map of the sun. Every ray of the sun has one place in it: that where it would meet level ground, seen along the edges of
  * the picture. So it covers just what the picture shows, whichever way the view is turned, and follows it in whole texels.
@@ -23,6 +27,9 @@ export class Sun {
     target?: THREE.WebGLRenderTarget;
     /** World units per texel. */
     texel = 1;
+    /** The largest edge of the map that is allowed, that which the picture needs, and what it is. */
+    private most = 0;
+    private wanted = Infinity;
     private size = 0;
     /** The place in the map grows by one along these for each world unit: to the right, and away from the viewer. */
     private readonly across = new THREE.Vector3();
@@ -34,24 +41,15 @@ export class Sun {
         this.camera.matrixAutoUpdate = false;
         this.camera.matrixWorldAutoUpdate = false;
     }
-    /** @param size Edge in texels, 0 = no shadows */
-    setSize(size: number): void {
-        if (size === this.size) {
-            return;
-        }
-        this.size = size;
-        this.drawn.time = -Infinity;
-        this.target?.dispose();
-        this.target = undefined;
-        if (size) {
-            const depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
-            // The card compares four texels at a time and mixes the answers: that makes the edges of shadows smooth.
-            depthTexture.compareFunction = THREE.LessEqualCompare;
-            depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
-            this.target = new THREE.WebGLRenderTarget(size, size, {
-                format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthTexture,
-            });
-        }
+    /** @param most Largest edge in texels, 0 = no shadows */
+    setSize(most: number): void {
+        this.most = most;
+        this.resize();
+    }
+    /** A coarse picture shows no more of the shadows than a small map holds. @param width Pixels of the picture, as the height */
+    suit(width: number, height: number): void {
+        this.wanted = Math.ceil(Math.max(width, height * DEPTH) * TEXELS_PER_PIXEL / SIZE_STEP) * SIZE_STEP;
+        this.resize();
     }
     /**
      * Points the camera of the sun at what the view shows.
@@ -117,7 +115,9 @@ export class Sun {
         const shadows = new Set<THREE.Material>();
         scenes.forEach((scene) => scene.traverse(({ castShadow, userData: { solid } }) => {
             if (castShadow && solid) {
-                shadows.add((solid as SolidMaterial).shadow);
+                const { shadow, closed } = solid as SolidMaterial;
+                shadows.add(shadow);
+                closed && shadows.add(closed);
             }
         }));
         return [...shadows].map((shadow) => () => void renderer.compile(new THREE.Mesh(undefined, shadow), this.camera));
@@ -135,7 +135,7 @@ export class Sun {
         scenes.forEach((scene) => scene.traverseVisible((object) => {
             const solid = object.userData.solid as SolidMaterial | undefined;
             if (solid) {
-                (object as THREE.Mesh).material = solid.shadow;
+                (object as THREE.Mesh).material = object.userData.isClosed && solid.closed || solid.shadow;
                 swapped.push(object as THREE.Mesh);
             }
         }));
@@ -149,6 +149,25 @@ export class Sun {
     }
     dispose(): void {
         this.setSize(0);
+    }
+    private resize(): void {
+        const size = Math.min(this.most, this.wanted);
+        if (size === this.size) {
+            return;
+        }
+        this.size = size;
+        this.forget();
+        this.target?.dispose();
+        this.target = undefined;
+        if (size) {
+            const depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType);
+            // The card compares four texels at a time and mixes the answers: that makes the edges of shadows smooth.
+            depthTexture.compareFunction = THREE.LessEqualCompare;
+            depthTexture.minFilter = depthTexture.magFilter = THREE.LinearFilter;
+            this.target = new THREE.WebGLRenderTarget(size, size, {
+                format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthTexture,
+            });
+        }
     }
 }
 /** The next of the sizes that the map can have. */

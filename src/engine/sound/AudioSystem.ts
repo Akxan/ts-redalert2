@@ -49,6 +49,7 @@ export class AudioSystem {
     /** The last one that is no loop. It belongs to its moment, while loops go on until somebody stops them. */
     private lastSound?: { stop(): void };
     private musicState?: MusicState;
+    private musicUrl?: string;
     private readonly silences = new Set<SilenceReason>();
     constructor(mixer: Mixer) {
         this.mixer = mixer;
@@ -309,14 +310,11 @@ export class AudioSystem {
         }
         this.removeSuspendedSounds();
         this.stopMusic();
+        this.releaseMusic();
         const musicState = this.musicState ?? this.initMusicNode();
         const audioElement = musicState.source.mediaElement;
         audioElement.loop = repeat;
-        const objectUrl = URL.createObjectURL(file.asFile());
-        audioElement.src = objectUrl;
-        audioElement.onended = audioElement.onpause = () => {
-            URL.revokeObjectURL(objectUrl);
-        };
+        audioElement.src = this.musicUrl = URL.createObjectURL(file.asFile());
         if (onEnded) {
             musicState.onEnd = onEnded;
             audioElement.addEventListener("ended", musicState.onEnd, { once: true });
@@ -369,10 +367,18 @@ export class AudioSystem {
                 this.musicState.source.mediaElement.src = SILENT_MP3;
                 this.musicState.playing = false;
                 this.musicState.onEnd = undefined;
+                this.releaseMusic();
             }
             catch (error) {
                 console.error(error);
             }
+        }
+    }
+    /** The element drops its event for a pause when it gets another file: nothing that listens would ever let go of the file. */
+    private releaseMusic(): void {
+        if (this.musicUrl) {
+            URL.revokeObjectURL(this.musicUrl);
+            this.musicUrl = undefined;
         }
     }
 }

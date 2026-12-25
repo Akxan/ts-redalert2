@@ -100,9 +100,17 @@ export class FlightRecorder {
         listen('drawArraysInstanced', 2, 3);
         listen('drawElementsInstanced', 1, 4);
     }
-    /** @param facts Is asked when something has gone wrong */
-    describe(name: string, facts: () => Facts): void {
+    /**
+     * @param facts Is asked when something has gone wrong
+     * @returns Forgets it: the recorder outlives every match, and would keep whatever `facts` knows
+     */
+    describe(name: string, facts: () => Facts): () => void {
         this.sources.set(name, facts);
+        return () => {
+            if (this.sources.get(name) === facts) {
+                this.sources.delete(name);
+            }
+        };
     }
     /** @param gpu Milliseconds that the card needs per frame at the moment */
     begin(gpu?: number): void {

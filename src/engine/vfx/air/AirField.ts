@@ -394,7 +394,8 @@ export class AirField {
         this.named.clear();
         this.map.begin();
         landAir.begin();
-        this.ctx = this.kind = this.grid = this.hasTree = undefined;
+        this.ctx = this.kind = this.grid = this.hasTree = this.steady.gustAt = undefined;
+        this.steady.x = this.steady.z = this.steady.gusts = 0;
         this.time = 0;
     }
     private readWeather(dt: number, { view, weather, source, wind, ground }: VfxContext): void {

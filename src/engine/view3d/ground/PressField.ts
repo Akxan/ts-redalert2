@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TextureParts } from '@/engine/gfx/TextureParts';
+import { TextureRects } from '@/engine/gfx/TextureRects';
 import type { ModelDef } from '../model/ModelPack';
 import { findChassis } from './chassis';
 /** Texels along one side. The field covers the land around the goal of the camera and repeats itself beyond. */
@@ -42,13 +42,12 @@ interface Pressing {
 export class PressField {
     readonly texture: THREE.DataTexture;
     private readonly texels = new Uint8Array(SIZE * SIZE * CHANNELS).fill(PRESS_ZERO);
-    private readonly parts: TextureParts;
+    private readonly parts: TextureRects;
     /** How flat, 0..255, and where the tips lie. */
     private readonly flat = new Uint8Array(SIZE * SIZE);
     private readonly angle = new Uint8Array(SIZE * SIZE);
-    /** Whether anything lies in a row, and whether it has changed since the last upload. */
+    /** Whether anything lies in a row. */
     private readonly used = new Uint8Array(SIZE);
-    private readonly changed = new Uint8Array(SIZE);
     /** First column and row of the land that is covered. */
     private left = NaN;
     private top = NaN;
@@ -59,7 +58,7 @@ export class PressField {
         const texture = this.texture = new THREE.DataTexture(this.texels, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
         texture.minFilter = texture.magFilter = THREE.LinearFilter;
         texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-        this.parts = new TextureParts(texture);
+        this.parts = new TextureRects(texture);
     }
     /** Moves the field along with the view. What it leaves behind has risen when the view comes back. */
     follow(x: number, z: number): void {
@@ -175,7 +174,7 @@ export class PressField {
         if (texels[at] !== PRESS_ZERO + level || texels[at + 1] !== PRESS_ZERO + film) {
             texels[at] = PRESS_ZERO + level;
             texels[at + 1] = PRESS_ZERO + film;
-            this.changed[line] = 1;
+            this.parts.mark(line, wrap(column));
         }
     }
     /** A vehicle: belts and wheels lay the grass flat in lanes, below its body it is only bent. @param angle See `Figure.face` */
@@ -206,7 +205,7 @@ export class PressField {
     /** @param dt Seconds */
     update(dt: number): void {
         this.rowsDue += Math.min(1, dt / ROUND) * SIZE;
-        const { flat, used, changed, parts } = this;
+        const { flat, used } = this;
         for (; this.rowsDue >= 1; this.rowsDue--) {
             const { row } = this;
             this.row = wrap(row + 1);
@@ -220,14 +219,12 @@ export class PressField {
             }
         }
         this.sinceUpload += dt;
+    }
+    /** Hands over what has changed to the graphics card. */
+    send(renderer: Pick<THREE.WebGLRenderer, 'copyTextureToTexture'>): void {
         if (this.sinceUpload >= UPLOAD_EVERY) {
             this.sinceUpload = 0;
-            for (let row = 0; row < SIZE; row++) {
-                if (changed[row]) {
-                    changed[row] = 0;
-                    parts.add(row * SIZE * CHANNELS, SIZE * CHANNELS);
-                }
-            }
+            this.parts.send(renderer);
         }
     }
     /** Call after the GL context was lost. */
@@ -243,7 +240,7 @@ export class PressField {
         texels[at * CHANNELS] = PRESS_ZERO + Math.round(COS[angle[at]] * value);
         texels[at * CHANNELS + 1] = PRESS_ZERO + Math.round(SIN[angle[at]] * value);
         this.used[row] |= value ? 1 : 0;
-        this.changed[row] = 1;
+        this.parts.mark(row, at & (SIZE - 1));
     }
     private covers(column: number, row: number): boolean {
         return column >= this.left && column < this.left + SIZE && row >= this.top && row < this.top + SIZE;
@@ -251,7 +248,7 @@ export class PressField {
     private clearRow(row: number): void {
         if (this.used[row]) {
             this.used[row] = 0;
-            this.changed[row] = 1;
+            this.parts.mark(row, 0, SIZE - 1);
             this.flat.fill(0, row * SIZE, (row + 1) * SIZE);
             this.texels.fill(PRESS_ZERO, row * SIZE * CHANNELS, (row + 1) * SIZE * CHANNELS);
         }

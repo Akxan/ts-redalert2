@@ -319,7 +319,7 @@ export class FigureField {
         const known = hasIron ? entry.ironed : entry.batches, { source } = model;
         let batch = known.get(state);
         if (!batch) {
-            batch = new FigureBatch(source, model.range(state, this.findLevel(entry)), hasIron ? this.getIronMaterial(source) : this.getMaterial(source), model.range(state, 'core'), hasIron);
+            batch = new FigureBatch(source, model.range(state, this.findLevel(entry)), hasIron ? this.getIronMaterial(source) : this.getMaterial(source), model.range(state, 'core'), hasIron, !hasIron && model.def.isClosed);
             known.set(state, batch);
             this.group.add(batch.mesh);
         }

@@ -17,7 +17,7 @@ const FASTEST_SCREEN = 8.3;
  */
 const STEADY = 10;
 /** Work of the graphics card per frame that does not depend on the sizes, and that of the things and of the land in the finest picture. */
-const FIXED_WORK = 0.12, THINGS_WORK = 0.41, LAND_WORK = 0.47;
+const FIXED_WORK = 0.15, THINGS_WORK = 0.52, LAND_WORK = 0.33;
 /** Frames that are judged together, and those after a change that do not count. A slow machine must not wait for so many. */
 const WINDOW = 45, SHORT_WINDOW = 14, WINDOW_MILLIS = 750;
 const SETTLE = 20, SHORT_SETTLE = 8, SETTLE_MILLIS = 330;
@@ -29,6 +29,8 @@ const SWIFT_SHARE = 0.7, HALF_SHARE = 0.8;
 const NEXT_LEVEL: Record<QualityTier, number> = { 1: 1.4, 2: 1.1, 3: 1.2, 4: 1.4, 5: 1 };
 /** A gap that is longer than this many usual ones has lost a picture. */
 const LOST = 1.45;
+/** Milliseconds between two pictures that are too many on every screen that can show 60 of them in a second. */
+const SLOW_GAP = 19.5;
 /** Share of lost pictures that shows that the card does not keep up, and that shows that it does. */
 const MANY_LOST = 0.05, FEW_LOST = 0.03;
 /** Share of a gap between two frames from which the graphics card counts as its reason. */
@@ -99,8 +101,9 @@ export class Sharpness {
      * @param gpuTime Milliseconds of the graphics card per frame, undefined if nobody knows
      * @param now Milliseconds of a clock
      * @param isCareful The card has given up before: nothing is tried, and nothing is drawn finer than the pixels of the game
+     * @param isTurning The view turns or zooms, and all of the land is painted in each frame: those frames tell nothing about the others
      */
-    find(tier: QualityTier, pixelScale: number, gpuTime: number | undefined, now: number, isCareful = false): PixelSizes {
+    find(tier: QualityTier, pixelScale: number, gpuTime: number | undefined, now: number, isCareful = false, isTurning = false): PixelSizes {
         const gap = this.watchScreen(now, gpuTime);
         this.lastWork = gpuTime ?? 0;
         const hasNewTier = this.tier !== undefined && tier !== this.tier;
@@ -126,7 +129,7 @@ export class Sharpness {
             this.settle();
         }
         this.tier = tier;
-        if (gpuTime !== undefined) {
+        if (gpuTime !== undefined && !isTurning) {
             this.judge(gpuTime, gap, findCoarsestStep(this.steps, tier, pixelScale, this.wish.isSwift));
         }
         return this.steps[this.at];
@@ -168,7 +171,8 @@ export class Sharpness {
             return;
         }
         this.sum += gpuTime;
-        this.lost += gap > this.usualGap * this.screen.every * LOST ? 1 : 0;
+        const wanted = this.usualGap * this.screen.every;
+        this.lost += gap > wanted * LOST || gap > SLOW_GAP && wanted < SLOW_GAP / 1.15 ? 1 : 0;
         this.calm += gap;
         this.since += gap;
         if (++this.frames < WINDOW && (this.frames < SHORT_WINDOW || this.since < WINDOW_MILLIS)) {
@@ -308,6 +312,8 @@ function findCarefulStep(steps: readonly PixelSizes[], tier: QualityTier, pixelS
     return findNearest(steps, { things: tier <= EffectsQuality.Minimal ? most : pixelScale, land: tier <= EffectsQuality.Low ? most : pixelScale });
 }
 function findNearest(steps: readonly PixelSizes[], wanted: PixelSizes): number {
-    const work = Math.log(rateWork(wanted)), distances = steps.map((step) => Math.abs(Math.log(rateWork(step)) - work));
+    const work = Math.log(rateWork(wanted));
+    // Between two of them rather the finer one.
+    const distances = steps.map((step) => Math.log(rateWork(step)) - work).map((more) => (more < 0 ? -2 * more : more));
     return distances.indexOf(Math.min(...distances));
 }

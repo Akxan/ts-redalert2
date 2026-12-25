@@ -182,4 +182,15 @@ describe('sharpness of the 3D view', () => {
         }
         expect(sharpness.find(High as QualityTier, 1, 5, 12100)).toEqual({ things: 1, land: 1 });
     });
+
+    test('a busy card does not pass for a slow screen', () => {
+        const slow = new ScreenRate(), idle = new ScreenRate();
+        for (let i = 0; i < 200; i++) {
+            // A screen with 144 whose card manages every third picture.
+            slow.addFrame(i * 20.83, true);
+            idle.addFrame(i * 20, false);
+        }
+        expect(slow.gap).toBeCloseTo(1000 / 60);
+        expect(idle.gap).toBeCloseTo(20);
+    });
 });

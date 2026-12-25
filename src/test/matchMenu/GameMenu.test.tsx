@@ -75,6 +75,16 @@ afterAll(async () => {
     page.close();
 });
 describe('the menu of a match', () => {
+    test('lets go of the match when it is over, and a page that comes too late opens nothing', async () => {
+        start();
+        const { controller } = menu as any;
+        menu.dispose();
+        await controller.pushScreen(ScreenType.Diplo);
+        await rest();
+        expect(all('.shell-root')).toHaveLength(0);
+        expect([controller.hud, controller.createShell, covered]).toEqual([undefined, undefined, []]);
+    });
+
     test('comes over the battle with its entries, and Esc leads back into the battle', async () => {
         const display = start();
         display.onOptButtonClick.dispatch(display);

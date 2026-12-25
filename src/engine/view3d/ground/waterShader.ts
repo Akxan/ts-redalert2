@@ -5,6 +5,7 @@ import { RIPPLES } from '@/engine/vfx/terrain/water/waterShader';
 import { POISON_UNIFORMS } from '@/engine/vfx/terrain/paint/LandPoison';
 import { ICE_SNOW } from './iceSnow';
 import { POISONED_WATER } from './poisonShader';
+import { KEPT_LAND } from '../pipeline/LandPicture';
 import { BEACH, BEACH_WATER, EDGE_TIDE, LEVEL_AT, LEVEL_FROM } from './shore/beachShader';
 /** How far the water lies below the level of the ground around it, in world units. */
 export const WATER_DROP = 9;
@@ -54,8 +55,9 @@ ${LAND_AIR}
 ${ICE_SNOW}
 #endif
 ${WATER_AIR}
-void main() {
+${KEPT_LAND}
 #ifndef SHADOW
+void paint() {
     vec2 p = vPoint.xz;
     waterLine = lineAt(p);
     // Goes on below the land, so that nobody looks through under its edge.
@@ -80,5 +82,15 @@ void main() {
     coverWater(water);
     float shines = max(shine.r, max(shine.g, shine.b));
     writeSurface(mix(water.color * vLamp, shine / max(shines, 0.001), min(1.0, shines)), water.normal, water.gloss * 0.4, min(1.0, shines), 0);
+}
+#endif
+void main() {
+#ifndef SHADOW
+    if (isKept()) {
+        discard;
+    }
+    else {
+        paint();
+    }
 #endif
 }`;

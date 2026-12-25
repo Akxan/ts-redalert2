@@ -13,6 +13,7 @@ import { Sun, SUN_DIRECTION } from '../light/Sun';
 import { BLUR_SHADER, BRIGHT_SHADER, LAY_SHADER, PRESENT_SHADER } from './finishShader';
 import { FullScreen } from './FullScreen';
 import { getScreenRate } from '@/engine/gfx/ScreenRate';
+import { LandPicture } from './LandPicture';
 import { Sharpness, type PixelSizes } from './Sharpness';
 import { beginTarget, forget, Targets } from './Targets';
 import type { Veil } from './Veil';
@@ -85,6 +86,7 @@ export class ViewPipeline implements ScenePipeline {
     /** Soft things that are drawn in larger pixels. Their covers belong into the scene of the effects. */
     readonly veils = new Set<Veil>();
     private readonly targets = new Targets();
+    private readonly landPicture = new LandPicture(this.uniforms);
     private readonly camera = new THREE.OrthographicCamera();
     private readonly landCamera = new THREE.OrthographicCamera();
     private readonly focus = new THREE.Vector3();
@@ -100,6 +102,7 @@ export class ViewPipeline implements ScenePipeline {
     private readonly quality = getVisualQuality();
     private readonly sharpness = new Sharpness(getScreenRate(), true, this.quality);
     private readonly recorder = getFlightRecorder();
+    private readonly forget: () => void;
     private pixels?: PixelSizes;
     private bloom = 0;
     /** Milliseconds for which the shadows may stay as they are. */
@@ -122,7 +125,7 @@ export class ViewPipeline implements ScenePipeline {
             camera.matrixAutoUpdate = false;
             camera.matrixWorldAutoUpdate = false;
         }
-        this.recorder.describe('view', () => {
+        this.forget = this.recorder.describe('view', () => {
             const { rig, camera } = this.view, { targets, tier, pixels, isCareful, bloom } = this;
             return { yaw: rig.yaw, pitch: rig.pitch, zoom: camera.zoom, place: camera.position.toArray().map(Math.round),
                 size: [targets.width, targets.height], shadows: this.sun.target?.width, tier, pixels, isCareful, bloom };
@@ -166,6 +169,7 @@ export class ViewPipeline implements ScenePipeline {
         this.sun.setSize(Math.min(shadowSize, profile.maxShadowMapSize) * SHADOW_SHARE);
         this.light.defines = this.sun.target ? { SHADOWS: profile.tier >= EffectsQuality.High ? 2 : 1 } : {};
         this.definePresent();
+        this.landPicture.forget();
         this.hasNewShaders = true;
     }
     /** @param texture One texel per cell of the map in its red channel */
@@ -195,21 +199,19 @@ export class ViewPipeline implements ScenePipeline {
         if (this.isEmpty) {
             return;
         }
-        const { things: pixel, land: landPixel } = this.pixels = this.sharpness.find(this.tier, pixelScale, gpuTime, performance.now(), this.isCareful);
+        const { things: pixel, land: landPixel } = this.pixels = this.sharpness.find(this.tier, pixelScale, gpuTime, performance.now(), this.isCareful, this.landPicture.isWhole);
         this.quality.setRoom(this.sharpness);
         this.fineness = pixelScale / pixel;
         this.frame(viewport, pixel);
         // For shaders that count in game pixels, like the lines that show where units go.
         this.camera.userData.pixelScale = this.fineness;
         this.updateUniforms();
+        this.sun.suit(targets.width, targets.height);
         if (sun.fit(view.rig, this.focus, this.area.halfWidth, this.area.halfHeight, performance.now(), this.shadowInterval)) {
             this.recorder.enter('sun');
-            sun.render(renderer, land, solids);
+            sun.render(renderer, solids, land);
         }
-        this.recorder.enter('land');
-        this.drawLand(renderer, landPixel / pixel);
-        this.recorder.mark('solids');
-        renderer.render(solids, this.camera);
+        this.drawSurfaces(renderer, landPixel / pixel);
         this.bindSurfaces();
         if (this.veils.size) {
             this.recorder.enter('veils');
@@ -246,6 +248,7 @@ export class ViewPipeline implements ScenePipeline {
         return [
             ...this.sun.listShaders(renderer, this.land, this.solids),
             ...scenes.map((scene) => () => void renderer.compile(scene, this.camera)),
+            () => this.landPicture.requestShader(renderer),
             ...[this.lay, this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].map((pass) => () => pass.requestShader(renderer)),
         ];
     }
@@ -270,12 +273,15 @@ export class ViewPipeline implements ScenePipeline {
         // Three.js makes new targets by itself, but only when they are used as new ones.
         const { width, height } = this.targets;
         this.targets.dispose();
+        this.landPicture.drop();
         this.targets.setSize(width, height);
         this.onContextRestored?.();
     }
     dispose(): void {
         this.quality.setRoom(undefined);
+        this.forget();
         this.targets.dispose();
+        this.landPicture.dispose();
         this.sun.dispose();
         this.lamps.dispose();
         [this.lay, this.light, this.bright, this.blur, this.present].forEach((pass) => pass.dispose());
@@ -328,43 +334,42 @@ export class ViewPipeline implements ScenePipeline {
         uNearer.value = 1 / Math.sin(rig.pitch) / (camera.far - camera.near);
     }
     /**
-     * Leaves the land in the picture of the surfaces.
+     * Leaves the land and everything on it in the picture of the surfaces.
      * @param coarse Art pixels per pixel of the land
      */
-    private drawLand(renderer: THREE.WebGLRenderer, coarse: number): void {
-        const { targets, land } = this;
-        if (coarse > 1) {
-            const { width, height } = targets, { uPixel3 } = this.uniforms, fine = uPixel3.value.x;
-            // One pixel more on every side: the land moves by whole pixels of its own.
-            const picture = targets.getLand(Math.ceil(width / coarse) + 2, Math.ceil(height / coarse) + 2);
-            this.frameLand(picture.width, picture.height, coarse);
-            uPixel3.value.multiplyScalar(coarse);
-            beginTarget(renderer, picture);
-            renderer.render(land, this.landCamera);
-            uPixel3.value.multiplyScalar(fine / uPixel3.value.x);
-            const { uniforms } = this.lay;
-            [uniforms.uLandColor.value, uniforms.uLandShape.value] = picture.textures;
-            uniforms.uLandDepth.value = picture.depthTexture;
-            beginTarget(renderer, targets.surfaces);
-            this.lay.render(renderer, targets.surfaces);
-        }
-        else {
-            targets.dropLand();
-            beginTarget(renderer, targets.surfaces);
-            renderer.render(land, this.camera);
-        }
+    private drawSurfaces(renderer: THREE.WebGLRenderer, coarse: number): void {
+        this.recorder.enter('land');
+        const { targets, land, landPicture, landCamera } = this, { uPixel3 } = this.uniforms, fine = uPixel3.value.x;
+        // Room on every side for the steps in which the land moves. Its middle always lies between two pixels.
+        const width = Math.ceil(targets.width / coarse / 4 + 1) * 4, height = Math.ceil(targets.height / coarse / 4 + 1) * 4;
+        this.frameLand(width, height, coarse);
+        const picture = landPicture.begin(renderer, width, height, landCamera, this.view.rig, fine * coarse, performance.now());
+        uPixel3.value.multiplyScalar(coarse);
+        renderer.render(land, landCamera);
+        uPixel3.value.multiplyScalar(fine / uPixel3.value.x);
+        landPicture.end();
+        const { uniforms } = this.lay;
+        [uniforms.uLandColor.value, uniforms.uLandShape.value] = picture.textures;
+        uniforms.uLandDepth.value = picture.depthTexture;
+        beginTarget(renderer, targets.surfaces);
+        this.lay.render(renderer, targets.surfaces);
+        this.recorder.mark('solids');
+        renderer.render(this.solids, this.camera);
     }
-    /** Points the camera of the land at what the other one sees, on a grid of large pixels that stands still on the map. */
+    /**
+     * Points the camera of the land at what the other one sees, on a grid of large pixels that stands still on the map. It moves by
+     * two of them at a time: cards paint pixels in groups of four, and those stay whole at the edges of the squares, see `LandPicture`.
+     */
     private frameLand(width: number, height: number, coarse: number): void {
         const { camera, landCamera, targets } = this, { rig } = this.view, { uFrame } = this.surfaceUniforms;
-        const unit = uFrame.value.z as number, step = unit * coarse;
+        const unit = uFrame.value.z as number, step = unit * coarse, pace = 2 * coarse;
         landCamera.left = -(landCamera.right = width / 2 * step);
         landCamera.bottom = -(landCamera.top = height / 2 * step);
         landCamera.near = camera.near;
         landCamera.far = camera.far;
         landCamera.layers.mask = camera.layers.mask;
         const x = camera.position.dot(rig.right) / unit, y = camera.position.dot(rig.up) / unit;
-        const aside = x - Math.round(x / coarse) * coarse, above = y - Math.round(y / coarse) * coarse;
+        const aside = x - Math.round(x / pace) * pace, above = y - Math.round(y / pace) * pace;
         landCamera.position.copy(camera.position).addScaledVector(rig.right, -aside * unit).addScaledVector(rig.up, -above * unit);
         landCamera.matrix.copy(camera.matrix).setPosition(landCamera.position);
         landCamera.matrixWorld.copy(landCamera.matrix);

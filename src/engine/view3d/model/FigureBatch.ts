@@ -20,6 +20,8 @@ export class FigureBatch {
     private buffer!: THREE.InstancedInterleavedBuffer;
     private hasChanged = false;
     private lastCount = 0;
+    /** Is one of the figures of this frame half built or full of holes? */
+    private isTorn = false;
     /** Was it cut out of another model? */
     private readonly isPiece: boolean;
     private readonly fields: readonly string[];
@@ -28,20 +30,22 @@ export class FigureBatch {
     /**
      * @param shadowRange What throws the shadow, undefined if it has none
      * @param hasIron Do shells of iron cover its figures?
+     * @param isClosed Are there no holes in the picture of what throws the shadow?
      */
-    constructor(private readonly source: LoadedPack, private range: Range, material: SolidMaterial, shadowRange?: Range, private readonly hasIron = false) {
+    constructor(private readonly source: LoadedPack, private range: Range, material: SolidMaterial, shadowRange?: Range, private readonly hasIron = false, private readonly isClosed = false) {
         this.isPiece = !!source.base;
         this.fields = hasIron ? [...FIELDS, ...IRON_FIELDS] : FIELDS;
         this.floats = this.fields.length * 4;
         this.mesh = createSolidMesh(new THREE.BufferGeometry(), material, !!shadowRange);
         if (shadowRange) {
             // The map of the shadows is too coarse for the small things.
-            this.mesh.onBeforeRender = (_renderer, _scene, _camera, geometry, half) => geometry.setDrawRange(...half === material.shadow ? shadowRange : this.range);
+            this.mesh.onBeforeRender = (_renderer, _scene, _camera, geometry, half) => geometry.setDrawRange(...half === material.surface ? this.range : shadowRange);
         }
         this.reserve(FIRST_ROOM);
     }
     begin(): void {
         this.count = 0;
+        this.isTorn = false;
     }
     /**
      * @param slot First part in the pose texture
@@ -51,6 +55,7 @@ export class FigureBatch {
         if (this.count === this.room) {
             this.reserve(this.room * 2);
         }
+        this.isTorn ||= figure.isWithering || figure.built < 1;
         const { values } = this, { sway } = figure, at = this.count++ * this.floats;
         this.hasChanged = writeFigure(values, at, figure, slot, hasLine, this.isPiece) || this.hasChanged;
         // Only plants sway, and whoever has the place of one after it stands still.
@@ -76,6 +81,7 @@ export class FigureBatch {
             (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this.lastCount = count;
         }
         mesh.visible = count > 0;
+        mesh.userData.isClosed = this.isClosed && !this.isTorn;
     }
     setRange(range: Range): void {
         this.range = range;

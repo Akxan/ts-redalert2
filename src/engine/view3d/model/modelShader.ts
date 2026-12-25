@@ -39,6 +39,8 @@ import { SICKNESS, WITHERING } from './sicknessShader';
  *
  * With PHASE it draws things on their way through time, see `Phase`.
  *
+ * With CLOSED it draws the shadow of what has no holes: nothing but the place of a corner counts.
+ *
  * Whatever goes from the corners to the pixels costs as much as reading a picture, so all that is the same for a whole part
  * travels in `vMarks`, a byte for each, lowest first:
  * x  rust, soot, mud, flash
@@ -78,6 +80,7 @@ uniform float uShrink;
 #ifdef PHASE
 ${PHASE_VERTEX}
 #endif
+#ifndef CLOSED
 out vec2 vTexel;
 /** Place on the part in world units, and the height in the model. */
 out vec4 vPlace;
@@ -85,12 +88,13 @@ out vec4 vPlace;
 out vec2 vGround;
 out vec3 vNormal;
 flat out uvec4 vMarks;
+#endif
 #ifdef SITE${SITE_VERTEX.declare}
 #endif
 #ifdef PIECE
 /** What it shows there, half of its heat, and the share that a fire has eaten, a byte for each. */
 flat out uint vPiece;
-#else
+#elif !defined(CLOSED)
 /** Share of crystals in the ore that it carries, 0..31. */
 flat out uint vHold;
 #endif
@@ -164,6 +168,7 @@ void main() {
         place = moveLoose(local, vec3(a.x, b.x, c.x), sway);
     }
 #endif
+#ifndef CLOSED
     vTexel = aTexel * uShrink;
 #ifdef PHASE
 ${PHASE_CORNER}
@@ -200,6 +205,7 @@ ${PHASE_CORNER}
 #endif
 #ifdef IRON
 ${IRON_CORNER}
+#endif
 #endif
     // A part that is switched off has an empty matrix.
     gl_Position = dot(a.xyz, a.xyz) < 0.001 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(place, 1.0);

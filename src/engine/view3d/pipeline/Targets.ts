@@ -7,7 +7,7 @@ function depthTexture(width: number, height: number): THREE.DepthTexture {
     texture.minFilter = texture.magFilter = THREE.NearestFilter;
     return texture;
 }
-function createSurfaces(width: number, height: number): THREE.WebGLRenderTarget {
+export function createSurfaces(width: number, height: number): THREE.WebGLRenderTarget {
     const target = new THREE.WebGLRenderTarget(width, height, { ...PIXELS, count: 2, depthTexture: depthTexture(width, height) });
     // One sample between four pixels tells whether a thing is on any of them.
     target.textures[1].minFilter = target.textures[1].magFilter = THREE.LinearFilter;
@@ -30,8 +30,6 @@ export function forget(renderer: THREE.WebGLRenderer, part: 'color' | 'depth'): 
 export class Targets {
     width = 0;
     height = 0;
-    /** The land on its own, in larger pixels. Same pictures as `surfaces`. */
-    land?: THREE.WebGLRenderTarget;
     /** Colour with own light, normal with gloss and number of the object, depth. */
     surfaces!: THREE.WebGLRenderTarget;
     /** What the player will see, in the colours of the screen. Its depth is a copy, so that shaders may read the first one. */
@@ -57,14 +55,6 @@ export class Targets {
         this.glow = [small(), small()];
         return true;
     }
-    /** @returns The target for the land, of exactly this size */
-    getLand(width: number, height: number): THREE.WebGLRenderTarget {
-        if (this.land?.width !== width || this.land.height !== height) {
-            this.dropLand();
-            this.land = createSurfaces(width, height);
-        }
-        return this.land;
-    }
     /** @param grain Pixels per pixel of the lens */
     getLens(grain: number): THREE.WebGLRenderTarget {
         const width = Math.ceil(this.width / grain), height = Math.ceil(this.height / grain);
@@ -74,13 +64,7 @@ export class Targets {
         }
         return this.lens;
     }
-    dropLand(): void {
-        this.land?.depthTexture?.dispose();
-        this.land?.dispose();
-        this.land = undefined;
-    }
     dispose(): void {
-        this.dropLand();
         this.lens?.dispose();
         this.lens = undefined;
         if (this.width) {

@@ -3,7 +3,7 @@ import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 import type { ViewArea } from '../../camera/ViewArea';
 import { createSolidMesh, SolidMaterial } from '../../material/SolidMaterial';
-import { createFindGeometry } from './findMesh';
+import { createFindGeometry, type FindRanges } from './findMesh';
 import { FIND_FRAGMENT_SHADER, FIND_VERTEX_SHADER } from './findShader';
 import { BLADE_VALUES, Find, FIND_VALUES, type GrowthPlan } from './growthPlan';
 import { PLANT_FRAGMENT_SHADER, PLANT_VERTEX_SHADER } from './plantShader';
@@ -61,7 +61,7 @@ export class BankGrowth {
                 piece.meshes.push(createSolidMesh(geometry, this.plants));
             }
             const things = createFindGeometry(finds, spot.finds);
-            things && piece.meshes.push(createSolidMesh(things, this.finds));
+            things && piece.meshes.push(this.createFinds(things));
             piece.meshes.forEach((mesh) => this.group.add(mesh));
             this.pieces.push(piece);
         }
@@ -90,6 +90,11 @@ export class BankGrowth {
         this.strip.dispose();
         this.plants.dispose();
         this.finds.dispose();
+    }
+    private createFinds(geometry: THREE.BufferGeometry): THREE.Mesh {
+        const mesh = createSolidMesh(geometry, this.finds), { seen, shadow } = geometry.userData.ranges as FindRanges;
+        mesh.onBeforeRender = (_renderer, _scene, _camera, _geometry, half) => geometry.setDrawRange(...half === this.finds.shadow ? shadow : seen);
+        return mesh;
     }
     private createPlants(blades: readonly number[], chosen: number[]): THREE.InstancedBufferGeometry {
         const values = new Float32Array(chosen.length * BLADE_VALUES);
