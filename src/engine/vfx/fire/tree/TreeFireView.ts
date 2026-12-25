@@ -33,6 +33,8 @@ const EMBER_RATE = 5;
 const LEAF_RATE = 5;
 /** Clouds of steam from the snow around a tree. */
 const MELTING = 0.9;
+/** The same while the rain wins over the fire. */
+const HISSING = 9;
 /** Trees that smoke as much as they like. More than these share it, so that a forest fire does not hide the fight. */
 const FREE_SMOKERS = 4;
 /** For trees whose pictures are missing. */
@@ -109,7 +111,7 @@ export class TreeFireView {
         const isWet = ctx.weather.rain > 0.4;
         for (let i = 0; i < spots.length; i++) {
             const spot = spots[i];
-            const size = getFlameSize(tree.burnt - spot.from, spot.size, i % LASTING === 0) - (isWet && i % 2 ? 1 : 0);
+            const size = getFlameSize(tree.burnt - spot.from, spot.size, i % LASTING === 0) - (isWet && i % 2 ? 1 : 0) - Math.floor(tree.quenched * 3);
             if (size < 0) {
                 continue;
             }
@@ -159,7 +161,7 @@ export class TreeFireView {
             const { x, y } = random.pick(picture?.spots ?? PLAIN_SPOTS);
             this.spawn(tree, kit.leaf, x, y, 90, random.range(40, 220));
         }
-        const wet = weather.rain * 4 + (ctx.ground.isSnowy ? 1 : weather.snow) * MELTING;
+        const wet = weather.rain * 4 + (ctx.ground.isSnowy ? 1 : weather.snow) * MELTING + tree.quenched * HISSING;
         for (let n = ctx.amount(wet * strength * dt); n > 0; n--) {
             this.spawn(tree, ctx.kit.steam, random.spread(width * 0.4), tree.height * random.next(), 20, 90);
         }

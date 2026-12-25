@@ -96,13 +96,16 @@ describe('fires', () => {
         expect(strength(7)).toBe(0);
     });
 
-    test('burn shorter in rain and go out with steam in standing water', () => {
+    test('burn shorter in rain and falling snow and go out with steam in standing water', () => {
         const scene = createWreckScene({ hasTerrain: true });
         const dry = burnSeconds(scene);
         expect(dry).toBeGreaterThan(9);
         scene.ctx.weather.rain = 1;
         expect(burnSeconds(scene)).toBeLessThan(dry * 0.5);
         scene.ctx.weather.rain = 0;
+        scene.ctx.weather.snowfall = 1;
+        expect(burnSeconds(scene)).toBeLessThan(dry * 0.5);
+        scene.ctx.weather.snowfall = 0;
         scene.ctx.terrain.dig(X, Z, 200, 70);
         scene.ctx.terrain.spill(Fluid.Water, X, Z, 40);
         scene.run(4);

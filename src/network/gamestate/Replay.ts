@@ -27,6 +27,8 @@ const CUSTOM_BOTS_TAG = 'BOTS';
 /** Rules the original game does not have, so the options line has no field for them either. */
 const EXTRA_RULES_TAG = 'RULES';
 const EXTRA_RULES = ['burningTrees', 'breakableTerrain', 'conduction'] as const;
+/** Stands beside `burningTrees` since rain puts them out and wind carries the fire on. */
+const WEATHER_FIRES = 'weatherFires';
 /** The weather that the match began with, by its number. Later picks are orders like all others. */
 const WEATHER_TAG = 'WEATHER';
 
@@ -173,7 +175,10 @@ export class Replay {
         if (customBots.length) {
             trailer.push(`${CUSTOM_BOTS_TAG} ${customBots.join(',')}`);
         }
-        const extraRules = EXTRA_RULES.filter((rule) => (this.gameOpts as GameOpts)[rule]);
+        const extraRules: string[] = EXTRA_RULES.filter((rule) => (this.gameOpts as GameOpts)[rule]);
+        if ((this.gameOpts as GameOpts).burningTrees && !(this.gameOpts as GameOpts).calmFires) {
+            extraRules.push(WEATHER_FIRES);
+        }
         if (extraRules.length) {
             trailer.push(`${EXTRA_RULES_TAG} ${extraRules.join(',')}`);
         }
@@ -436,6 +441,7 @@ function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[]): void {
     for (const rule of EXTRA_RULES) {
         gameOpts[rule] = recorded.includes(rule);
     }
+    gameOpts.calmFires = gameOpts.burningTrees && !recorded.includes(WEATHER_FIRES);
 }
 
 /** Older recordings do not name one: every display makes its own, and no puddle is part of the rules. */

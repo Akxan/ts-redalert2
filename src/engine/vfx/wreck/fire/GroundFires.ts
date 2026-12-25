@@ -2,6 +2,7 @@ import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import { Fanning } from "../../air/Fanning";
 import { approachLight, FIRE_SHINE, waver } from "../../core/fireLight";
 import type { VfxContext } from "../../core/VfxContext";
+import { getQuenching } from "../../core/quench";
 import { WET_DEPTH } from "../pieces/DebrisTypes";
 import { hitsWall } from "../pieces/motion";
 /** Fires at the same time for each quality tier. */
@@ -83,7 +84,7 @@ export class GroundFires {
         let lit = 0;
         for (let i = this.fires.length - 1; i >= 0; i--) {
             const fire = this.fires[i];
-            fire.age += dt * (1 + weather.rain * 2.2 + weather.snowfall * 0.6);
+            fire.age += dt * getQuenching(weather);
             ground.carry(fire, HIGH);
             if (this.isFlooded(fire)) {
                 this.quench(fire);

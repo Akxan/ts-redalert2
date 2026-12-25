@@ -28,7 +28,7 @@ void main() {
     vPlace = position.xz * ${REACH}.0 + uMiddle;
     gl_Position = projectionMatrix * viewMatrix * vec4(vPlace.x, 0.0, vPlace.y, 1.0);
 }`;
-const LAND_SHADER = `
+export const LAND_SHADER = `
 in vec2 vPlace;
 uniform int uKind;
 uniform sampler2D uPress;
@@ -53,7 +53,8 @@ void main() {
     writeSurface(g.color, g.normal, g.gloss, 0.0, 0);
 #endif
 }`;
-const WATER_SHADER = `
+/** Open water: there is no bank whose bottom could show through. */
+export const WATER_SHADER = `
 in vec2 vPlace;
 uniform highp sampler2D uNoise;
 uniform float uTime;
@@ -63,6 +64,15 @@ uniform vec2 uView;
 uniform sampler2D uPress;
 uniform vec4 uPressArea;
 ${WATER_PAINTER}
+vec3 waterShallows(vec2 p, Bank bank, vec3 color, vec2 waves, float churned, out float open, out float foam) {
+    open = 1.0;
+    foam = 0.0;
+    return color;
+}
+vec3 waterShoals(vec2 p, float shore, vec3 color, out float open) {
+    open = 1.0;
+    return color;
+}
 void main() {
 #ifndef SHADOW
     vec2 at = (vPlace - uPressArea.xy) / uPressArea.zw;

@@ -4,6 +4,7 @@ import { flameWind } from "../air/FlameWind";
 import { CloudKind } from "../core/cloudShader";
 import type { VfxContext } from "../core/VfxContext";
 import { Animation, GroundRule, ParticleType } from "../core/ParticlePool";
+import { getQuenching } from "../core/quench";
 import { BatchMode } from "../core/SpriteBatch";
 import { pickPlace } from "../weather/places";
 import { Trace, type WarMap } from "./WarMap";
@@ -95,7 +96,7 @@ export class Cinders {
         this.seen = 0;
         for (let i = fires.length - 1; i >= 0; i--) {
             const { x, y, z, size, fan } = fires[i];
-            fires[i].seconds -= dt * (1 + weather.rain * 2);
+            fires[i].seconds -= dt * getQuenching(weather);
             if (fires[i].seconds <= 0 || !fan.update(dt, x, y, z, size, random)) {
                 fires.splice(i, 1);
                 continue;

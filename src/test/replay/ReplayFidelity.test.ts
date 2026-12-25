@@ -28,10 +28,14 @@ function createReplay(): Replay {
     return replay;
 }
 
-function roundTrip(replay: Replay): Replay {
+function load(text: string): Replay {
     const loaded = new Replay();
-    loaded.unserialize(replay.serialize());
+    loaded.unserialize(text);
     return loaded;
+}
+
+function roundTrip(replay: Replay): Replay {
+    return load(replay.serialize());
 }
 
 function play(replay: Replay, hashes: Record<number, number>): void {
@@ -95,7 +99,15 @@ describe("replay of a match with burning trees", () => {
 
     test("plays with them again", () => {
         expect(roundTrip(save(true)).gameOpts.burningTrees).toBe(true);
-        expect(save(true).serialize().split("\n")).toContain("RULES burningTrees");
+        expect(save(true).serialize().split("\n")).toContain("RULES burningTrees,weatherFires");
+    });
+
+    test("puts them out in the rain only in recordings from matches that did so", () => {
+        const old = save(true).serialize().replace(",weatherFires", "");
+        expect(roundTrip(save(true)).gameOpts.calmFires).toBe(false);
+        expect(load(old).gameOpts.calmFires).toBe(true);
+        // Saved once more, it stays what it is.
+        expect(load(old).serialize()).toBe(old);
     });
 
     test("recordings without them, also all older ones, keep their format and play without them", () => {

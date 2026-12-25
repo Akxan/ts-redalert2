@@ -2,6 +2,7 @@ import { Ring } from "../../core/GroundZeros";
 import type { VfxContext, VfxWorld } from "../../core/VfxContext";
 import { MatchArt } from "../../wreck/art/ArtSource";
 import { type FelledTree, FelledTrees } from "../../wreck/match/FelledTrees";
+import type { MatchObject } from "../../wreck/match/matchTypes";
 import type { Direction } from "../../wreck/match/TreePush";
 import { TreePictures } from "../tree/TreePictures";
 import type { TreeFires } from "../tree/TreeFires";
@@ -14,14 +15,27 @@ export class TreeWatch {
     private pictures: TreePictures;
     private felled: FelledTrees;
     private strikes: StrikeFires;
+    /** Every tree that burns in the match, with the number of the last look at it. */
+    private readonly alight = new Map<MatchObject, number>();
+    private looks = 0;
     constructor(private ctx: VfxContext, private world: VfxWorld, private trees: TreeFires) {
         this.pictures = new TreePictures(ctx, new MatchArt(world));
         this.felled = new FelledTrees(world, ctx, (felled) => this.fell(felled));
         this.strikes = new StrikeFires(ctx, world, trees);
     }
     update(dt: number): void {
+        this.looks++;
         for (const { tree, steps, stepsLeft } of getFires(this.world.game)) {
             this.trees.burn(tree, 1 - stepsLeft / steps, this.pictures);
+            this.alight.set(tree, this.looks);
+        }
+        for (const [tree, look] of this.alight) {
+            if (look !== this.looks) {
+                this.alight.delete(tree);
+                if (!tree.isDestroyed) {
+                    this.trees.douse(tree);
+                }
+            }
         }
         this.strikes.update(dt, this.pictures);
         this.felled.update();

@@ -324,7 +324,8 @@ export class SoundPage {
             Space: () => event.repeat || this.again(), Escape: () => this.player.stop(), ArrowRight: () => this.step(1, false), ArrowLeft: () => this.step(-1, false),
             ArrowDown: () => this.step(1, true), ArrowUp: () => this.step(-1, true),
         }[code];
-        if (act) {
+        // Without a sound to stop, Escape leads back.
+        if (act && (code !== 'Escape' || this.player.isPlaying)) {
             event.preventDefault();
             act();
         }

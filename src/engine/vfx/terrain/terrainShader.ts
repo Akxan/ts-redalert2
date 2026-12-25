@@ -95,12 +95,12 @@ ${LAND_KINDS}
 #if PAINTED > 0
 ${TURF_MAP}
 ${LAND_PAINTER}
-${FROST}
 #else
 uniform highp sampler2D uNoise;
 uniform float uTime;
 ${RAIN_RINGS}
 #endif
+${FROST}
 in vec2 vPlace;
 in vec2 vSlope;
 flat in vec2 vTile;

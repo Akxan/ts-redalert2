@@ -13,6 +13,8 @@ const STUMP_SECONDS = 240;
 const FOLLOW_RATE = 3;
 /** How long flames show after they have caught, as a share of the whole time. */
 const FULL_FIRE = 0.3;
+/** Seconds in which the last flames die when rain or snow puts it out. */
+const DOUSE_SECONDS = 2.5;
 /** One tree that burns, falls or has become a stump. All of it follows from the match, nothing goes back to it. */
 export class BurningTree implements TreeState {
     burnt = 0;
@@ -29,6 +31,9 @@ export class BurningTree implements TreeState {
     /** The share that it reaches at once, and how fast, per second. */
     private flare = 0;
     private haste = 0;
+    private isDoused = false;
+    /** 1 to 0, what the water has left of the flames. */
+    private vigour = 1;
     /**
      * @param x, y, z Foot of the trunk in world units. Breaking ground takes it along
      * @param height In pixels of its picture
@@ -43,7 +48,11 @@ export class BurningTree implements TreeState {
         return !!this.motion?.hasLanded;
     }
     get burning(): number {
-        return this.isAlight && this.burnt < 1 ? Math.min(1, this.burnt / FULL_FIRE, (1 - this.burnt) / 0.12) : 0;
+        return this.isAlight && this.burnt < 1 ? Math.min(1, this.burnt / FULL_FIRE, (1 - this.burnt) / 0.12) * this.vigour : 0;
+    }
+    /** 0 to 1, how much of the fire has gone up in steam. */
+    get quenched(): number {
+        return 1 - this.vigour;
     }
     /** 1 to 0, embers in what is left after the flames. */
     get glow(): number {
@@ -76,11 +85,18 @@ export class BurningTree implements TreeState {
     /** @param share Of the burning time that is over in the match */
     burnTo(share: number): void {
         this.isAlight = true;
+        this.isDoused = false;
         this.target = Math.max(this.target, share);
+    }
+    /** The match has put the fire out. The tree goes on standing there as black as it is. */
+    douse(): void {
+        this.isDoused = true;
     }
     /** It lights up at once, as in the fire of an explosion. @param seconds Until the flames have run up to its top */
     flareUp(share: number, seconds = 0): void {
         this.isAlight = true;
+        this.isDoused = false;
+        this.vigour = 1;
         if (seconds > 0) {
             this.flare = share;
             this.haste = share / seconds;
@@ -107,6 +123,8 @@ export class BurningTree implements TreeState {
         const { motion } = this;
         if (!motion) {
             this.burnt += (this.target - this.burnt) * Math.min(1, dt * FOLLOW_RATE);
+            this.vigour = this.isDoused ? Math.max(0, this.vigour - dt / DOUSE_SECONDS) : 1;
+            this.isAlight &&= this.vigour > 0;
             return false;
         }
         if (this.isAlight) {
