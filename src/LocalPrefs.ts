@@ -73,19 +73,6 @@ export class LocalPrefs {
             console.warn(`Unable to remove key ${key} from storage.`, e);
         }
     }
-    listItems(): string[] {
-        if (this.storage && typeof this.storage.length === 'number') {
-            const keys: string[] = [];
-            for (let i = 0; i < this.storage.length; i++) {
-                const key = this.storage.key(i);
-                if (key !== null) {
-                    keys.push(key);
-                }
-            }
-            return keys;
-        }
-        return [];
-    }
     getBool(key: StorageKey | string, defaultValue: boolean = false): boolean {
         const value = this.getItem(key);
         if (value === undefined)

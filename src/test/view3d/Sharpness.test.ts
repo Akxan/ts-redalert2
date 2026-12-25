@@ -77,7 +77,8 @@ describe('sharpness of the 3D view', () => {
     test('a weak one gets larger pixels until it keeps up, and seldom tries again', () => {
         const desk = new Desk(40);
         expect(desk.play(High, 120)).toBe('2/2');
-        expect(desk.seen.slice(0, 3)).toEqual(['1/2', '1.5/1.5', '2/2']);
+        // At once to the one that it can draw in time.
+        expect(desk.seen.slice(0, 3)).toEqual(['1/2', '2/2', '1.5/1.5']);
         expect(desk.seen.length).toBeLessThanOrEqual(8);
         expect(desk.lost / desk.frames).toBeLessThan(0.06);
     });
@@ -143,7 +144,7 @@ describe('sharpness of the 3D view', () => {
         const desk = new Desk(8, 120, true);
         desk.play(Ultra, 5);
         expect(desk.play(Ultra, 20, 0.25)).toBe('2/2');
-        expect(desk.play(Ultra, 25)).toBe('1.5/1.5');
+        expect(desk.play(Ultra, 25)).toBe('1/2');
         expect(desk.play(Ultra, 60)).toBe('1/1');
     });
 
@@ -180,5 +181,16 @@ describe('sharpness of the 3D view', () => {
             sharpness.find(High as QualityTier, 2, 40, i * 40);
         }
         expect(sharpness.find(High as QualityTier, 1, 5, 12100)).toEqual({ things: 1, land: 1 });
+    });
+
+    test('a busy card does not pass for a slow screen', () => {
+        const slow = new ScreenRate(), idle = new ScreenRate();
+        for (let i = 0; i < 200; i++) {
+            // A screen with 144 whose card manages every third picture.
+            slow.addFrame(i * 20.83, true);
+            idle.addFrame(i * 20, false);
+        }
+        expect(slow.gap).toBeCloseTo(1000 / 60);
+        expect(idle.gap).toBeCloseTo(20);
     });
 });

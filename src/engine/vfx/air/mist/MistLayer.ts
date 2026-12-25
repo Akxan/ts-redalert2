@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { EffectsQuality, type QualityTier } from "@/performance/quality/VisualQuality";
+import { COVERING_IN_VEIL, type Veil } from "@/engine/view3d/pipeline/Veil";
 import { viewFrame } from "../../core/ViewFrame";
 import { getBillows } from "../dust/billows";
-import { COVERING, createScene, type SceneUniforms, updateScene } from "../scene";
+import { createScene, type SceneUniforms, updateScene } from "../scene";
 import type { MistField } from "./MistField";
 import { BANKS, createMistFragment, MIST_VERTEX, SHREDS, STREAM_SECONDS } from "./mistShader";
 /** Steps through the fog. Each of them looks at the field once and at the noise two to six times. */
@@ -23,16 +24,16 @@ export interface MistStyle {
     /** 0 to 1 each, as in full daylight. */
     readonly color: readonly [red: number, green: number, blue: number];
 }
-/** Draws the fog and the blown sand of the 3D view in one pass over the whole picture. */
+/** Draws the fog and the blown sand of the 3D view in one pass over the whole picture, in larger pixels. */
 export class MistLayer {
-    readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>;
+    private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>;
     private readonly uniforms: SceneUniforms;
     /** Drawn once with nothing in it, so that its shader is ready when the first fog comes. */
     private isReady = false;
     /** @param wayX Where the wind blows during the whole match, a direction of length 1 */
-    constructor(field: MistField, mapWidth: number, mapHeight: number, wayX: number, wayZ: number, renderOrder: number) {
+    constructor(veil: Veil, field: MistField, mapWidth: number, mapHeight: number, wayX: number, wayZ: number, renderOrder: number) {
         this.uniforms = {
-            ...createScene(), uBillows: { value: getBillows() }, uField: { value: field.texture }, uFieldScale: { value: new THREE.Vector3(1 / mapWidth, 1 / mapHeight, field.highest) },
+            ...createScene(), uVeil: veil.grid, uBillows: { value: getBillows() }, uField: { value: field.texture }, uFieldScale: { value: new THREE.Vector3(1 / mapWidth, 1 / mapHeight, field.highest) },
             uMist: { value: new THREE.Vector4(0, 300, 0.5, 1) }, uAlbedo: { value: new THREE.Vector3(1, 1, 1) }, uGrain: { value: new THREE.Vector4(wayX, wayZ, 1, 1) },
             uDrift: { value: new THREE.Vector4() }, uLevels: { value: [] },
         };
@@ -40,14 +41,14 @@ export class MistLayer {
         geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
         const material = new THREE.RawShaderMaterial({
             glslVersion: THREE.GLSL3, vertexShader: MIST_VERTEX, fragmentShader: createMistFragment(), uniforms: this.uniforms, defines: { STEPS: 2 },
-            depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide, ...COVERING,
+            depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide, ...COVERING_IN_VEIL,
         });
         this.mesh = new THREE.Mesh(geometry, material);
-        this.mesh.renderOrder = renderOrder;
         this.mesh.frustumCulled = false;
         this.mesh.matrixAutoUpdate = false;
         this.mesh.visible = false;
-        this.mesh.raycast = () => { };
+        this.mesh.renderOrder = renderOrder;
+        veil.scene.add(this.mesh);
         this.mesh.onBeforeRender = () => {
             updateScene(this.uniforms);
             material.uniformsNeedUpdate = true;

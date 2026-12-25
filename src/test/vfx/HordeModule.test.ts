@@ -133,6 +133,14 @@ describe('how the dead die for good', () => {
         expect(options.some(({ needsBlood }) => needsBlood)).toBe(false);
     });
 
+    test('the fist of a brute comes down as far as it reaches, not in the middle of a house', () => {
+        const { dispatch, enter, ctx } = setup(), brute = enter('ZBRUTE', 5, 5), places: number[] = [];
+        ctx.signals.tremor.on(({ x }) => places.push(x));
+        const { x, y, z } = brute.unit.position.worldPosition, hit = (target: object) => dispatch(new HordeSignalEvent(HordeSignal.Smash, brute.unit, { rx: 5, ry: 5 } as any, { target, strength: 1 }));
+        hit({ position: { worldPosition: { x: x + 500, y, z } } });
+        hit({ position: { worldPosition: { x: x + 300, y, z } }, isInfantry: () => true });
+        expect(places.map((at) => Math.round(at - x))).toEqual([130, 300]);
+    });
     test('everybody has a death for every harm, also without blood', () => {
         for (const name of ALL_KINDS) {
             for (const harm of Object.values(Harm).filter((value) => typeof value === 'number') as Harm[]) {

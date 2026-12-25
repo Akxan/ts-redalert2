@@ -10,6 +10,8 @@ export const PUDDLE_CELL_WIDTH = 8;
 export const PUDDLE_CELL_HEIGHT = 4;
 /** Steps of the texture for a world unit of depth. The film on wet ground, thinner than one unit, does not count. */
 export const PUDDLE_STEPS = 12;
+/** Water that is deep enough for ripples, in world units above that film. */
+export const RIPPLE_DEPTH = 0.3;
 /** Water that is deep enough for rings, as a value of the texture from 0 to 1. */
 export const RING_DEPTH = PUDDLE_STEPS / 255;
 /** Values of the second channel: untouched ground and bare earth. Pits are lower by their depth in world units, in the 3D view by that of what is seen in them: the bottom or a pool. */
@@ -43,6 +45,8 @@ export class PuddleMap {
     private size = 0;
     private clock = 0;
     private changed = false;
+    /** Cells with water that is deep enough for ripples. */
+    private wet = 0;
     /** @param highest Height of the highest ground in pixels */
     constructor(private terrain: Pick<TerrainSurface, "waterAt" | "reliefAt" | "soilAt">, private view: ViewWindow, private highest: number) {
         for (let index = 0; index < PUDDLE_CELLS * PUDDLE_CELLS; index++) {
@@ -53,6 +57,9 @@ export class PuddleMap {
         this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
         this.texture.wrapS = this.texture.wrapT = THREE.RepeatWrapping;
         this.texture.needsUpdate = true;
+    }
+    get isWet(): boolean {
+        return this.wet > 0;
     }
     /** The ground has changed so much that everything in the view has to be looked up again soon. */
     hurry(): void {
@@ -111,6 +118,7 @@ export class PuddleMap {
     private put(index: number, depth: number, ground: number): void {
         const { cells } = this;
         if (cells[index * 2] !== depth || cells[index * 2 + 1] !== ground) {
+            this.wet += Number(isRippled(depth)) - Number(isRippled(cells[index * 2]));
             cells[index * 2] = depth;
             cells[index * 2 + 1] = ground;
             this.changed = true;
@@ -159,6 +167,9 @@ export class PuddleMap {
         this.top = top;
         this.changed = true;
     }
+}
+function isRippled(depth: number): boolean {
+    return depth > RIPPLE_DEPTH * PUDDLE_STEPS;
 }
 function toByte(value: number): number {
     return Math.max(0, Math.min(255, Math.round(value)));

@@ -19,17 +19,21 @@ export class MusicDeck {
      * @param read Loads the MP3 file of a piece
      */
     constructor(private getInput: () => AudioNode | undefined, private read: (id: string) => Promise<ArrayBuffer>) { }
-    /** Without a file it only gets silent. @param repeats Whether the piece goes on and on, if it has a part for that */
-    async play(piece: MusicPiece, repeats: boolean, onEnded: () => void): Promise<void> {
+    /**
+     * Without a file it only gets silent.
+     * @param repeats Whether the piece goes on and on, if it has a part for that
+     * @returns Whether the piece can be played
+     */
+    async play(piece: MusicPiece, repeats: boolean, onEnded: () => void): Promise<boolean> {
         const wish = ++this.wish;
         const frames = await this.load(piece.id);
         if (wish !== this.wish) {
-            return;
+            return !!frames;
         }
         this.fadeOut();
         const input = this.getInput();
         if (!frames || !input) {
-            return;
+            return !!frames;
         }
         const fader = new Fader(input.context);
         fader.fade(Math.pow(10, piece.gain / 20), CROSS_FADE);
@@ -41,6 +45,7 @@ export class MusicDeck {
         });
         this.running = { stream, fader };
         stream.start();
+        return true;
     }
     stop(): void {
         this.wish++;

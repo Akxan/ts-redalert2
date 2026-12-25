@@ -31,7 +31,6 @@ export abstract class Controller {
         if (!this.screens.has(resolvedScreenType)) {
             throw new Error(`Screen ${screenType} not found`);
         }
-        console.log(`[Controller] Going to screen: ${screenType}`);
         while (this.currentScreen || this.screenStack.length) {
             await this.leaveCurrentScreen();
         }
@@ -51,7 +50,6 @@ export abstract class Controller {
     }
     async pushScreen(screenType: number | string, params?: any): Promise<void> {
         const resolvedScreenType = this.resolveScreenKey(screenType);
-        console.log(`[Controller] Pushing screen: ${screenType}`);
         if (this.currentScreen) {
             const currentScreenType = this.getCurrentScreenType();
             if (currentScreenType !== undefined) {
@@ -85,7 +83,6 @@ export abstract class Controller {
         return Number.NaN;
     }
     async popScreen(params?: any): Promise<void> {
-        console.log('[Controller] Popping screen');
         if (this.currentScreen) {
             await this.currentScreen.onLeave();
         }

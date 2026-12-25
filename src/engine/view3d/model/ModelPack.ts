@@ -99,6 +99,8 @@ export interface ModelDef {
     airy?: Airy;
     /** What the wind can move on somebody, found while the pack is read. */
     clothes?: Clothes;
+    /** There are no holes in the picture of whatever throws its shadow, found while the pack is read. */
+    isClosed?: boolean;
 }
 
 export interface PartDef {

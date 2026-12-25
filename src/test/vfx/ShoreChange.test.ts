@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import * as THREE from 'three';
+import { TextureParts } from '@/engine/gfx/TextureParts';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { Coast } from '@/engine/vfx/terrain/water/Coast';
+import { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
+import { WaterLayer } from '@/engine/vfx/terrain/water/WaterLayer';
+import { LivingWater } from '@/engine/vfx/terrain/water/LivingWater';
 import { changeShore, createShoreField, SHORE_SAMPLES, type ShoreField, type ShoreSource } from '@/engine/vfx/terrain/water/ShoreField';
 
 const SIZE = 60;
@@ -63,5 +68,22 @@ describe('rock that falls into the water', () => {
         // On the side of the land, and inside of the rubble, all stays dry.
         expect(coast.waterAt(10 + 8 * size, 0, 0)).toBe(0);
         expect(coast.waterAt(10 + 6 * size, 1, 0)).toBe(0);
+    });
+
+    test('is sent as a whole after a lost context: a part would leave the rest of the bank empty', () => {
+        const { field } = createBay(), columns = field.columns * SHORE_SAMPLES, rows = field.rows * SHORE_SAMPLES;
+        const shore = new THREE.DataTexture(new Uint16Array(columns * rows * 4), columns, rows, THREE.RGBAFormat, THREE.HalfFloatType);
+        const layer = Object.assign(Object.create(WaterLayer.prototype), { field, shore, shoreRows: new TextureParts(shore) }), upload = () => (shore.clearUpdateRanges(), shore.onUpdate!(shore));
+        const box = { left: field.left + 2, top: field.top + 2, columns: 3, rows: 1 }, water = Object.assign(new LivingWater({} as any, new THREE.Group()), { layer });
+        const part = { invalidate() { }, release() { } }, terrain = Object.assign(Object.create(TerrainModule.prototype), { water, picture: part, canvas: part, grid: { turf: part } });
+        upload();
+        layer.sendShore(box);
+        expect(shore.updateRanges).toHaveLength(SHORE_SAMPLES);
+        terrain.onContextRestored();
+        layer.sendShore(box);
+        expect(shore.updateRanges).toEqual([]);
+        upload();
+        layer.sendShore(box);
+        expect(shore.updateRanges).toHaveLength(SHORE_SAMPLES);
     });
 });

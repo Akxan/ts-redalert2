@@ -137,4 +137,3 @@ export class Messages extends HudPart<MessagesProps> {
         this.rows.forEach((row) => row.dispose());
     }
 }
-export default Messages;

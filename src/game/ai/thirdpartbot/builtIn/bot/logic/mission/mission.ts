@@ -1,4 +1,4 @@
-import { GameApi, GameObjectData, TechnoRules, Tile, UnitData, Vector2 } from "../../../game-api";
+import { GameApi, TechnoRules, Tile, UnitData, Vector2 } from "../../../game-api";
 import { countBy, DebugLogger } from "../common/utils";
 import { getDistanceBetweenTileAndPoint } from "../map/map";
 import { getCachedTechnoRules } from "../common/rulesCache";
@@ -86,14 +86,6 @@ export abstract class Mission<FailureReasons = undefined> {
     public getUnits(gameApi: GameApi): UnitData[] {
         return this.unitIds
             .map((unitId) => gameApi.getUnitData(unitId))
-            .filter((unit) => unit != null)
-            .map((unit) => unit!);
-    }
-
-    // returns GameObjectData, which is significantly faster to retrieve.
-    public getUnitsGameObjectData(gameApi: GameApi): GameObjectData[] {
-        return this.unitIds
-            .map((unitId) => gameApi.getGameObjectData(unitId))
             .filter((unit) => unit != null)
             .map((unit) => unit!);
     }

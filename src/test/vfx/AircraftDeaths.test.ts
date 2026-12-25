@@ -14,6 +14,7 @@ import { EventType } from '@/game/event/EventType';
 import { LocomotorType } from '@/game/type/LocomotorType';
 import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 import { createObject, createWreckScene, expectNoErrors, restoreQuality, TILE } from './wreckFixture';
+import { FAST, Stillness, WARM } from './stillness';
 
 afterEach(() => {
     restoreQuality();
@@ -223,6 +224,27 @@ describe('an aircraft in the air', () => {
             const bank = multiply(fromDirection(direction), tilt(0, 30));
             expect(turnVector(bank, 0, -1, 0).y).toBeCloseTo(-0.5);
             expect(turnVector(bank, 1, 0, 0).y).toBeCloseTo(0);
+        }
+    });
+
+    test('never stands still in a picture of a fast screen', () => {
+        for (const rate of [FAST, 144]) {
+            const { shoot, fly, force, scenes, tools } = createSky(), seen = new Stillness();
+            force('dive');
+            fly(WARM, rate);
+            shoot('helicopter');
+            shoot('plane', 14, 12);
+            for (let frame = 0; frame < 3 * rate; frame++) {
+                fly(1 / rate, rate);
+                // Their hulls and what has broken off.
+                for (const body of new Set([...scenes().map(({ hull }) => hull.body), ...tools.solids.pieces.map((piece: any) => piece.body)])) {
+                    seen.note(body, [body.x, body.y, body.z, ...Array.from<number>(body.rotation).map((value) => value * 100)]);
+                }
+            }
+            const { moved, still, short } = seen.count();
+            expect(moved).toBeGreaterThan(rate);
+            expect(still).toBe(0);
+            expect(short).toBeLessThan(0.05 * moved);
         }
     });
 

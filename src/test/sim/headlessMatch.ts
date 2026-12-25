@@ -77,7 +77,7 @@ export async function startMatch(mapName: string, options: Partial<GameOpts> = {
         if (land) {
             reshape(map, tileSets, land);
         }
-        const modes = Engine.getMpModes(), gameMode = 1;
+        const modes = Engine.getMpModes(), { gameMode = 1 } = options;
         const opts: GameOpts = {
             gameMode, gameSpeed: 4, credits: 10000, unitCount: 0, shortGame: false, superWeapons: true, buildOffAlly: false, mcvRepacks: true, cratesAppear: false,
             destroyableBridges: true, multiEngineer: false, noDogEngiKills: false, mapName, mapTitle: mapName, mapDigest: '', mapSizeBytes: 0, maxSlots: 4, mapOfficial: true,

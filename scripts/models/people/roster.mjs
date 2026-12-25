@@ -23,7 +23,7 @@ export const PEOPLE = {
     BORIS: [SOVIETS.BORIS, S.SMG, [LAND], { size: 1.05, broad: 1.12, load: 1, front: 2, idle: ['flex', 'laugh'] }], DESO: [SOVIETS.DESO, HIP, [LAND, DUG_IN]], VLADIMIR: [SOVIETS.VLADIMIR, S.DUEL, [CIVIL], { size: 1.01, front: 2 }],
     SKELETON: [REMAINS.SKELETON, S.BARE, [CIVIL], {}, ['remains']], CHARRED: [REMAINS.CHARRED, S.BARE, [CIVIL]],
     ZCIVA: [DEAD.ZCIVA, WALK.REACHING, [WALK.GRAVE]], ZCIVB: [DEAD.ZCIVB, WALK.LOPSIDED, [WALK.GRAVE]], ZCIVC: [DEAD.ZCIVC, WALK.DRIFTING, [WALK.GRAVE]], ZCIVD: [DEAD.ZCIVD, WALK.LURCHING, [WALK.GRAVE]],
-    ZSOLA: [DEAD.ZSOLA, WALK.LOPSIDED, [WALK.GRAVE], { limp: 0.7 }], ZSOLB: [DEAD.ZSOLB, WALK.REACHING, [WALK.GRAVE], { size: 1.02, broad: 1.08, front: 2 }],
+    ZSOLA: [DEAD.ZSOLA, WALK.LOPSIDED, [WALK.GRAVE], { limp: 0.7 }, ['bare']], ZSOLB: [DEAD.ZSOLB, WALK.REACHING, [WALK.GRAVE], { size: 1.02, broad: 1.08, front: 2 }, ['bare']],
     ZRUN: [DEAD.ZRUN, WALK.SPRINTING, [WALK.GRAVE]], ZSPIT: [DEAD.ZSPIT, WALK.SPITTING, [WALK.GRAVE]], ZBURST: [DEAD.ZBURST, WALK.WADDLING, [WALK.GRAVE]], ZBRUTE: [DEAD.ZBRUTE, WALK.POUNDING, [WALK.GRAVE]], ZBOSS: [DEAD.ZBOSS, WALK.TOWERING, [WALK.GRAVE]],
 };
 const own = Object.fromEntries(Object.entries(PEOPLE).map(([name, [look, stance, families, more, states]]) => [name, { look, stance: { ...stance, ...more }, families, states }]));

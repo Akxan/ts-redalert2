@@ -108,7 +108,7 @@ describe('the menu from the first key to a match and back', () => {
             ['LAN Game', MainMenuScreenType.LanSetup, ['Create Room', 'Join Room'], '.shell-menu .th-title, .shell-menu button:not(.first) > span'],
             // Its list is fetched first, and there is nothing in it.
             ['Replays', MainMenuScreenType.ReplaySelection, ['Import...', 'Play']],
-            ['Options', MainMenuScreenType.Options, ['General', 'Graphics', 'Sound', 'Keyboard', 'Storage'], '.shell-wide .th-tab'],
+            ['Options', MainMenuScreenType.Options, ['General', 'Graphics', 'Sound', 'Keyboard', 'Performance Report', 'Storage'], '.shell-wide .th-tab'],
             // The rest of its buttons are fields for the broadcast.
             ['Live Stream', MainMenuScreenType.Live, ['Start the Battle']],
             // The groups are tabs beside the list now, the button opens the chosen tool.
@@ -134,7 +134,7 @@ describe('the menu from the first key to a match and back', () => {
     });
     test('has all options on one page: going through its parts is no step, and one Esc leads home', async () => {
         await choose('Options');
-        for (const name of ['Graphics', 'Sound', 'Keyboard', 'Storage']) {
+        for (const name of ['Graphics', 'Sound', 'Keyboard', 'Performance Report', 'Storage']) {
             await press('ArrowDown');
             page.document.activeElement.click();
             await settled();
@@ -208,6 +208,23 @@ describe('the menu from the first key to a match and back', () => {
         expect(root.querySelectorAll('.shell-root')).toHaveLength(1);
         // The menu is made anew. It goes on where the player was.
         expect(words(':focus')).toEqual(['Options']);
+    });
+    test('a match that begins from a page above the main menu leaves nothing of the menu behind', async () => {
+        const listeners = new Set<unknown>();
+        Object.assign(menu as object, { onlineLobby: { name: 'Ann', isReachable: false, checkServer: async () => undefined, onChange: { subscribe: (one: unknown) => listeners.add(one), unsubscribe: (one: unknown) => listeners.delete(one) } } });
+        await menu.onLeave();
+        await menu.onEnter();
+        await rest(80);
+        await settled();
+        expect(listeners.size).toBe(1);
+        getMenu().pushScreen(MainMenuScreenType.ReplaySelection);
+        await settled();
+        await menu.onLeave();
+        expect(listeners.size).toBe(0);
+        await menu.onEnter();
+        await rest(80);
+        await settled();
+        isAt(MainMenuScreenType.Home);
     });
     test('nobody complains meanwhile', () => {
         // The words of the original game are in its own files, and nothing can be painted here.

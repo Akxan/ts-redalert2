@@ -1,4 +1,5 @@
 import { SURFACE_INPUT } from "@/engine/view3d/material/surface.glsl";
+import { VEIL_INPUT } from "@/engine/view3d/pipeline/Veil";
 import { CLOUD_LIGHT } from "../scene";
 import { FLOW_RANGE, FULLEST } from "./MistField";
 /** Seconds in which the heaps run along with the air before they take their old places again. Two patterns take turns, so nobody sees it. */
@@ -21,6 +22,7 @@ precision highp float;
 precision highp int;
 precision highp sampler3D;
 ${SURFACE_INPUT}
+${VEIL_INPUT}
 ${CLOUD_LIGHT}
 uniform vec3 uSunDirection;
 uniform sampler3D uBillows;
@@ -49,11 +51,12 @@ float heapsAt(vec3 q) {
 #endif
 }
 void main() {
-    float depth = texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r;
+    ivec2 at = seenAt();
+    float depth = texelFetch(uDepth, at, 0).r;
     if (depth >= 1.0) {
         discard;
     }
-    vec3 foot = placeAt(gl_FragCoord.xy, depth * uEye.w);
+    vec3 foot = placeAt(vec2(at) + 0.5, depth * uEye.w);
     float rise = max(uBack.y, 0.2), floorY = textureLod(uField, foot.xz * uFieldScale.xy, 0.0).a * uFieldScale.z;
     // Below its floor it is thicker still: hollows are full of it. What stands high looks out.
     float above = max(foot.y - floorY, -1.1 * uMist.y) / uMist.y, whole = uMist.y / rise * exp(-above) * ${(1 / 560).toFixed(5)};

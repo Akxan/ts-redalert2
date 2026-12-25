@@ -167,6 +167,15 @@ export interface OreEvent extends Place {
     /** Of the miner. */
     id?: number;
 }
+/** Somebody gets up from where he has died. */
+export interface WakeCall {
+    readonly x: number;
+    readonly z: number;
+    /** He has been one of the dead already. */
+    readonly isRisen: boolean;
+    /** Where the body lay, and the direction in which its head points, in radians like those of a figure. Missing if there was none. */
+    body?: { readonly x: number; readonly z: number; readonly head?: number };
+}
 export class VfxSignals {
     readonly blast = new Signal<Blast>();
     /** The air claps together or bursts apart. It pushes and shakes like an explosion, but nothing burns and nobody is hurt. */
@@ -227,8 +236,8 @@ export class VfxSignals {
     /** The ground trembles without any explosion. `strength` 1 = as next to a tank that blows up. */
     readonly tremor = new Signal<{ x: number; y: number; z: number; strength: number; seconds: number }>();
     readonly ore = new Signal<OreEvent>();
-    /** Somebody who lies dead at this place gets up as another one: his body is not needed any more. */
-    readonly wake = new Signal<{ x: number; z: number; isRisen: boolean }>();
+    /** Somebody who lies dead at this place gets up as another one: his body is not needed any more. Whoever has had it says in `body` where it lay. */
+    readonly wake = new Signal<WakeCall>();
     /** The helmet of a unit is broken and flies off, to where dx and dz point. */
     readonly unhelm = new Signal<{ unit: object; dx: number; dz: number }>();
     clear(): void {

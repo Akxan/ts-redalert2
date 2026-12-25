@@ -56,11 +56,14 @@ export class PieceHeap {
         this.places.set(figure, { block, first, count, row, numbers, isShown: false });
         this.rows.write(row, numbers);
     }
-    /** @param isShown Can it or its shadow be seen? */
-    update(figure: Figure, isShown: boolean, hasLine: boolean): void {
+    /**
+     * @param isShown Can it or its shadow be seen?
+     * @returns False if it does not lie here
+     */
+    update(figure: Figure, isShown: boolean, hasLine: boolean): boolean {
         const place = this.places.get(figure);
         if (!place) {
-            return;
+            return false;
         }
         const { numbers, row } = place;
         if (isShown) {
@@ -76,6 +79,7 @@ export class PieceHeap {
             numbers[3] = size;
         }
         place.isShown = isShown;
+        return true;
     }
     remove(figure: Figure): void {
         const place = this.places.get(figure);

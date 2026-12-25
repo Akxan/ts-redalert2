@@ -66,4 +66,3 @@ export class SidebarGameTime extends HudPart<SidebarGameTimeProps> {
         this.layer.dispose();
     }
 }
-export default SidebarGameTime;

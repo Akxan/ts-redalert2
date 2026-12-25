@@ -1,6 +1,6 @@
 import { ShipSubmergeChangeEvent } from '@/game/event/ShipSubmergeChangeEvent';
 import { GameSpeed } from '@/game/GameSpeed';
-import { AttackTrait, AttackState } from '@/game/gameobject/trait/AttackTrait';
+import { AttackState } from '@/game/gameobject/trait/AttackTrait';
 import { NotifyDamage } from '@/game/gameobject/trait/interface/NotifyDamage';
 import { NotifyTick } from '@/game/gameobject/trait/interface/NotifyTick';
 import { GameObject } from '@/game/gameobject/GameObject';

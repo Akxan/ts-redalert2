@@ -1,6 +1,6 @@
 import { MapManifest } from './MapManifest';
-import type { GameModes, GameModeEntry } from '../game/ini/GameModes';
-import type { IniFile, IniSection } from '../data/IniFile';
+import type { GameModes } from '../game/ini/GameModes';
+import type { IniFile } from '../data/IniFile';
 import type { VirtualFile } from '../data/vfs/VirtualFile';
 export class MapList {
     private gameModes: GameModes;

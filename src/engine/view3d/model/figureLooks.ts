@@ -5,7 +5,7 @@ import type { SolidShader } from '../material/SolidMaterial';
  * to `FigureSamples`, where the graphics card learns them all before the match begins.
  */
 export const FIGURE_LOOKS = {
-    usual: {},
+    usual: { canBeClosed: true },
     /** Pieces that were cut out of a model show their inside too. */
     piece: { side: THREE.DoubleSide, defines: { PIECE: '' } },
     /** Marks on such a piece. */

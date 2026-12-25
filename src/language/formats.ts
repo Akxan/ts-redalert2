@@ -7,15 +7,8 @@ function getDateLocale(): string {
     const [language] = getLocale().split('-');
     return globalThis.navigator?.languages?.find((own) => own.split('-')[0] === language) ?? getLocale();
 }
-/** Dates, numbers and the order of names as the chosen language writes them. */
-export function formatDateTime(time: Date | number | string): string {
-    return new Date(time).toLocaleString(getDateLocale());
-}
 export function formatDate(time: Date | number | string): string {
     return new Date(time).toLocaleDateString(getDateLocale(), { dateStyle: 'medium' });
-}
-export function formatTime(time: Date | number | string): string {
-    return new Date(time).toLocaleTimeString(getDateLocale(), { timeStyle: 'short' });
 }
 /** Day, month, hour and minute, for lists of what happened lately. */
 export function formatRecent(time: Date | number | string): string {

@@ -1,9 +1,10 @@
 import { getGraphicsHealth, GraphicsState, type GraphicsHealth, type UnseenMatch } from '@/engine/gfx/recovery/GraphicsHealth';
+import type { SilenceReason } from '@/engine/sound/AudioSystem';
 interface CareParts {
     /** Nobody else takes part, so the match stands still while nothing can be seen. */
     isHeld: boolean;
     pointer: { lock(): void; unlock(): void; getUserLockMode(): boolean };
-    sound?: { audioSystem: { setMuted(isMuted: boolean): void } };
+    sound?: { audioSystem: { setMuted(isMuted: boolean, reason: SilenceReason): void } };
     isMenuOpen(): boolean;
     /** Stores what the match has recorded so far. */
     save?(): Promise<void>;
@@ -55,7 +56,7 @@ export class PictureLossCare {
     private setMuted(isMuted: boolean): void {
         if (isMuted !== this.isMuted) {
             this.isMuted = isMuted;
-            this.parts.sound?.audioSystem.setMuted(isMuted);
+            this.parts.sound?.audioSystem.setMuted(isMuted, 'picture');
         }
     }
 }

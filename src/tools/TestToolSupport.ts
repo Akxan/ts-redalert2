@@ -11,6 +11,7 @@ import { Renderer } from '@/engine/gfx/Renderer';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { getTestMenuRoute } from '@/gui/screen/mainMenu/main/testTools';
+import { onEscape } from './escapeKey';
 
 type CdnLoader = {
     loadResources: (resources: ResourceType[], cancellationToken?: any, onProgress?: (progress: number) => void) => Promise<any>;
@@ -272,7 +273,9 @@ export class TestToolSupport {
         title.textContent = this.text(titleKey);
         bar.append(title);
         document.body.appendChild(bar);
-        disposables.add(() => bar.remove());
+        disposables.add(() => bar.remove(), onEscape(() => {
+            window.location.hash = menuRoute ?? '/';
+        }));
         this.bar = bar;
         return bar;
     }

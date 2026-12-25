@@ -10,6 +10,7 @@ import type { FigureField } from '../model/FigureField';
 import type { Surroundings } from './Surroundings';
 import type { LoadedModel, ModelLibrary } from '../model/ModelLibrary';
 import { createClimate, type Cover } from './Cover';
+import { Crowd } from './Crowd';
 import { Covers } from './Covers';
 import type { Rotors } from './Rotors';
 import type { Sites } from './site/Sites';
@@ -50,6 +51,8 @@ export class Wardrobe {
     /** Buildings that go up or come down. */
     sites?: Sites;
     readonly climate = createClimate();
+    /** Everybody who walks. */
+    readonly crowd = new Crowd();
     /** Snow, ice, water and dust on the things of the match. */
     readonly covers = new Covers(this.climate);
     /** World units, 0 or less, that something stands lower next to a bank than the match says. Missing on maps without water. */
@@ -68,7 +71,7 @@ export class Wardrobe {
      * @param ground The map below them, whose rock can break
      */
     constructor(readonly figures: FigureField, readonly library: ModelLibrary, readonly lamps: Lamps,
-        readonly terrain: Pick<TerrainSurface, 'reliefAt' | 'waterAt' | 'mudAt'>, readonly press: Pick<PressField, 'press' | 'pressAlong' | 'roll'>, readonly rotors?: Rotors,
+        readonly terrain: Pick<TerrainSurface, 'reliefAt' | 'waterAt' | 'mudAt'>, readonly press: Pick<PressField, 'press' | 'pressAlong' | 'roll' | 'moves'>, readonly rotors?: Rotors,
         readonly traction?: ReadonlyMap<number, Traction>, readonly ground?: GroundModel) { }
     /**
      * Lets the weather gather on a thing.
@@ -122,7 +125,12 @@ export abstract class FigureSkin implements Skin {
         if (!this.figure || this.waited >= this.pause || !this.canWait(this.figure)) {
             this.catchUp(moment);
         }
+        else {
+            this.pass(this.figure, moment.dt);
+        }
     }
+    /** What still happens to it in a frame in which it waits. */
+    protected pass(_figure: Figure, _dt: number): void { }
     /** Brings something that waits up to date. */
     wake(): void {
         const { lastMoment } = this;

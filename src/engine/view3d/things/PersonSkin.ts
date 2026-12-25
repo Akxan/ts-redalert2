@@ -6,6 +6,8 @@ import { isDead } from '@/game/horde/kinds';
 import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
+import { infectionOf } from '@/engine/vfx/horde/infection';
+import { BARE, unarmoured } from '@/engine/vfx/horde/armour';
 import type { Movement } from '@/engine/vfx/hits/body/movement';
 import { chargeOf } from '@/engine/vfx/radiation/Desolators';
 import { taintOf } from '@/engine/vfx/radiation/Sufferers';
@@ -139,7 +141,19 @@ export class PersonSkin extends FigureSkin {
     /** Whoever an effect moves is looked after at once. */
     protected override canWait(figure: Figure): boolean {
         const { unit, drawn } = this;
-        return !drawn.movement && !unit.isDestroyed && this.isFar(figure, drawn);
+        return !drawn.movement && !unit.isDestroyed && (this.isFar(figure, drawn) || this.isOneOfMany(figure));
+    }
+    /** So small and with so many others that he may wait until it is his turn. A hit is seen at once. */
+    private isOneOfMany({ isInView, slot }: Figure): boolean {
+        const { unit, wardrobe: { crowd }, number, health } = this;
+        return isInView && slot >= 0 && !crowd.isTurnOf(number) && !this.flash && unit.zone === ZoneType.Ground && (unit.healthTrait?.health ?? 100) === health;
+    }
+    protected override pass({ isInView, place }: Figure, dt: number): void {
+        if (isInView) {
+            this.wardrobe.crowd.count();
+            place.x += this.pace[0] * dt;
+            place.z += this.pace[1] * dt;
+        }
     }
     protected dress(figure: Figure, moment: Moment): void {
         const { unit, drawn } = this, { dt } = moment, movement: Movement | undefined = drawn.movement;
@@ -149,10 +163,13 @@ export class PersonSkin extends FigureSkin {
             this.cover.update(dt, { warmth: WARMTH });
             return;
         }
+        if (figure.isInView) {
+            this.wardrobe.crowd.count();
+        }
         figure.opacity = unit.warpedOutTrait.isActive() || unit.cloakableTrait?.isCloaked() ? 0.5 : 1;
         figure.team = this.wardrobe.figures.team(this.color);
         figure.isAfloat = unit.zone === ZoneType.Air;
-        figure.state = unit.stance === StanceType.Deployed ? 'deployed' : '';
+        figure.state = unit.stance === StanceType.Deployed ? 'deployed' : unarmoured.has(unit) ? BARE : '';
         const health = unit.healthTrait?.health ?? 100;
         this.flash = Math.max(0, this.flash - dt / 0.12, Math.min(1, (this.health - health) / HARDEST_HIT));
         this.health = health;
@@ -181,6 +198,7 @@ export class PersonSkin extends FigureSkin {
         this.cover.apply(figure);
         figure.mud = dirtOf(unit);
         figure.taint = taintOf(unit);
+        figure.infection = infectionOf(unit);
         this.rest = dt > 0 && walked < STANDING * dt ? this.rest + dt : 0;
         this.grime.soften(figure, dt);
         this.face(figure, dt, movement?.heading);

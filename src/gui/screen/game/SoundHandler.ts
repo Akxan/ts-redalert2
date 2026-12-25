@@ -119,6 +119,12 @@ export class SoundHandler {
             case EventType.CratePickup:
                 this.handleCratePickupSound(event);
                 break;
+            case EventType.TriggerText:
+                // Some maps have labels that the player's files do not know.
+                if (this.strings.has(event.label)) {
+                    this.messageList.addSystemMessage(this.strings.get(event.label), this.player ?? 'grey');
+                }
+                break;
             default:
                 break;
         }

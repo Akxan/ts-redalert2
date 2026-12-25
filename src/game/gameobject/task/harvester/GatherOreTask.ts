@@ -1,10 +1,9 @@
 import { Task } from "@/game/gameobject/task/system/Task";
 import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
-import { HarvesterTrait, HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
+import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { LandType } from "@/game/type/LandType";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { TiberiumTrait } from "@/game/gameobject/trait/TiberiumTrait";
-import { TiberiumType } from "@/engine/type/TiberiumType";
 import { WaitMinutesTask } from "@/game/gameobject/task/system/WaitMinutesTask";
 import { ReturnOreTask } from "@/game/gameobject/task/harvester/ReturnOreTask";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";

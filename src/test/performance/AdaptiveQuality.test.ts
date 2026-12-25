@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { AdaptiveQualityController, MIN_LOAD } from '@/performance/quality/AdaptiveQualityController';
 import { QualityManager } from '@/performance/quality/QualityManager';
-import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
+import { EffectsQuality, FrameLimit, type QualityTier } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
 
 const { Auto, Minimal, Low, Medium, High, Ultra } = EffectsQuality;
@@ -120,8 +120,9 @@ describe('AdaptiveQualityController', () => {
         const machine = { gpu: costs({ [Minimal]: 6, [Low]: 13, [Medium]: 27, [High]: 48 }) };
         const session = start(High, machine).run(30);
         expect(session.controller.tier).toBe(Low);
-        expect(session.changes.length).toBe(2);
-        expect(session.changes[1].at).toBeLessThan(15);
+        // At once, because every level in between would build its shaders for nothing.
+        expect(session.changes.length).toBe(1);
+        expect(session.changes[0].at).toBeLessThan(5);
         session.run(1500);
         // Every retry of the next level failed, so it gives up after a bounded number of tries.
         expect(session.controller.tier).toBe(Low);
@@ -134,10 +135,10 @@ describe('AdaptiveQualityController', () => {
     test('reaches the lowest level on a very slow machine and does not bounce', () => {
         const session = start(High, { gpu: costs({ [Minimal]: 60, [Low]: 90, [Medium]: 130, [High]: 210 }) }).run(60);
         expect(session.controller.tier).toBe(Minimal);
-        expect(session.changes.map((change) => change.tier)).toEqual([Medium, Low, Minimal]);
+        expect(session.changes.map((change) => change.tier)).toEqual([Minimal]);
         expect(session.controller.load).toBeCloseTo(MIN_LOAD, 5);
         session.run(600);
-        expect(session.changes.length).toBe(3);
+        expect(session.changes.length).toBe(1);
     });
 
     test('works when every frame takes longer than a usual pause', () => {
@@ -146,8 +147,16 @@ describe('AdaptiveQualityController', () => {
     });
 
     test('blames drawing on the processor too', () => {
-        const session = start(High, { visual: costs({ [Minimal]: 6, [Low]: 10, [Medium]: 14, [High]: 40 }), simulation: 4 }).run(30);
+        const session = start(High, { visual: costs({ [Minimal]: 6, [Low]: 8, [Medium]: 11, [High]: 40 }), simulation: 4 }).run(30);
         expect(session.controller.tier).toBe(Medium);
+    });
+
+    test('leaves a level that never becomes even, and stays below it', () => {
+        const session = start(High, { visual: costs({ [Minimal]: 6, [Low]: 10, [Medium]: 17, [High]: 40 }), simulation: 4 }).run(40);
+        expect(session.controller.tier).toBe(Low);
+        const { length } = session.changes;
+        session.run(120);
+        expect(session.changes.length).toBe(length);
     });
 
     test('recognises a 30 fps cap and gives the picture back', () => {
@@ -162,13 +171,13 @@ describe('AdaptiveQualityController', () => {
         // The cap goes away, e.g. the charger is plugged in; a really slow scene is still noticed afterwards.
         session.run(10, {});
         expect(session.controller.isCapped).toBe(false);
-        session.run(30, { gpu: costs({ [Minimal]: 6, [Low]: 13, [Medium]: 16, [High]: 48 }) });
+        session.run(30, { gpu: costs({ [Minimal]: 6, [Low]: 13, [Medium]: 16, [High]: 30 }) });
         expect(session.controller.tier).toBe(Medium);
     });
 
     test('still reacts to slow drawing below a cap', () => {
         const session = start(High, { cap: 1000 / 30, noise: 0.02 }).run(25);
-        session.run(40, { cap: 1000 / 30, gpu: costs({ [Minimal]: 20, [Low]: 28, [Medium]: 32, [High]: 80 }) });
+        session.run(40, { cap: 1000 / 30, gpu: costs({ [Minimal]: 20, [Low]: 28, [Medium]: 32, [High]: 45 }) });
         expect(session.controller.tier).toBe(Medium);
     });
 
@@ -278,5 +287,79 @@ describe('QualityManager', () => {
         manager.bind(second);
         first.value = Minimal;
         expect(manager.profile.value.tier).toBe(High);
+    });
+});
+
+describe('what a player says about the number of pictures', () => {
+    const pace = (frameLimit = FrameLimit.Auto, performanceFirst = false) => ({ frameLimit: new BoxedVar(frameLimit), performanceFirst: new BoxedVar(performanceFirst) });
+
+    test('a machine that cannot hold 60 at the lowest level shows 30 steady ones, and tries again seldom', () => {
+        const controller = new AdaptiveQualityController(Low as QualityTier);
+        controller.aim(1000 / 60, true);
+        const session = new Session(controller, { gpu: costs({ [Minimal]: 26, [Low]: 40, [Medium]: 80, [High]: 120 }) }).run(20);
+        expect(controller.tier).toBe(Minimal);
+        expect(controller.isHalved).toBe(true);
+        // It becomes easy again, for example because the battle is over.
+        session.run(90, {});
+        expect(controller.isHalved).toBe(false);
+    });
+
+    test('without a wish for it nothing is halved', () => {
+        const controller = new AdaptiveQualityController(Minimal as QualityTier);
+        new Session(controller, { gpu: () => 30 }).run(60);
+        expect(controller.isHalved).toBe(false);
+    });
+
+    test('a limit of 30 is no slow machine, and the time that is left is not filled with work', () => {
+        const manager = new QualityManager(Medium as QualityTier), wish = pace(FrameLimit.Fps30);
+        manager.bindPace(wish);
+        expect(manager.frameGoal).toBeCloseTo(1000 / 30, 3);
+        expect(manager.frameBudget).toBeCloseTo(1000 / 60, 3);
+        for (let time = 0; time < 120000; time += 1000 / 30) {
+            manager.recordFrame({ timestamp: time, simulationMs: 3, visualMs: 9 }, true);
+        }
+        expect(manager.profile.value.tier).toBe(Medium);
+        expect(manager.load).toBe(1);
+        wish.frameLimit.value = FrameLimit.None;
+        expect(manager.frameGoal).toBe(0);
+    });
+
+    test('performance first takes one level away, whatever was chosen, and gives it back', () => {
+        const manager = new QualityManager(High as QualityTier), wish = pace(), setting = new BoxedVar<EffectsQuality>(Auto);
+        manager.bind(setting);
+        manager.bindPace(wish);
+        const tier = () => manager.profile.value.tier;
+        expect(tier()).toBe(High);
+        wish.performanceFirst.value = true;
+        expect(tier()).toBe(Medium);
+        setting.value = Ultra;
+        expect(tier()).toBe(Medium);
+        setting.value = Low;
+        expect(tier()).toBe(Minimal);
+        wish.performanceFirst.value = false;
+        expect(tier()).toBe(Low);
+        setting.value = Auto;
+        expect(tier()).toBe(High);
+    });
+
+    test('a coarser picture gets its chance before a level falls', () => {
+        const run = (canGiveWay: boolean) => {
+            const controller = new AdaptiveQualityController(High as QualityTier);
+            controller.room = { canGiveWay };
+            // The picture gives way after three seconds at most, and then everything is well.
+            return new Session(controller, { gpu: () => 30, knownGpu: 30 }).run(3.5).run(2, { gpu: () => 12, knownGpu: 12 }).controller;
+        };
+        expect(run(true).load).toBe(1);
+        expect(run(false).load).toBeLessThan(1);
+    });
+
+    test('a level that the graphics card could never draw is not even tried', () => {
+        const run = (nextGpuMs: number) => {
+            const controller = new AdaptiveQualityController(Low as QualityTier);
+            controller.room = { canGiveWay: false, nextGpuMs };
+            return new Session(controller, { knownGpu: 10 }).run(60).changes.length;
+        };
+        expect(run(24)).toBe(0);
+        expect(run(6)).toBeGreaterThan(0);
     });
 });

@@ -28,6 +28,10 @@ const CUSTOM_BOTS_TAG = 'BOTS';
 /** Rules the original game does not have, so the options line has no field for them either. */
 const EXTRA_RULES_TAG = 'RULES';
 const EXTRA_RULES = ['burningTrees', 'breakableTerrain', 'conduction'] as const;
+/** Stands beside `burningTrees` since rain puts them out and wind carries the fire on. */
+const WEATHER_FIRES = 'weatherFires';
+/** Rules every match has by now. A recording from before does not name them and plays with the option for the old way. */
+const LATER_RULES = [['damagedPower', 'steadyPower'], ['fallingBridges', 'firmBridges']] as const;
 /** The weather that the match began with, by its number. Later picks are orders like all others. */
 const WEATHER_TAG = 'WEATHER';
 /** The match was one against the dead: level, waves, infection, seconds until the first wave. */
@@ -176,7 +180,11 @@ export class Replay {
         if (customBots.length) {
             trailer.push(`${CUSTOM_BOTS_TAG} ${customBots.join(',')}`);
         }
-        const extraRules = EXTRA_RULES.filter((rule) => (this.gameOpts as GameOpts)[rule]);
+        const extraRules: string[] = EXTRA_RULES.filter((rule) => (this.gameOpts as GameOpts)[rule]);
+        if ((this.gameOpts as GameOpts).burningTrees && !(this.gameOpts as GameOpts).calmFires) {
+            extraRules.push(WEATHER_FIRES);
+        }
+        extraRules.push(...LATER_RULES.filter(([, oldWay]) => !(this.gameOpts as GameOpts)[oldWay]).map(([rule]) => rule));
         if (extraRules.length) {
             trailer.push(`${EXTRA_RULES_TAG} ${extraRules.join(',')}`);
         }
@@ -442,6 +450,10 @@ function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[]): void {
     const recorded = readTrailerEntries(trailerLines, EXTRA_RULES_TAG);
     for (const rule of EXTRA_RULES) {
         gameOpts[rule] = recorded.includes(rule);
+    }
+    gameOpts.calmFires = gameOpts.burningTrees && !recorded.includes(WEATHER_FIRES);
+    for (const [rule, oldWay] of LATER_RULES) {
+        gameOpts[oldWay] = !recorded.includes(rule);
     }
 }
 

@@ -179,8 +179,11 @@ export class AirSpawnTrait implements NotifyDestroy, NotifyOwnerChange, NotifySp
     private removeMissileLaunches(world: any): void {
         if (this.missileLaunches.length > 0) {
             for (const launch of this.missileLaunches) {
-                world.unspawnObject(launch.missile);
-                launch.missile.dispose();
+                // It may have been shot in this very tick, on its ramp.
+                if (!launch.missile.isDestroyed) {
+                    world.unspawnObject(launch.missile);
+                    launch.missile.dispose();
+                }
                 const missileIndex = this.spawns.indexOf(launch.missile);
                 if (missileIndex === -1) {
                     throw new Error("Missile not found in spawns list");

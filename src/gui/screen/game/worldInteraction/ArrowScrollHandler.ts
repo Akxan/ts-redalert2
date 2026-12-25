@@ -23,18 +23,22 @@ export class ArrowScrollHandler {
         }
         event.preventDefault();
         event.stopPropagation();
-        this.pressedKeys.delete(event.key);
+        if (!this.pressedKeys.delete(event.key)) {
+            return;
+        }
         this.updateScrollDir();
-        if (!this.scrollDir.length()) {
+        if (this.scrollDir.length()) {
+            // The way of the keys that are still down.
+            this.mapScrollHandler.requestForceScroll(this.scrollDir);
+        }
+        else {
             this.mapScrollHandler.cancelForceScroll();
         }
     }
     cancel(): void {
         this.pressedKeys.clear();
         this.updateScrollDir();
-        if (!this.scrollDir.length()) {
-            this.mapScrollHandler.cancelForceScroll();
-        }
+        this.mapScrollHandler.cancelForceScroll();
     }
     pause(): void {
         this.isPaused = true;

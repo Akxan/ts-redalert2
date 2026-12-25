@@ -1,14 +1,11 @@
-import { ActionsApi, BotContext, GameApi, GameObjectData, PlayerData, UnitData, Vector2 } from "../../../../game-api";
-import { MatchAwareness } from "../../awareness";
+import { GameObjectData, UnitData, Vector2 } from "../../../../game-api";
 import { MissionController } from "../missionController";
-import { Mission, MissionAction, grabCombatants, noop, releaseUnits, requestUnits } from "../mission";
+import { Mission, MissionAction, grabCombatants, noop, releaseUnits } from "../mission";
 import { CombatSquad } from "./squads/combatSquad";
 import { DebugLogger, isOwnedByNeutral, toVector2 } from "../../common/utils";
-import { ActionBatcher } from "../actionBatcher";
 import { MissionContext, SupabotContext } from "../../common/context";
 
 export const MAX_PRIORITY = 100;
-export const PRIORITY_INCREASE_PER_TICK_RATIO = 1.025;
 
 /**
  * A mission that tries to defend a certain area.

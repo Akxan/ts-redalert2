@@ -21,6 +21,10 @@ const format = (message: React.ReactNode): React.ReactNode => (typeof message ==
 export class MessageBoxApi {
     private readonly box = new QuestionBox();
     constructor(private readonly strings: Pick<Strings, 'get'>) { }
+    /** The number of the box that is there, to see later whether it still is. */
+    get current(): number | undefined {
+        return this.box.current;
+    }
     /**
      * @param buttons A word for the only button, or several of them, the one that changes nothing at the end. Without any the player has to wait
      * @param callback What the only button does

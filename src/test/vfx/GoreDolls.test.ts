@@ -22,6 +22,7 @@ import type { Look } from '@/engine/vfx/gore/SoldierArt';
 import type { Figure } from '@/engine/view3d/model/Figure';
 import { FakeView, hasPeople } from './dollFixture';
 import { createFile, createGore, createLook, createSoldier, SEQUENCES } from './goreFixture';
+import { FAST, Stillness, WARM } from './stillness';
 
 const errors = spyOn(console, 'error').mockImplementation(() => { });
 afterEach(() => {
@@ -277,6 +278,46 @@ describe.skipIf(!hasPeople)('the figures of the dead', () => {
         expect(stage.hasFailed()).toBe(false);
     });
 
+    test('are there with the first picture of the 3D view, also of those who were still falling', () => {
+        const stage = createStage(), { corpses, dying } = stage.module as any;
+        stage.view.close();
+        for (let i = 0; i < 4; i++) {
+            stage.kill(createSoldier(4 + i, 8));
+        }
+        stage.run(6);
+        const fallen = stage.corpses.length;
+        for (let i = 0; i < 4; i++) {
+            stage.kill(createSoldier(4 + i, 11));
+        }
+        stage.run(0.2);
+        const falling = dying.actors.length;
+        expect([fallen, falling > 0]).toEqual([4, true]);
+        const next = new FakeView(stage.ctx);
+        stage.run(0.05);
+        expect(corpses.layer.ground.count).toBe(0);
+        expect(dying.actors.every(({ victim }: any) => victim.doll)).toBe(true);
+        expect(stage.corpses.every(({ doll }) => doll)).toBe(true);
+        expect(next.figures.size).toBe(stage.corpses.length + dying.actors.length);
+        stage.run(4);
+        expect([stage.corpses.length, stage.hasFailed()]).toEqual([8, false]);
+    });
+
+    test('get their figures as soon as the models have come, not only with the first picture', () => {
+        const stage = createStage(), { corpses } = stage.module as any;
+        stage.view.close();
+        for (let i = 0; i < 3; i++) {
+            stage.kill(createSoldier(4 + i, 8));
+        }
+        stage.run(6);
+        const next = new FakeView(stage.ctx), make = next.makeBody.bind(next);
+        next.makeBody = () => undefined;
+        stage.run(2);
+        const before = stage.corpses.filter(({ doll }) => doll).length;
+        next.makeBody = make;
+        stage.run(0.6);
+        expect([before, stage.corpses.filter(({ doll }) => doll).length, corpses.layer.ground.count, corpses.rebuildIn]).toEqual([0, 3, 0, Infinity]);
+    });
+
     test('a body that goes wrong is taken away, and nothing else ends', () => {
         const stage = createStage();
         for (const rx of [5, 9]) {
@@ -473,6 +514,29 @@ describe.skipIf(!hasPeople)('the figures of the dead', () => {
             expect(Math.cos(angle)).toBeCloseTo(x / length);
             expect(-Math.sin(angle)).toBeCloseTo(z / length);
         });
+    });
+
+    test('whoever is thrown never stands still in a picture of a fast screen', () => {
+        const stage = createStage(undefined, 24), seen = new Stillness();
+        stage.run(WARM, undefined, FAST);
+        for (let i = 0; i < 12; i++) {
+            const soldier = createSoldier(6 + (i % 4) * 3, 6 + (i >> 2) * 4, { infDeathType: i % 2 ? InfDeathType.Explode : InfDeathType.ExplodeAlt });
+            stage.view.enter(soldier);
+            stage.kill(soldier);
+        }
+        // What lies there may be still, so only while they are in the air.
+        for (let frame = 0; frame < 2 * FAST; frame++) {
+            stage.run(1 / FAST, undefined, FAST);
+            for (const figure of [...stage.view.figures, ...stage.view.pieces]) {
+                if (figure.place.y > 60) {
+                    seen.noteFigure(figure);
+                }
+            }
+        }
+        const { moved, still, short } = seen.count();
+        expect(moved).toBeGreaterThan(FAST);
+        expect(still).toBe(0);
+        expect(short).toBeLessThan(0.05 * moved);
     });
 
     test('there are only as many as the device can show', () => {

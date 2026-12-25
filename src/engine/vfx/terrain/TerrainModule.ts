@@ -138,6 +138,7 @@ export class TerrainModule implements VfxModule {
         this.grid.turf.invalidate();
         this.picture.invalidate();
         this.canvas.release();
+        this.water.invalidate();
     }
     /** Makes the ground of the whole map as muddy as you like, 0 to 1, for tests and the lab. The weather takes it from there. */
     soak(mud: number): void {

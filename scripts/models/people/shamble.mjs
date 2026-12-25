@@ -69,8 +69,8 @@ export const GRAVE = { Ready: standing, Guard: standing, Walk: (h) => (h.limp ==
 
 // ---- stances. The left arm hangs or reaches, the right one does something else; every one of them has a leg, a shoulder and a neck of his own.
 const reach = (a, s, side, { far = 40, high = 42, out = 15, sway = 5 }) => [far + s * (6 + sway * sin(a + side)), side * out + 3 * sin(a), high + s * (4 + sway * cos(a * 2 + side))];
-const lunge = { seconds: 0.95, kick: (t) => (t < 0.26 ? -t / 0.26 : t < 0.42 ? -1 + ((t - 0.26) / 0.16) * 2 : t < 0.66 ? 1 - 0.25 * abs(sin((t - 0.42) * 40)) : max(0, 1 - (t - 0.66) * 3.2)) };
-/** Throws himself on somebody, the arms close, the teeth go in. */
+const lunge = { seconds: 0.95, kick: (t) => (t < 0.2 ? -t / 0.2 : t < 0.32 ? -1 + ((t - 0.2) / 0.12) * 2 : t < 0.6 ? 1 - 0.25 * abs(sin((t - 0.32) * 40)) : max(0, 1 - (t - 0.6) * 3)) };
+/** Throws himself on somebody, the arms close, the teeth go in. The match counts a blow 0.2 to 0.3 seconds after it has begun, so that is when it has to land. */
 const bite = (h = {}) => ({
     ...lunge, pose: (k) => {
         const back = max(0, -k), f = max(0, k);
@@ -102,6 +102,6 @@ export const WADDLING = { ...SHAMBLE, size: 1.04, broad: 1.2, front: 12, limp: 0
 /** Knuckles nearly on the ground; both fists come down from over the head. */
 export const POUNDING = { ...SHAMBLE, size: 1.42, broad: 1.34, limp: 0.25, front: 6, elbow: 8, hang: [0, -0.26, 0.08], stand: { lean: 0.38, z: 88, L: [8, -21, 0], R: [-8, 21, 0], toe: [0.25, 0.25] }, gait: gaitOf({ way: 150, duty: 0.58, seconds: 1.36, lean: 0.42, z: 86, wide: 17, sway: 6, lift: 9, bob: 3, yaw: 0.2, twist: 0.24 }),
     carry: (a, s) => ({ hl: [26 + s * 20 * sin(a), -34, -2 + s * 8 * max(0, cos(a))], hr: [26 - s * 20 * sin(a), 34, -2 + s * 8 * max(0, -cos(a))], aim: [1, 0, -0.8], fist: [0, 0, 0], el: [-0.2, -1, 0.1], er: [-0.2, 1, 0.1] }),
-    fire: { seconds: 1.15, kick: (t) => (t < 0.36 ? -t / 0.36 : t < 0.46 ? -1 + ((t - 0.36) / 0.1) * 2 : max(0, 1 - max(0, t - 0.6) * 2.6)), pose: (k) => { const b = max(0, -k), f = max(0, k); return { z: 90 + 5 * b - 14 * f, hx: 10 * f - 6 * b, lean: 0.2 - 0.36 * b + 0.62 * f, L: [24, -21, 0], R: [-24, 21, 0], foot: [0, 0.6 * f], hr: [28 - 26 * b + 26 * f, 24 - 12 * b - 12 * f, 34 + 62 * b], hl: [28 - 26 * b + 26 * f, -24 + 12 * b + 12 * f, 34 + 62 * b], el: [0.2, -1, 0.2], er: [0.2, 1, 0.2], aim: [1, 0, 0], fist: [0, 0, 0], head: nod(0, -0.3 * b + 0.1 * f) }; } } };
+    fire: { seconds: 1.15, kick: (t) => (t < 0.22 ? -t / 0.22 : t < 0.32 ? -1 + ((t - 0.22) / 0.1) * 2 : max(0, 1 - max(0, t - 0.5) * 2.2)), pose: (k) => { const b = max(0, -k), f = max(0, k); return { z: 90 + 5 * b - 14 * f, hx: 10 * f - 6 * b, lean: 0.2 - 0.36 * b + 0.62 * f, L: [24, -21, 0], R: [-24, 21, 0], foot: [0, 0.6 * f], hr: [28 - 26 * b + 26 * f, 24 - 12 * b - 12 * f, 34 + 62 * b], hl: [28 - 26 * b + 26 * f, -24 + 12 * b + 12 * f, 34 + 62 * b], el: [0.2, -1, 0.2], er: [0.2, 1, 0.2], aim: [1, 0, 0], fist: [0, 0, 0], head: nod(0, -0.3 * b + 0.1 * f) }; } } };
 /** The leader walks like somebody whom nothing stops. */
 export const TOWERING = { ...POUNDING, size: 2, broad: 1.3, limp: 0.1, hang: [0, -0.14, 0.04], stand: { lean: 0.16, z: 93, L: [8, -20, 0], R: [-8, 20, 0], toe: [0.25, 0.25] }, gait: gaitOf({ way: 150, duty: 0.6, seconds: 1.9, lean: 0.2, z: 90, wide: 16, sway: 5, lift: 12, bob: 3, yaw: 0.18, twist: 0.24 }) };

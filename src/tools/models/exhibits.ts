@@ -60,6 +60,7 @@ const PLAN: readonly (readonly [id: TabId, title: string, ...groups: GroupPlan[]
         ['TS:ShowSoviet', undefined, 'CONS FLAKT SHK IVAN CIVAN DESO TRST BORIS LUNR VLADIMIR'],
         ['TS:ShowYuri', undefined, 'INIT VIRUS BRUTE YURI YURIPR SLAV'],
         ['TS:ShowCivil', undefined, { packs: 'people', pick: /^CIV(?!AN)/ }, 'PRES HANDLER SKELETON CHARRED PARACH'],
+        ['TS:ShowZombies', 'GI', 'ZCIVA ZCIVB ZCIVC ZCIVD ZSOLA ZSOLB ZDOG ZRUN ZSPIT ZBURST ZBRUTE ZBOSS'],
         ['TS:ShowAnimals', 'CIV1', 'DOG ADOG COW CAML ALL POLARB JOSH DLPH SQD EAGLE GULL CROW PIGEON']],
     ['buildings', 'TS:ShowBuildings',
         ['TS:ShowAllied', 'GI', { packs: 'allied', leave: /^(GAWALL|GASAND)_/ }], ['TS:ShowSoviet', 'CONS', { packs: 'soviet', leave: /^SCAFFOLD_/ }],

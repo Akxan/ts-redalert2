@@ -1,9 +1,6 @@
 import { ObjectType } from "@/engine/type/ObjectType";
 export class MapObject {
     constructor(public type: ObjectType) { }
-    isStructure(): boolean {
-        return this.type === ObjectType.Building;
-    }
     isVehicle(): boolean {
         return this.type === ObjectType.Vehicle;
     }
@@ -22,16 +19,8 @@ export class MapObject {
     isOverlay(): boolean {
         return this.type === ObjectType.Overlay;
     }
-    isNamed(): boolean {
-        return "name" in this;
-    }
     isTechno(): boolean {
         return "health" in this;
-    }
-}
-export class Structure extends MapObject {
-    constructor() {
-        super(ObjectType.Building);
     }
 }
 export class Vehicle extends MapObject {

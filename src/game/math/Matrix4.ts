@@ -7,30 +7,6 @@ export class Matrix4 extends THREE.Matrix4 {
     private static _v3 = new Vector3();
     private static _v4 = new Vector3();
     private static _matrix = new Matrix4();
-    extractRotation(matrix: THREE.Matrix4): this {
-        const elements = this.elements;
-        const matrixElements = matrix.elements;
-        const scaleX = 1 / Matrix4._v1.setFromMatrixColumn(matrix, 0).length();
-        const scaleY = 1 / Matrix4._v1.setFromMatrixColumn(matrix, 1).length();
-        const scaleZ = 1 / Matrix4._v1.setFromMatrixColumn(matrix, 2).length();
-        elements[0] = matrixElements[0] * scaleX;
-        elements[1] = matrixElements[1] * scaleX;
-        elements[2] = matrixElements[2] * scaleX;
-        elements[3] = 0;
-        elements[4] = matrixElements[4] * scaleY;
-        elements[5] = matrixElements[5] * scaleY;
-        elements[6] = matrixElements[6] * scaleY;
-        elements[7] = 0;
-        elements[8] = matrixElements[8] * scaleZ;
-        elements[9] = matrixElements[9] * scaleZ;
-        elements[10] = matrixElements[10] * scaleZ;
-        elements[11] = 0;
-        elements[12] = 0;
-        elements[13] = 0;
-        elements[14] = 0;
-        elements[15] = 1;
-        return this;
-    }
     makeRotationFromEuler(euler: THREE.Euler): this {
         if (!euler || !euler.isEuler) {
             console.error('THREE.Matrix4: .makeRotationFromEuler() now expects a Euler rotation rather than a Vector3 and order.');
@@ -178,13 +154,6 @@ export class Matrix4 extends THREE.Matrix4 {
         elements[10] = z.z;
         return this;
     }
-    getMaxScaleOnAxis(): number {
-        const elements = this.elements;
-        const scaleXSq = elements[0] * elements[0] + elements[1] * elements[1] + elements[2] * elements[2];
-        const scaleYSq = elements[4] * elements[4] + elements[5] * elements[5] + elements[6] * elements[6];
-        const scaleZSq = elements[8] * elements[8] + elements[9] * elements[9] + elements[10] * elements[10];
-        return GameMath.sqrt(Math.max(scaleXSq, scaleYSq, scaleZSq));
-    }
     makeRotationX(theta: number): this {
         const c = GameMath.cos(theta);
         const s = GameMath.sin(theta);
@@ -195,24 +164,6 @@ export class Matrix4 extends THREE.Matrix4 {
         const c = GameMath.cos(theta);
         const s = GameMath.sin(theta);
         this.set(c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0, 0, 0, 0, 1);
-        return this;
-    }
-    makeRotationZ(theta: number): this {
-        const c = GameMath.cos(theta);
-        const s = GameMath.sin(theta);
-        this.set(c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-        return this;
-    }
-    makeRotationAxis(axis: THREE.Vector3, angle: number): this {
-        const c = GameMath.cos(angle);
-        const s = GameMath.sin(angle);
-        const t = 1 - c;
-        const x = axis.x;
-        const y = axis.y;
-        const z = axis.z;
-        const tx = t * x;
-        const ty = t * y;
-        this.set(tx * x + c, tx * y - s * z, tx * z + s * y, 0, tx * y + s * z, ty * y + c, ty * z - s * x, 0, tx * z - s * y, ty * z + s * x, t * z * z + c, 0, 0, 0, 0, 1);
         return this;
     }
     decompose(position: THREE.Vector3, quaternion: THREE.Quaternion, scale: THREE.Vector3): this {

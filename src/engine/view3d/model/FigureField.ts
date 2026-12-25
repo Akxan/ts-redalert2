@@ -11,7 +11,7 @@ import { Streamers } from './cloth/Streamers';
 import { FIGURE_LOOKS, type FigureLook } from './figureLooks';
 import { FigureSamples } from './FigureSamples';
 import type { LoadedModel, LoadedPack, Painted } from './ModelLibrary';
-import type { Level } from './ModelPack';
+import type { Level, ModelDef } from './ModelPack';
 import { MODEL_FRAGMENT_SHADER, MODEL_VERTEX_SHADER } from './modelShader';
 import { PieceHeap } from './PieceHeap';
 import { Pose } from './Pose';
@@ -33,8 +33,22 @@ const NEAR = 3.5;
 const NEAR_SPREAD = 0.05;
 /** So far one has to go back until they vanish again. */
 const AWAY = 0.94;
+/**
+ * The same for people and animals, below which they show only the big shapes: they are 20 pixels tall then, and half of their triangles are
+ * smaller than one. That costs a graphics card more than all the rest of them. In a crowd they do so earlier.
+ */
+const FAR = 1.5, FAR_IN_CROWD = 2.6;
 const NO_COATS: readonly LoadedModel[] = [];
-interface ModelEntry {
+export interface ModelEntry {
+    readonly model: LoadedModel;
+    /** What a figure is asked for in every frame. The descriptions of the models all look different, so it takes long to find it there. */
+    readonly isUnique: boolean;
+    readonly airy: ModelDef['airy'];
+    readonly states: ModelDef['states'];
+    /** Its model has left the graphics card. */
+    isForgotten: boolean;
+    /** Where it lies if it is a piece. */
+    heap?: PieceHeap;
     batches: Map<string, FigureBatch>;
     /** The same for figures below a shell of iron. */
     ironed: Map<string, FigureBatch>;
@@ -46,7 +60,11 @@ interface ModelEntry {
     /** Pixels of the picture per pixel of the game from which on it shows its finest things, and whether it does. */
     near: number;
     isNear: boolean;
+    /** Somebody with legs, and whether he is so small in the picture that he only shows his big shapes. */
+    isAlive: boolean;
+    isFar: boolean;
 }
+const begin = (batch: FigureBatch): void => batch.begin(), end = (batch: FigureBatch): void => batch.end();
 /** All figures on the map and how they get onto the graphics card. */
 export class FigureField {
     /** Belongs into the scene of the solid things. */
@@ -77,6 +95,8 @@ export class FigureField {
     private sharpness = 0;
     private finest: Level = 'detail';
     private fixed?: Level;
+    /** Are so many people in the picture that nobody looks at a single one? */
+    isCrowded = false;
     /** Buildings that go up in blocks or come down. */
     readonly sites: SiteFigures;
     constructor(private readonly palette: PaletteTexture, readonly uniforms: ViewUniforms) {
@@ -123,6 +143,7 @@ export class FigureField {
             if (entry.restSlot >= 0) {
                 this.poses.release(entry.restSlot, model.def.parts.length);
             }
+            entry.isForgotten = true;
             this.entries.delete(model);
         }
         for (const coats of [this.coats, this.hiddenCoats]) {
@@ -151,34 +172,43 @@ export class FigureField {
         this.sharpness = zoom * sharpness;
         this.phased.begin();
         for (const [model, entry] of this.entries) {
-            const isNear = this.sharpness > entry.near * (entry.isNear ? AWAY : 1), { batches, ironed } = entry;
-            if (isNear !== entry.isNear) {
+            const isNear = this.sharpness > entry.near * (entry.isNear ? AWAY : 1), isFar = this.isFar(entry), { batches, ironed } = entry;
+            if (isNear !== entry.isNear || isFar !== entry.isFar) {
                 entry.isNear = isNear;
+                entry.isFar = isFar;
                 this.arrange(model, entry);
             }
-            batches.forEach((batch) => batch.begin());
-            ironed.forEach((batch) => batch.begin());
+            batches.forEach(begin);
+            ironed.forEach(begin);
         }
         this.coats.forEach((coat) => coat.begin());
         this.hiddenCoats.forEach((coat) => coat.begin());
         this.streamers.begin(this.uniforms.uTime.value, this.simple);
         for (const figure of this.figures) {
-            const entry = this.entries.get(figure.model) ?? this.createEntry(figure.model);
+            let { entry } = figure;
+            if (!entry || entry.model !== figure.model || entry.isForgotten) {
+                figure.entry = entry = this.entries.get(figure.model) ?? this.createEntry(figure.model);
+            }
             figure.isInView = figure.isVisible && !figure.isReplaced && this.isSeen(figure, entry, area);
-            if (figure.model.isUnique) {
+            if (entry.isUnique) {
                 const reach = (figure.reach ?? entry.radius * figure.scale) * zoom;
-                this.getHeap(figure).update(figure, figure.isInView, reach > LINED);
+                const heap = entry.heap ??= this.getHeap(figure.model);
+                if (!heap.update(figure, figure.isInView, reach > LINED)) {
+                    // It is put there when it is drawn for the first time.
+                    heap.add(figure, figure.model.source, figure.model.range(figure.state, 'detail'));
+                    heap.update(figure, figure.isInView, reach > LINED);
+                }
                 for (const coat of figure.isInView && reach > COATED && figure.coats || NO_COATS) {
                     this.getCoat(coat, false).push(figure, this.findOwnSlot(figure, entry), reach > LINED);
                 }
             }
             else if (figure.phase) {
-                const state = figure.model.def.states?.[figure.state] ? figure.state : '';
+                const state = figure.state && entry.states?.[figure.state] ? figure.state : '';
                 this.phased.push(figure, figure.phase, this.findSlot(figure, entry), state, entry.radius * figure.scale * zoom > LINED ? figure.id : 0, this.findLevel(entry));
             }
             else if (figure.isInView) {
-                figure.model.def.airy && this.streamers.update(figure, figure.model.def.airy);
-                const state = figure.model.def.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
+                entry.airy && this.streamers.update(figure, entry.airy);
+                const state = figure.state && entry.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
                 if (figure.work) {
                     // Marks would hang in the air where the wall below them is gone.
                     this.sites.push(figure, slot, state, this.findLevel(entry));
@@ -192,8 +222,8 @@ export class FigureField {
             }
         }
         for (const { batches, ironed } of this.entries.values()) {
-            batches.forEach((batch) => batch.end());
-            ironed.forEach((batch) => batch.end());
+            batches.forEach(end);
+            ironed.forEach(end);
         }
         this.sites.end();
         this.coats.forEach((coat) => coat.end());
@@ -245,9 +275,12 @@ export class FigureField {
         const reach = (radius + height * SHADOW_REACH) * scale;
         return area.isNear(middle, reach) && !area.isDark?.(middle.x, middle.z, reach);
     }
-    private findLevel({ isNear }: ModelEntry): Level {
+    private findLevel({ isNear, isFar }: ModelEntry): Level {
         const { finest } = this;
-        return this.fixed ?? (finest === 'fine' && !isNear ? 'detail' : finest);
+        return this.fixed ?? (isFar ? 'core' : finest === 'fine' && !isNear ? 'detail' : finest);
+    }
+    private isFar({ isAlive, isFar }: Pick<ModelEntry, 'isAlive' | 'isFar'>): boolean {
+        return isAlive && this.sharpness < (this.isCrowded ? FAR_IN_CROWD : FAR) * (isFar ? 1 : AWAY);
     }
     private arrange(model: LoadedModel, entry: ModelEntry): void {
         const level = this.findLevel(entry), setRange = (batch: FigureBatch, state: string) => batch.setRange(model.range(state, level));
@@ -281,12 +314,14 @@ export class FigureField {
         return this.findSlot(figure, entry);
     }
     private createEntry(model: LoadedModel): ModelEntry {
-        const { bounds: [x0, y0, z0, x1, y1, z1], parts } = model.def;
+        const { bounds: [x0, y0, z0, x1, y1, z1], parts, kind } = model.def, isAlive = kind === 'person' || kind === 'animal';
         const near = NEAR * (1 + (hash(this.entries.size, parts.length) - 0.5) * 2 * NEAR_SPREAD);
         const entry: ModelEntry = {
+            model, isUnique: !!model.isUnique, airy: model.def.airy, states: model.def.states, isForgotten: false,
             batches: new Map(), ironed: new Map(), restSlot: model.isUnique ? -1 : this.poses.allocate(parts.length),
             centre: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
             radius: Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, height: y1 - y0, near, isNear: this.sharpness > near,
+            isAlive, isFar: this.isFar({ isAlive, isFar: false }),
         };
         if (entry.restSlot >= 0) {
             this.poses.write(entry.restSlot, new Pose(model.def).matrices);
@@ -299,15 +334,15 @@ export class FigureField {
         const known = hasIron ? entry.ironed : entry.batches, { source } = model;
         let batch = known.get(state);
         if (!batch) {
-            batch = new FigureBatch(source, model.range(state, this.findLevel(entry)), hasIron ? this.getIronMaterial(source) : this.getMaterial(source), model.range(state, 'core'), hasIron);
+            batch = new FigureBatch(source, model.range(state, this.findLevel(entry)), hasIron ? this.getIronMaterial(source) : this.getMaterial(source), model.range(state, 'core'), hasIron, !hasIron && model.def.isClosed);
             known.set(state, batch);
             this.group.add(batch.mesh);
         }
         return batch;
     }
-    /** The heap that a piece lies in. It is put there when it is drawn for the first time. */
-    private getHeap(figure: Figure): PieceHeap {
-        const { model, state } = figure, base = getBase(model);
+    /** The heap that a piece lies in. */
+    private getHeap(model: LoadedModel): PieceHeap {
+        const base = getBase(model);
         let heap = this.heaps.get(base);
         if (!heap) {
             let material = this.heapMaterials.get(base);
@@ -316,9 +351,6 @@ export class FigureField {
                 this.heapMaterials.set(base, material);
             }
             this.heaps.set(base, (heap = new PieceHeap(material, this.group, this.heapRows)));
-        }
-        if (!heap.has(figure)) {
-            heap.add(figure, model.source, model.range(state, 'detail'));
         }
         return heap;
     }

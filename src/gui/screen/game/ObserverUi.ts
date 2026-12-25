@@ -1,11 +1,26 @@
+import { MapPanningHelper } from '@/engine/util/MapPanningHelper';
+import { EventType } from '@/game/event/EventType';
+import { BoxedVar } from '@/util/BoxedVar';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { EventDispatcher } from '@/util/event';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { controlLessons } from '@/gui/screen/game/ControlLessons';
+import { CombatantSidebarModel } from '@/gui/screen/game/component/hud/viewmodel/CombatantSidebarModel';
+import { SidebarCategory, SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { KeyCommandType } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommandType';
+import { CenterBaseCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterBaseCmd';
+import { GoToCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/GoToCameraLocationCmd';
+import { SelectPlayerCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectPlayerCmd';
+import { SetCameraLocationCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SetCameraLocationCmd';
+/** For somebody who only watches. He sees the whole map, or what one of the players has before him. */
 export class ObserverUi {
     private disposables = new CompositeDisposable();
+    /** The player whose view is shown, nobody for the whole map. */
+    private readonly viewer = new BoxedVar<any>(undefined);
+    private queues?: { subscribe(listener: (queue: any) => void): void; unsubscribe(listener: (queue: any) => void): void };
+    /** What he can build may have changed. */
+    private isStale = false;
     private _onPlayerChange = new EventDispatcher<ObserverUi, {
         player: any;
         sidebarModel: any;
@@ -14,7 +29,9 @@ export class ObserverUi {
     get onPlayerChange() {
         return this._onPlayerChange.asEvent();
     }
-    constructor(private game: any, private player: any, private sidebarModel: any, private replay: any, private renderer: any, private worldScene: any, private sound: any, private worldInteractionFactory: any, private gameMenu: any, private runtimeVars: any, private strings: any, private renderableManager: any, private messageBoxApi: any) { }
+    constructor(private game: any, player: any, private sidebarModel: any, private replay: any, private renderer: any, private worldScene: any, private sound: any, private worldInteractionFactory: any, private gameMenu: any, private runtimeVars: any, private strings: any, private renderableManager: any, private messageBoxApi: any) {
+        this.viewer.value = player;
+    }
     init(hud: any): void {
         this.worldInteraction = this.worldInteractionFactory.create();
         this.worldInteraction.init();
@@ -30,40 +47,61 @@ export class ObserverUi {
         this.disposables.dispose();
     }
     private initGameEventListeners(): void {
-        const world = this.game.getWorld();
-        const updateSidebar = () => {
+        const { game, renderer, viewer } = this, world = game.getWorld();
+        const handleObject = (gameObject: any): void => {
+            this.isStale ||= gameObject.owner === viewer.value;
         };
-        world.onObjectSpawned.subscribe(updateSidebar);
-        world.onObjectRemoved.subscribe(updateSidebar);
-        this.disposables.add(() => world.onObjectSpawned.unsubscribe(updateSidebar), () => world.onObjectRemoved.unsubscribe(updateSidebar));
-        this.disposables.add(this.game.events.subscribe((event: any) => {
-            if (event.type === 'PowerChange' && event.target === this.player) {
-                this.sidebarModel.powerGenerated = event.power;
-                this.sidebarModel.powerDrained = event.drain;
+        world.onObjectSpawned.subscribe(handleObject);
+        world.onObjectRemoved.subscribe(handleObject);
+        viewer.onChange.subscribe(this.handleViewerChange);
+        renderer.onFrame.subscribe(this.handleFrame);
+        this.disposables.add(() => {
+            world.onObjectSpawned.unsubscribe(handleObject);
+            world.onObjectRemoved.unsubscribe(handleObject);
+            viewer.onChange.unsubscribe(this.handleViewerChange);
+            renderer.onFrame.unsubscribe(this.handleFrame);
+            this.queues?.unsubscribe(this.handleProductionQueueUpdate);
+        }, game.events.subscribe(EventType.PowerChange, (event: any) => {
+            if (event.target === viewer.value) {
+                this.showPower(event.power, event.drain);
             }
+        }), game.events.subscribe(EventType.ObjectOwnerChange, ({ target, prevOwner }: any) => {
+            this.isStale ||= prevOwner === viewer.value || target.owner === viewer.value;
+        }), game.events.subscribe(EventType.BuildingInfiltration, ({ source }: any) => {
+            this.isStale ||= source.owner === viewer.value;
         }));
     }
-    changePlayer(newPlayer: any): void {
-        if (newPlayer === this.player) {
-            return;
+    /** Many things can change in one turn, the list is made only once for them. */
+    private readonly handleFrame = (): void => {
+        const { sidebarModel, isStale } = this;
+        this.isStale = false;
+        if (sidebarModel instanceof CombatantSidebarModel) {
+            isStale ? sidebarModel.updateAvailableObjects(this.game.art) : sidebarModel.updateSuperWeapons();
         }
-        this.player?.production.onQueueUpdate.unsubscribe(this.handleProductionQueueUpdate);
-        this.player = newPlayer;
-        this.player?.production.onQueueUpdate.subscribe(this.handleProductionQueueUpdate);
-        const oldSidebarModel = this.sidebarModel;
-        this.sidebarModel = newPlayer
-            ? this.createCombatantSidebarModel(newPlayer, this.game)
-            : this.createObserverSidebarModel(this.game, this.replay);
-        this.sidebarModel.selectTab(oldSidebarModel.activeTab.id);
-        this.sidebarModel.topTextLeftAlign = oldSidebarModel.topTextLeftAlign;
-        const shroud = newPlayer
-            ? this.game.mapShroudTrait.getPlayerShroud(newPlayer)
-            : undefined;
-        this.worldInteraction?.setShroud(shroud);
-        this._onPlayerChange.dispatch(this, {
-            player: newPlayer,
-            sidebarModel: this.sidebarModel,
-        });
+    };
+    private readonly handleViewerChange = (player: any): void => {
+        const { game, sidebarModel: old } = this;
+        this.queues?.unsubscribe(this.handleProductionQueueUpdate);
+        this.queues = player?.production?.onQueueUpdate;
+        this.queues?.subscribe(this.handleProductionQueueUpdate);
+        if (player?.production) {
+            const model = this.sidebarModel = new CombatantSidebarModel(player, game);
+            model.updateAvailableObjects(game.art);
+            model.selectTab(old.activeTabId);
+            this.showPower(player.powerTrait?.power, player.powerTrait?.drain);
+        }
+        else {
+            this.sidebarModel = new SidebarModel(game, this.replay);
+            this.sidebarModel.activeTabId = old.activeTabId;
+        }
+        this.isStale = false;
+        this.sidebarModel.topTextLeftAlign = old.topTextLeftAlign;
+        this.worldInteraction?.setShroud(player && game.mapShroudTrait.getPlayerShroud(player));
+        this._onPlayerChange.dispatch(this, { player, sidebarModel: this.sidebarModel });
+    };
+    private showPower(generated = 0, drained = 0): void {
+        this.sidebarModel.powerGenerated = generated;
+        this.sidebarModel.powerDrained = drained;
     }
     private initHudEventListeners(hud: any): void {
         hud.onSidebarTabClick.subscribe(() => {
@@ -81,6 +119,7 @@ export class ObserverUi {
             .registerKeyCommand(KeyCommandType.ToggleFps, () => {
             this.runtimeVars.perfTelemetry.value = !this.runtimeVars.perfTelemetry.value;
         });
+        const mapPanningHelper = new MapPanningHelper(this.game.map), { cameraPan } = this.worldScene;
         const playerCommands = [
             KeyCommandType.TeamSelect_1,
             KeyCommandType.TeamSelect_2,
@@ -94,38 +133,30 @@ export class ObserverUi {
             KeyCommandType.TeamSelect_10,
         ];
         playerCommands.forEach((command, index) => {
-            worldInteraction.registerKeyCommand(command, () => {
-                const players = this.game.getNonNeutralPlayers();
-                if (players[index]) {
-                    this.changePlayer(players[index]);
-                }
-            });
+            worldInteraction.registerKeyCommand(command, new SelectPlayerCmd(index, this.viewer, mapPanningHelper, cameraPan, this.game));
         });
         const tabCommands = new Map([
-            [KeyCommandType.StructureTab, 'Structures'],
-            [KeyCommandType.DefenseTab, 'Armory'],
-            [KeyCommandType.InfantryTab, 'Infantry'],
-            [KeyCommandType.UnitTab, 'Vehicles'],
+            [KeyCommandType.StructureTab, SidebarCategory.Structures],
+            [KeyCommandType.DefenseTab, SidebarCategory.Armory],
+            [KeyCommandType.InfantryTab, SidebarCategory.Infantry],
+            [KeyCommandType.UnitTab, SidebarCategory.Vehicles],
         ]);
         tabCommands.forEach((tabId, command) => {
             worldInteraction.registerKeyCommand(command, () => {
                 this.sidebarModel.selectTab(tabId);
             });
         });
-        this.initCameraCommands(worldInteraction);
+        this.initCameraCommands(worldInteraction, mapPanningHelper);
     }
-    private initCameraCommands(worldInteraction: any): void {
-        const cameraLocations = new Map();
+    private initCameraCommands(worldInteraction: any, mapPanningHelper: MapPanningHelper): void {
+        const { cameraPan } = this.worldScene, cameraLocations = new Map(), start = cameraPan.getPan();
         [
             KeyCommandType.SetView1,
             KeyCommandType.SetView2,
             KeyCommandType.SetView3,
             KeyCommandType.SetView4,
         ].forEach((command, index) => {
-            worldInteraction.registerKeyCommand(command, () => {
-                const currentPos = this.worldScene.cameraPan.getPosition();
-                cameraLocations.set(index, currentPos);
-            });
+            worldInteraction.registerKeyCommand(command, new SetCameraLocationCmd(cameraPan, cameraLocations, index));
         });
         [
             KeyCommandType.View1,
@@ -133,38 +164,16 @@ export class ObserverUi {
             KeyCommandType.View3,
             KeyCommandType.View4,
         ].forEach((command, index) => {
-            worldInteraction.registerKeyCommand(command, () => {
-                const location = cameraLocations.get(index);
-                if (location) {
-                    this.worldScene.cameraPan.setPosition(location);
-                }
-            });
+            worldInteraction.registerKeyCommand(command, new GoToCameraLocationCmd(cameraPan, cameraLocations, index, start));
         });
         worldInteraction.registerKeyCommand(KeyCommandType.CenterBase, () => {
-            if (this.player) {
-                const baseLocation = this.findPlayerBase(this.player);
-                if (baseLocation) {
-                    this.worldScene.cameraPan.setPosition(baseLocation);
-                }
+            const { value: player } = this.viewer;
+            if (player?.production) {
+                new CenterBaseCmd(player, this.game.rules, mapPanningHelper, cameraPan).execute();
             }
         });
     }
-    private findPlayerBase(player: any): any {
-        const buildings = player.getBuildings();
-        if (buildings.length > 0) {
-            return buildings[0].position;
-        }
-        return null;
-    }
-    private handleProductionQueueUpdate = (queue: any): void => {
-        if (this.sidebarModel.updateFromQueue) {
-            this.sidebarModel.updateFromQueue(queue);
-        }
+    private readonly handleProductionQueueUpdate = (queue: any): void => {
+        this.sidebarModel.updateFromQueue?.(queue);
     };
-    private createCombatantSidebarModel(player: any, game: any): any {
-        return {};
-    }
-    private createObserverSidebarModel(game: any, replay: any): any {
-        return {};
-    }
 }

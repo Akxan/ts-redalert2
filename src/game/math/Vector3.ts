@@ -17,10 +17,6 @@ export class Vector3 extends THREE.Vector3 {
     length(): number {
         return GameMath.sqrt(this.x * this.x + this.y * this.y + this.z * this.z);
     }
-    projectOnPlane(planeNormal: THREE.Vector3): this {
-        Vector3._vector.copy(this).projectOnVector(planeNormal);
-        return this.sub(Vector3._vector);
-    }
     reflect(normal: THREE.Vector3): this {
         return this.sub(Vector3._vector.copy(normal).multiplyScalar(2 * this.dot(normal)));
     }
@@ -30,18 +26,5 @@ export class Vector3 extends THREE.Vector3 {
     }
     distanceTo(v: THREE.Vector3): number {
         return GameMath.sqrt(this.distanceToSquared(v));
-    }
-    setFromSpherical(spherical: THREE.Spherical): this {
-        const sinPhiRadius = GameMath.sin(spherical.phi) * spherical.radius;
-        this.x = sinPhiRadius * GameMath.sin(spherical.theta);
-        this.y = GameMath.cos(spherical.phi) * spherical.radius;
-        this.z = sinPhiRadius * GameMath.cos(spherical.theta);
-        return this;
-    }
-    setFromCylindrical(cylindrical: THREE.Cylindrical): this {
-        this.x = cylindrical.radius * GameMath.sin(cylindrical.theta);
-        this.y = cylindrical.y;
-        this.z = cylindrical.radius * GameMath.cos(cylindrical.theta);
-        return this;
     }
 }

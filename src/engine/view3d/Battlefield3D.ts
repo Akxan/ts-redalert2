@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { RenderableManager } from '@/engine/RenderableManager';
 import { setSpare } from '@/engine/gfx/rehearsal/cues';
 import type { WorldScene } from '@/engine/renderable/WorldScene';
+import type { ModelQuality } from '@/engine/renderable/entity/unit/ModelQuality';
 import { ShadowQuality } from '@/engine/renderable/entity/unit/ShadowQuality';
 import { airLens } from '@/engine/vfx/air/AirLens';
 import { viewFrame } from '@/engine/vfx/core/ViewFrame';
@@ -44,12 +45,16 @@ export interface BattlefieldParts {
     renderableManager: RenderableManager;
     vfx: VfxSystem;
     shadows: BoxedVar<ShadowQuality>;
+    /** Cannot be changed during a match. */
+    models?: BoxedVar<ModelQuality>;
     shroud?: ShroudSource;
 }
 const SHADOW_SIZES: Record<ShadowQuality, number> = {
     [ShadowQuality.Off]: 0, [ShadowQuality.Low]: 1024, [ShadowQuality.Medium]: 2048, [ShadowQuality.High]: 4096,
 };
 const TICKS_PER_MINUTE = 900;
+/** Pixels of the picture per pixel of the game below which people are small enough to take turns, see `Crowd`. */
+const SMALL = 2.6;
 const USUAL_BUILDUP = 0.06;
 /** Seconds between two looks at what is being built. */
 const LOOK_INTERVAL = 0.5;
@@ -146,6 +151,8 @@ export class Battlefield3D {
     /** @param shroud What the player has seen, undefined shows everything */
     setShroud(shroud: ShroudSource | undefined): void {
         this.shroud.setShroud(shroud);
+        // The classic view may have made a new layer for it just now.
+        this.hidePictures(true);
     }
     dispose(): void {
         if (this.isDisposed) {
@@ -198,7 +205,7 @@ export class Battlefield3D {
     }
     private readonly applyQuality = (): void => {
         const profile = this.quality.profile.value;
-        this.view.setQuality(profile, SHADOW_SIZES[this.parts.shadows.value]);
+        this.view.setQuality(profile, SHADOW_SIZES[this.parts.shadows.value], this.parts.models?.value);
         this.ground.setQuality(profile);
         this.gems.setQuality(profile);
         this.stones.setQuality(profile);
@@ -231,6 +238,8 @@ export class Battlefield3D {
         const { lamps } = view.pipeline;
         lamps.begin();
         view.sites.startFrame();
+        this.wardrobe.crowd.begin(this.parts.worldScene.camera.zoom * view.pipeline.fineness < SMALL, moment.dt);
+        view.figures.isCrowded = this.wardrobe.crowd.turns > 1;
         this.keeper.update(moment);
         view.sites.endFrame(moment.dt);
         this.wardrobe.isBeginning = false;

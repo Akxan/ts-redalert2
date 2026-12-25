@@ -17,9 +17,8 @@ export class NodeHeap {
             this.setNodeId(this.data[i], i);
         }
     }
-    private compare(a: Node, b: Node): number {
-        return a.fScore - b.fScore;
-    }
+    // Half of the work of a long search happens in `up` and `down`, so they compare and number without calls. Scores can be infinite: the
+    // difference of two such ones is no number and every comparison with it false, which is why nobody may turn `!(a - b >= 0)` into `a < b`.
     private setNodeId(node: Node, index: number): void {
         node.heapIndex = index;
     }
@@ -52,15 +51,15 @@ export class NodeHeap {
     }
     private up(index: number): void {
         const data = this.data;
-        const item = data[index];
+        const item = data[index], score = item.fScore;
         while (index > 0) {
             const parentIndex = (index - 1) >> 1;
             const parent = data[parentIndex];
-            if (this.compare(item, parent) >= 0) {
+            if (score - parent.fScore >= 0) {
                 break;
             }
             data[index] = parent;
-            this.setNodeId(parent, index);
+            parent.heapIndex = index;
             index = parentIndex;
         }
         data[index] = item;
@@ -68,21 +67,25 @@ export class NodeHeap {
     }
     private down(index: number): void {
         const data = this.data;
-        const halfLength = this.length >> 1;
-        const item = data[index];
+        const { length } = this, halfLength = length >> 1;
+        const item = data[index], score = item.fScore;
         while (index < halfLength) {
             let childIndex = 1 + (index << 1);
             const rightChildIndex = childIndex + 1;
-            let child = data[childIndex];
-            if (rightChildIndex < this.length && this.compare(data[rightChildIndex], child) < 0) {
-                childIndex = rightChildIndex;
-                child = data[rightChildIndex];
+            let child = data[childIndex], least = child.fScore;
+            if (rightChildIndex < length) {
+                const right = data[rightChildIndex], other = right.fScore;
+                if (other - least < 0) {
+                    childIndex = rightChildIndex;
+                    child = right;
+                    least = other;
+                }
             }
-            if (this.compare(child, item) >= 0) {
+            if (least - score >= 0) {
                 break;
             }
             data[index] = child;
-            this.setNodeId(child, index);
+            child.heapIndex = index;
             index = childIndex;
         }
         data[index] = item;

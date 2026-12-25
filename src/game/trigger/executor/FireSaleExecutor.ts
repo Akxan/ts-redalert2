@@ -1,7 +1,6 @@
 import { TriggerExecutor } from '@/game/trigger/TriggerExecutor';
 import { Game } from '@/game/Game';
 import { Player } from '@/game/Player';
-import { Building } from '@/game/Building';
 export class FireSaleExecutor extends TriggerExecutor {
     private readonly houseId: number;
     constructor(action: any, game: Game) {

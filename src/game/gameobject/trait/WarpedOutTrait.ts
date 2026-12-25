@@ -1,4 +1,5 @@
 import { NotifyWarpChange } from "@/game/gameobject/trait/interface/NotifyWarpChange";
+import { NotifyWarpChange as NotifyWorldWarpChange } from "@/game/trait/interface/NotifyWarpChange";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
 export class WarpedOutTrait implements NotifyTick {
     private gameObject: any;
@@ -25,11 +26,14 @@ export class WarpedOutTrait implements NotifyTick {
         this.remainingTicks = active ? Number.POSITIVE_INFINITY : 0;
     }
     private notifyChange(isWarpedOut: boolean, context: any): void {
-        context.traits
-            .filter(NotifyWarpChange)
-            .forEach(trait => {
-            trait[NotifyWarpChange.onChange](this.gameObject, context, isWarpedOut);
-        });
+        // The world has a notification of its own; asked with that of the objects nobody would hear it.
+        if (!context.gameOpts?.steadyPower) {
+            context.traits
+                .filter(NotifyWorldWarpChange)
+                .forEach(trait => {
+                trait[NotifyWorldWarpChange.onChange](this.gameObject, context, isWarpedOut);
+            });
+        }
         this.gameObject.traits
             .filter(NotifyWarpChange)
             .forEach(trait => {

@@ -38,10 +38,6 @@ export class PcxFile {
     static fromVirtualFile(vf: VirtualFile): PcxFile {
         return new PcxFile(vf);
     }
-    async toPngBlob(): Promise<Blob | null> {
-        const canvas = this.toCanvas();
-        return await CanvasUtils.canvasToBlob(canvas);
-    }
     toDataUrl(): string {
         return this.toCanvas().toDataURL();
     }

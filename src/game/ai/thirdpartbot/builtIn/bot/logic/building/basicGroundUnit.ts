@@ -1,6 +1,6 @@
-import { GameApi, GameMath, PlayerData, TechnoRules } from "../../../game-api";
+import { GameApi, PlayerData, TechnoRules } from "../../../game-api";
 import { GlobalThreat } from "../threat/threat";
-import { AiBuildingRules, getDefaultPlacementLocation, numBuildingsOwnedOfType } from "./buildingRules";
+import { AiBuildingRules } from "./buildingRules";
 
 export class BasicGroundUnit implements AiBuildingRules {
     constructor(

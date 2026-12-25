@@ -15,9 +15,6 @@ export class AudioBagFile {
         }
         return this;
     }
-    public getFileList(): string[] {
-        return [...this.fileData.keys()];
-    }
     public containsFile(filename: string): boolean {
         return this.fileData.has(filename);
     }

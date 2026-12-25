@@ -97,7 +97,7 @@ export class AttackMission extends Mission<AttackFailReason> {
     }
 
     private handleAttackingState(context: MissionContext) {
-        const { game, matchAwareness, actionBatcher } = context;
+        const { game, matchAwareness } = context;
         const playerData = game.getPlayerData(context.player.name);
         if (this.getUnitIds().length === 0) {
             // TODO: disband directly (we no longer retreat when losing)

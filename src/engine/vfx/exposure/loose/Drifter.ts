@@ -292,7 +292,11 @@ export class Drifter {
         }
         for (let i = from; i < to; i += 3) {
             const px = points[i] * scale, py = points[i + 1] * scale, pz = points[i + 2] * scale;
-            this.meet(plane, m[0] * px + m[1] * py + m[2] * pz, m[3] * px + m[4] * py + m[5] * pz, m[6] * px + m[7] * py + m[8] * pz, high, margin, dt);
+            const x = m[0] * px + m[1] * py + m[2] * pz, y = m[3] * px + m[4] * py + m[5] * pz, z = m[6] * px + m[7] * py + m[8] * pz;
+            // Most of them are on the other side of it.
+            if (high + x * nx + y * ny + z * nz <= margin) {
+                this.meet(plane, x, y, z, high, margin, dt);
+            }
         }
     }
     private meet(plane: Plane, x: number, y: number, z: number, high: number, margin: number, dt: number): void {
@@ -323,23 +327,34 @@ export class Drifter {
             }
         }
     }
-    /** Lets all contacts push back until none of them is pressed in, and friction hold as far as they are pressed on. */
+    /**
+     * Lets all contacts push back until none of them is pressed in, and friction hold as far as they are pressed on.
+     * It is the inmost loop of everything that rolls: its speeds are kept in variables, and nothing is called from it.
+     */
     private solve(): void {
         const { velocity, spin } = this, rolling = this.piece.tumbler.shape.roll ? this.piece.tumbler.shape.roll.radius * this.piece.tumbler.scale : this.radius * 0.5;
         const inertia = Math.min(this.inertiaX, this.inertiaY, this.inertiaZ);
+        const xx = ease[0], xy = ease[1], xz = ease[2], yy = ease[3], yz = ease[4], zz = ease[5];
+        let goX = velocity.x, goY = velocity.y, goZ = velocity.z, turnX = spin.x, turnY = spin.y, turnZ = spin.z;
         this.stopX = this.stopY = this.stopZ = 0;
         for (let pass = 0; pass < PASSES; pass++) {
             let hold = 0;
             for (let i = 0; i < contacts; i++) {
                 const k = i * 3, x = at[k], y = at[k + 1], z = at[k + 2], nx = normals[k], ny = normals[k + 1], nz = normals[k + 2];
-                let vx = velocity.x + spin.y * z - spin.z * y - planeX[i], vy = velocity.y + spin.z * x - spin.x * z, vz = velocity.z + spin.x * y - spin.y * x - planeZ[i];
+                let vx = goX + turnY * z - turnZ * y - planeX[i], vy = goY + turnZ * x - turnX * z, vz = goZ + turnX * y - turnY * x - planeZ[i];
                 const more = Math.max(-press[i], (goal[i] - vx * nx - vy * ny - vz * nz) * mass[i]);
                 press[i] += more;
-                this.apply(x, y, z, nx * more, ny * more, nz * more);
+                let px = nx * more, py = ny * more, pz = nz * more, tx = y * pz - z * py, ty = z * px - x * pz, tz = x * py - y * px;
+                goX += px;
+                goY += py;
+                goZ += pz;
+                turnX += xx * tx + xy * ty + xz * tz;
+                turnY += xy * tx + yy * ty + yz * tz;
+                turnZ += xz * tx + yz * ty + zz * tz;
                 hold += press[i] * drags[i];
-                vx = velocity.x + spin.y * z - spin.z * y - planeX[i];
-                vy = velocity.y + spin.z * x - spin.x * z;
-                vz = velocity.z + spin.x * y - spin.y * x - planeZ[i];
+                vx = goX + turnY * z - turnZ * y - planeX[i];
+                vy = goY + turnZ * x - turnX * z;
+                vz = goZ + turnX * y - turnY * x - planeZ[i];
                 const into = vx * nx + vy * ny + vz * nz;
                 vx -= into * nx;
                 vy -= into * ny;
@@ -348,7 +363,15 @@ export class Drifter {
                 if (slide < 1e-3 && !rub[k] && !rub[k + 1] && !rub[k + 2]) {
                     continue;
                 }
-                const share = slide > 1e-3 ? 1 / giveWay(x, y, z, vx / slide, vy / slide, vz / slide) : 0;
+                let share = 0;
+                if (slide > 1e-3) {
+                    // As in `giveWay`.
+                    const sx = vx / slide, sy = vy / slide, sz = vz / slide;
+                    tx = y * sz - z * sy;
+                    ty = z * sx - x * sz;
+                    tz = x * sy - y * sx;
+                    share = 1 / (1 + tx * (xx * tx + xy * ty + xz * tz) + ty * (xy * tx + yy * ty + yz * tz) + tz * (xz * tx + yz * ty + zz * tz));
+                }
                 let fx = rub[k] - vx * share, fy = rub[k + 1] - vy * share, fz = rub[k + 2] - vz * share;
                 const force = Math.sqrt(fx * fx + fy * fy + fz * fz), most = grip[i] * press[i];
                 if (force > most) {
@@ -357,15 +380,32 @@ export class Drifter {
                     fy *= less;
                     fz *= less;
                 }
-                this.apply(x, y, z, fx - rub[k], fy - rub[k + 1], fz - rub[k + 2]);
+                px = fx - rub[k];
+                py = fy - rub[k + 1];
+                pz = fz - rub[k + 2];
+                tx = y * pz - z * py;
+                ty = z * px - x * pz;
+                tz = x * py - y * px;
+                goX += px;
+                goY += py;
+                goZ += pz;
+                turnX += xx * tx + xy * ty + xz * tz;
+                turnY += xy * tx + yy * ty + yz * tz;
+                turnZ += xz * tx + yz * ty + zz * tz;
                 rub[k] = fx;
                 rub[k + 1] = fy;
                 rub[k + 2] = fz;
             }
             if (hold > 0) {
+                spin.set(turnX, turnY, turnZ);
                 this.holdBack(hold * rolling, inertia);
+                turnX = spin.x;
+                turnY = spin.y;
+                turnZ = spin.z;
             }
         }
+        velocity.set(goX, goY, goZ);
+        spin.set(turnX, turnY, turnZ);
     }
     /** Grass, mud and sand give way below what rolls and hold it back. */
     private holdBack(most: number, inertia: number): void {

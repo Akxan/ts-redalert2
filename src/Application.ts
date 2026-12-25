@@ -1,9 +1,7 @@
 import { BoxedVar } from './util/BoxedVar';
-import { EventDispatcher } from './util/event';
 import { Routing } from './util/Routing';
 import { Config } from './Config';
 import { IniFile } from './data/IniFile';
-import { IniSection } from './data/IniSection';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import type { ComponentProps } from 'react';
 import type { Strings } from './data/Strings';
@@ -11,7 +9,6 @@ import { getEarlyText } from './language/earlyTexts';
 import { startLanguage, type Locale } from './language/languages';
 import { fetchTexts, loadStrings } from './language/loadStrings';
 import { version as appVersion } from './version';
-import { MixFile } from './data/MixFile';
 import { GameRes } from './engine/gameRes/GameRes';
 import { GameResConfig } from './engine/gameRes/GameResConfig';
 import { GameResSource } from './engine/gameRes/GameResSource';
@@ -51,28 +48,6 @@ const optionalDevModuleImporters = import.meta.glob<any>([
 /** As long as in shell.css. */
 const SPLASH_FADE_MS = 240;
 export type SplashScreenUpdateCallback = (props: ComponentProps<typeof SplashScreenComponent> | null) => void;
-class MockLocalPrefs extends LocalPrefs {
-    constructor(storage: Storage) {
-        super(storage);
-        console.log('MockLocalPrefs initialized');
-    }
-}
-class MockConsoleVars extends ConsoleVars {
-    constructor() {
-        super();
-        console.log('MockConsoleVars initialized');
-    }
-}
-class MockDevToolsApi {
-    static registerCommand(name: string, cmd: Function) { console.log(`MockDevToolsApi: registerCommand ${name}`); }
-    static registerVar(name: string, bv: BoxedVar<any>) { console.log(`MockDevToolsApi: registerVar ${name}`); }
-    static listCommands(): string[] { return []; }
-    static listVars(): string[] { return []; }
-}
-const mockSentry = {
-    captureException: (e: any) => console.error("Sentry Mock: captureException", e),
-    configureScope: (cb: Function) => cb({ setTag: () => { }, setExtra: () => { } }),
-};
 class ViewportAdapter implements Viewport {
     constructor(private boxedVar: BoxedVar<ViewportRect>) { }
     get value(): ViewportRect {
@@ -93,16 +68,6 @@ export class Application {
         }
         return importer();
     }
-    private formatString(template: string, ...args: any[]): string {
-        if (!args || args.length === 0)
-            return template;
-        let result = template;
-        for (let i = 0; i < args.length; i++) {
-            const placeholder = new RegExp(`%s|%d`, 'i');
-            result = result.replace(placeholder, String(args[i]));
-        }
-        return result;
-    }
     public viewport: BoxedVar<ViewportRect>;
     private viewportAdapter: ViewportAdapter;
     public config!: Config;
@@ -110,11 +75,10 @@ export class Application {
     private readonly locale: Locale;
     private localPrefs: LocalPrefs;
     private rootEl: HTMLElement | null = null;
-    private runtimeVars: MockConsoleVars;
+    private runtimeVars: ConsoleVars;
     private fullScreen: FullScreen;
     private generalOptions: GeneralOptions;
     public routing: Routing;
-    private sentry: typeof mockSentry | undefined = mockSentry;
     private fsAccessLib: any;
     private gameResConfig: GameResConfig | undefined;
     private cdnResourceLoader: any;
@@ -157,22 +121,20 @@ export class Application {
         this.viewportAdapter = new ViewportAdapter(this.viewport);
         this.routing = new Routing();
         this.splashScreenUpdateCallback = splashScreenUpdateCallback;
-        this.localPrefs = new MockLocalPrefs(localStorage);
+        this.localPrefs = new LocalPrefs(localStorage);
         this.locale = startLanguage(this.localPrefs);
         document.title = getEarlyText('TS:PageTitle');
-        this.runtimeVars = new MockConsoleVars();
+        this.runtimeVars = new ConsoleVars();
         this.generalOptions = new GeneralOptions();
         this.loadGeneralOptions();
         this.bindPerformanceRuntimeVars();
         this.fullScreen = new FullScreen(document);
         this.updateViewportSize();
-        console.log('Application constructor finished.');
     }
     public getVersion(): string {
         return appVersion;
     }
     private async loadConfig(): Promise<void> {
-        console.log('[Application] Attempting to load config.ini...');
         try {
             const response = await fetch('/config.ini');
             if (!response.ok) {
@@ -182,10 +144,6 @@ export class Application {
             const iniFileInstance = new IniFile(iniString);
             this.config = new Config();
             this.config.load(iniFileInstance);
-            console.log('[Application] config.ini loaded and parsed successfully.');
-            console.log('[Application] Config object dump:', this.config);
-            console.log('[Application] Verification: Dev Mode from config:', this.config.devMode);
-            console.log('[Application] Verification: Servers URL from config:', this.config.serversUrl);
         }
         catch (error) {
             console.error('[Application] Failed to parse config:', error);
@@ -199,13 +157,6 @@ export class Application {
         this.strings = await loadStrings(this.locale, fetchTexts(this.getVersion(), csfFile));
         // English may have stepped in.
         document.title = getEarlyText('TS:PageTitle');
-        console.log(`[Application] ${this.strings.getKeys().length} texts loaded in ${this.strings.locale}`);
-    }
-    private checkGlobalLibs(): void {
-        console.log('[MVP] Skipping Application.checkGlobalLibs().');
-    }
-    private async initLogging(): Promise<void> {
-        console.log('[MVP] Skipping Application.initLogging().');
     }
     private loadGeneralOptions(): void {
         const optionsData = this.localPrefs.getItem(StorageKey.Options);
@@ -213,7 +164,6 @@ export class Application {
             try {
                 this.generalOptions.unserialize(optionsData);
                 this.hasLoadedGeneralOptionsFromStorage = true;
-                console.log('[Application] Loaded general options from local storage');
             }
             catch (error) {
                 console.warn('[Application] Failed to read general options from local storage', error);
@@ -227,7 +177,6 @@ export class Application {
             resolution.value ??= { ...siteSize };
         }
         this.preferredViewportSize = resolution.value ? { ...resolution.value } : null;
-        console.log('[Application] Initialized preferred viewport size', this.preferredViewportSize ?? 'fit-window');
     }
     private bindPerformanceRuntimeVars(): void {
         const performanceOptions = this.generalOptions.performance;
@@ -249,7 +198,6 @@ export class Application {
         height: number;
     }): void {
         this.preferredViewportSize = resolution ? { ...resolution } : null;
-        console.log('[Application] setPreferredViewportSize', this.preferredViewportSize ?? 'fit-window');
         this.updateViewportSize(this.fullScreen.isFullScreen());
     }
     private getRequestedResolution(): { width: number; height: number; } | undefined {
@@ -390,21 +338,11 @@ export class Application {
             Object.assign(this.viewport.value, nextViewport);
             this.gui?.handleViewportScaled();
         }
-        console.log('[Application] updateViewportSize', {
-            viewport: `${nextViewport.width}x${nextViewport.height}`,
-            display: `${nextViewport.displayWidth}x${nextViewport.displayHeight}`,
-            scale: nextViewport.scale,
-            fullScreen: isFullScreen,
-            mobileLayout: nextViewport.isMobileLayout,
-            portrait: nextViewport.isPortrait,
-        });
     }
     private onFullScreenChange(isFullScreen: boolean): void {
-        console.log(`[Application] onFullScreenChange: ${isFullScreen}`);
         this.updateViewportSize(isFullScreen);
     }
     public async main(): Promise<void> {
-        console.log('Application.main() called');
         this.rootEl = document.getElementById("ra2web-root");
         if (!this.rootEl) {
             console.error("CRITICAL: Missing root element #ra2web-root in HTML.");
@@ -469,18 +407,8 @@ export class Application {
                 loadingText: this.strings.get("gui:loadingex")
             });
         }
-        try {
-            this.checkGlobalLibs();
-        }
-        catch (e: any) {
-            console.error("Global library check failed:", e);
-            this.showStop(`${this.strings.get("TS:import_load_files_failed")}\n\n${this.strings.get("TS:DownloadFailed")}`, { error: e });
-            return;
-        }
-        this.runtimeVars = new MockConsoleVars();
+        this.runtimeVars = new ConsoleVars();
         this.bindPerformanceRuntimeVars();
-        MockDevToolsApi.registerVar("freecamera", this.runtimeVars.freeCamera);
-        await this.initLogging();
         this.fullScreen.onChange.subscribe((isFS: boolean) => {
             this.onFullScreenChange(isFS);
         });
@@ -494,7 +422,7 @@ export class Application {
         }
         let gameResConfig = this.loadGameResConfig(this.localPrefs);
         try {
-            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.createSplashScreenInterface(), this.config, "res/", this.sentry);
+            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.createSplashScreenInterface(), this.config, "res/");
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
             if (configToPersist) {
                 if (configToPersist.isCdn()) {
@@ -517,16 +445,6 @@ export class Application {
             catch (err) {
                 console.error('[Application] Engine.loadRules() failed:', err);
             }
-            this.sentry?.configureScope((scope: any) => {
-                scope.setTag('mod', modName || '<none>');
-                scope.setExtra('mod', modName || '<none>');
-                let modHash: string | number = 'unknown';
-                try {
-                    modHash = Engine.getModHash();
-                }
-                catch { }
-                scope.setExtra('modHash', modHash);
-            });
         }
         catch (e) {
             console.error("Failed to initialize GameRes:", e);
@@ -620,20 +538,18 @@ export class Application {
         this.routing.addRoute("*", async () => {
             visit++;
             if (currentHandler && currentHandler.destroy) {
-                console.log('[Application] Destroying current handler');
                 await currentHandler.destroy();
                 currentHandler = null;
             }
         });
         const openMenu = async (startRoute?: MenuRoute) => {
-            console.log('[Application] Initializing main page');
             this.followWindow();
             this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen);
             try {
                 await this.gui.init(startRoute);
             }
             catch (error) {
-                this.sentry?.captureException(error);
+                console.error(error);
                 this.showStartError(error);
             }
             this.endSplash();
@@ -644,7 +560,6 @@ export class Application {
             if (needsFiles && !Engine.vfs) {
                 throw new Error("Original game files must be provided.");
             }
-            console.log(`[Application] Initializing ${name}`);
             this.endSplash();
             const ownVisit = visit, tester = (await this.importOptionalDevModule(`./tools/${name}`))[name];
             if (ownVisit === visit) {
@@ -688,7 +603,6 @@ export class Application {
         this.updateViewportSize();
     }
     async destroy(): Promise<void> {
-        console.log('[Application] Destroying Application');
         this.followsWindow = false;
         window.removeEventListener('resize', this.handleViewportEnvironmentChange);
         window.removeEventListener('orientationchange', this.handleViewportEnvironmentChange);
@@ -708,7 +622,6 @@ export class Application {
     private createSplashScreenInterface() {
         return {
             setLoadingText: (text: string) => {
-                console.log(`[Application] Splash Loading: "${text}"`);
                 if (this.splashScreenUpdateCallback) {
                     this.splashScreenUpdateCallback({
                         width: this.viewport.value.width,
@@ -719,7 +632,6 @@ export class Application {
                 }
             },
             setBackgroundImage: (url: string) => {
-                console.log(`[Application] Splash Background: ${url}`);
                 if (this.splashScreenUpdateCallback) {
                     this.splashScreenUpdateCallback({
                         width: this.viewport.value.width,
@@ -730,7 +642,6 @@ export class Application {
                 }
             },
             destroy: () => {
-                console.log('[Application] Splash screen destroyed');
                 if (this.splashScreenUpdateCallback) {
                     this.splashScreenUpdateCallback(null);
                 }
@@ -774,9 +685,6 @@ export class Application {
         }
         else {
             console.error("Unrecognized GameRes error:", error);
-            const wrappedError = new Error(`Game res load failed (${error.message ?? error.name})`);
-            (wrappedError as any).cause = error;
-            this.sentry?.captureException(wrappedError);
         }
         // Whoever has files of their own can choose them now.
         await this.showStop(errorMessage, { error, other: fatal ? undefined : strings.get("TS:ChooseFiles") });
@@ -803,9 +711,7 @@ export class Application {
             }
             else {
                 errorMessage += "\n\n" + strings.get("ts:import_archive_extract_failed");
-                const wrappedError = new Error(`Game res import failed (${error.message ?? error.name})`);
-                (wrappedError as any).cause = error;
-                this.sentry?.captureException(wrappedError);
+                console.error("[Application] Game res import failed", error);
             }
         }
         else if (error.name === "NoWebAssemblyError") {
@@ -840,9 +746,7 @@ export class Application {
             errorMessage += "\n\n" + strings.get("ts:storage_quota_exceeded");
         }
         else if (error.name !== "IOError" && error.name !== "FileNotFoundError" && error.name !== "AbortError") {
-            const wrappedError = new Error("Game res import failed " + (error.message ?? error.name));
-            (wrappedError as any).cause = error;
-            this.sentry?.captureException(wrappedError);
+            console.error("[Application] Game res import failed", error);
         }
         if (this.gui && this.gui.getRootController()) {
             try {

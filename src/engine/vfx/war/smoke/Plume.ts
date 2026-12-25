@@ -3,6 +3,7 @@ import { CloudKind } from "../../core/cloudShader";
 import { ParticleType } from "../../core/ParticlePool";
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import { getQuenching } from "../../core/quench";
 import { viewFrame } from "../../core/ViewFrame";
 import { landAir, type Flow } from "../../terrain/paint/LandAir";
 /** Knots along a plume. */
@@ -203,7 +204,7 @@ export class Plume {
         const { ctx, x, y, z, vx, vy, vz, age, girth, soot, source } = this;
         const { wind, weather, ground } = ctx;
         const { isSolid } = viewFrame, { seed } = this, flatten = isSolid ? Math.min(1, Math.hypot(wind.x, wind.z) / FLATTENING) : 0;
-        this.burned += dt * (1 + weather.rain * 1.5);
+        this.burned += dt * getQuenching(weather);
         this.clock += dt;
         this.now += dt;
         this.beat ^= 1;

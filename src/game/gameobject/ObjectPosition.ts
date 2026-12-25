@@ -95,13 +95,6 @@ export class ObjectPosition {
     getTileOffset(): Vector2 {
         return this._tileOffset.clone();
     }
-    setTileOffset(offset: Vector2): void {
-        this._tileOffset.copy(offset);
-        if (this._tile) {
-            this.updateWorldPosition(this._tile, this._tileOffset);
-            this._onPositionChange.dispatch(this, { tileChanged: false });
-        }
-    }
     setCenterOffset(offset: Vector2): void {
         this._centerOffset.copy(offset);
         if (this._tile) {
@@ -119,6 +112,7 @@ export class ObjectPosition {
             ? this.tileOccupation.getBridgeOnTile(this._tile)
             : undefined;
     }
+    /** Straight into a place on another cell, for whoever leaps or is thrown there. */
     moveToTileCell(tile: Tile, subCell: number = 0): void {
         if (!this._tile)
             throw new Error("Tile is not set");

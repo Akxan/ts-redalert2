@@ -62,11 +62,6 @@ export class IndexedBitmap extends Bitmap {
         super(width, height, data, PixelFormat.Indexed);
     }
 }
-export class RgbBitmap extends Bitmap {
-    constructor(width: number, height: number, data?: Uint8Array) {
-        super(width, height, data, PixelFormat.Rgb);
-    }
-}
 export class RgbaBitmap extends Bitmap {
     constructor(width: number, height: number, data?: Uint8Array) {
         super(width, height, data, PixelFormat.Rgba);

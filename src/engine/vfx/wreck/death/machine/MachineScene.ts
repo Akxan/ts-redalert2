@@ -116,6 +116,14 @@ export class MachineScene {
             }
         });
     }
+    /** Whatever moves does so in every frame. */
+    along(seconds: number, run: (progress: number, dt: number) => void): void {
+        this.tools.schedule.along(seconds, (progress, dt) => {
+            if (this.isThere) {
+                run(progress, dt);
+            }
+        });
+    }
     /** Place on the hull: shares of its half length, half width and height, 0 0 1 is the middle of the roof. */
     locate(front: number, left: number, up: number): Place {
         const { min, max, hull } = this.art;
@@ -271,7 +279,7 @@ export class MachineScene {
     /** Lets the barrel sink. */
     droop(degrees: number): void {
         const from = this.sag;
-        this.during(DROOP_SECONDS, 60, (progress) => {
+        this.along(DROOP_SECONDS, (progress) => {
             this.sag = from + degrees * progress * progress;
             this.aim();
         });

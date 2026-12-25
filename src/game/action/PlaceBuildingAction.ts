@@ -1,9 +1,9 @@
 import { Action } from './Action';
 import { DataStream } from '@/data/DataStream';
 import { BuildingPlaceEvent } from '../event/BuildingPlaceEvent';
-import { ProductionQueue, QueueStatus } from '../player/production/ProductionQueue';
+import { QueueStatus } from '../player/production/ProductionQueue';
 import { TechnoRules, FactoryType } from '../rules/TechnoRules';
-import { FactoryTrait, FactoryStatus } from '../gameobject/trait/FactoryTrait';
+import { FactoryStatus } from '../gameobject/trait/FactoryTrait';
 import { ActionType } from './ActionType';
 import { BuildingFailedPlaceEvent } from '../event/BuildingFailedPlaceEvent';
 import { NotifyPlaceBuilding } from '../trait/interface/NotifyPlaceBuilding';

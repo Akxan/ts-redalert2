@@ -53,11 +53,6 @@ interface Waypoint {
         z: number;
     };
 }
-interface Tile {
-    rx: number;
-    ry: number;
-    z: number;
-}
 export class MissileLocomotor {
     private game: Game;
     private missileRules: MissileRules;

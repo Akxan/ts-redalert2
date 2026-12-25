@@ -5,6 +5,8 @@ export const DESK_PATH = '/lan-rooms';
 const CODE = /^[2-9A-HJKMNP-Z]{8}$/, ID = /^[\w-]{8,64}$/;
 /** A question of a host or a guest waits so long for an answer, and nobody is taken for gone before the next one may have come. */
 const PATIENCE_MILLIS = 20000, ROOM_MILLIS = 60000, GUEST_MILLIS = 60000;
+/** Nobody can take all rooms alone: a house, a school or a server before this one has one address for all. */
+const MAX_ROOMS_PER_ADDRESS = 50;
 const MAX_ROOMS = 2000, MAX_GUESTS = 16, MAX_TEXT = 64 * 1024, MAX_BODY = MAX_TEXT + 2048;
 /** Codes that a visitor may get wrong per minute: nobody finds a room by trying. */
 const MAX_WRONG = 20, MINUTE = 60000;
@@ -119,7 +121,8 @@ export class RoomDesk {
             if (wish !== 'open') {
                 return no(404, 'no-room');
             }
-            if (this.rooms.size >= MAX_ROOMS) {
+            const seen = this.seeAddress(address), isGreedy = [...this.rooms.values()].filter((other) => other.address === seen).length >= MAX_ROOMS_PER_ADDRESS;
+            if (isGreedy || this.rooms.size >= MAX_ROOMS) {
                 return no(503, 'full');
             }
             this.rooms.set(code, room = { key, seen: this.now(), guests: new Map() });

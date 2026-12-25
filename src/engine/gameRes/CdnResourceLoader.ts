@@ -1,4 +1,3 @@
-import { DataStream } from '../../data/DataStream';
 import { Crc32 } from '../../data/Crc32';
 import { VirtualFile } from '../../data/vfs/VirtualFile';
 import { ResourceLoader } from '../ResourceLoader';

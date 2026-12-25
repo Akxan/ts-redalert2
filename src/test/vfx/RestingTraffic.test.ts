@@ -34,3 +34,18 @@ test('is there with the first world unit when one of them drives off', () => {
     expect(rested.length).toBeGreaterThan(20);
     expect(places(rested)).toEqual(places(awake));
 });
+
+test('a small crowd leaves as many foot prints as it always did and asks less about the ground', () => {
+    const [near, far] = [3, 1].map((zoom) => {
+        const { ctx, run, kit, units, ground } = park(100, Drive.Boots);
+        (ctx.view as any).source.camera.zoom = zoom;
+        const walk = (dt: number) => units.forEach(({ position }) => { position.x += 160 * dt; });
+        ground.snow = () => 1;
+        run(0.5, walk);
+        const looks = countCalls(ctx.ground, ['floorY', 'mapY', 'bankY'], () => run(2, walk));
+        return { looks, prints: countCalls(kit.prints, ['add'], () => run(2, walk)) };
+    });
+    expect(near.prints).toBeGreaterThan(100);
+    expect(Math.abs(far.prints - near.prints)).toBeLessThan(near.prints * 0.08);
+    expect(far.looks).toBeLessThan(near.looks * 0.75);
+});

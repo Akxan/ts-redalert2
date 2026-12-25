@@ -67,18 +67,6 @@ export class VirtualFileSystem {
     listArchives(): string[] {
         return [...this.allArchives.keys()];
     }
-    debugListFileOwners(filename: string): string[] {
-        const owners: string[] = [];
-        this.allArchives.forEach((archive, name) => {
-            try {
-                if (archive.containsFile(filename))
-                    owners.push(name);
-            }
-            catch {
-            }
-        });
-        return owners;
-    }
     private async openFileWithRfs(filename: string): Promise<VirtualFile | undefined> {
         let file: VirtualFile | undefined;
         try {

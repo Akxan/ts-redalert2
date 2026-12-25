@@ -73,8 +73,47 @@ describe('audio system', () => {
         const { audioSystem } = createAudioSystem(mixer);
         const master = (audioSystem as any).getChannel(ChannelType.Master);
         expect(master.gain.value).toBe(0);
-        audioSystem.setMuted(false);
+        mixer.setMuted(ChannelType.Master, false);
         expect(master.gain.value).toBe(1);
+    });
+
+    test('silence for a while leaves the switch of the player alone', () => {
+        const mixer = new Mixer();
+        const { audioSystem } = createAudioSystem(mixer);
+        const { gain } = (audioSystem as any).getChannel(ChannelType.Master);
+        audioSystem.setMuted(true, 'hidden');
+        audioSystem.setMuted(true, 'catchUp');
+        audioSystem.setMuted(false, 'hidden');
+        expect([gain.value, mixer.isMuted(ChannelType.Master)]).toEqual([0, false]);
+        audioSystem.setMuted(false, 'catchUp');
+        expect(gain.value).toBe(1);
+        mixer.setMuted(ChannelType.Master, true);
+        audioSystem.setMuted(true, 'hidden');
+        audioSystem.setMuted(false, 'hidden');
+        expect([gain.value, mixer.isMuted(ChannelType.Master)]).toEqual([0, true]);
+    });
+
+    test('without a device for sound everything goes on in silence', () => {
+        const warnings = spyOn(console, 'warn').mockImplementation(() => { });
+        (globalThis as any).AudioContext = class {
+            constructor() {
+                throw new Error('No device');
+            }
+        };
+        const audioSystem = new AudioSystem(new Mixer() as any);
+        audioSystem.initialize();
+        (globalThis as any).AudioContext = FakeAudioContext;
+        const handles = [
+            audioSystem.playWavFile(GOOD_FILE, ChannelType.Effect),
+            audioSystem.playWavLoop([GOOD_FILE], ChannelType.Effect),
+            audioSystem.playWavSequence([GOOD_FILE], ChannelType.Effect),
+        ];
+        handles.forEach((handle) => (handle.setVolume(0.5), handle.setPan(1), handle.stop()));
+        audioSystem.setMuted(true, 'hidden');
+        audioSystem.dispose();
+        expect(handles.map((handle) => handle.isPlaying())).toEqual([false, false, false]);
+        expect(warnings).toHaveBeenCalledTimes(1);
+        warnings.mockRestore();
     });
 
     test.each([['broken', BROKEN_FILE], ['unreadable', UNREADABLE_FILE]])('a %s file does not count as playing', async (_kind, file) => {
@@ -113,5 +152,26 @@ describe('audio system', () => {
         loop.start();
         loop.stop();
         expect(mutes).toEqual([true, false]);
+    });
+
+    test('no piece of music stays in the memory after the next one has begun', async () => {
+        const element = { src: '', play: async () => { }, pause: () => { }, addEventListener: () => { }, removeEventListener: () => { } };
+        (globalThis as any).document = { createElement: () => element };
+        const { audioSystem, context } = createAudioSystem();
+        (context as any).createMediaElementSource = (mediaElement: any) => Object.assign(new FakeNode(), { mediaElement });
+        const kept = new Set<string>();
+        const create = spyOn(URL, 'createObjectURL').mockImplementation((file: any) => {
+            kept.add(`blob:${file}`);
+            return `blob:${file}`;
+        });
+        const revoke = spyOn(URL, 'revokeObjectURL').mockImplementation((url: string) => void kept.delete(url));
+        for (const name of ['first', 'second', 'third']) {
+            await audioSystem.playMusicFile({ asFile: () => name } as any, false);
+            expect([element.src, [...kept]]).toEqual([`blob:${name}`, [`blob:${name}`]]);
+        }
+        audioSystem.stopMusic();
+        expect(kept.size).toBe(0);
+        create.mockRestore();
+        revoke.mockRestore();
     });
 });

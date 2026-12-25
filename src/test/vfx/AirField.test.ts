@@ -288,3 +288,48 @@ describe('Jets, trails and fires', () => {
         expect(count).toBe(0);
     });
 });
+
+describe('Bounds of the sources', () => {
+    test('nobody misses anything: the air is the same as when every source is asked', () => {
+        const { air, wind, run } = createAir(), keys = Array.from({ length: 12 }, () => ({})), { sin, cos } = Math;
+        wind.x = 160;
+        wind.z = -90;
+        run(1.2, (time) => {
+            keys.forEach((key, i) => {
+                const x = sin(i * 2.4) * 900, z = cos(i * 1.7) * 900, turn = i * 0.9;
+                if (i < 4) {
+                    air.heat(key, x, 0, z, 40 + 30 * i, 0.3 + i);
+                }
+                else if (i < 7) {
+                    air.jet(key, x, 60, z, cos(turn), 0.3 * sin(turn), sin(turn), 2500, 8 + i);
+                }
+                else if (i < 9) {
+                    air.wash(key, { ...hover(300, x + time * 300, z), radius: 150 });
+                }
+                else {
+                    air.pass(key, x + time * 700 * cos(turn), 80 * (i - 8), z + time * 700 * sin(turn), 700 * cos(turn), 0, 700 * sin(turn), 50, i > 9 ? 460 : 0, 150000);
+                }
+            });
+            if (time > 0.8 && time < 0.8 + STEP) {
+                air.blast(200, 20, -300, 300);
+            }
+        });
+        const { bounds } = air as unknown as { bounds: Float64Array }, flow = { x: 0, y: 0, z: 0 }, places: number[][] = [];
+        for (let x = -1500; x <= 1500; x += 75) {
+            for (let z = -1500; z <= 1500; z += 75) {
+                places.push([x, 5, z], [x, 140, z], [x, 420, z]);
+            }
+        }
+        const ask = () => places.map(([x, y, z]) => {
+            flow.x = flow.y = flow.z = 0;
+            return [air.sourcesAt(x, y, z, flow), flow.x, flow.y, flow.z];
+        });
+        const quick = ask();
+        for (let at = 0; at < bounds.length; at += 9) {
+            bounds.set([Infinity, -Infinity, Infinity], at + 6);
+        }
+        const whole = ask();
+        expect(quick).toEqual(whole);
+        expect(whole.filter(([isFelt]) => isFelt).length).toBeGreaterThan(500);
+    });
+});

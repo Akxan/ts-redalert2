@@ -136,6 +136,10 @@ export class WaterLayer {
             this.shoreRows.add(first * 4, count * 4);
         }
     }
+    /** After a lost context the graphics card has an empty picture, a part of it would not be enough. */
+    invalidate(): void {
+        this.shoreRows.sendAll();
+    }
     /** @param detail See WATER_DETAIL of the painter, 3 shows the ripples too */
     setDetail(detail: number): void {
         for (const material of this.materials) {

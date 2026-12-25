@@ -38,3 +38,5 @@ export type KindName = typeof KIND_NAMES[number];
 export function getKindName(name: string): KindName {
     return (WALKERS as readonly string[]).includes(name) ? 'ZWALK' : (SOLDIERS as readonly string[]).includes(name) ? 'ZSOLDIER' : name as KindName;
 }
+/** Names of all warheads that the dead have. */
+export const HORDE_WARHEADS = ['ZBiteWH', 'ZSmashWH', 'ZCrushWH', 'ZSpitWH', 'ZGasWH', 'ZAcidWH', 'ZFumeWH'] as const;

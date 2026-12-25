@@ -1,10 +1,9 @@
 import { DataStream } from '@/data/DataStream';
 import { MapNameLegacyEncoder } from './MapNameLegacyEncoder';
-import { SlotType, SlotInfo, PingInfo } from './SlotInfo';
-import { GameOpts, AiDifficulty, HumanPlayerInfo, AiPlayerInfo } from '@/game/gameopts/GameOpts';
+import { GameOpts, HumanPlayerInfo, AiPlayerInfo } from '@/game/gameopts/GameOpts';
 import { FileNameEncoder } from './FileNameEncoder';
 import { Base64 } from '@/util/Base64';
-import { binaryStringToUtf16, uint8ArrayToBinaryString } from '@/util/string';
+import { binaryStringToUtf16 } from '@/util/string';
 export class Parser {
     parseOptions(optionsString: string): GameOpts {
         const gameOpts: Partial<GameOpts> = {};
@@ -83,70 +82,6 @@ export class Parser {
         }
         return aiPlayers;
     }
-    parseTopic(topicString: string): any {
-        const parts = topicString.split(',');
-        if (parts.length < 6) {
-            return undefined;
-        }
-        const gameId = parts[0];
-        const modHash = Number(parts[1]);
-        const maxPlayers = gameId.charAt(2);
-        const aiPlayers = parts[2];
-        const observers = parts[3];
-        const observable = parts[4];
-        const mapName = new FileNameEncoder().decode(parts[5]);
-        return {
-            description: parts[6] ? binaryStringToUtf16(Base64.decode(parts[6])) : '',
-            modHash: modHash,
-            modName: parts[7] ? binaryStringToUtf16(Base64.decode(parts[7])) : undefined,
-            aiPlayers: Number(aiPlayers),
-            maxPlayers: Number(maxPlayers),
-            observers: Number(observers),
-            observable: Boolean(Number(observable)),
-            mapName: mapName
-        };
-    }
-    parsePingData(pingString: string): PingInfo[] {
-        const parts = pingString.split(',').slice(1);
-        if (parts.length % 2 !== 0) {
-            throw new Error(`Couldn't parse gameopt: unexpected ping data length ${parts.length}`);
-        }
-        const pings: PingInfo[] = [];
-        const pairCount = Math.floor(parts.length / 2);
-        for (let i = 0; i < pairCount; i++) {
-            pings.push({
-                playerName: parts[i * 2],
-                ping: Number(parts[i * 2 + 1])
-            });
-        }
-        return pings;
-    }
-    parseSlotData(slotString: string): SlotInfo[] {
-        const slots: SlotInfo[] = [];
-        const slotParts = slotString.slice(1, -1).split(',');
-        for (const slotPart of slotParts) {
-            const slot: SlotInfo = { type: SlotType.Closed };
-            if (slotPart === '@Closed@') {
-                slot.type = SlotType.Closed;
-            }
-            else if (slotPart === '@Open@') {
-                slot.type = SlotType.Open;
-            }
-            else if (slotPart === '@OpenObserver@') {
-                slot.type = SlotType.OpenObserver;
-            }
-            else if (slotPart === '@EasyAI@') {
-                slot.type = SlotType.Ai;
-                slot.difficulty = AiDifficulty.Easy;
-            }
-            else {
-                slot.type = SlotType.Player;
-                slot.name = slotPart;
-            }
-            slots.push(slot);
-        }
-        return slots;
-    }
     parsePlayerActions(data: Uint8Array): Array<{
         id: number;
         params: Uint8Array;
@@ -182,8 +117,5 @@ export class Parser {
             allActions.set(playerId, actions);
         }
         return allActions;
-    }
-    parseMapData(data: Uint8Array): string {
-        return uint8ArrayToBinaryString(data);
     }
 }

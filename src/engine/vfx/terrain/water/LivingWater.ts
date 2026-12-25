@@ -76,6 +76,10 @@ export class LivingWater {
     turn(cells: readonly number[]): void {
         this.run(() => this.layer?.reshape(cells));
     }
+    /** The graphics card has forgotten all pictures. */
+    invalidate(): void {
+        this.run(() => this.layer?.invalidate());
+    }
     dispose(): void {
         if (this.layer) {
             this.ground.remove(this.layer.root);

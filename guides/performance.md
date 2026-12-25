@@ -1,49 +1,62 @@
-# 红警 2 大地图与万级单位 · ts-redalert2 rendering benchmark
+# 性能与画质
 
-[中文首页](../README.md) · [English](../README.en.md) · [Three.js 特效 / Effects](effects.md) · [测试源码 / Test source](../src/test/rendering/scale.ts)
+目标是在普通和老旧电脑上也流畅。画质分五档，默认“自动”，对局中会根据实际速度调整。画质只影响画面，**绝不影响规则**：联机时每个人可以用不同的档。
 
-## 12,288 个对象需要多少次绘制？
+## 给玩家
 
-在这组测试里，12,288 个共享几何体和材质的旋转方块全景入镜，只用 **12 次 WebGL 绘制调用**。放大四倍并平移视野后，每帧只提交 1,548 至 1,584 个实例，用 2 次绘制调用。场景里的对象总数保持不变。
+- 在“选项 → 图形设置”里更改，立刻生效。
+- 画面跟不上时，依次尝试：特效质量调低 → 动态阴影调低或关闭 → 战场画面换成“经典模式”。
+- 按 Ctrl + R 打开性能面板：帧率、每帧用时、延迟、规则和画面各用多少毫秒、当前画质、物体数、绘制次数、渲染分辨率。
+- 更多见[常见问题](troubleshooting.md)。
 
-**The test submits 12,288 rotating boxes in 12 draw calls at full view.** At 4× zoom, the camera pans across the same grid. The engine submits 1,548–1,584 instances in two calls per frame. This measures the batcher and browser frame pacing. The boxes share one geometry and material. The test excludes terrain, game assets, shadows, AI, pathfinding and combat.
+## 五档画质
 
-## 测试结果 · Results
+权威数值在 [VisualQuality.ts](../src/performance/quality/VisualQuality.ts)。写这份文档时：
 
-2026-12-16 · Engine revision 1268ea7 · Apple M5 Max · macOS 27.0 · Chrome 159.0.8154.60 · Three.js 0.183.2 · WebGL 2 · 1280 × 720
+| | 最低 | 低 | 中 | 高 | 极高 |
+| --- | --- | --- | --- | --- | --- |
+| 粒子上限 | 256 | 768 | 2048 | 5000 | 10000 |
+| 会弹跳的碎块 | 32 | 80 | 180 | 360 | 700 |
+| 留在地上的痕迹和残骸 | 48 | 128 | 320 | 700 | 1400 |
+| 雨雪密度 | 0.12 | 0.3 | 0.6 | 1 | 1.5 |
+| 阴影图边长 | 无 | 1024 | 2048 | 4096 | 4096 |
+| 照亮地面的灯 | 0 | 4 | 8 | 16 | 24 |
+| 手绘地面 | 否 | 是 | 是 | 是 | 是 |
+| 震动、冲击波、辉光 | 否 | 否 | 是 | 是 | 是 |
+| 最多缩小到 | 1 倍 | 1 倍 | 0.75 倍 | 0.5 倍 | 0.5 倍 |
+| 菜单背景帧率 | 静止 | 10 | 15 | 20 | 30 |
 
-| 视角 / View | 每帧提交数 / Instances | Draw calls | 平均 FPS / Runs 1, 2, 3 | p95 帧间隔 / Runs 1, 2, 3 |
-| --- | ---: | ---: | --- | --- |
-| 全景 / Full grid | 12,288 | 12 | 120.0 / 120.0 / 120.0 | 9.2 / 8.5 / 8.4 ms |
-| 四倍平移 / 4× pan | 1,548–1,584 | 2 | 120.0 / 120.0 / 120.0 | 9.3 / 8.4 / 8.4 ms |
+## 自动选择
 
-### 如何复测 · Reproduce
+1. **第一次启动**：[DeviceProbe.ts](../src/performance/quality/DeviceProbe.ts) 按显卡名称估计；浏览器隐藏名称时看处理器核心数和内存。核心不超过 2 个，或内存不超过 2 GB，最高为“低”；核心不超过 4 个并且内存不超过 4 GB，最高为“中”；没有显卡加速时用“最低”。
+2. **对局中**：[AdaptiveQualityController.ts](../src/performance/quality/AdaptiveQualityController.ts) 每秒看一次帧时间。超过 22 毫秒算慢，低于 18.5 毫秒算好。先减少特效数量，最低减到 35 %；还是慢就降一档。连续 15 个好的窗口后升一档，失败两次就不再尝试。
+3. 自动最高到“高”；“极高”只能手动选。
+4. 学到的档位会记住，下次直接使用。
+5. 另外，[Sharpness.ts](../src/engine/view3d/pipeline/Sharpness.ts) 单独调节 3D 画面的像素大小。
 
-1. 按[快速开始](../README.md#快速开始)启动开发服务器。无需游戏素材。Start the [dev server](../README.en.md#run-locally). No game data is needed.
-2. 打开同一地址下的 `/src/test/rendering/scale.html`，保持标签页可见，等到 `Complete`。Open that path on the same origin and keep the tab in the foreground until both views finish.
-3. 刷新两次，共记录三轮。记下硬件、浏览器、刷新率和电源模式。Reload twice for three runs. Record the device, browser, display refresh rate and power mode.
+显卡被系统重置过之后，会使用更谨慎的设置（没有辉光、像素更粗）。[EntryGuard.ts](../src/performance/quality/EntryGuard.ts) 记得上次进入战场时是否中断，避免反复卡在同一处。
 
-每个视角预热 60 帧，再取 300 个 `requestAnimationFrame` 间隔。平均 FPS 等于总间隔数除以总秒数。p95 是按时长升序排列的第 285 个间隔。页面在计时区间外读回像素，检查画面是否实际绘出。切到后台会中止测试。
+## 怎样测量
 
-Each view warms up for 60 frames and measures 300 animation-frame intervals. Average FPS is the interval count divided by elapsed seconds. The 285th sorted interval is p95. A pixel check runs outside the timed loop. The browser and display can cap the result. Frame intervals include scheduling and CPU work and cannot isolate GPU time.
-
-### 为什么全景只要 12 次调用？ · What sets the draw count?
-
-[MeshBatchManager](../src/engine/gfx/batch/MeshBatchManager.ts) 按几何体、材质和绘制状态分组，每批最多 1,024 个实例。测试中所有方块兼容，因此 12,288 ÷ 1,024 = 12。相机周边沿用[世界场景](../src/engine/renderable/WorldScene.ts)的 128 像素余量，提交数包含一部分视野外的对象。
-
-The batcher groups compatible meshes into batches of up to 1,024 instances. A [128-pixel margin](../src/engine/gfx/batch/paddedFrustum.ts) keeps nearby objects ready as the camera moves. Different materials, shadows and model parts can add draws in a game.
-
-## 怎样验证一万单位的真实对局？ · Full-match protocol
-
-实际对局把渲染、寻路、AI、碰撞和地图更新放在一起。维护团队对大地图和万级单位的流畅度反馈来自游玩体验。上表只量化了网格渲染这一项。
-
-To benchmark a match, use the same replay, map and game speed across devices. Capture the following separately for a static view, a long camera pan and a mass movement order.
-
-| 记录项 / Metric | 需要的上下文 / Context |
+| 工具 | 用途 |
 | --- | --- |
-| 版本与场景 / Setup | 提交号、地图尺寸、录像时间点、阵营与 AI 数量 / commit, map dimensions, replay timestamp, sides and AI count |
-| 单位 / Units | 全图存活数、当前可见数和移动数 / total alive, in view and moving |
-| 显示 / Display | 设备、分辨率、缩放、阴影、浏览器 / device, resolution, zoom, shadows and browser |
-| 流畅度 / Pacing | 各阶段至少 30 秒的平均 FPS、p95 帧间隔和每秒模拟步数 / average FPS, p95 interval and simulation ticks per second over at least 30 seconds per phase |
+| Ctrl + R | 真实对局里的数字 |
+| `/#/perftest` | 用固定场景测试整套画面，需要游戏文件 |
+| `/src/test/rendering/scale.html`（开发服务器） | 只测合并绘制，不需要游戏文件 |
+| `npm run test:rendering` | 检查着色器和绘制批次的数量，不需要显卡 |
+| 浏览器的性能分析 | 找出占时间的函数 |
 
-[内置性能测试](../src/tools/PerformanceTester.ts)还可用于排查拾取、视野和声音更新的耗时。The built-in performance tool measures individual subsystems. Report those timings separately from replay results.
+比较改动时：同一台电脑、同一窗口大小、同一录像或同一场景，交替测旧版和新版至少各三次，看中间值。只测一次的数字没有意义。
+
+`scale.html` 画 12,288 个运动的方块，合成 12 次绘制（每批最多 1,024 个）。以前在 Apple M5 Max 上以 1280 × 720 测得约 120 FPS。它不含规则、寻路、模型和地形，不能代表真实对局。
+
+## 写代码时
+
+- 没有变化就不做事：静止的单位不更新姿态，看不见的不画。
+- 每帧不新建对象，不在循环里建立数组和闭包。
+- 相同的东西合成一次绘制，见[3D 画面](view3d.md)的 `FigureField`。
+- 特效数量用 `ctx.amount(n)`，并遵守上表的上限。
+- 上传贴图和编译着色器放到载入画面后面（预热），不要在对局中第一次出现时才做。
+- 模拟里的优化不能改变结果，见[对局模拟](simulation.md)。
+- 重活分散到多帧或后台线程，例如模型在 Worker 里解包。
+- 高于 100 Hz 的屏幕：大的、有人看的东西每帧都要动（模块的 `update`）；只有小碎片每秒走 60 步（`later`），中间的画面按位置和转角补上（`between`）。`SmoothMotion.test.ts` 检查 120 和 144 Hz 时没有东西停顿。

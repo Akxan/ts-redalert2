@@ -125,7 +125,6 @@ export class Gui {
     }
     /** @param startRoute Screen of the main menu to begin with, the home screen by default */
     async init(startRoute?: MenuRoute): Promise<void> {
-        console.log('[Gui] Initializing GUI system');
         this.initRenderer();
         this.initUiScene();
         await this.loadGameResources();
@@ -135,7 +134,6 @@ export class Gui {
         this.initJsxRenderer();
         this.initRootController();
         this.initOnlineLobby();
-        this.startAnimationLoop();
         await this.routeToInitialScreen(startRoute);
         createMobileTouchControls(this.rootEl);
         // Without a word everything would just be slow. Automatic tests always draw like that.
@@ -144,7 +142,6 @@ export class Gui {
         }
     }
     private initRenderer(): void {
-        console.log('[Gui] Initializing renderer');
         this.outputScale = new OutputScaleWatcher(window, () => this.viewport.value, getVisualQuality().profile, () => this.fitInterface(this.viewport.value, true));
         this.outputScale.init();
         const { width, height } = this.viewport.value;
@@ -154,7 +151,6 @@ export class Gui {
         this.graphicsNotice = new GraphicsNotice(this.rootEl, this.strings, getGraphicsHealth());
         this.uiAnimationLoop = new UiAnimationLoop(this.renderer);
         this.uiAnimationLoop.start();
-        console.log('[Gui] UiAnimationLoop started');
         this.viewport.onChange.subscribe(this.handleViewportChange);
         // After the renderer, which listens first and gets ready to draw again.
         this.renderer.getCanvas().addEventListener('webglcontextrestored', this.rebuildInterface);
@@ -180,7 +176,6 @@ export class Gui {
         width: number;
         height: number;
     }, isStale = false): void {
-        console.log('[Gui] Viewport changed:', newViewport);
         this.outputScale?.refresh();
         this.renderer?.setSize(newViewport.width, newViewport.height, getOutputScale());
         if (this.uiScene) {
@@ -199,11 +194,9 @@ export class Gui {
         }
     }
     private initUiScene(): void {
-        console.log('[Gui] Initializing UI scene');
         this.uiScene = UiScene.factory(this.viewport.value);
     }
     private initJsxRenderer(): void {
-        console.log('[Gui] Initializing JSX renderer');
         if (!this.uiScene) {
             throw new Error('UiScene must be initialized before JsxRenderer');
         }
@@ -224,7 +217,6 @@ export class Gui {
         this.uiScene.add(pointer.getSprite());
     }
     private initRootController(): void {
-        console.log('[Gui] Initializing root controller');
         const serverRegions = { loaded: true } as any;
         const rootController = this.rootController = new RootController(serverRegions);
         // Without a picture the browser needs its own keys, for example to load the page anew.
@@ -248,27 +240,22 @@ export class Gui {
         void this.onlineLobby.checkServer();
     }
     private async loadGameResources(): Promise<void> {
-        console.log('[Gui] Loading game resources');
         if (!Engine.vfs) {
             console.warn('[Gui] Engine.vfs not available - skipping resource loading');
             return;
         }
         Engine.images.setVfs(Engine.vfs);
         Engine.palettes.setVfs(Engine.vfs);
-        console.log('[Gui] Engine LazyResourceCollections configured with VFS');
     }
     private async routeToInitialScreen(startRoute?: MenuRoute): Promise<void> {
-        console.log('[Gui] Routing to initial screen');
         if (!this.rootController || !this.uiScene || !this.jsxRenderer || !this.renderer || !this.messageBoxApi) {
             throw new Error('GUI components not properly initialized');
         }
         this.renderer.addScene(this.uiScene);
         this.rootEl.appendChild(this.uiScene.getHtmlContainer().getElement()!);
-        console.log('[Gui] Added UiScene HTML container to DOM');
         await this.navigateToMainMenu(startRoute);
     }
     private async navigateToMainMenu(startRoute?: MenuRoute): Promise<void> {
-        console.log('[Gui] Navigating to main menu');
         if (!this.rootController || !this.uiScene || !this.jsxRenderer || !this.renderer || !this.messageBoxApi) {
             throw new Error('GUI components not properly initialized');
         }
@@ -354,7 +341,6 @@ export class Gui {
         const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
         const gameResBaseUrl = this.config.gameresBaseUrl ?? '';
         const mapsBaseUrl = this.config.mapsBaseUrl ?? '';
-        console.log('[Gui] Creating game loaders', { gameResBaseUrl, mapsBaseUrl });
         const gameResLoader = this.cdnResourceLoader ?? new ResourceLoader(gameResBaseUrl);
         const mapResLoader = new ResourceLoader(mapsBaseUrl);
         const mapFileLoader = new MapFileLoader(mapResLoader, (Engine as any).vfs);
@@ -388,7 +374,7 @@ export class Gui {
         };
         const engineVersion = Engine.getVersion();
         const engineModHash = String(Engine.getModHash());
-        const gameScreen = new GameScreen(undefined, undefined, undefined, undefined, undefined, engineVersion, engineModHash, errorHandler, matchMenu, loadingScreenApiFactory, undefined, undefined, this.config, this.strings, this.renderer, this.uiScene, this.runtimeVars || {}, this.messageBoxApi, this.toastApi, this.uiAnimationLoop, this.viewport, this.jsxRenderer, this.pointer, this.sound, this.music, this.mixer, this.keyBinds, this.generalOptions, this.localPrefs, undefined, undefined, replayManager, this.fullScreen, mapFileLoader, undefined, Engine.getMapList?.(), new GameLoader(this.appVersion, undefined, gameResLoader, gameResLoader, rules, gameModes, this.sound, (console as any), console, speedCheat, this.gameResConfig!, sharedVxlGeometryPool, buildingImageDataCache, (this as any).runtimeVars?.debugBotIndex, this.config.devMode ?? false, this.strings, prepareView, isClassic), sharedVxlGeometryPool, buildingImageDataCache, mutedPlayers, tauntsEnabled, speedCheat, undefined, clientApi.battleControl);
+        const gameScreen = new GameScreen(engineVersion, engineModHash, errorHandler, matchMenu, loadingScreenApiFactory, this.config, this.strings, this.renderer, this.uiScene, this.runtimeVars || {}, this.messageBoxApi, this.toastApi, this.uiAnimationLoop, this.viewport, this.jsxRenderer, this.pointer, this.sound, this.music, this.mixer, this.keyBinds, this.generalOptions, this.localPrefs, undefined, replayManager, this.fullScreen, mapFileLoader, new GameLoader(this.appVersion, undefined, gameResLoader, gameResLoader, rules, gameModes, this.sound, (console as any), console, speedCheat, this.gameResConfig!, sharedVxlGeometryPool, buildingImageDataCache, (this as any).runtimeVars?.debugBotIndex, this.config.devMode ?? false, this.strings, prepareView, isClassic), sharedVxlGeometryPool, buildingImageDataCache, mutedPlayers, speedCheat, clientApi.battleControl);
         (gameScreen as any).setController?.(this.rootController);
         this.rootController.addScreen(ScreenType.Game, gameScreen as any);
         const replayGameLoader = new GameLoader(this.appVersion, undefined, gameResLoader, gameResLoader, rules, gameModes, this.sound, (console as any), console, speedCheat, this.gameResConfig!, sharedVxlGeometryPool, buildingImageDataCache, (this as any).runtimeVars?.debugBotIndex, this.config.devMode ?? false, this.strings, prepareView, isClassic);
@@ -396,9 +382,6 @@ export class Gui {
             this.rootController!.goToScreen(screen, params);
         }, clientApi.battleControl);
         this.rootController.addScreen(ScreenType.Replay, replayScreen as any);
-    }
-    private startAnimationLoop(): void {
-        console.log('[Gui] Animation loop already started by UiAnimationLoop');
     }
     getRootController(): RootController {
         if (!this.rootController) {
@@ -413,7 +396,6 @@ export class Gui {
         return this.messageBoxApi;
     }
     async destroy(): Promise<void> {
-        console.log('[Gui] Destroying GUI system');
         await this.rootController?.leaveCurrentScreen();
         this.onlineLobby?.disconnect();
         this.stopPackDownload?.();
@@ -479,14 +461,12 @@ export class Gui {
         }
     }
     private async initAudioSystem(): Promise<void> {
-        console.log('[Gui] Initializing audio system');
         try {
             let mixer: Mixer;
             const mixerData = this.localPrefs.getItem(StorageKey.Mixer);
             if (mixerData) {
                 try {
                     mixer = new Mixer().unserialize(mixerData);
-                    console.log('[Gui] Loaded mixer settings from local storage');
                 }
                 catch (error) {
                     console.warn('Failed to read mixer values from local storage', error);
@@ -522,28 +502,7 @@ export class Gui {
                         }
                     }
                 };
-                const soundAudioSystemAdapter = {
-                    initialize: () => this.audioSystem!.initialize(),
-                    dispose: () => this.audioSystem!.dispose(),
-                    playWavFile: (file: any, channel: ChannelType, volume?: number, pan?: number, delay?: number, rate?: number, loop?: boolean) => {
-                        return this.audioSystem!.playWavFile(file, channel, volume, pan, delay, rate, loop);
-                    },
-                    playWavSequence: (files: any[], channel: ChannelType, volume?: number, pan?: number, delay?: number, rate?: number) => {
-                        return this.audioSystem!.playWavSequence(files, channel, volume, pan, delay, rate);
-                    },
-                    playWavLoop: (files: any[], channel: ChannelType, volume?: number, pan?: number, delayMs?: {
-                        min: number;
-                        max: number;
-                    }, rate?: number, attack?: boolean, decay?: boolean, loops?: number) => {
-                        return this.audioSystem!.playWavLoop(files, channel, volume, pan, delayMs, rate, attack, decay, loops);
-                    },
-                    setMuted: (muted: boolean) => this.audioSystem!.setMuted(muted),
-                    getInput: (channel: ChannelType) => this.audioSystem!.getInput(channel),
-                    isInitialized: () => this.audioSystem!.isInitialized(),
-                    isSuspended: () => this.audioSystem!.isSuspended(),
-                    isAwake: this.audioSystem.isAwake,
-                };
-                this.sound = new Sound(soundAudioSystemAdapter, Engine.getSounds(), soundSpecs, audioVisualRules, document);
+                this.sound = new Sound(this.audioSystem, Engine.getSounds(), soundSpecs, audioVisualRules, document);
                 if (!this.gameResConfig?.isCdn()) {
                     this.sound.originals = new OriginalSounds(Engine.getSounds(), soundSpecs);
                 }
@@ -551,10 +510,8 @@ export class Gui {
                 this.stopPartSounds = listenToParts(document, this.sound);
                 // Small, and wanted for the very click that wakes the sound.
                 void this.loadUiSounds().catch((error) => console.warn('[Gui] The sounds of the menus are not available', error));
-                console.log('[Gui] Sound system initialized');
             }
             await this.initMusicSystem();
-            console.log('[Gui] Audio system initialization completed');
         }
         catch (error) {
             console.error('[Gui] Failed to initialize audio system:', error);
@@ -580,7 +537,6 @@ export class Gui {
         mixer.setVolume(ChannelType.Effect, 0.5);
         mixer.setVolume(ChannelType.Voice, 0.8);
         mixer.setVolume(ChannelType.Ui, 0.5);
-        console.log('[Gui] Created default mixer settings');
         return mixer;
     }
     private async initMusicSystem(): Promise<void> {
@@ -611,7 +567,6 @@ export class Gui {
             }
             const debugRoot = ((window as any).__ra2debug ??= {});
             debugRoot.music = this.music;
-            console.log('[Gui] Music system initialized');
         }
         catch (error) {
             console.error('[Gui] Failed to initialize music system:', error);
@@ -647,14 +602,12 @@ export class Gui {
         }
     }
     private async initOptionsSystem(): Promise<void> {
-        console.log('[Gui] Initializing options system');
         if (!this.generalOptions) {
             this.generalOptions = new GeneralOptions();
             const optionsData = this.localPrefs.getItem(StorageKey.Options);
             if (optionsData) {
                 try {
                     this.generalOptions.unserialize(optionsData);
-                    console.log('[Gui] Loaded general options from local storage');
                 }
                 catch (error) {
                     console.warn('Failed to read general options from local storage', error);
@@ -699,7 +652,5 @@ export class Gui {
         });
         debugRoot.runtimeVars = this.runtimeVars;
         installPerformanceDebugApi(debugRoot);
-        console.log('[Gui] Runtime vars ready', Object.keys(this.runtimeVars));
-        console.log('[Gui] Options system initialized');
     }
 }

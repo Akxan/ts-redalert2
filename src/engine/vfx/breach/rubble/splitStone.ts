@@ -111,13 +111,3 @@ export function turn(block: Block, axis: Point, angle: number): Block {
     };
     return block.map((face) => ({ ...face, normal: apply(face.normal), points: face.points.map(apply) }));
 }
-/** Room that a stone takes, from the volumes of the tetrahedrons between its faces and the origin. */
-export function volumeOf(block: Block): number {
-    let volume = 0;
-    for (const { points } of block) {
-        for (let i = 2; i < points.length; i++) {
-            volume += dot(points[0], cross(points[i - 1], points[i])) / 6;
-        }
-    }
-    return volume;
-}

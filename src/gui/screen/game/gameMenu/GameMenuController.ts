@@ -9,8 +9,12 @@ export interface CoveredHud {
 /** Leads through the pages of the menu in a match. Their frame is there only as long as one of them is open. */
 export class GameMenuController extends Controller {
     private shell?: MenuShell;
-    constructor(private hud: CoveredHud, private readonly stage: MatchStage, private readonly createShell: () => MenuShell) {
+    private hud?: CoveredHud;
+    private createShell?: () => MenuShell;
+    constructor(hud: CoveredHud, private readonly stage: MatchStage, createShell: () => MenuShell) {
         super();
+        this.hud = hud;
+        this.createShell = createShell;
     }
     get isOpen(): boolean {
         return !!this.currentScreen;
@@ -23,7 +27,10 @@ export class GameMenuController extends Controller {
         this.shell?.say(text);
     }
     async pushScreen(screenType: number, params?: any): Promise<void> {
-        this.openFrame();
+        if (!this.createShell) {
+            return;
+        }
+        this.openFrame(this.createShell);
         this.shell!.beginVisit('in');
         await super.pushScreen(screenType, params);
     }
@@ -54,13 +61,15 @@ export class GameMenuController extends Controller {
         // The match may end under an open menu.
         this.close();
         super.destroy();
+        // The pages serve all matches and know this controller until the next one begins: the match itself shall not wait for that.
+        this.hud = this.createShell = undefined;
     }
-    private openFrame(): void {
+    private openFrame(createShell: () => MenuShell): void {
         if (!this.shell) {
-            this.shell = this.createShell();
+            this.shell = createShell();
             this.stage.add(this.shell);
             this.shell.open();
-            this.hud.setCovered(true);
+            this.hud?.setCovered(true);
         }
     }
     private closeFrame(): void {
@@ -69,7 +78,7 @@ export class GameMenuController extends Controller {
             this.shell = undefined;
             this.stage.remove(shell);
             shell.destroy();
-            this.hud.setCovered(false);
+            this.hud?.setCovered(false);
         }
     }
 }

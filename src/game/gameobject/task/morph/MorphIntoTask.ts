@@ -1,6 +1,6 @@
 import { Task } from "@/game/gameobject/task/system/Task";
 import { ObjectType } from "@/engine/type/ObjectType";
-import { Building, BuildStatus } from "@/game/gameobject/Building";
+import { BuildStatus } from "@/game/gameobject/Building";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { ObjectMorphEvent } from "@/game/event/ObjectMorphEvent";
 import { TurnTask } from "@/game/gameobject/task/TurnTask";

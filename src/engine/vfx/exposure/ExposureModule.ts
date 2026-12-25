@@ -1,3 +1,4 @@
+import { Crowd } from "@/engine/view3d/things/Crowd";
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile, type QualityTier } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
@@ -19,6 +20,8 @@ const RADIANS = Math.PI / 180;
 const MAX_UNITS: Record<QualityTier, number> = {
     [EffectsQuality.Minimal]: 0, [EffectsQuality.Low]: 70, [EffectsQuality.Medium]: 140, [EffectsQuality.High]: 260, [EffectsQuality.Ultra]: 400,
 };
+/** Below this zoom people are small enough to take turns, see `Crowd`. */
+const SMALL = 1.6;
 /** World units a blast of power 1 is felt, and the damage that shakes like the shell of a tank. */
 const BLAST_REACH = 480;
 const SHELL_DAMAGE = 90;
@@ -55,6 +58,7 @@ export class ExposureModule implements VfxModule {
     private getDrawn: (unit: any) => any = () => undefined;
     private readonly entries = new Map<any, Entry>();
     private frame = 0;
+    private readonly crowd = new Crowd();
     private frameSeconds = 0;
     init(ctx: VfxContext): void {
         this.ctx = ctx;
@@ -85,9 +89,14 @@ export class ExposureModule implements VfxModule {
         this.outdoors = outdoors;
         this.getDrawn = getDrawn;
     }
+    later({ dt }: VfxFrame): void {
+        this.things.update(dt);
+    }
+    between(share: number): void {
+        this.things.show(share);
+    }
     update(frame: VfxFrame): void {
         const { outdoors, elements, kit, covers } = this;
-        this.things.update(frame.dt);
         if (!outdoors || !MAX_UNITS[this.ctx.quality.tier]) {
             return;
         }
@@ -104,8 +113,10 @@ export class ExposureModule implements VfxModule {
         for (const unit of outdoors.aircraft) {
             this.expose(unit);
         }
+        this.crowd.begin(this.ctx.view.zoom < SMALL, frame.dt);
         for (const unit of outdoors.infantry) {
-            this.expose(unit);
+            this.crowd.count();
+            this.expose(unit, true);
         }
         for (const entry of this.entries.values()) {
             if (entry.seen !== this.frame) {
@@ -133,12 +144,14 @@ export class ExposureModule implements VfxModule {
     }
     dispose(): void {
         this.clear();
+        senses.end();
         this.things?.dispose();
         this.outdoors = undefined;
         this.kit?.dispose();
         this.covers?.dispose();
     }
-    private expose(unit: any): void {
+    /** @param isOneOfMany He may wait for his turn */
+    private expose(unit: any, isOneOfMany = false): void {
         if (!unit.isSpawned || unit.isDestroyed) {
             return;
         }
@@ -159,7 +172,7 @@ export class ExposureModule implements VfxModule {
         const { exposed } = entry;
         entry.seen = this.frame;
         entry.waited += this.frameSeconds;
-        if (entry.waited < exposed.patience * entry.share && exposed.isStill()) {
+        if (entry.waited < exposed.patience * entry.share && exposed.isStill() || isOneOfMany && !this.crowd.isTurnOf(Number(unit.id) || 0)) {
             return;
         }
         this.elements.dt = entry.waited;

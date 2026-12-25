@@ -1,6 +1,6 @@
+import { findDeadLook } from "./deadLook";
 import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { WithPosition } from "@/engine/renderable/WithPosition";
-import * as ImageFinder from "@/engine/ImageFinder";
 import { MissingImageError } from "@/engine/ImageFinder";
 import { DebugUtils } from "@/engine/gfx/DebugUtils";
 import { ShpRenderable } from "@/engine/renderable/ShpRenderable";
@@ -27,6 +27,7 @@ import { DebugRenderable } from "@/engine/renderable/DebugRenderable";
 import { MathUtils } from "@/engine/gfx/MathUtils";
 import type { Movement } from "@/engine/vfx/hits/body/movement";
 import { createOwnerPalettes } from "./ownerPalettes";
+const tint = new THREE.Vector3();
 export class Infantry {
     private gameObject: any;
     private rules: any;
@@ -127,6 +128,10 @@ export class Infantry {
         this.baseExtraLight = this.lighting
             .compute(this.objectArt.lightingType, this.gameObject.tile, this.gameObject.tileElevation)
             .addScalar(-1 + this.rules.audioVisual.extraInfantryLight);
+        const look = findDeadLook(this.gameObject.name);
+        if (look) {
+            this.baseExtraLight.addScalar(1).multiply(tint.fromArray(look.light)).addScalar(-1);
+        }
     }
     registerPlugin(plugin: any): void {
         this.plugins.push(plugin);
@@ -559,6 +564,7 @@ export class Infantry {
         renderable.create3DObject();
         const object = renderable.get3DObject();
         MathUtils.translateTowardsCamera(object, this.camera, 15 * Coords.ISO_WORLD_SCALE);
+        object.scale.setScalar(findDeadLook(this.gameObject.name)?.size ?? 1);
         object.updateMatrix();
         const animProps = new AnimProps(new IniSection("dummy"), image);
         const animation = new Animation(animProps, this.gameSpeed);

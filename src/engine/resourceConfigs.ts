@@ -170,21 +170,6 @@ export const resourceConfigs = new Map<ResourceType, ResourceConfig>()
     type: "binary",
     sizeHint: 10318,
 });
-export const resourcesForPrefetch: ResourceType[] = [
-    ResourceType.BuildGen,
-    ResourceType.Sounds,
-    ResourceType.Anims,
-    ResourceType.Vxl,
-    ResourceType.IsoUrb,
-    ResourceType.TheaterUrb,
-    ResourceType.TheaterUrb2,
-    ResourceType.IsoTemp,
-    ResourceType.TheaterTemp,
-    ResourceType.TheaterTemp2,
-    ResourceType.IsoSnow,
-    ResourceType.TheaterSnow,
-    ResourceType.TheaterSnow2,
-];
 export const theaterSpecificResources = new Map<TheaterType, ResourceType[]>()
     .set(TheaterType.Snow, [
     ResourceType.TheaterSnow,

@@ -72,9 +72,6 @@ export class Contamination {
     private readonly picture: Uint8Array<ArrayBuffer>;
     private readonly cells = new Map<number, PoisonedCell>();
     private due = 0;
-    /** Levels by cell: what the match knows, and what the dead have spat there. The stronger one counts. */
-    private readonly rays = new Map<number, number>();
-    private readonly acid = new Map<number, number>();
     /** @param floor Heights of the land, see `uPoisonFloor` */
     constructor(private readonly width: number, private readonly height: number, floor: Texture) {
         this.picture = new Uint8Array(width * height * 4);
@@ -90,29 +87,12 @@ export class Contamination {
     get isClean(): boolean {
         return this.cells.size === 0;
     }
-    /** What the radiation of the match says. @param level 0 to 1 */
+    /** @param level 0 to 1 */
     set(rx: number, ry: number, level: number): void {
-        this.note(this.rays, rx, ry, level);
-    }
-    /** The same for something else that lies there and is as bad: acid. */
-    soak(rx: number, ry: number, level: number): void {
-        this.note(this.acid, rx, ry, level);
-    }
-    private note(levels: Map<number, number>, rx: number, ry: number, level: number): void {
-        const { width, height } = this, index = rx + ry * width;
+        const { width, height, cells } = this, index = rx + ry * width;
         if (rx < 0 || ry < 0 || rx >= width || ry >= height) {
             return;
         }
-        if (level > 0) {
-            levels.set(index, level);
-        }
-        else {
-            levels.delete(index);
-        }
-        this.fill(rx, ry, Math.max(this.rays.get(index) ?? 0, this.acid.get(index) ?? 0));
-    }
-    private fill(rx: number, ry: number, level: number): void {
-        const { width, cells } = this, index = rx + ry * width;
         const goal = Math.min(1, Math.max(0, level)) ** GLARE;
         let cell = cells.get(index);
         if (!cell && !goal) {

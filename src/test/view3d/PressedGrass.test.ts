@@ -100,6 +100,18 @@ describe('pressed grass', () => {
         expect(left.z).toBeLessThan(-0.2);
         expect(right.z).toBeGreaterThan(0.2);
     });
+    test('stays flat below whoever stands and presses it five times a second only', () => {
+        const field = createField();
+        let least = 1;
+        for (let frame = 0; frame < 600; frame++) {
+            if (frame % 12 === 0) {
+                roll(field, 0.7);
+            }
+            field.update(1 / 60);
+            least = Math.min(least, lookAt(field, 4000 + Math.sin(0.7) * 70, 4000 + Math.cos(0.7) * 70).flat);
+        }
+        expect(least).toBeGreaterThan(0.95);
+    });
     test('it rises again, slowly and keeping its direction', () => {
         const field = createField();
         roll(field, 0.7);

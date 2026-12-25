@@ -51,13 +51,6 @@ export function fromFrame({ x: dirX, y: dirY }: Direction, along: number, across
     }
     return { x: across, y: dirY > 0 ? along : -along - 1 };
 }
-/** Frame of a cut for a corner between the cells. */
-export function toFrameCorner({ x: dirX, y: dirY }: Direction, x: number, y: number): Place {
-    if (dirX) {
-        return { along: dirX > 0 ? x : 0 - x, across: y };
-    }
-    return { along: dirY > 0 ? y : 0 - y, across: x };
-}
 /** Lowers values until neighbours differ by one at most. */
 export function smoothDown(values: number[]): number[] {
     for (let i = 1; i < values.length; i++) {

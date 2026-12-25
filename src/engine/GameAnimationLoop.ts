@@ -1,8 +1,12 @@
+import { FramePacer } from "@/engine/gfx/FramePacer";
 import { getGraphicsHealth } from "@/engine/gfx/recovery/GraphicsHealth";
-import { IrcConnection } from "@/network/IrcConnection";
+import type { SilenceReason } from "@/engine/sound/AudioSystem";
+import { getScreenRate } from "@/engine/gfx/ScreenRate";
 import { recordGameFrameCost, recordGamePerformanceFrame } from "@/performance/PerformanceRuntime";
 import { getVisualQuality } from "@/performance/quality/QualityManager";
+import { getMatchRecorder } from "@/performance/report/MatchRecorder";
 import type { IEvent } from "@/util/event";
+import type { PictureRest } from "./gfx/PictureRest";
 interface LocalPlayer {
     isObserver: boolean;
 }
@@ -18,7 +22,7 @@ interface Renderer {
 }
 interface Sound {
     audioSystem: {
-        setMuted(muted: boolean): void;
+        setMuted(muted: boolean, reason: SilenceReason): void;
     };
 }
 /** Ticks that are due in this frame, and how long they may take. */
@@ -41,8 +45,12 @@ interface GameAnimationLoopOptions {
     skipBudgetMillis?: number;
     /** Nobody else takes part: the match stands still as long as the graphics card is gone and nothing can be seen. */
     waitsForPicture?: boolean;
+    /** Leaves out pictures while nothing changes in them. */
+    rest?: Pick<PictureRest, "wantsPicture" | "isCalm">;
     onError?(error: Error, isRenderError?: boolean): void;
 }
+/** Share of the time between two pictures of the screen from which the graphics card counts as the reason for a long one. */
+const BUSY_SHARE = 0.7;
 /** Where a turn is right before the next one, counted from its number. */
 const LATEST = 0.49;
 export class GameAnimationLoop {
@@ -63,6 +71,11 @@ export class GameAnimationLoop {
     private readonly graphics = getGraphicsHealth();
     private rafId: number | undefined;
     private backgroundIntervalId: number | undefined;
+    private readonly screen = getScreenRate();
+    private readonly pacer = new FramePacer(this.screen);
+    private lastTimestamp?: number;
+    /** Time of the turns since the last picture. */
+    private turnsMs = 0;
     private readonly frameTiming: { timestamp: number; simulationMs: number; visualMs: number; gpuMs?: number } = { timestamp: 0, simulationMs: 0, visualMs: 0 };
     constructor(localPlayer: LocalPlayer, renderer: Renderer, sound: Sound, gameTurnMgr: GameTurnManager, options: GameAnimationLoopOptions = {}) {
         this.localPlayer = localPlayer;
@@ -94,8 +107,8 @@ export class GameAnimationLoop {
     };
     private doFrame = (timestamp: number): void => {
         if (this.isStarted && !this.paused) {
-            recordGamePerformanceFrame(timestamp);
-            const frameStart = performance.now(), { isHeld } = this;
+            const frameStart = performance.now(), { isHeld } = this, isShown = this.watchScreen(timestamp);
+            isShown && recordGamePerformanceFrame(timestamp);
             // The first picture after the reset takes seconds, and nobody has played in that time either.
             const isClockHeld = isHeld || this.wasHeld;
             this.wasHeld = isHeld;
@@ -104,7 +117,7 @@ export class GameAnimationLoop {
             if (!schedule && !isClockHeld && (this.turnMgrIsWaiting || (!this.options.skipFrames && deltaFrames > 1))) {
                 deltaFrames = 1;
             }
-            const stats = this.renderer.getStats();
+            const stats = isShown ? this.renderer.getStats() : null;
             if (stats) {
                 stats.begin();
             }
@@ -130,17 +143,38 @@ export class GameAnimationLoop {
                     deltaFrames--;
                 }
             }
-            const simulationEnd = performance.now();
+            const simulationEnd = performance.now(), { rest } = this.options;
+            this.turnsMs += simulationEnd - frameStart;
+            // The turns come as evenly as with every picture, only nothing is drawn.
+            if (!isShown || rest && !rest.wantsPicture()) {
+                this.rafId = requestAnimationFrame(this.doFrame);
+                return;
+            }
             this.updateRenderer(timestamp, this.gameTurnMgr.getTickFraction?.() ?? this.getTurnProgress(timestamp));
             if (this.render()) {
                 if (stats) {
                     stats.end();
                 }
-                this.reportFrame(timestamp, frameStart, simulationEnd);
+                if (rest?.isCalm) {
+                    this.turnsMs = 0;
+                    getMatchRecorder().rest();
+                }
+                else {
+                    this.reportFrame(timestamp, simulationEnd);
+                }
                 this.rafId = requestAnimationFrame(this.doFrame);
             }
         }
     };
+    /** @returns whether this picture of the screen is one that the match draws for */
+    private watchScreen(timestamp: number): boolean {
+        const gap = timestamp - (this.lastTimestamp ?? timestamp), gpuTime = this.renderer.getGpuTime?.();
+        this.lastTimestamp = timestamp;
+        this.screen.addFrame(timestamp, gpuTime !== undefined && gpuTime > BUSY_SHARE * gap);
+        this.screen.gap && getVisualQuality().setScreenGap(this.screen.gap);
+        const { simulationMs, visualMs } = this.frameTiming;
+        return this.pacer.take(timestamp, Math.max(simulationMs + visualMs, gpuTime ?? 0));
+    }
     private get isHeld(): boolean {
         return !!this.options.waitsForPicture && this.graphics.isBroken;
     }
@@ -164,18 +198,21 @@ export class GameAnimationLoop {
     private readonly handleTurnsReady = (): void => {
         this.doBackgroundFrame(performance.now());
     };
-    private reportFrame(timestamp: number, frameStart: number, simulationEnd: number): void {
+    private reportFrame(timestamp: number, simulationEnd: number): void {
+        const { turnsMs } = this;
+        this.turnsMs = 0;
         if (this.graphics.isBroken) {
             // A frame in which nothing is drawn is no proof of a fast machine.
             return;
         }
         const timing = this.frameTiming;
         timing.timestamp = timestamp;
-        timing.simulationMs = simulationEnd - frameStart;
+        timing.simulationMs = turnsMs;
         timing.visualMs = performance.now() - simulationEnd;
         timing.gpuMs = this.renderer.getGpuTime?.();
         recordGameFrameCost(timing.simulationMs, timing.visualMs);
         getVisualQuality().recordFrame(timing, true);
+        getMatchRecorder().addFrame(timing);
     }
     private handleVisibilityChange = (): void => {
         const isHidden = document.hidden;
@@ -186,19 +223,14 @@ export class GameAnimationLoop {
                 this.doBackgroundFrame(performance.now());
             }
             this.paused = isHidden;
+            this.lastTimestamp = undefined;
+            getMatchRecorder().rest();
             if (!this.paused) {
                 this.startTime = undefined;
                 this.lastGameFrame = 0;
             }
             if (this.gameTurnMgr.scheduleFrame || (this.localPlayer && !this.localPlayer.isObserver)) {
-                try {
-                    this.gameTurnMgr.setPassiveMode?.(this.paused);
-                }
-                catch (error) {
-                    if (!(error instanceof IrcConnection.SocketError)) {
-                        throw error;
-                    }
-                }
+                this.gameTurnMgr.setPassiveMode?.(this.paused);
             }
             if (this.paused) {
                 if (this.rafId) {
@@ -217,7 +249,7 @@ export class GameAnimationLoop {
                 }
                 this.rafId = requestAnimationFrame(this.doFrame);
             }
-            this.sound.audioSystem.setMuted(this.paused);
+            this.sound.audioSystem.setMuted(this.paused, "hidden");
         }
     };
     start(): void {
@@ -325,7 +357,7 @@ export class GameAnimationLoop {
             }
             if (this.paused) {
                 this.paused = false;
-                this.sound.audioSystem.setMuted(false);
+                this.sound.audioSystem.setMuted(false, "hidden");
             }
             document.removeEventListener("visibilitychange", this.handleVisibilityChange);
             this.gameTurnMgr.onTurnsReady?.unsubscribe(this.handleTurnsReady);

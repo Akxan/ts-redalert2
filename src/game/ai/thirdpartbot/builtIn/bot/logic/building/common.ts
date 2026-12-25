@@ -1,4 +1,4 @@
-import { GameApi, PlayerData, TechnoRules, Vector2 } from "../../../game-api";
+import { GameApi, PlayerData, TechnoRules } from "../../../game-api";
 import { getPointTowardsOtherPoint } from "../map/map";
 import { getDefaultPlacementLocation } from "./buildingRules";
 

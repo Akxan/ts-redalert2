@@ -1,5 +1,5 @@
 import { ObjectType } from '@/engine/type/ObjectType';
-import { TechnoRules, FactoryType } from '@/game/rules/TechnoRules';
+import { FactoryType } from '@/game/rules/TechnoRules';
 export class CenterBaseCmd {
     private player: any;
     private rules: any;

@@ -13,10 +13,6 @@ export class GraphNode<T> {
             node.neighbors.add(this);
         }
     }
-    removeLink(node: GraphNode<T>): void {
-        this.neighbors.delete(node);
-        node.neighbors.delete(this);
-    }
     deleteLinks(): void {
         for (const node of this.neighbors) {
             node.neighbors.delete(this);

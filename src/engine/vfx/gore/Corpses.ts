@@ -5,7 +5,7 @@ import { Surface } from "../core/GroundModel";
 import { Film } from "../core/OpenWater";
 import { SpriteFlag } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
-import type { Blast } from "../core/VfxSignals";
+import type { Blast, WakeCall } from "../core/VfxSignals";
 import { fallHard } from "../horde/stomp";
 import type { Bleeding } from "./Bleeding";
 import { Budget } from "./Budget";
@@ -37,6 +37,8 @@ const WHEEL_REACH = 62;
 /** Older blood is dry and leaves no tracks. */
 const FRESH_SECONDS = 45;
 const MOST_TORN = 4;
+/** Seconds between two attempts to give figures to those who lie there as pictures. */
+const REBUILD_SECONDS = 0.5;
 /** World units per second at which a body slides into a new crater or comes up in rising water. */
 const SETTLE_SPEED = 170;
 /** Rise per length from which a body does not stay where it drops. */
@@ -61,6 +63,8 @@ const SAIL = 0.05;
 /** Seconds that a figure drifts on open water, the seconds in which it bleeds there, and those in which it goes down. */
 const ADRIFT_SECONDS = [24, 42] as const;
 const BLEEDING_SECONDS = 9;
+/** Black film on the water per blood of one of the dead who walk again. */
+const OLD_FILM = 0.3;
 const DROWNING_SECONDS = 5;
 /** Water has no slope. */
 /** World units around a place in which somebody who gets up there has lain: the blow that killed him has thrown him, too, and the match gives him another corner of the cell. */
@@ -86,6 +90,10 @@ export class Corpses {
     private shreds = new Budget(6, 6);
     /** Has to be drawn again at once, or with the next step of what changes slowly. */
     private dirty = false;
+    /** Whether the 3D view was there in the last frame. */
+    private wasShown = false;
+    /** Seconds until bodies without a figure are given one. */
+    private rebuildIn = Infinity;
     private changing = false;
     private lightVersion = 0;
     constructor(private ctx: VfxContext, { cloud }: GoreSprites, private art: SoldierArt, private fragments: Fragments,
@@ -228,6 +236,15 @@ export class Corpses {
         this.time += dt;
         this.sinceDraw += dt;
         this.shreds.refill(dt);
+        if (this.dolls.isShown !== this.wasShown) {
+            this.wasShown = this.dolls.isShown;
+            this.rebuildIn = this.wasShown ? 0 : Infinity;
+        }
+        this.rebuildIn -= dt;
+        if (this.rebuildIn <= 0) {
+            // The models of some of them may still be on their way.
+            this.rebuildIn = this.rebuild() ? REBUILD_SECONDS : Infinity;
+        }
         let airborne = false;
         for (let i = this.corpses.length - 1; i >= 0; i--) {
             const corpse = this.corpses[i];
@@ -282,6 +299,9 @@ export class Corpses {
             corpses.shift();
         }
         corpses.push(corpse);
+        if (!corpse.doll && this.dolls.isShown) {
+            this.rebuildIn = Math.min(this.rebuildIn, REBUILD_SECONDS);
+        }
         const most = this.dolls.isShown ? Math.min(this.limit, MOST_FIGURES[this.ctx.quality.tier]) : this.limit;
         for (let i = 0; i < corpses.length - most; i++) {
             corpses[i].left = Math.min(corpses[i].left, FADE_SECONDS);
@@ -289,8 +309,12 @@ export class Corpses {
         this.dirty = true;
         return corpse;
     }
-    /** Somebody who lies at this place gets up: from now on another figure shows him. @param isRisen He has been one of the dead already */
-    wake(x: number, z: number, isRisen: boolean): void {
+    /**
+     * Somebody who lies at this place gets up: from now on another figure shows him.
+     * @param isRisen He has been one of the dead already
+     * @returns Where he lay, and where to with his head
+     */
+    wake(x: number, z: number, isRisen: boolean): WakeCall["body"] {
         let nearest = -1, least = WAKE_REACH;
         this.corpses.forEach(({ x: cx, z: cz, flat, isAsh, look }, index) => {
             const way = Math.hypot(cx - x, cz - z);
@@ -299,10 +323,13 @@ export class Corpses {
                 least = way;
             }
         });
-        if (nearest >= 0) {
-            this.dolls.remove(this.corpses[nearest].doll);
-            this.remove(nearest);
+        if (nearest < 0) {
+            return undefined;
         }
+        const { x: lies, z: there, doll } = this.corpses[nearest], head = doll?.facing;
+        this.dolls.remove(doll);
+        this.remove(nearest);
+        return { x: lies, z: there, head };
     }
     private remove(index: number): void {
         this.corpses.splice(index, 1);
@@ -320,6 +347,22 @@ export class Corpses {
             this.layer.drawAirborne(this.corpses);
         }
         this.airborne = airborne;
+    }
+    /**
+     * The 3D view is back: whoever died in front of the classic one gets a figure at once, so that nobody lies there as a flat picture.
+     * @returns Whether somebody still has none
+     */
+    private rebuild(): boolean {
+        let isMissing = false;
+        for (const corpse of this.corpses) {
+            if (!corpse.isAsh && !corpse.isCovered && (!corpse.doll || corpse.doll.isGone)) {
+                corpse.doll = this.dolls.make(corpse.look, corpse);
+                corpse.isLimp = corpse.pose === Pose.Floating && !!corpse.doll?.letGo();
+                corpse.careIn = 0;
+                corpse.doll ? this.dirty = true : isMissing = true;
+            }
+        }
+        return isMissing;
     }
     private change(corpse: Corpse, pose: Pose): void {
         corpse.pose = pose;
@@ -548,7 +591,11 @@ export class Corpses {
         if (corpse.doll) {
             corpse.adrift ??= random.range(...ADRIFT_SECONDS);
             if (!corpse.burnt && corpse.since < BLEEDING_SECONDS && random.chance(dt * 1.6)) {
-                water.spill(Film.Blood, corpse.x + random.spread(20), corpse.z + random.spread(20), 0.16 * (1 - corpse.since / BLEEDING_SECONDS));
+                const x = corpse.x + random.spread(20), z = corpse.z + random.spread(20), amount = 0.16 * (1 - corpse.since / BLEEDING_SECONDS);
+                water.spill(Film.Blood, x, z, amount);
+                if (corpse.look.risen) {
+                    water.spill(Film.Oil, x, z, amount * OLD_FILM);
+                }
             }
         }
         if (corpse.since > (corpse.adrift ?? FLOAT_SECONDS)) {

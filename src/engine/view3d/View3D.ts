@@ -1,3 +1,4 @@
+import { ModelQuality } from '@/engine/renderable/entity/unit/ModelQuality';
 import type { QualityProfile } from '@/performance/quality/VisualQuality';
 import { PaletteTexture } from './material/PaletteTexture';
 import { FigureField } from './model/FigureField';
@@ -8,6 +9,13 @@ import { Rotors } from './things/Rotors';
 import { Sites } from './things/site/Sites';
 import { EffectsQuality } from '@/performance/quality/VisualQuality';
 const TIME_WRAP = 2048;
+/** From the finest to the coarsest. */
+const LEVELS = ['fine', 'detail', 'core'] as const;
+/** @returns The finest level that is ever drawn. Whoever asks for simple models gets those of the next weaker device. */
+export function findFinest(tier: EffectsQuality, models: ModelQuality): (typeof LEVELS)[number] {
+    const level = tier >= EffectsQuality.High ? 0 : tier > EffectsQuality.Low ? 1 : 2;
+    return LEVELS[Math.min(level + (models === ModelQuality.Low ? 1 : 0), 2)];
+}
 /** The battlefield in 3D: the pipeline and everything that stands on the ground. */
 export class View3D {
     readonly pipeline: ViewPipeline;
@@ -33,12 +41,14 @@ export class View3D {
         this.hangings = new Hangings(this.palette, this.pipeline.uniforms);
         this.pipeline.solids.add(this.hangings.group);
     }
-    /** @param shadowSize Edge of the shadow map that the player allows */
-    setQuality(profile: QualityProfile, shadowSize: number): void {
+    /**
+     * @param shadowSize Edge of the shadow map that the player allows
+     * @param models What the player has chosen for them
+     */
+    setQuality(profile: QualityProfile, shadowSize: number, models = ModelQuality.High): void {
         this.pipeline.setQuality(profile, shadowSize);
-        const isWeak = profile.tier <= EffectsQuality.Low;
         this.library.setQuality(profile);
-        this.figures.setFinest(isWeak ? 'core' : profile.tier >= EffectsQuality.High ? 'fine' : 'detail');
+        this.figures.setFinest(findFinest(profile.tier, models));
         this.sites.quality = profile;
     }
     /** Once per frame, after the camera and before anything is looked after: what does it see now? */

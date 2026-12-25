@@ -2,13 +2,18 @@ import * as THREE from "three";
 import { EventType } from "@/game/event/EventType";
 import { HordeNews, type HordeEvent } from "@/game/event/HordeEvent";
 import { HordeSignal, type HordeSignalEvent } from "@/game/horde/hordeSignals";
-import { BOSS, BRUTE } from "@/game/horde/kinds";
+import { BOSS, BRUTE, BURSTER, isDead, SPITTER } from "@/game/horde/kinds";
 import { getWorldPlace } from "../core/drawnPlace";
+import { BodyType } from "../core/BodyPool";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import type { WakeCall } from "../core/VfxSignals";
 import type { Movement } from "../hits/body/movement";
-import type { RadiationModule } from "../radiation/RadiationModule";
+import type { MotionModule } from "../motion/MotionModule";
+import { defineGoreSprites } from "../gore/goreSprites";
 import { Acid } from "./Acid";
+import { unarmoured } from "./armour";
 import { Clouds } from "./Clouds";
+import { Infected } from "./Infected";
 import { restless } from "./restless";
 import { Risers, TICKS_PER_SECOND } from "./Risers";
 import { stomp } from "./stomp";
@@ -19,8 +24,14 @@ const MOUTH = 88, MIDDLE = 45;
 const VIEW_MARGIN = 140;
 /** How large the big ones are compared to a man. */
 const SIZES: Record<string, number> = { [BRUTE]: 1.45, [BOSS]: 2 };
-/** Seconds between two steps of somebody who storms ahead, and the force of a step. */
-const STRIDE = 0.34, STEP_POWER = 0.34;
+/** Those among them who do not bite. */
+const TOOTHLESS: readonly string[] = [BRUTE, BOSS, SPITTER, BURSTER];
+/** Pieces into which a vest breaks. */
+const VEST_PIECES = 4;
+/** World units in front of a brute at which its fist comes down on something large. */
+const ARM = 130;
+/** Seconds between two steps of somebody who storms ahead, the force of a step, and world units from him to its dust. */
+const STRIDE = 0.34, STEP_POWER = 0.3, BEHIND = 70;
 /** Movements that go on top of what the match shows: name in the pack, seconds, and how much of it is played. */
 const HOWL = { clip: "Cheer", seconds: 2.4 }, SCENT = { clip: "Idle1", seconds: 2.2 };
 /** Share of the movement for a bite at which somebody is stretched out: he leaps like that. */
@@ -73,8 +84,10 @@ export class HordeModule implements VfxModule {
     private ctx!: VfxContext;
     private world?: VfxWorld;
     private risers?: Risers;
+    private vest!: BodyType;
     private acid!: Acid;
     private clouds!: Clouds;
+    private infected!: Infected;
     private readonly gestures = new Map<object, Gesture>();
     private readonly runs = new Map<object, Run>();
     private readonly tumbles = new Map<object, Tumble>();
@@ -84,16 +97,20 @@ export class HordeModule implements VfxModule {
     private readonly beds: { readonly x: number; readonly z: number; left: number }[] = [];
     /** Something of the kind has happened in this match. */
     private isOn = false;
-    /** @param radiation Its land takes the acid, too */
-    constructor(private readonly radiation?: RadiationModule) { }
+    /** @param motion Moves whoever is not where the match has him */
+    constructor(private readonly motion?: MotionModule) { }
     init(ctx: VfxContext): void {
         this.ctx = ctx;
+        this.vest = new BodyType({
+            sprite: defineGoreSprites(ctx.sprites).helmet, palette: ctx.palette.row("master"), radius: 8, weight: 0.9, bounce: 0.1, friction: 0.85, drag: 0.3, models: ["PC_PACK", "PC_RAG"],
+        });
         this.acid = new Acid(ctx);
-        this.clouds = new Clouds(ctx, this.radiation?.land);
+        this.clouds = new Clouds(ctx);
+        this.infected = new Infected(ctx, (x, y, z) => this.isSeen(x, y, z));
     }
     connect(world: VfxWorld): void {
         this.world = world;
-        const risers = this.risers = new Risers(this.ctx, world);
+        const risers = this.risers = new Risers(this.ctx, world, this.motion);
         world.on(EventType.Horde, ({ news, unit, isBitten }: HordeEvent) => {
             if (news !== HordeNews.Risen || !unit) {
                 return;
@@ -101,11 +118,20 @@ export class HordeModule implements VfxModule {
             this.isOn = true;
             const { x, z } = unit.position.worldPosition;
             // Whoever fell and was not dead for good gets up where his body lies, just as somebody who was bitten.
-            const lay = !isBitten && this.takeBed(x, z);
+            const lay = !isBitten && this.takeBed(x, z), call: WakeCall = { x, z, isRisen: lay };
             if (isBitten || lay) {
-                this.ctx.signals.wake.emit({ x, z, isRisen: lay });
+                this.ctx.signals.wake.emit(call);
             }
-            risers.add(unit, !isBitten && !lay, SIZES[unit.name]);
+            // Nobody has seen a body of the crew of a wreck, or of whoever was torn to pieces: they come out of the earth.
+            const isBuried = !lay && (!isBitten || !call.body && this.ctx.models.isShown);
+            risers.add(unit, isBuried, SIZES[unit.name], call.body);
+        });
+        world.on(EventType.InflictDamage, ({ target, attacker, damageHitPoints, currentHealth }: { target: any; attacker?: { obj?: any }; damageHitPoints: number; currentHealth: number }) => {
+            const biter = attacker?.obj?.name;
+            if (biter && damageHitPoints > 0 && currentHealth > 0 && isDead(biter) && !TOOTHLESS.includes(biter) && target.isInfantry?.() && target.rules?.isHuman !== false && !isDead(target.name)) {
+                this.isOn = true;
+                this.infected.bite(target, target.healthTrait?.health ?? 100);
+            }
         });
         world.on(EventType.HordeSignal, (event: HordeSignalEvent) => {
             this.isOn = true;
@@ -118,6 +144,7 @@ export class HordeModule implements VfxModule {
         }
         this.acid.update(dt);
         this.clouds.update(dt);
+        this.infected.update(dt);
         this.play(dt);
         this.risers?.update(dt);
         this.storm(dt);
@@ -132,6 +159,7 @@ export class HordeModule implements VfxModule {
     dispose(): void {
         this.acid.clear();
         this.clouds.dispose();
+        this.infected.clear();
         this.risers?.clear();
         this.gestures.clear();
         this.runs.clear();
@@ -139,7 +167,7 @@ export class HordeModule implements VfxModule {
     }
     private show({ signal, unit, tile, more }: HordeSignalEvent): void {
         const { ctx } = this, { target, to, tiles, radius = 1, ticks = 0, strength = 1 } = more, seconds = ticks / TICKS_PER_SECOND;
-        const x = (tile.rx + 0.5) * TILE, z = (tile.ry + 0.5) * TILE, y = ctx.ground.mapY(x, z), isSeen = this.world!.isRevealed(x, z) && ctx.view.contains(x, y, z, VIEW_MARGIN);
+        const x = (tile.rx + 0.5) * TILE, z = (tile.ry + 0.5) * TILE, y = ctx.ground.mapY(x, z);
         switch (signal) {
             case HordeSignal.Puddle:
             case HordeSignal.Gas:
@@ -148,12 +176,24 @@ export class HordeModule implements VfxModule {
             case HordeSignal.Slump:
                 unit && restless.add(unit);
                 this.beds.push({ ...findPlace(unit, x, z), left: seconds + 2 });
+                unit && this.infected.turn(unit, unit.position.worldPosition.x, y, unit.position.worldPosition.z, seconds, true);
+                return;
+            case HordeSignal.Infected:
+                // The crew of a wreck lies nowhere.
+                if (target?.isInfantry?.()) {
+                    const at = findPlace(target, x, z);
+                    restless.add(target);
+                    this.infected.turn(target, at.x, y, at.z, seconds, false);
+                }
                 return;
             case HordeSignal.Charge:
                 this.runs.set(unit, { unit, left: seconds, next: 0 });
                 return;
         }
-        if (!isSeen) {
+        if (signal === HordeSignal.VestBroken && unit) {
+            unarmoured.add(unit);
+        }
+        if (!this.isSeen(x, y, z)) {
             return;
         }
         switch (signal) {
@@ -164,6 +204,7 @@ export class HordeModule implements VfxModule {
                 this.glance(unit, target, 8);
                 const [dx, dz] = away(unit, target);
                 ctx.signals.unhelm.emit({ unit, dx, dz });
+                this.shed(unit, dx, dz);
                 break;
             }
             case HordeSignal.Leap:
@@ -191,8 +232,10 @@ export class HordeModule implements VfxModule {
                 break;
             }
             case HordeSignal.Smash: {
-                const at = target?.position?.worldPosition ?? { x, y, z };
-                stomp(ctx, at.x, at.y, at.z, (unit?.name === BOSS ? 1.05 : 0.6) + 0.6 * strength);
+                const at = target?.position?.worldPosition ?? { x, y, z }, from = findPlace(unit, x, z), far = Math.hypot(at.x - from.x, at.z - from.z);
+                // The middle of a house or of a tank is further away than his fist comes.
+                const share = target?.isInfantry?.() || far < ARM ? 1 : ARM / far;
+                stomp(ctx, from.x + (at.x - from.x) * share, at.y, from.z + (at.z - from.z) * share, (unit?.name === BOSS ? 1.05 : 0.6) + 0.6 * strength);
                 break;
             }
             case HordeSignal.Throw:
@@ -222,6 +265,9 @@ export class HordeModule implements VfxModule {
                 this.gesture(unit, HOWL);
                 break;
         }
+    }
+    private isSeen(x: number, y: number, z: number): boolean {
+        return this.world!.isRevealed(x, z) && this.ctx.view.contains(x, y, z, VIEW_MARGIN);
     }
     /** Somebody does something once, on top of what the match lets him do. */
     private gesture(unit: any, { clip, seconds }: typeof HOWL): void {
@@ -258,14 +304,15 @@ export class HordeModule implements VfxModule {
             }
             if (run.next <= 0 && unit.isMoving) {
                 run.next = STRIDE;
-                this.kick(unit, STEP_POWER);
+                this.kick(unit, STEP_POWER, BEHIND);
             }
         }
     }
-    private kick(unit: any, power: number): void {
-        const { x, y, z } = unit.position.worldPosition;
-        if (this.world!.isRevealed(x, z) && this.ctx.view.contains(x, y, z, VIEW_MARGIN)) {
-            stomp(this.ctx, x, y, z, power);
+    /** @param behind World units behind him, so that he can still be seen in front of his dust */
+    private kick(unit: any, power: number, behind = 0): void {
+        const { x, y, z } = unit.position.worldPosition, angle = ((unit.direction ?? 0) + 90) * Math.PI / 180;
+        if (this.isSeen(x, y, z)) {
+            stomp(this.ctx, x - Math.cos(angle) * behind, y, z + Math.sin(angle) * behind, power);
         }
     }
     /** A light vehicle flies and turns over once. The match moves it. */
@@ -329,6 +376,13 @@ export class HordeModule implements VfxModule {
         const { kit, palette, signals, ground } = this.ctx, { x, y, z } = this.locate(unit, "wound", 70), [dx, dz] = away(unit, shooter);
         kit.burst(kit.spark, this.ctx.amount(count), x - dx * 12, y, z - dz * 12, 190, 170, 1, palette.row("gold"));
         signals.clatter.emit({ x, y, z, speed: 240 + 20 * count, material: "metal", surface: ground.surfaceAt(x, z, y) });
+    }
+    /** What is left of a vest flies off him in pieces. */
+    private shed(unit: any, dx: number, dz: number): void {
+        const { bodies, random } = this.ctx, { x, y, z } = this.locate(unit, "wound", 70);
+        for (let i = Math.max(1, Math.round(this.ctx.amount(VEST_PIECES))); i > 0; i--) {
+            bodies.spawn(this.vest, x, y, z, dx * random.range(40, 130) + random.spread(70), random.range(90, 190), dz * random.range(40, 130) + random.spread(70));
+        }
     }
     /** A point of the model of a unit, or the same height above its feet. */
     private locate(unit: any, point: string, height: number): { x: number; y: number; z: number } {

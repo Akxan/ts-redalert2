@@ -29,7 +29,6 @@ export class HomeScreen implements Screen {
         this.controller = controller;
     }
     onEnter(params?: HomeParams): void {
-        console.log('[HomeScreen] Entering home screen');
         this.isMorning = !!params?.isMorning;
         this.show();
         this.isMorning = false;
@@ -41,7 +40,6 @@ export class HomeScreen implements Screen {
             .catch((error) => console.warn('[HomeScreen] There is nothing to say about the recordings', error));
     }
     onLeave(): void {
-        console.log('[HomeScreen] Leaving home screen');
         this.isOpen = false;
         this.onlineLobby?.onChange.unsubscribe(this.show);
     }

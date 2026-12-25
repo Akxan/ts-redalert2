@@ -1,6 +1,7 @@
 import type { Figure } from "@/engine/view3d/model/Figure";
 import { SequenceType } from "@/game/art/SequenceType";
 import { isDead } from "@/game/horde/kinds";
+import { infectionOf } from "../../horde/infection";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { FRAME } from "../../gore/doll/Skeleton";
@@ -231,7 +232,7 @@ export class PeopleHits {
             }
         }
         if (!body.act && !body.isTumbling && this.canAct(target, state) && !isDead(target.name ?? "")) {
-            this.suffer(person, state, mode, isBusy);
+            this.suffer(person, state, mode, isBusy, Math.max(state.sickness, infectionOf(target)));
         }
         body.update(dt, mode);
         motion.stand(target, body.x, body.z, body.y);
@@ -315,7 +316,7 @@ export class PeopleHits {
         return list;
     }
     /** Fire on his uniform, wounds in the breast, weakness: they make him do something from time to time without any hit. */
-    private suffer(person: Person, { burning, sickness }: TargetState, mode: Mode, isBusy: boolean): void {
+    private suffer(person: Person, { burning }: TargetState, mode: Mode, isBusy: boolean, sickness: number): void {
         const { body, build } = person, { harm } = body, { random } = this.tools.ctx;
         const start = (name: string, strength = 1) => this.begin(person, { act: ACTS[name], isMirrored: random.chance(0.5), bias: 0 }, 0.2, random.range(0.9, 1.1), strength, 0, 0);
         if (build !== Build.Human) {
@@ -341,7 +342,7 @@ export class PeopleHits {
                 start(random.chance(0.6) ? "winded" : "dazed", 0.8);
             }
         }
-        else if (mode === Mode.Walking && harm.weakness > 0.3 && random.chance(0.75)) {
+        else if (mode === Mode.Walking && (harm.weakness > 0.3 || sickness > 0.25) && random.chance(0.75)) {
             start(harm.feel(Spot.Leg) > 0.25 ? "walkKnee" : random.chance(0.5) ? "walkTrip" : "walkFold", 0.75);
         }
     }

@@ -7,6 +7,7 @@ import type { Look } from "../SoldierArt";
 import { CrewPieces, type CrewTools, type Shove } from "./CrewPieces";
 import { CrewReader, type Loss, type MatchVehicle } from "./CrewReader";
 import { Ending, planByFate, planByLanding } from "./ending";
+import { HouseCrews } from "./HouseCrews";
 import { CrewEnds, type Party } from "./ends/CrewEnds";
 import { Cause } from "./ends/endOptions";
 type Locate = NonNullable<Ruin["locate"]>;
@@ -108,12 +109,15 @@ export class VehicleCrews {
     /** How many of its people have jumped out of an aircraft on its way down. */
     private jumped = new WeakMap<object, number>();
     readonly ends: CrewEnds;
+    /** Those who are in a building instead. */
+    private readonly houses: HouseCrews;
     private time = 0;
     /** Vehicles that were lost in the last moments. */
     private crowd = 0;
     constructor(private ctx: VfxContext, private tools: CrewTools) {
         this.pieces = new CrewPieces(ctx, tools);
         this.ends = new CrewEnds(ctx, tools);
+        this.houses = new HouseCrews(ctx, tools, this.pieces);
         ctx.signals.blast.on((blast) => {
             this.feel(blast);
             this.ends.feel(blast);
@@ -139,6 +143,7 @@ export class VehicleCrews {
     }
     connect(world: VfxWorld, reader: CasualtyReader): void {
         this.reader = new CrewReader(this.ctx, world, reader);
+        this.houses.connect(world);
         world.on(EventType.ObjectDestroy, ({ target, attackerInfo }: { target: MatchVehicle; attackerInfo?: Attacker }) => {
             if (this.ctx.source.settings.gore.value && (target.isVehicle?.() || target.isAircraft?.()) && this.waiting.length < MAX_SCENES) {
                 const loss = this.reader!.read(target, attackerInfo);
@@ -162,6 +167,7 @@ export class VehicleCrews {
                 this.scenes.splice(i, 1);
             }
         }
+        this.houses.update(dt);
         this.pieces.update(dt);
         this.ends.update(dt);
         this.booms = forget(this.booms, this.time);
@@ -173,6 +179,7 @@ export class VehicleCrews {
     /** The option was switched off. */
     clear(): void {
         this.scenes.length = this.waiting.length = 0;
+        this.houses.clear();
         this.pieces.clear();
         this.ends.clear();
     }

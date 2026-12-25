@@ -95,12 +95,12 @@ ${LAND_KINDS}
 #if PAINTED > 0
 ${TURF_MAP}
 ${LAND_PAINTER}
-${FROST}
 #else
 uniform highp sampler2D uNoise;
 uniform float uTime;
 ${RAIN_RINGS}
 #endif
+${FROST}
 in vec2 vPlace;
 in vec2 vSlope;
 flat in vec2 vTile;
@@ -578,7 +578,10 @@ void main() {
     if (red > 0.015 && surface != ${Surface.Rock} && (water < 0.6 || (frost > 0.5 && !sea))) {
         // Fresh and deep in the middle, pink where the snow has drawn it outwards.
         float strength = floor((1.0 - exp(-red * 5.0)) * 7.0 + clump) / 7.0;
-        film = layOver(film, mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6)), min(0.93, strength));
+        // That of the dead is black in the snow too, with a dirty red rim.
+        vec3 soaked = mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6));
+        soaked = mix(soaked, mix(vec3(0.7, 0.4, 0.37), vec3(0.12, 0.035, 0.045), smoothstep(0.0, 0.75, red)), smoothstep(0.04, 0.3, oil / red));
+        film = layOver(film, soaked, min(0.93, strength));
     }
     base = row < 0 ? base : vec4(pick(row, tone + (pitted ? 0.5 : threshold)), 1.0);
     base = film + base * (1.0 - film.a);

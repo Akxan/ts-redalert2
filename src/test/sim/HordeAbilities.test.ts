@@ -133,8 +133,10 @@ describe.skipIf(!hasGameFiles)('what the dead can do', () => {
         expect([tank.tile === place, count(HordeSignal.Throw)]).toEqual([true, throws]);
     }, 60000);
     test('the roar of a boss makes the others faster for a while and calls new ones', async () => {
-        const { match, raise, dead, signals, count } = await open(), house = match.spawn('GAPOWR', 0, 50, 40), walker = raise('ZCIVA', 52, 51), boss = raise(BOSS, 50, 50);
+        const { match, raise, dead, signals, count } = await open(), house = match.spawn('GAPOWR', 0, 50, 40), walker = raise('ZCIVA', 52, 51), boss = raise(BOSS, 50, 50), came = match.game.currentTick;
         expect(until(match, () => count(HordeSignal.Roar) > 0)).toBe(true);
+        // Not from below the ground.
+        expect(match.game.currentTick - came).toBeGreaterThanOrEqual(84);
         expect([walker.crateBonuses.speed, boss.crateBonuses.speed, dead().length]).toEqual([1.5, 1, 7]);
         expect(signals.find(({ signal }) => signal === HordeSignal.Call)!.more.tiles).toHaveLength(5);
         match.step(80);

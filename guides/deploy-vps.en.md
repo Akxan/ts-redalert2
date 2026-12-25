@@ -1,6 +1,6 @@
 # Playing online over your own server
 
-[Main page](../README.en.md) · [中文](deploy-vps.md) · [How online play works](online.md)
+[Main page](../README.en.md) · [中文](deploy-vps.md) · [How online play works (Chinese)](online.md)
 
 When you are done, you and your friends open the same address and play together. The server does two things only: it hands out the files of the page, and it carries the orders of the players. Every computer calculates the battle itself, so the smallest server is enough.
 
@@ -10,7 +10,7 @@ When you are done, you and your friends open the same address and play together.
 | --- | --- |
 | A server | Linux, 1 core and 512 MB of memory are enough. The commands below are for Debian 12, Ubuntu 24.04 and newer. |
 | A domain | Written as `game.example.com` below; put in your own. An IP address alone does not do: browsers let the game read the files a player chooses only on an HTTPS page, and certificates are made out to domains. |
-| Your own computer | It runs this project already ([Run locally](../README.en.md#run-locally)) and has `ssh` and `rsync`. macOS and Linux bring both; on Windows use WSL. |
+| Your own computer | It runs this project already ([Quick start](../README.en.md#quick-start)) and has `ssh` and `rsync`. macOS and Linux bring both; on Windows use WSL. |
 | Every player | Own game files of Red Alert 2, and Chrome or Edge on a computer. |
 
 **Where should the server be?** Near the players. Every order travels to the server and back before a unit moves. On a line of 50 ms there and back that takes about 0.1 s.
@@ -252,14 +252,14 @@ Measured with artificial players on a Mac, eight players in each match, without 
 | Nobody there | about 60 MB | nothing |
 | 8 players, 1 match | about 70 MB | 15 KB a second, about 55 MB an hour |
 | 160 players, 20 matches | about 115 MB | 300 KB a second, about 1.1 GB an hour |
-| First visit of a player | | about 1.5 MB |
-| Music, sounds and icons, if the build has them | | about 35 MB, once for each player |
-| 3D models, if the build has them | | about 100 MB, once for each player; a match needs about 15 MB of them |
+| First visit of a player, with the program of the match that follows | | about 2.7 MB |
+| Music, sounds, icons and loading pictures, when they are needed | | about 85 MB in all, once for each player at most |
+| 3D models, in the background | | about 115 MB in all, once for each player; a match needs only some of them |
 | Every later visit | | a few KB |
 
 The processor has little to do: 1 % of a core with 8 players, 9 % with 160. The core of a small server is a few times slower, and that is still enough.
 
-How long does a download take? Size in MB times 8, divided by the speed in Mbit/s, gives the seconds. From a server with 5 Mbit/s the first visit takes 2 to 3 seconds, all 3D models not quite 3 minutes and those of a match about 25 seconds. They arrive in the background of the main menu, the most used ones first. The menu shows the progress; nobody has to wait for them.
+How long does a download take? Size in MB times 8, divided by the speed in Mbit/s, gives the seconds. From a server with 5 Mbit/s the menu takes about 1.5 seconds, the program of the match 3 more, and all 3D models about 3 minutes. They arrive in the background of the main menu, the most used ones first. The menu shows the progress; nobody has to wait for them.
 
 If your provider charges for traffic, count what the server sends.
 
@@ -314,4 +314,4 @@ Any other proxy will do if it passes `Host` on unchanged, puts the address of th
 
 ### More settings
 
-All settings are in the table of [online.md](online.md#the-server), for example how long the seat of a lost player is kept. After a change in `/etc/redalert2.env` run `sudo systemctl restart redalert2`, which ends running matches.
+All settings are in the table of [online.md](online.md#服务器), for example how long the seat of a lost player is kept. After a change in `/etc/redalert2.env` run `sudo systemctl restart redalert2`, which ends running matches.

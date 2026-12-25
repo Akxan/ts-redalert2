@@ -20,6 +20,7 @@ import { LightingDirector } from '@/engine/gfx/lighting/LightingDirector';
 import { WarheadDetonateFxHandler } from '@/engine/renderable/fx/handler/WarheadDetonateFxHandler';
 import { SuperWeaponFxHandler } from '@/engine/renderable/fx/handler/SuperWeaponFxHandler';
 import { CrateFxHandler } from '@/engine/renderable/fx/handler/CrateFxHandler';
+import { TriggerActionFxHandler } from '@/engine/renderable/fx/handler/TriggerActionFxHandler';
 import { BeaconFxHandler } from '@/engine/renderable/fx/handler/BeaconFxHandler';
 import { SpriteSamples } from '@/engine/renderable/builder/SpriteSamples';
 import { VxlBuilderFactory } from '@/engine/renderable/builder/VxlBuilderFactory';
@@ -27,6 +28,9 @@ import { Coords } from '@/game/Coords';
 import { createBattlefieldVfx } from '@/engine/vfx/createBattlefieldVfx';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { controlLessons, Lesson, type LessonPage } from './ControlLessons';
+import { getScreenRate } from '@/engine/gfx/ScreenRate';
+import { getGraphicsHealth } from '@/engine/gfx/recovery/GraphicsHealth';
+import { getMatchRecorder } from '@/performance/report/MatchRecorder';
 import { PerformancePanel, type LineDelay } from './PerformancePanel';
 import type { VfxSystem } from '@/engine/vfx/core/VfxSystem';
 import { Battlefield3D } from '@/engine/view3d/Battlefield3D';
@@ -131,6 +135,9 @@ export class WorldView {
         const crateFxHandler = new CrateFxHandler(this.game, renderableManager as any);
         crateFxHandler.init();
         this.disposables.add(crateFxHandler);
+        const triggerFxHandler = new TriggerActionFxHandler(this.game, renderableManager as any);
+        triggerFxHandler.init();
+        this.disposables.add(triggerFxHandler);
         const beaconFxHandler = new BeaconFxHandler(this.game, this.viewer, renderableManager as any, this.renderer, worldSound);
         beaconFxHandler.init();
         this.disposables.add(beaconFxHandler);
@@ -160,6 +167,7 @@ export class WorldView {
             getDrawCalls: () => this.renderer.getDrawCalls(),
             getDelay: this.getDelay,
         }));
+        this.recordMatch();
         this.minimap.initWorld(worldScene);
         const onBoundsResize = () => {
             this.handleMapBoundsOrViewportChange(viewport);
@@ -174,6 +182,25 @@ export class WorldView {
             superWeaponFxHandler,
             beaconFxHandler
         };
+    }
+    /** How smoothly it runs, for the page of the options about it. */
+    private recordMatch(): void {
+        const recorder = getMatchRecorder(), { renderer, game } = this, quality = getVisualQuality();
+        recorder.begin({
+            map: game.gameOpts.mapTitle || game.gameOpts.mapName, players: game.getCombatants().length,
+            countObjects: () => game.getWorld().getAllObjects().length,
+            countParticles: () => this.vfx?.ctx.particles.count ?? 0,
+            getDrawCalls: () => renderer.getDrawCalls(),
+            getGpuTime: () => renderer.getGpuTime(),
+            getStepTimes: () => renderer.getStepTimes(),
+            getPicture: () => {
+                const { tier, load, isHalved } = quality.describe(), { width, height } = renderer.getCanvas();
+                return { level: tier, load, isHalved, canvas: [width, height], picture: this.battlefield3D?.view.pipeline.pictureSize };
+            },
+            countLosses: () => getGraphicsHealth().losses,
+            getScreenGap: () => getScreenRate().gap,
+        });
+        this.disposables.add(() => recorder.end());
     }
     /** The display teaches what a player would not find out alone. */
     private getLessons(): LessonPage[] {
@@ -210,7 +237,7 @@ export class WorldView {
         this.battlefield3D = undefined;
         if (graphics.view.value !== ViewMode.Classic && worldScene && mapRenderable && renderableManager && vfx) {
             try {
-                this.battlefield3D = Battlefield3D.create({ game, worldScene, mapRenderable, renderableManager, vfx, shroud, shadows: graphics.shadows });
+                this.battlefield3D = Battlefield3D.create({ game, worldScene, mapRenderable, renderableManager, vfx, shroud, shadows: graphics.shadows, models: graphics.models });
             }
             catch (error) {
                 console.error('The match runs in the classic view', error);

@@ -143,8 +143,15 @@ export interface VfxModule {
      * know their shaders behind the loading screen. They have to stay until the match is over. Not called without a loading screen.
      */
     rehearse?(): void;
-    /** Runs before particles and bodies move. */
+    /** Runs in every frame, before particles and bodies move. */
     update?(frame: VfxFrame): void;
+    /**
+     * Moves small loose things. On a screen that is faster than 100 Hz they take turns, see `Turns`, and `frame` holds all the time since the last
+     * one. Nothing that is large, that somebody watches or that clings to a unit belongs in here.
+     */
+    later?(frame: VfxFrame): void;
+    /** After it in every frame: shows them on their way from the step before the last one to the last one. @param share 1 = all of it */
+    between?(share: number): void;
     onQualityChange?(profile: QualityProfile): void;
     /** The graphics card has lost everything that lay on it: draw it anew. */
     onContextRestored?(): void;

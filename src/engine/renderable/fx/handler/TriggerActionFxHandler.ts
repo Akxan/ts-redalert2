@@ -20,29 +20,14 @@ interface TriggerAnimEvent {
         z: number;
     };
 }
+/** Animations that the script of a map asks for. */
 export class TriggerActionFxHandler {
-    private game: Game;
-    private renderableManager: RenderableManager;
-    private disposables: CompositeDisposable;
-    constructor(game: Game, renderableManager: RenderableManager) {
-        this.game = game;
-        this.renderableManager = renderableManager;
-        this.disposables = new CompositeDisposable();
-        this.handleEvent = (event: TriggerAnimEvent) => {
-            switch (event.type) {
-                case EventType.TriggerAnim: {
-                    const animName = event.name;
-                    this.renderableManager.createTransientAnim(animName, (anim) => {
-                        const position = Coords.tile3dToWorld(event.tile.rx + 0.5, event.tile.ry + 0.5, event.tile.z);
-                        anim.setPosition(position);
-                    });
-                    break;
-                }
-            }
-        };
-    }
+    private readonly disposables = new CompositeDisposable();
+    constructor(private readonly game: Game, private readonly renderableManager: RenderableManager) { }
     init(): void {
-        this.disposables.add(this.game.events.subscribe(this.handleEvent));
+        this.disposables.add(this.game.events.subscribe(EventType.TriggerAnim, ({ name, tile }: TriggerAnimEvent) => {
+            this.renderableManager.createTransientAnim(name, (anim) => anim.setPosition(Coords.tile3dToWorld(tile.rx + 0.5, tile.ry + 0.5, tile.z)));
+        }));
     }
     dispose(): void {
         this.disposables.dispose();

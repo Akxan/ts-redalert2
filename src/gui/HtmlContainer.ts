@@ -24,12 +24,6 @@ export class HtmlContainer extends LazyHtmlElement {
         }
         super.render();
     }
-    setRelativeMode(relative: boolean): void {
-        if (this.relativeMode !== relative) {
-            this.relativeMode = relative;
-            this.updateMode();
-        }
-    }
     setTranslateMode(translate: boolean): void {
         if (this.translateMode !== translate) {
             this.translateMode = translate;

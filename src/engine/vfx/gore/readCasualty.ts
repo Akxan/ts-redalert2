@@ -136,7 +136,7 @@ export class CasualtyReader {
         return {
             ...push, look, attacker, facing: getFacing(direction), height: push.y - this.findFloor(push), isMoving: !!isMoving, isProne: stance === StanceType.Prone,
             circumstances: { cause, way, place, human, machine: isMachine(soldier), crashed: !!soldier.isCrashing },
-            isRestless: look.risen ? () => restless.has(soldier) : undefined,
+            isRestless: () => restless.has(soldier),
             ...this.readGear(soldier, human),
             chute: stance === StanceType.Paradrop,
             canopy: shown && findChute(shown, look.owner),

@@ -90,7 +90,9 @@ export class Abilities {
     }
     /** One of them looks around. @returns Whether he knows what to do, so nobody needs to lead him */
     act(unit: any, tick: number): boolean {
-        if (unit.unitOrderTrait.getCurrentTask() instanceof FlightTask) {
+        const task = unit.unitOrderTrait.getCurrentTask();
+        // Whoever still digs himself out neither leaps, charges nor roars.
+        if (task instanceof FlightTask || task instanceof WaitTicksTask) {
             return true;
         }
         switch (unit.name) {

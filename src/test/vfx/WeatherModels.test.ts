@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { TheaterType } from '@/engine/TheaterType';
 import { TerrainType } from '@/engine/type/TerrainType';
+import { Veil } from '@/engine/view3d/pipeline/Veil';
 import { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { Terrain, type TerrainSurface } from '@/engine/vfx/core/Terrain';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
@@ -412,6 +413,17 @@ describe('PuddleMap', () => {
     });
 
     /** A pit with straight walls, 80 deep, and the water ends 50 below the ground. `at` reads on the line from its far corner to the near one. */
+    test('knows whether one could see ripples on some of the ground, also after the view has moved on', () => {
+        const dry = createPuddles({ waterAt: () => 0.9, reliefAt: () => 0, soilAt: () => 0 }).puddles, wet = lookIntoPit(5000, 5600).puddles;
+        dry.update(0.03, 450);
+        expect(dry.isWet).toBe(false);
+        expect(wet.isWet).toBe(true);
+        (wet as any).moveTo(PUDDLE_CELLS * 4, 0);
+        expect(wet.isWet).toBe(false);
+        dry.dispose();
+        wet.dispose();
+    });
+
     function lookIntoPit(from: number, to: number) {
         const isPit = (x: number, z: number) => isInside(x, z, from, to), isBank = (x: number, z: number) => !isPit(x, z) && isInside(x, z, from - 100, to + 100);
         const { puddles } = createPuddles({
@@ -451,7 +463,7 @@ describe('DriftLayer', () => {
         const view = new ViewWindow(createScene());
         view.update();
         const tone = [1, 1, 1] as const;
-        const layer = new DriftLayer(view, 0, { rise: 5, tones: [tone, tone, tone], cover: [0.1, 0.2] }, {}, 1);
+        const layer = new DriftLayer(view, 0, { rise: 5, tones: [tone, tone, tone], cover: [0.1, 0.2] }, {}, 1, new Veil(1));
         const { uAmount, uAxis } = (layer as any).uniforms;
         const run = (seconds: number, windX: number, windY: number, each = () => { }) => {
             for (let time = 0; time < seconds; time += 0.05) {

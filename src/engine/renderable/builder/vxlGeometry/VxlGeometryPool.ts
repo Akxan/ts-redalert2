@@ -8,9 +8,6 @@ export class VxlGeometryPool {
         this.cache = cache;
         this.modelQuality = modelQuality;
     }
-    setModelQuality(modelQuality) {
-        this.modelQuality = modelQuality;
-    }
     getModelQuality() {
         return this.modelQuality;
     }
@@ -26,9 +23,6 @@ export class VxlGeometryPool {
     }
     clear() {
         this.cache.clear();
-    }
-    async clearStorage() {
-        await this.cache.clearStorage();
     }
     async clearOtherModStorage() {
         await this.cache.clearOtherModStorage();

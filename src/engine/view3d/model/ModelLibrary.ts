@@ -91,7 +91,11 @@ export class ModelLibrary {
     private refreshing = 0;
     /** Reads which models there are. */
     open(): Promise<void> {
-        return this.opening ??= this.readList();
+        return this.opening ??= this.readList().catch((error) => {
+            // A network that fails once must not take the models away from all matches until the page is loaded again.
+            this.opening = undefined;
+            throw error;
+        });
     }
     /** Is there such a model, loaded or not? */
     has(name: string): boolean {
@@ -196,7 +200,11 @@ export class ModelLibrary {
             const { round } = this;
             loading = this.read(pack).then(
                 (data) => { this.round === round && this.keep(pack, data); },
-                (error) => console.error(`The model pack "${pack.name}" is left out`, error),
+                (error) => {
+                    console.error(`The model pack "${pack.name}" is left out`, error);
+                    // Whoever needs it next asks again.
+                    this.round === round && this.loading.delete(pack.name);
+                },
             );
             this.loading.set(pack.name, loading);
         }

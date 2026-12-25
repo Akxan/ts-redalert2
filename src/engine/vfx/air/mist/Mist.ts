@@ -1,3 +1,4 @@
+import type { Veil } from "@/engine/view3d/pipeline/Veil";
 import type { VfxContext } from "../../core/VfxContext";
 import { viewFrame } from "../../core/ViewFrame";
 import { MistField } from "./MistField";
@@ -38,8 +39,11 @@ export class Mist {
     private way = 0;
     private time = 0;
     private isUsed = false;
-    /** @param direction Radians, where the wind blows during the whole match */
-    constructor(private readonly ctx: VfxContext, private readonly direction: number, private readonly renderOrder: number) { }
+    /**
+     * @param veil What it is drawn into
+     * @param direction Radians, where the wind blows during the whole match
+     */
+    constructor(private readonly ctx: VfxContext, private readonly veil: Veil, private readonly direction: number, private readonly renderOrder: number) { }
     /**
      * @param dt Seconds at match speed
      * @returns True if whatever stands or moves in it should `stir` it now
@@ -97,9 +101,8 @@ export class Mist {
         return parts;
     }
     private open(): Parts {
-        const { ctx: { ground, air, view, root }, direction, renderOrder } = this, field = new MistField(ground, air, view);
-        const layer = new MistLayer(field, ground.width * 256, ground.height * 256, Math.cos(direction), Math.sin(direction), renderOrder);
-        root.add(layer.mesh);
+        const { ctx: { ground, air, view }, veil, direction, renderOrder } = this, field = new MistField(ground, air, view);
+        const layer = new MistLayer(veil, field, ground.width * 256, ground.height * 256, Math.cos(direction), Math.sin(direction), renderOrder);
         this.tier = -1;
         return { field, layer };
     }

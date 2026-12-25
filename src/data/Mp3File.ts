@@ -36,11 +36,4 @@ export class Mp3File {
             type: "audio/mp3",
         });
     }
-    getBlob(): Blob {
-        if (this.sourceData instanceof Blob) {
-            return this.sourceData;
-        }
-        const file = this.asFile();
-        return file;
-    }
 }

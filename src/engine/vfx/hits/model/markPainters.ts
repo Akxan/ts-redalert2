@@ -121,7 +121,7 @@ function paintBlood(canvas: IndexedCanvas, { random, stuff, stage }: Look): void
 }
 /** A bright scratch with the lip that it has raised, or the hole of a bullet. */
 function paintGraze(canvas: IndexedCanvas, { stuff, random }: Look): void {
-    const { width, height } = canvas, { light, middle, dark } = MATERIALS[stuff];
+    const { width, height } = canvas, { light, middle } = MATERIALS[stuff];
     if (stuff !== "hull") {
         const inside = around(width / 2, height / 2, 2.4, 2.2, lumpyOutline(random, 0.3, 4));
         canvas.paint((x, y) => inside(x, y) > 1 ? 0 : y > height / 2 ? light : middle);

@@ -57,8 +57,6 @@ const FLOOR_SECONDS = 5;
 const SPIRE_NEARER = 60;
 /** Voxels from which on a piece breaks again when it hits the ground. */
 const BREAKABLE = 420;
-/** Steps of a motion, more often than pictures are drawn. */
-const STEPS_PER_SECOND = 60;
 /** So many places on it are looked at to find one at the right height. */
 const TRIES = 6;
 export interface BuildingEnd extends BuildingDeath {
@@ -187,9 +185,9 @@ export class BuildingScene {
     during(seconds: number, perSecond: number, run: (progress: number) => void): void {
         this.tools.schedule.during(seconds, perSecond, run);
     }
-    /** Moves something in small steps, `run` gets the share of the time that has passed. */
+    /** Moves something in every frame, `run` gets the share of the time that has passed. */
     animate(seconds: number, run: (progress: number) => void): void {
-        this.during(seconds, STEPS_PER_SECOND, run);
+        this.tools.schedule.along(seconds, run);
         this.after(seconds, () => run(1));
     }
     /** Somewhere along the edge of its footprint. Most of the time where it can be seen. */

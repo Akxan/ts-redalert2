@@ -6,6 +6,10 @@ export class QuestionBox {
     private props?: QuestionProps;
     private turn = 0;
     private leaving?: ReturnType<typeof setTimeout>;
+    /** The number of the question that waits for its answer. Undefined if there is none. */
+    get current(): number | undefined {
+        return this.root && !this.leaving ? this.turn : undefined;
+    }
     /** Another question takes the place of the one that is there. */
     show(props: QuestionProps): void {
         clearTimeout(this.leaving);

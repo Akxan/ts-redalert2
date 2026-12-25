@@ -19,7 +19,4 @@ export class MemArchive {
     listFiles(): string[] {
         return [...this.entries.keys()];
     }
-    getAllFiles(): VirtualFile[] {
-        return [...this.entries.values()];
-    }
 }

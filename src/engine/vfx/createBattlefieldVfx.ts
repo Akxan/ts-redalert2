@@ -69,7 +69,7 @@ function createModules(): VfxModule[] {
         new DropModule(),
         new GripModule(),
         // After all others that move people: whoever comes out of the ground does nothing else.
-        new HordeModule(radiation),
+        new HordeModule(motion),
         new LifeModule(),
         // After everything that moves people: whoever comes out of a house is not where the match has him.
         new GarrisonModule(traffic),

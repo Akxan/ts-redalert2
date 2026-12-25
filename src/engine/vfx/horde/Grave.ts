@@ -1,3 +1,4 @@
+import { EffectsQuality } from "@/performance/quality/VisualQuality";
 import { Budget } from "../gore/Budget";
 import type { VfxContext } from "../core/VfxContext";
 import { Surface } from "../core/GroundModel";
@@ -8,7 +9,7 @@ const WIDE = 34;
 const CLODS = 26;
 /** Hollows that stay in the land: some at once, then one every other second. The others only tear the grass. */
 const HOLLOWS = 10, HOLLOWS_PER_SECOND = 0.5;
-const HOLLOW = { radius: 42, depth: 8 };
+const HOLLOW = { radius: 33, depth: 8 };
 /** The land opens, and somebody comes out. */
 export class Grave {
     private readonly hollows = new Budget(HOLLOWS, HOLLOWS_PER_SECOND);
@@ -18,18 +19,20 @@ export class Grave {
     }
     /** The first crack in it. */
     open(x: number, y: number, z: number, size: number): void {
-        const { ctx: { terrain, kit, signals }, ctx } = this, { surface, row, floor } = this.look(x, y, z);
+        const { ctx: { terrain, kit, signals, quality }, ctx } = this, { surface, row, floor } = this.look(x, y, z);
         if (surface === Surface.Water) {
             return;
         }
         if (surface !== Surface.Hard && surface !== Surface.Rock) {
             terrain.killTurf(x, z, 48 * size, 1, Demise.Torn);
-            if (this.hollows.take()) {
+            // Every hollow makes the land around it dearer to draw.
+            if (quality.tier > EffectsQuality.Low && this.hollows.take()) {
                 terrain.dig(x, z, HOLLOW.radius * size, HOLLOW.depth * size);
+                terrain.cool(x, z, HOLLOW.radius * size);
             }
         }
         kit.burst(kit.chip, ctx.amount(12 * size), x, floor + 4, z, 150 * size, 340, 1, row);
-        kit.burst(kit.dust, ctx.amount(4 * size), x, floor + 6, z, 90 * size, 60, 1, row);
+        kit.burst(kit.dust, ctx.amount(2.5 * size), x, floor + 6, z, 90 * size, 60, 1, row);
         signals.clatter.emit({ x, y: floor, z, speed: 240, material: "stone", surface });
     }
     /** @param share Of the way out, 0 to 1 */
@@ -45,7 +48,8 @@ export class Grave {
             const high = share > 0.45 && random.chance(0.6) ? random.range(20, 90) * size * share : 3;
             particles.spawn(kit.chip, x + dirX * out, floor + high, z + dirZ * out, dirX * speed, high > 3 ? 20 : random.range(90, 260), dirZ * speed, 1, row);
         }
-        if (random.chance(5 * dt * strength)) {
+        // Little, and none any more when he can be seen: it would hide him.
+        if (share < 0.45 && random.chance(2.5 * dt * strength)) {
             particles.spawn(kit.dust, x + random.spread(WIDE), floor + 8, z + random.spread(WIDE), random.spread(60), 25, random.spread(60), 1, row);
         }
     }

@@ -54,15 +54,24 @@ export class RobotScene extends MachineScene {
     }
     /** Its legs kick, weaker and weaker. */
     kick(seconds: number, strength: number, haste = 1): void {
-        this.during(seconds, KICKS_PER_SECOND, (progress) => {
+        this.moveLegs(seconds, (progress) => {
             const force = strength * (1 - 0.6 * progress);
             const time = this.hull.age * KICK_SPEED * haste;
             this.pose(({ phase }) => [Math.sin(time + phase) * SWING * force, (0.5 + 0.5 * Math.cos(time * 0.83 + phase * 2)) * LIFT * force]);
         });
     }
+    /** A model moves its legs in every frame, pictures of them are drawn anew too slowly for that. */
+    private moveLegs(seconds: number, run: (progress: number) => void): void {
+        if (this.hull.isSkinned) {
+            this.along(seconds, run);
+        }
+        else {
+            this.during(seconds, KICKS_PER_SECOND, run);
+        }
+    }
     /** Folds its legs in like a dead spider. */
     curlUp(seconds: number): void {
-        this.during(seconds, KICKS_PER_SECOND, (progress) => this.pose(({ phase }) => [0, CURL * progress * (0.8 + 0.2 * Math.sin(phase))]));
+        this.moveLegs(seconds, (progress) => this.pose(({ phase }) => [0, CURL * progress * (0.8 + 0.2 * Math.sin(phase))]));
     }
     /** Jumps up with the last strength of its legs. */
     hop(speed: number): void {

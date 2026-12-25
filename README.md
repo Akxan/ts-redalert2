@@ -1,98 +1,109 @@
-# ts-redalert2 · 红色警戒 2 与尤里的复仇网页版引擎
+# ts-redalert2
 
-[English](README.en.md) · [快速开始](#快速开始) · [尤里的复仇支持进度](#尤里的复仇支持进度) · [Three.js 特效开发](guides/effects.md) · [万级对象性能测试](guides/performance.md)
+[English](README.en.md) · [全部文档](guides/README.md) · [更新记录](CHANGELOG.md) · [许可证](LICENSE)
 
-**ts-redalert2 是用 TypeScript 和 Three.js 开发的开源网页版即时战略（RTS）引擎。** 它在浏览器里重现《命令与征服：红色警戒2》（红警2 / RA2）的玩法，支持遭遇战、录像回放和弹幕互动对战，正在扩展《尤里的复仇》（YR）的兼容性。游玩时请自行导入正版游戏资源。
+在浏览器里运行的《命令与征服：红色警戒 2》引擎，开源，用 TypeScript 重写了对局规则，用 three.js（WebGL 2）绘制战场，用 React 制作菜单和对局界面。可以和电脑对战、在家庭网络里对战、通过自己的服务器联机，也可以回放录像。
 
-**ts-redalert2 is an open-source browser RTS engine for Command & Conquer: Red Alert 2.** This TypeScript reimplementation uses Three.js and WebGL 2 for rendering, React for the interface and Vite for development. Yuri's Revenge support is in progress. [English setup and compatibility guide →](README.en.md)
+本仓库提供引擎和自制素材，**不提供原版游戏的图像、声音、音乐和地图**。第一次打开时，需要从自己拥有的《红色警戒 2》里导入（见[原版游戏文件](#原版游戏文件)）。
 
-![ts-redalert2 网页红警运行演示 · Red Alert 2 browser gameplay](https://github.com/user-attachments/assets/d83f6001-d426-4d49-98a6-8282addc898d)
+## 这个分支新增了什么
 
-## 为什么用它开发网页红警
+- **可以转动的 3D 战场**：鼠标滚轮缩放，按住右键拖动可以 360° 转动。建筑、车辆、舰船、飞机、步兵、树木都有自制 3D 模型，画面保持 8-bit 像素风格。随时可以换回经典 2D 画面。[说明](guides/view3d.md)
+- **天气**：雨、雷雨、雾、雪、暴雪、冰雹、沙尘、大风、冻雨、热浪、龙卷风、极光等。泥地、积雪、积水和锈迹会慢慢出现，也会慢慢消失。[说明](guides/weather.md)
+- **可以破坏的地形**：悬崖和巨石可以被炮火打碎，塌出一条能走的坡道；桥会开裂、垮塌。[说明](guides/breakable-land.md)
+- **特效**：命中痕迹按材质区分，残骸、燃烧的树、海面油污、水中导电、风吹动的草木和旗帜等。[说明](guides/effects.md)
+- **声音**：原版录音优先，自制录音只补原版没有的地方；另有 13 首自制音乐，给没有 `theme.mix` 的玩家使用。[说明](guides/sound.md)
+- **三个等级的电脑玩家**：新手、中等、困难，不靠额外的钱、视野或速度取胜。[说明](guides/computer-players.md)
+- **僵尸模式**：独自、带电脑队友或和朋友一起守住基地，抵御一波波僵尸。8 种僵尸各有能力，被咬死的人会尸变。[说明](guides/zombies.md)
+- **联机**：家庭网络里用 8 位房间码直接连接；也可以架设自己的服务器，用链接邀请。[说明](guides/online.md)
+- **三种语言**：简体中文、英文、西班牙文。[说明](guides/interface.md)
 
-| 想做的事 | 开发方式 |
+尚未完成：《尤里的复仇》只有部分基础支持，不能当作完整可玩。
+
+## 需要什么
+
+| | 要求 |
 | --- | --- |
-| 快速改界面，减少编译等待和磁盘写入 | 启动一次 Vite，按需转换模块。修改 React 面板或样式时可热更新，不用每次都把整个游戏重新打包到 `dist/`。[一次特效修改实测](guides/effects.md)没有重写发布目录里的任何文件。 |
-| 用 Three.js 做特效 | 从[受损冒烟](src/engine/renderable/fx/DamageSmokeFx.ts)、[火花粒子](src/engine/renderable/fx/SparkFx.ts)或[运动拖尾](src/engine/renderable/fx/LineTrailFx.ts)入手。可以单独改透明度、颜色和持续时间。 |
-| 绘制大地图与密集单位 | [地形层](src/engine/renderable/entity/map/MapTileLayer.ts)把地块合进纹理图集并合并几何体。[网格批处理](src/engine/gfx/batch/MeshBatchManager.ts)把相同模型分组，跳过视野外且无需投射阴影的实例。 |
-| 调试规则和回放 | [模拟逻辑](src/game/)、[录像数据](src/network/gamestate/Replay.ts)和[画面表现](src/engine/renderable/)各有入口。可以先跑模拟测试，再到浏览器检查效果。 |
+| 浏览器 | 支持 WebGL 2 的电脑浏览器。构建目标是 Chrome / Edge 94、Firefox 100、Safari 15.4 或更新 |
+| 运行开发服务器和构建 | Node.js 22.12 或更新 |
+| 运行测试 | Bun 1.3 或更新 |
+| 运行已构建好的联机服务器 | Node.js 20 或更新 |
 
-### 万级单位和大地图能跑多快？
-
-为了能在自己的设备上验证渲染开销，仓库提供了一个无需游戏资源的测试页。
-
-在 Apple M5 Max、Chrome 159、1280 × 720 的三轮测试中，**12,288 个旋转方块全部入镜时，每帧只需 12 次绘制调用**。三轮平均帧率均约 120 FPS。放大四倍并横移视野时，每帧提交 1,548 至 1,584 个实例，绘制调用降至 2 次。
-
-这是可以在浏览器复现的渲染测试。真实遭遇战还要计算单位寻路、AI、碰撞并绘制地形和特效。评估一万个单位在大地图上的流畅度时，需要同时测帧间隔与模拟速度。[查看逐轮数据、适用范围和实战测试方法](guides/performance.md)。
+老旧电脑也可以尝试：画质分五档，默认自动选择。见[性能](guides/performance.md)。
 
 ## 快速开始
 
-准备 Git、[Bun](https://bun.sh/) 1.3+ 和 [Node.js](https://nodejs.org/) 22.12+，推荐使用支持 WebGL 2、Web Audio 和文件系统访问的桌面版 Chrome 或 Edge。
-
 ```bash
-git clone <仓库地址>
+git clone https://github.com/Akxan/ts-redalert2.git
 cd ts-redalert2
-bun install --frozen-lockfile
-bun run dev --host 127.0.0.1
+git switch upgrade
+npm ci          # 或者 bun install --frozen-lockfile
+npm run dev
 ```
 
-1. 打开终端显示的本地 HTTPS 地址，默认端口为 `4000`。
-2. 按资源导入提示选择自己的《红色警戒 2》游戏文件夹。[导入器](src/engine/gameRes/GameResImporter.ts)会查找 `ra2.mix`、`language.mix` 和 `multi.mix`，音乐文件 `theme.mix` 可选。
-3. 进入遭遇战，选择地图、阵营和电脑对手。只想试试渲染时，在同一开发服务器打开 `/src/test/rendering/scale.html`，无需导入游戏资源。
+打开终端里显示的 `https://` 地址，端口是 4000。证书由开发服务器自己生成，浏览器会提示不受信任，选择继续访问即可。只想让本机访问时，用 `npm run dev -- --host 127.0.0.1`。
 
-### 尤里的复仇支持进度
+生成可以部署的版本：
 
-公开主分支默认运行 **Red Alert 2**。[引擎配置](src/engine/Engine.ts)已区分尤复的地形和 `md` 文件名，[虚拟文件系统](src/data/vfs/VirtualFileSystem.ts)也有 `ra2md.mix`、`langmd.mix` 等读取逻辑。目前这部分仍在开发，尚未验证完整的尤复战役、阵营或第三方 MOD 兼容性。
+```bash
+npm run release                                   # 输出到 release/
+PORT=8080 node release/server/server.mjs          # 网页和联机服务器在同一个端口
+```
 
-## 开发与测试
+部署到自己的服务器，见[部署说明](guides/deploy-vps.md)。
 
-日常改动用 `bun run dev` 就能预览。Vite 会更新受影响的模块，部分引擎改动会触发整页刷新。安装依赖、缓存和发布构建仍会写入磁盘。只想对比特效，可以照着[三步修改烟雾透明度](guides/effects.md)操作。
+## 原版游戏文件
 
-| 命令 | 用途 |
+需要 `ra2.mix`、`language.mix` 和 `multi.mix`；有 `theme.mix` 时会使用原版音乐。版本应为 1.006。
+
+- 在首次打开的页面里选择已安装的游戏文件夹，或选择含有这些文件的压缩包（zip、7z、rar、tar、自解压 exe），也可以直接拖进窗口。
+- 文件只保存在这个浏览器里，不会上传。无痕窗口里可以玩，但关闭页面后要重新导入。
+
+代码里还支持一套自制的替代素材：打开 `/play.html` 使用替代素材，打开 `/own.html` 换回自己的文件。**这套替代素材和随附的自制地图没有放进仓库**，所以刚克隆下来的仓库里 `/play.html` 不能开始游戏，需要自己的原版文件。3D 模型、自制声音和音乐在仓库里。
+
+没有任何游戏文件时，也可以打开开发服务器上的 `/src/test/rendering/scale.html`，看生成图形的绘制测试。
+
+## 操作
+
+| 操作 | 作用 |
 | --- | --- |
-| `bun run test:sim` | 检查模拟规则和指令处理 |
-| `bun run test:rendering` | 检查实例变换、视锥裁剪和阴影 |
-| `bun run typecheck:entry` | 检查应用入口的 TypeScript 类型 |
-| `bun run build` | 生成可发布的 `dist/` |
-| `bun run preview` | 本地预览已构建的文件。先停止占用同一端口的开发服务器。 |
+| 滚轮 | 缩放 |
+| 按住右键拖动 | 转动视角（3D 画面） |
+| 点击中键 | 恢复默认视角和缩放 |
+| 按住中键拖动、方向键、鼠标移到屏幕边缘 | 移动地图 |
+| 左键点击 / 框选 / 双击 | 选择单位 / 选择一片 / 选择屏幕上所有同类单位 |
+| 左键点击地面或目标 | 移动、攻击、进入等（可在选项里改用右键下令） |
+| 右键点击 | 取消选择或取消当前操作 |
+| Shift + 点击 | 依次执行多个命令 |
+| Ctrl + 点击 | 强制攻击，也可以打岩石和悬崖 |
+| Ctrl + Shift + 点击，或先按 A 再点击 | 边移动边攻击 |
+| Alt + 点击，或先按 V 再点击 | 强制移动 |
+| S / G / X / D | 停止 / 警戒 / 散开 / 部署 |
+| T / P | 选择同类单位 / 选择所有作战单位 |
+| Ctrl + 数字，数字，Alt + 数字 | 编队，选择编队，把镜头移到编队 |
+| Q / W / E / R | 侧边栏：建筑 / 防御 / 步兵 / 车辆 |
+| K / L | 修理 / 出售 |
+| H / 空格 | 回到基地 / 到最近发生的事件 |
+| J 或 Pause，减号 / 等号 | 暂停，减速 / 加速（单人对局） |
+| I | 显示或隐藏左下角的操作提示 |
+| Ctrl + R | 性能面板 |
+| Esc | 菜单 |
 
-开发模式下，[测试入口](src/gui/screen/mainMenu/main/TestEntryScreen.ts)提供 VXL、SHP、音频、建筑、载具、步兵、飞行器、移动和场景测试。提交前请运行类型检查、构建，以及改动对应的回归测试。
+所有按键都可以在“选项 → 键盘”里更改。
 
-### 从哪里读源码？
+## 文档
 
-| 主题 | 入口 |
+| 读者 | 文档 |
 | --- | --- |
-| 红警 2 资源格式 | [MIX](src/data/MixFile.ts) · [SHP 精灵](src/data/ShpFile.ts) · [VXL 体素](src/data/VxlFile.ts) · [HVA 动画](src/data/HvaFile.ts) · [TMP 地形](src/data/TmpFile.ts) · [地图](src/data/MapFile.ts) |
-| 游戏逻辑 | [单位与建筑](src/game/gameobject/) · [INI 规则](src/game/rules/) · [地图触发器](src/game/trigger/) · [AI](src/game/ai/) |
-| Three.js / WebGL | [世界场景](src/engine/renderable/WorldScene.ts) · [材质](src/engine/gfx/material/) · [批处理](src/engine/gfx/batch/) · [粒子与特效](src/engine/renderable/fx/) |
-| React 与互动 | [主菜单](src/gui/screen/mainMenu/) · [游戏 HUD](src/gui/screen/game/) · [录像](src/gui/screen/replay/) · [弹幕互动测试](src/tools/LiveInteractionTester.ts) |
-
-## 游戏画面
-
-
-![ts-redalert2 游戏截图 1 · Red Alert 2 in the browser](https://github.com/user-attachments/assets/f146dc1c-ca15-456a-a8f0-4b43f2d431e8)
-
-![ts-redalert2 游戏截图 2 · Red Alert 2 in the browser](https://github.com/user-attachments/assets/a23760df-e679-4b32-a9a2-ca51c214c420)
-
-![ts-redalert2 游戏截图 3 · Red Alert 2 in the browser](https://github.com/user-attachments/assets/4781f451-7a51-45e2-919b-cbcb8bbd727a)
+| 玩家 | [常见问题](guides/troubleshooting.md) · [性能与画质](guides/performance.md) |
+| 第一次看代码 | [架构](guides/architecture.md) · [对局模拟](guides/simulation.md) · [测试](guides/testing.md) |
+| 画面和声音 | [3D 画面](guides/view3d.md) · [特效](guides/effects.md) · [天气](guides/weather.md) · [可破坏地形](guides/breakable-land.md) · [声音](guides/sound.md) |
+| 玩法和界面 | [电脑玩家](guides/computer-players.md) · [界面与文字](guides/interface.md) |
+| 联机和部署 | [联机](guides/online.md) · [部署](guides/deploy-vps.md) · [启动与下载量](guides/startup.md) |
+| 素材制作 | [素材与配方](guides/assets.md) |
 
 ## 许可证
 
-本项目基于GNU General Public License v3.0（GPL-3.0）许可证开源。全文见 [LICENSE](LICENSE)，第三方代码的来源见 [NOTICE](NOTICE)。
+代码以 [GNU GPL v3.0](LICENSE) 发布：可以使用、修改和再分发；分发修改过的版本时，必须同样以 GPL-3.0 公开源代码，并保留版权声明。没有任何担保。第三方代码和素材的来源见 [NOTICE](NOTICE)。
 
-### 重要说明
-- 可以自由使用、修改和分发，但禁止商用
-- 必须保留版权声明和许可证文本
-- 任何衍生作品必须使用相同的 GPL-3.0 许可证
-- 必须提供源代码，包括修改后的版本
-- 不能将 GPL 代码集成到专有软件中
-
-**注意：** 本项目仅用于学习和研究目的，只维护引擎部分。红色警戒2游戏副本是EA公司的知识产权，导入美术素材时请确保拥有合法的游戏副本。
-
-**NOTE:** This project is for educational and research purposes only, and only maintains the engine component. Copies of *Command & Conquer: Red Alert 2* are intellectual property of Electronic Arts (EA). Please ensure you own a legitimate copy of the game before importing its art assets.
-
----
-
-本项目仅供学习研究使用，不用于商业目的。
-
----
+《命令与征服：红色警戒 2》属于 Electronic Arts。本项目与 Electronic Arts 无关，不提供原版游戏文件；请使用自己合法拥有的游戏。

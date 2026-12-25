@@ -18,11 +18,11 @@ export class Gale implements WeatherPart {
     private gusts: GustLayer;
     private dust: DriftLayer;
     private parts: readonly WeatherPart[];
-    constructor(private ctx: VfxContext, stage: WeatherStage) {
+    constructor(private ctx: VfxContext, private stage: WeatherStage) {
         const { shared, highest, front } = stage;
         this.gusts = new GustLayer(ctx.view, highest, front.direction, shared, Order.Ground);
         this.dust = new DriftLayer(ctx.view, highest,
-            { rise: 6, tones: [DUST[2], DUST[3], PALE], cover: [0.13, 0.27], loose: LOOSE_DUST }, shared, Order.Sheet);
+            { rise: 6, tones: [DUST[2], DUST[3], PALE], cover: [0.13, 0.27], loose: LOOSE_DUST }, shared, Order.Sheet, stage.veil);
         ctx.root.add(this.gusts.mesh, this.dust.mesh);
         this.parts = [WindLitter, WindRibbons, GustPuffs].map((Part) => new Part(ctx, stage));
     }
@@ -34,7 +34,7 @@ export class Gale implements WeatherPart {
         const { weather, quality } = this.ctx;
         const force = quality.fogLayers > 0 ? weather.gale : 0;
         const { x, y } = toGroundPixels(wind.steadyX, wind.steadyZ);
-        this.gusts.update(dt, Math.sqrt(force), Math.hypot(x, y) * PACE, ground.snow);
+        this.gusts.update(dt, Math.sqrt(force), Math.hypot(x, y) * PACE, ground.snow, this.stage.hasPuddles);
         const dryness = Math.max(0, 1 - Math.max(ground.wetness, ground.snow, weather.rain * 4) / DRY);
         this.dust.update(dt, Math.min(0.72, force) * dryness, x * PACE * wind.force, y * PACE * wind.force, force * (1 - ground.snow * 0.3));
         this.parts.forEach((part) => part.update(frame));

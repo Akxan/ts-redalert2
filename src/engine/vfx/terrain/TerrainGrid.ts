@@ -144,6 +144,9 @@ export class TerrainGrid implements TerrainSurface {
             this.waves.push(x, z, radius, depth * 0.4);
         }
     }
+    cool(x: number, z: number, radius: number): void {
+        this.digging.cool(x, z, radius);
+    }
     scorch(x: number, z: number, radius: number, strength: number): void {
         const outline = createOutline(this.random, 0.38);
         this.hits.note(x, z, this.time);
@@ -586,6 +589,18 @@ export class TerrainGrid implements TerrainSurface {
                 const source = filled ? other.fields[f] : undefined;
                 for (let k = 0, i = start; k < count; k++, i += step) {
                     field[i] = source ? source[i + shift] : neutral;
+                }
+            }
+        }
+    }
+    /** The same for the waves alone. */
+    pullWaves({ px, pz, swell }: TerrainPage): void {
+        for (let s = 0; s < SIDES.length; s++) {
+            const { dx, dz, start, step, count, shift } = SIDES[s];
+            const other = this.pages.get(this.key(px + dx, pz + dz));
+            if (other && reachesSide(other, -dx, -dz)) {
+                for (let k = 0, i = start; k < count; k++, i += step) {
+                    swell[i] = other.swell[i + shift];
                 }
             }
         }

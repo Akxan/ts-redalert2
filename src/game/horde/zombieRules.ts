@@ -1,4 +1,5 @@
 import { IniFile } from '@/data/IniFile';
+import { HORDE_WARHEADS } from './kinds';
 /** What all of them have in common. They know no fear, need no orders and never lie down. */
 const COMMON = `
 Category=Soldier
@@ -136,6 +137,6 @@ ProneDamage=100%
 const FIRST_NUMBER = 9001;
 /** What the rules of a match against the dead have in addition. */
 export function createZombieRules(): IniFile {
-    return new IniFile(`[InfantryTypes]\n${DEAD.map(({ name }, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n[Warheads]\n${['ZBiteWH', 'ZSmashWH', 'ZCrushWH', 'ZSpitWH', 'ZGasWH', 'ZAcidWH', 'ZFumeWH'].map((name, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n`
+    return new IniFile(`[InfantryTypes]\n${DEAD.map(({ name }, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n[Warheads]\n${HORDE_WARHEADS.map((name, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n`
         + `${DEAD.map(({ name, kind, image, rules }) => `[${name}]\nUIName=Name:${kind}\nName=${name}\nImage=${image}${COMMON}${rules}`).join('\n')}\n${WEAPONS}`);
 }

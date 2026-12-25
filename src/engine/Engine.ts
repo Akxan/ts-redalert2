@@ -22,8 +22,6 @@ import type { MapManifest } from './MapManifest';
 import type { ServerMaps } from './ServerMaps';
 import { HvaFile } from '../data/HvaFile';
 import { MixinRulesType } from '../game/ini/MixinRulesType';
-import { AppLogger } from '../util/logger';
-type AppLoggerType = typeof AppLogger;
 interface TheaterSettings {
     type: TheaterType;
     theaterIni: string;
@@ -249,12 +247,10 @@ export class Engine {
         const musicDirPath = Engine.rfsSettings.musicDir;
         if (Engine.rfs && (await Engine.rfs.containsEntry(musicDirPath))) {
             const musicDir = await Engine.rfs.getDirectory(musicDirPath);
-            console.log('[Engine] Setting themes directory for music files');
             try {
                 const handle = musicDir.getNativeHandle();
                 if (handle) {
                     Engine.themes.setDir(handle);
-                    console.log('[Engine] Themes directory set successfully');
                 }
                 else {
                     console.warn('[Engine] Failed to get native handle for music directory');
@@ -542,9 +538,6 @@ export class Engine {
     }
     static getActiveEngine(): EngineType {
         return EngineType.RedAlert2;
-    }
-    static getLastTheaterType(): TheaterType | undefined {
-        return this.activeTheater?.type;
     }
     static async getCacheDir(): Promise<FileSystemDirectoryHandle | undefined> {
         try {

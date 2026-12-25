@@ -8,11 +8,11 @@ const hide = (c) => M.paint(c, { kind: 'none', edge: 0.3 }), bone = hide('cream:
 /** Mangy fur, bald grey skin, raw flesh. raw = how much of it lies open, size = of the animal */
 const mange = (size, raw = 0.3) => M.make((o, s, t, w, h, X, Y, Z) => {
     const x = o.x / size, y = o.y / size, z = o.z / size, n = noise3(x * 0.34 + 4, y * 0.34, z * 0.34 + 7) * 0.75 + noise3(x * 1.3, y * 1.3 + 2, z * 1.3) * 0.25, fine = noise3(X * 2.2, Y * 2.2, Z * 1.4);
-    if (n < raw) { set(o, fine > 0.6 ? 'red:3' : fine < 0.4 ? 'red:0.7' : 'red:1.8'); return; }
+    if (n < raw) { set(o, fine > 0.6 ? 'red:4.6' : fine < 0.4 ? 'red:2' : 'red:3.6'); return; }
     if (n < raw + 0.035) { set(o, 'ink:1.4'); return; }
-    if (n > 0.6) { set(o, 'stone:3.4'); o.tone += (fine - 0.5) * 1.4; return; }
-    set(o, z > 8 ? 'soot:2' : 'wood:2.4');
-    o.tone += fine > 0.6 ? 1 : fine < 0.4 ? -1 : 0;
+    if (n > 0.6) { set(o, 'cream:5.6'); o.tone += (fine - 0.5) * 1.4; return; }
+    set(o, z > 8 ? 'stone:4.2' : 'stone:3.4');
+    o.tone += fine > 0.6 ? 0.8 : fine < 0.4 ? -0.8 : 0;
 }, { surface: 'fur', kind: 'none', edge: 0.2 });
 const glowing = M.make((o) => { o.index = GLOW.flame; }, { edge: 0, casts: false });
 
@@ -32,6 +32,7 @@ export const deadDog = (rig, d, { trunk, legs, paw }) => (m) => {
             q.oneSided(() => q.rod([7, 1.05, 12.2], [6.5, 1.8, 14.6], 0.95, fur, { n: 5, r1: 0.12, open: true, bottom: null }));
             q.oneSided(() => q.rod([7, -1.05, 12.2], [6.8, -1.5, 13.1], 0.9, open, { n: 5, r1: 0.5, open: true, bottom: null }));
             q.both(() => q.box(8.9, 0.9, 11.3, 9.45, 1.38, 11.75, glowing));
+            q.core(() => q.box(8.6, -1.5, 11, 9.8, 1.5, 11.9, glowing));
             q.detail(() => q.both(() => { for (const x of [9.6, 10.6, 11.6]) q.oneSided(() => q.rod([x, 0.62, 10.2], [x + 0.1, 0.66, x > 11 ? 9 : 9.5], 0.2, bone, { n: 4, r1: 0.04 })); }));
             q.point('head', 7.5, 0, 13).point('muzzle', 12.6, 0, 10);
         },

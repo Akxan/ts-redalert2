@@ -263,5 +263,7 @@ export function findOptions(victim: Victim): readonly Option[] {
     if (!human) {
         return BEASTS[harm] ?? BEAST_SHOT;
     }
-    return findRottenOptions(victim) ?? (chute ? LANDED : HUMANS[harm]);
+    const options = findRottenOptions(victim) ?? (chute ? LANDED : HUMANS[harm]), isWhole = !victim.look.risen && victim.casualty.isRestless?.();
+    // Whoever was bitten and gets up again needs all of himself.
+    return isWhole ? [...options.filter(({ needsBlood }) => !needsBlood), RESTLESS[0]] : options;
 }

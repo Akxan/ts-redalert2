@@ -1,7 +1,7 @@
 import { Action } from './Action';
 import { ActionType } from './ActionType';
 import { DataStream } from '@/data/DataStream';
-import { OrderUnitsAction, ORDER_UNIT_LIMIT } from './OrderUnitsAction';
+import { ORDER_UNIT_LIMIT } from './OrderUnitsAction';
 import { OrderActionContext } from './OrderActionContext';
 import { GameObject } from '../gameobject/GameObject';
 export class SelectUnitsAction extends Action {

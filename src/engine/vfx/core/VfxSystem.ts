@@ -22,6 +22,7 @@ import { SceneScan } from "./SceneScan";
 import { SpriteBank } from "./SpriteBank";
 import { BatchMode, SpriteBatch } from "./SpriteBatch";
 import { Terrain } from "./Terrain";
+import { Turns } from "./Turns";
 import type { VfxContext, VfxFrame, VfxModule, VfxSource, VfxWorld } from "./VfxContext";
 import { VfxKit } from "./VfxKit";
 import { VfxPalette } from "./VfxPalette";
@@ -40,7 +41,12 @@ interface Slot {
     module: VfxModule;
     failed: boolean;
     cleanups: (() => void)[];
+    /** What has passed since the last turn of its small things. */
+    owed: { dt: number; time: number; realDt: number };
 }
+/** Groups of `Turns`: what flies and falls by the rules of the core, and what the modules move. */
+const BODIES = 0;
+const LOOSE = 1;
 export type MatchView = Omit<VfxWorld, "on" | "guard" | "onDispose" | "isRevealed" | "scan">;
 /**
  * Runs all effects of the battlefield. It only ever reads from the match, and an
@@ -69,12 +75,16 @@ export class VfxSystem {
     private due?: number;
     /** The clock of the match: `time` and `dt` in seconds stand still while it is paused, `realDt` goes on. */
     readonly frame = { dt: 0, time: 0, realDt: 0 };
+    private readonly turns = new Turns();
+    /** Seconds that bodies and particles have still to go. */
+    private owed = 0;
     private failed = false;
     private world?: MatchView;
     private scan?: SceneScan;
     private signals = new VfxSignals();
     private zeros = new GroundZeros();
     private canvas?: HTMLCanvasElement;
+    private readonly forget: () => void;
     private stopReshaping?: () => void;
     /** What stands on breaking ground. */
     private ride?: GroundRide;
@@ -113,7 +123,7 @@ export class VfxSystem {
             kit.splash(x, y, z, size);
             this.signals.splash.emit({ x, y, z, size });
         };
-        getFlightRecorder().describe("effects", () => {
+        this.forget = getFlightRecorder().describe("effects", () => {
             const { frame, particles, bodies, solid, glow, lights, marks, ctx: { weather } } = this;
             return { time: frame.time, speed: source.speed.value, weather, particles: particles.count, bodies: bodies.count,
                 drawn: [solid.count, glow.count, lights.count, marks.count], failed: this.slots.filter((slot) => slot.failed).map((slot) => slot.module.name) };
@@ -136,7 +146,7 @@ export class VfxSystem {
         source.scene.onCameraUpdate?.subscribe(this.handleCamera);
     }
     add(module: VfxModule): void {
-        const slot: Slot = { module, failed: false, cleanups: [] };
+        const slot: Slot = { module, failed: false, cleanups: [], owed: { dt: 0, time: 0, realDt: 0 } };
         this.slots.push(slot);
         this.run(slot, () => module.init(this.ctx));
     }
@@ -226,6 +236,7 @@ export class VfxSystem {
         this.quality.profile.onChange.unsubscribe(this.applyQuality);
         this.canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
         this.closeAll();
+        this.forget();
         this.stopReshaping?.();
         airField.clear();
         this.signals.clear();
@@ -246,8 +257,10 @@ export class VfxSystem {
         frame.realDt = realDt;
         frame.dt = Math.min(MAX_STEP, realDt) * getEffectRate(this.source.speed.value);
         frame.time += frame.dt;
-        const { motion } = this.ground;
+        const { motion } = this.ground, { turns } = this;
         motion.advance(frame.dt);
+        // Whatever lies on ground that has moved in this frame has to know it at once.
+        turns.advance(realDt, motion.touched.length > 0 || motion.turned.length > 0);
         this.light.forget(motion.turned);
         this.ride?.update();
         this.view.update();
@@ -255,8 +268,8 @@ export class VfxSystem {
         airField.update(frame.dt, this.ctx);
         this.ore.update(frame.dt);
         for (const slot of this.slots) {
-            if (!slot.failed && slot.module.update) {
-                this.run(slot, () => slot.module.update!(frame as VfxFrame));
+            if (!slot.failed) {
+                this.updateSlot(slot, frame);
             }
         }
         this.zeros.update(frame.dt);
@@ -264,19 +277,42 @@ export class VfxSystem {
             const { weather } = this.ctx;
             this.decals.weather.snowfall = weather.snowfall;
             this.decals.weather.snow = this.ground.isSnowy ? 1 : weather.snow;
-            this.bodies.update(frame.dt);
-            this.particles.update(frame.dt);
-            this.decals.update(frame.dt);
+            this.owed += frame.dt;
+            if (turns.has(BODIES)) {
+                this.bodies.update(this.owed, turns.share(BODIES) < 1);
+                this.particles.update(this.owed);
+                this.decals.update(this.owed);
+                this.owed = 0;
+            }
         }
         this.solid.begin();
         this.glow.begin();
         this.lights.begin();
         this.lights.limit = this.quality.profile.value.groundLights * (viewFrame.isSolid ? SOLID_LAMPS : 1);
-        this.bodies.draw(this.solid);
-        this.particles.draw(this.solid, this.glow, this.lights);
+        this.bodies.draw(this.solid, turns.share(BODIES));
+        this.particles.draw(this.solid, this.glow, this.lights, this.owed);
         this.solid.end();
         this.glow.end();
         this.lights.end();
+    }
+    private updateSlot(slot: Slot, frame: VfxFrame): void {
+        const { module, owed } = slot;
+        try {
+            module.update?.(frame);
+            if (module.later) {
+                owed.dt += frame.dt;
+                owed.realDt += frame.realDt;
+                owed.time = frame.time;
+                if (this.turns.has(LOOSE)) {
+                    module.later(owed);
+                    owed.dt = owed.realDt = 0;
+                }
+                module.between?.(this.turns.share(LOOSE));
+            }
+        }
+        catch (error) {
+            this.giveUp(slot, error);
+        }
     }
     private run<R>(slot: Slot, action: () => R): R | undefined {
         if (slot.failed) {
@@ -286,11 +322,14 @@ export class VfxSystem {
             return action();
         }
         catch (error) {
-            slot.failed = true;
-            console.error(`The effect module "${slot.module.name}" was switched off after an error`, error);
-            this.close(slot);
+            this.giveUp(slot, error);
             return undefined;
         }
+    }
+    private giveUp(slot: Slot, error: unknown): void {
+        slot.failed = true;
+        console.error(`The effect module "${slot.module.name}" was switched off after an error`, error);
+        this.close(slot);
     }
     private closeAll(): void {
         for (const slot of this.slots.splice(0)) {

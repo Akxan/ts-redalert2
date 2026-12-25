@@ -13,7 +13,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { BoxIntersectObject3D } from "@/engine/renderable/entity/BoxIntersectObject3D";
 import { MathUtils as EngineMathUtils } from "@/engine/gfx/MathUtils";
-import { createShadowMaterial, MapSurface, MAGIC_OFFSET } from "@/engine/renderable/entity/map/MapSurface";
+import { createShadowMaterial, MAGIC_OFFSET } from "@/engine/renderable/entity/map/MapSurface";
 import { wallTypes } from "@/game/map/wallTypes";
 import * as THREE from "three";
 interface GameObject {

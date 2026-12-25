@@ -121,7 +121,7 @@ export class WorldEventSounds {
     }
     /** It is heard where it happens, the one who did it may be gone already. */
     private handleHorde(event: any): void {
-        const sound = getHordeSound(event), { tile } = event;
+        const sound = getHordeSound(event, this.worldSound), { tile } = event;
         sound !== undefined && this.worldSound.playEffect(sound, this.getTilePosition({ rx: tile.rx + 0.5, ry: tile.ry + 0.5, z: tile.z }), this.game.hordeTrait?.owner);
     }
     private getTilePosition({ rx, ry, z }: any): any {

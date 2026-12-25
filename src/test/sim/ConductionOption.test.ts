@@ -68,8 +68,8 @@ describe('water conducts electricity, as an option', () => {
         expect(roundTrip(save({ conduction: true, burningTrees: true })).gameOpts).toMatchObject({ conduction: true, burningTrees: true });
         expect(roundTrip(save({ conduction: false })).gameOpts).toMatchObject({ conduction: false, burningTrees: false });
         const older = save({ burningTrees: true }).serialize();
-        expect(older).toEndWith('END 10\n\nRULES burningTrees\n');
-        expect(save({}).serialize()).toEndWith('END 10\n');
+        expect(older).toEndWith('END 10\n\nRULES burningTrees,weatherFires,damagedPower,fallingBridges\n');
+        expect(save({}).serialize()).toEndWith('END 10\n\nRULES damagedPower,fallingBridges\n');
     });
 });
 

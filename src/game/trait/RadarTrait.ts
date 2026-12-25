@@ -1,11 +1,11 @@
 import { NotifySpawn } from "@/game/trait/interface/NotifySpawn";
 import { NotifyUnspawn } from "@/game/trait/interface/NotifyUnspawn";
 import { NotifyPower } from "@/game/trait/interface/NotifyPower";
-import { PowerTrait, PowerLevel } from "@/game/player/trait/PowerTrait";
+import { PowerLevel } from "@/game/player/trait/PowerTrait";
 import { RadarOnOffEvent } from "@/game/event/RadarOnOffEvent";
 import { NotifyOwnerChange } from "@/game/trait/interface/NotifyOwnerChange";
 import { RangeHelper } from "@/game/gameobject/unit/RangeHelper";
-import { RadarRules, RadarEventType } from "@/game/rules/general/RadarRules";
+import { RadarEventType } from "@/game/rules/general/RadarRules";
 import { RadarEvent } from "@/game/event/RadarEvent";
 import { NotifyAttack } from "@/game/trait/interface/NotifyAttack";
 import { NotifyWarpChange } from "@/game/trait/interface/NotifyWarpChange";

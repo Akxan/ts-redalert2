@@ -18,6 +18,9 @@ export interface ViewUniforms {
     uClimate: THREE.IUniform<THREE.Vector4>;
     /** Ice and sand on everything that has always stood there, 0..1. */
     uFrost: THREE.IUniform<THREE.Vector2>;
+    /** What of the land is known from the last frame, and which part of the rest is painted now, see `LandPicture`. */
+    uKnown: THREE.IUniform<THREE.Vector4>;
+    uTurn: THREE.IUniform<THREE.Vector4>;
 }
 export function createViewUniforms(): ViewUniforms {
     return {
@@ -29,5 +32,7 @@ export function createViewUniforms(): ViewUniforms {
         uNearer: { value: 0 },
         uClimate: { value: new THREE.Vector4() },
         uFrost: { value: new THREE.Vector2() },
+        uKnown: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uTurn: { value: new THREE.Vector4() },
     };
 }

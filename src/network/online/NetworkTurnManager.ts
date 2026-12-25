@@ -75,10 +75,6 @@ export class NetworkTurnManager {
         this.errorState = true;
     }
 
-    getErrorState(): boolean {
-        return this.errorState;
-    }
-
     scheduleFrame(timestamp: number): FrameSchedule {
         this.sendInput();
         const executed = this.game.currentTick;
