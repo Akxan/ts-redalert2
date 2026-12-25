@@ -96,6 +96,9 @@ export class FakeModels implements ModelSource {
     /** Nobody is there who could die as a figure of his own. */
     takeBody(): undefined { }
     makeBody(): undefined { }
+    furnish(): boolean {
+        return false;
+    }
     get(name: string): LoadedModel | undefined {
         return this.models[name];
     }

@@ -1,4 +1,5 @@
 import type { Texture } from "three";
+import type { Surface } from "./GroundModel";
 export enum Fluid {
     Blood = 0,
     Oil = 1,
@@ -13,6 +14,14 @@ export enum Demise {
     /** Poison, radiation, salt: it turns to straw and crumbles within a minute. Small strengths add up, so a source that lasts can call again and again. */
     Withered = 2
 }
+/** How a shot ploughs into the ground. */
+export interface Furrow {
+    /** Direction of its flight on the map, a unit vector. */
+    readonly dx: number;
+    readonly dz: number;
+    /** 0 = it came down steeply and the hole is round, 1 = it came in flat. */
+    readonly graze: number;
+}
 /**
  * The ground as the fight changes it: craters, tracks, puddles, snow, blood. It exists only
  * on the screen, units of the match drive over a crater as over flat ground.
@@ -24,8 +33,9 @@ export interface TerrainSurface {
      * Nothing happens on water, cliffs, bridges and below buildings.
      * @param depth A third of the radius if left out
      * @param isOld From another time: cold, dry, at rest, with grass in it
+     * @param furrow Without it the earth flies to all sides
      */
-    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean): void;
+    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean, furrow?: Furrow): void;
     /** Soot and burnt grass without a hole. `strength` 0 to 1. */
     scorch(x: number, z: number, radius: number, strength: number): void;
     /**
@@ -48,6 +58,12 @@ export interface TerrainSurface {
      * @param depth World units that the water gives way
      */
     wade(x: number, z: number, radius: number, depth: number): void;
+    /**
+     * Moving air drives blood and oil over wet ground and over pools.
+     * @param wayX, wayZ World units to where it gets
+     * @param share How much of it goes along, 0 to 1
+     */
+    drift(x: number, z: number, wayX: number, wayZ: number, share: number): void;
     /** Removes all blood at once, for players who switch it off. */
     wipeBlood(): void;
     /**
@@ -75,6 +91,10 @@ export interface TerrainSurface {
     bloodAt(x: number, z: number): number;
     /** Bare earth that shells and tracks have dug up, 0 to 1. Nothing grows there. */
     soilAt(x: number, z: number): number;
+    /** What the ground is made of, as the picture of the tile shows it. Undefined if nobody has looked at it. */
+    kindAt(x: number, z: number): Surface | undefined;
+    /** Soot and ash of what has burnt there, 0 to 1. */
+    sootAt(x: number, z: number): number;
 }
 const UNTOUCHED: TerrainSurface = {
     dig: () => { },
@@ -83,6 +103,7 @@ const UNTOUCHED: TerrainSurface = {
     press: () => { },
     burden: () => { },
     wade: () => { },
+    drift: () => { },
     wipeBlood: () => { },
     killTurf: () => { },
     wearTurf: () => { },
@@ -94,6 +115,8 @@ const UNTOUCHED: TerrainSurface = {
     snowAt: () => 0,
     bloodAt: () => 0,
     soilAt: () => 0,
+    kindAt: () => undefined,
+    sootAt: () => 0,
 };
 /** Passes everything on to the terrain module, and to nobody while there is none. */
 export class Terrain implements TerrainSurface {
@@ -102,8 +125,8 @@ export class Terrain implements TerrainSurface {
     install(surface: TerrainSurface = UNTOUCHED): void {
         this.surface = surface;
     }
-    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean): void {
-        this.surface.dig(x, z, radius, depth, isOld);
+    dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean, furrow?: Furrow): void {
+        this.surface.dig(x, z, radius, depth, isOld, furrow);
     }
     scorch(x: number, z: number, radius: number, strength: number): void {
         this.surface.scorch(x, z, radius, strength);
@@ -119,6 +142,9 @@ export class Terrain implements TerrainSurface {
     }
     wade(x: number, z: number, radius: number, depth: number): void {
         this.surface.wade(x, z, radius, depth);
+    }
+    drift(x: number, z: number, wayX: number, wayZ: number, share: number): void {
+        this.surface.drift(x, z, wayX, wayZ, share);
     }
     wipeBlood(): void {
         this.surface.wipeBlood();
@@ -155,5 +181,11 @@ export class Terrain implements TerrainSurface {
     }
     soilAt(x: number, z: number): number {
         return this.surface.soilAt(x, z);
+    }
+    kindAt(x: number, z: number): Surface | undefined {
+        return this.surface.kindAt(x, z);
+    }
+    sootAt(x: number, z: number): number {
+        return this.surface.sootAt(x, z);
     }
 }

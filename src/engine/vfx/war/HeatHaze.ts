@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { airLens } from "../air/AirLens";
 import type { VfxContext } from "../core/VfxContext";
 import { viewFrame } from "../core/ViewFrame";
 import { MAP_PIXELS, QuadLayer } from "../weather/layers/WeatherLayer";
@@ -63,7 +64,7 @@ interface Heat {
 }
 const viewport = new THREE.Vector4();
 const corner = new THREE.Vector2();
-/** The air shimmers over the place on the screen where most fires burn, and over the barrels of heavy guns there. */
+/** The air shimmers over the place on the screen where most fires burn, and over the barrels of heavy guns there. For the classic view, see `AirLens` for the other. */
 export class HeatHaze {
     private layer: QuadLayer;
     private picture?: THREE.FramebufferTexture;
@@ -96,6 +97,12 @@ export class HeatHaze {
     }
     update(dt: number, time: number, realDt: number, fires: readonly Heat[]): void {
         const { barrels, spots, ctx } = this;
+        if (airLens.isOn) {
+            // The 3D view bends the picture without a copy of it.
+            barrels.length = this.shown.length = 0;
+            this.layer.show(0);
+            return;
+        }
         for (let i = barrels.length - 1; i >= 0; i--) {
             barrels[i].seconds -= dt;
             if (barrels[i].seconds <= 0) {

@@ -1,6 +1,6 @@
 import { Coords } from "@/game/Coords";
 import type { Jolt, Underfoot } from "../core/Underfoot";
-import type { FarAction, Material, Place, Strike } from "../core/VfxSignals";
+import type { FarAction, Material, Strike } from "../core/VfxSignals";
 import { getForceLevel } from "../hits/hitTable";
 import { toPlace } from "../weather/places";
 import type { SingleName } from "./levels";
@@ -16,10 +16,7 @@ const STRIKES: Record<Material, readonly [SingleName, SingleName, SingleName]> =
 };
 /** What glances off rings high and short. */
 const RICOCHET = 1.5;
-/** Steel that bends sounds like steel that scrapes, only slower. */
-const GROAN = 0.6;
-/** Hertz above which a groan from the inside of a hull is dull, and a gun behind the horizon. */
-const INSIDE = 1600;
+/** Hertz above which a gun behind the horizon is dull. */
 const FAR = 240;
 /** Seconds per tile that the sound of a far gun needs, as for thunder. */
 const DELAY = 0.07;
@@ -29,7 +26,7 @@ const HARD: ReadonlySet<Underfoot> = new Set<Underfoot>(["paved", "rock", "metal
 const LOOSE: Partial<Record<Underfoot, SingleName>> = {
     snow: "snowPuff", slush: "squelch", mud: "squelch", sand: "sandPuff", puddle: "splashSmall", water: "splashSmall",
 };
-/** What a weapon does to armour, walls and bodies, what a badly damaged hull suffers, and the guns of the war beyond the map. */
+/** What a weapon does to bodies, whatever `WeaponHits` does not know, the knocks of rough ground, and the guns of the war beyond the map. */
 export class Blows {
     private quiet = 0;
     constructor(private tools: SoundTools) { }
@@ -44,9 +41,6 @@ export class Blows {
             return;
         }
         voices.play(STRIKES[material][getForceLevel(force)], { x, y, z }, 0.55 + 0.6 * force, { pitch: 1.2 - 0.3 * force });
-    }
-    creak({ x, y, z, size }: Place & { size: number }): void {
-        this.tools.voices.play("scrapeMetal", { x, y, z }, Math.min(1.4, 0.8 + 0.2 * size), { pitch: GROAN / Math.cbrt(size), tone: INSIDE });
     }
     /** The rim of a crater breaks off, a hull hits the bottom, tracks find hold again. */
     jolt({ x, y, z, what, on, heft, force }: Jolt): void {

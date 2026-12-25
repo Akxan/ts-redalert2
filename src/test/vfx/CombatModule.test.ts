@@ -3,6 +3,7 @@ import { TerrainType } from '@/engine/type/TerrainType';
 import { TheaterType } from '@/engine/TheaterType';
 import { getCraterRadius, NUKE_POWER } from '@/engine/vfx/combat/blastClass';
 import { Trail } from '@/engine/vfx/combat/FlightFx';
+import { AT_REST, getBite } from '@/engine/vfx/combat/ground/arrival';
 import { HitMaterial } from '@/engine/vfx/combat/ImpactFx';
 import type { ExplosionView, GroundView, MatchDetonation } from '@/engine/vfx/combat/matchTypes';
 import type { Point } from '@/engine/vfx/combat/Shot';
@@ -38,7 +39,7 @@ describe('traces of explosions', () => {
     test('a shell digs a crater and burns the ground around it', () => {
         const { combat, terrain } = createCombat();
         combat.explode(PLACE.x, PLACE.y, PLACE.z, 1, 'shell');
-        expect(terrain.craters).toEqual([{ x: PLACE.x, z: PLACE.z, radius: getCraterRadius(1, 'shell'), depth: expect.any(Number) }]);
+        expect(terrain.craters).toEqual([{ x: PLACE.x, z: PLACE.z, radius: getCraterRadius(1, 'shell') * getBite(AT_REST, 1).wide, depth: expect.any(Number) }]);
         expect(terrain.scorches).toHaveLength(1);
         expect(terrain.scorches[0].radius).toBeGreaterThan(terrain.craters[0].radius);
     });

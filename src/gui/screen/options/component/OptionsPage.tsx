@@ -4,6 +4,7 @@ import { optionsTabs, type OptionsNeeds, type OptionsTab } from '../OptionsNeeds
 import { GameSheet } from './GameSheet';
 import { KeySheet } from './KeySheet';
 import { PictureSheet } from './PictureSheet';
+import { ReportSheet } from './ReportSheet';
 import { SoundSheet } from './SoundSheet';
 import { StorageSheet } from './StorageSheet';
 import '../options.css';
@@ -18,7 +19,7 @@ export interface OptionsPageProps {
     /** Something was written into the storage or deleted there. */
     onFilesChange(): void;
 }
-const NAMES: Record<OptionsTab, string> = { game: 'TS:OptionsGame', picture: 'TS:OptionsPicture', sound: 'TS:OptionsSound', keys: 'TS:OptionsKeys', storage: 'TS:OptionsStorage' };
+const NAMES: Record<OptionsTab, string> = { game: 'TS:OptionsGame', picture: 'TS:OptionsPicture', sound: 'TS:OptionsSound', keys: 'TS:OptionsKeys', report: 'TS:ReportTitle', storage: 'TS:OptionsStorage' };
 /** The parts of the options in a column at the left, the open one beside it. */
 export const OptionsPage: React.FC<OptionsPageProps> = ({ needs, tab, onTab, onSay, startIn, isWeatherGiven, onFilesChange }) => {
     const place = useRef<HTMLDivElement>(null), { strings, isInMatch } = needs;
@@ -30,6 +31,7 @@ export const OptionsPage: React.FC<OptionsPageProps> = ({ needs, tab, onTab, onS
       {tab === 'picture' && <PictureSheet {...needs} isWeatherGiven={isWeatherGiven}/>}
       {tab === 'sound' && <SoundSheet {...needs}/>}
       {tab === 'keys' && <KeySheet {...needs} onSay={onSay}/>}
+      {tab === 'report' && <ReportSheet strings={strings} onSay={onSay}/>}
       {tab === 'storage' && <StorageSheet strings={strings} messageBoxApi={needs.messageBoxApi} startIn={startIn} onSay={onSay} onChange={onFilesChange}/>}
     </div>);
 };

@@ -4,9 +4,11 @@ import { Ring, type Area, type GroundZero } from "../../core/GroundZeros";
 import type { ObjectLook, OwnerColor } from "../art/ArtSource";
 import type { BuildingArt } from "../art/buildingArt";
 import { locatePixel, type Footprint } from "../art/footprint";
+import type { ShellArt } from "../art/shellArt";
 import type { VehicleLook } from "../art/WreckArt";
 import type { Fabric } from "../sprites/rubbleSprites";
 import type { Glow } from "../solid/paints";
+import { scar } from "../solid/Solid";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
 import { getRazing, getSinge, type Blow } from "./blow";
 import { COLLAPSES, type Collapse } from "./building/acts";
@@ -85,6 +87,7 @@ export class BuildingCollapse {
         const row = look && art.getRow(look, death.color);
         const isSeen = ctx.view.contains(x, y, z, SEEN_MARGIN + tiles * 12);
         if (isSeen) {
+            signals.downfall.emit({ x, y, z, what: "house", fabric: death.fabric, size: Math.sqrt(tiles) / 2, seconds: isSmall ? 0.15 : 0.45 });
             if (pictures && row !== undefined) {
                 this.dropSlabs(death, pictures, row);
             }
@@ -129,7 +132,7 @@ export class BuildingCollapse {
         if (!look || !blow || !solids.canShowBuildings || !isSeen || (look.figure && look.figure.built < FINISHED)) {
             return false;
         }
-        const shell = art.getShell(look, death, fabric), zero = getRazing(death);
+        const shell = keepScars(art.getShell(look, death, fabric), look), zero = getRazing(death);
         const way = shell && !zero ? this.fates.choose(type, getCollapses(blow.cause, purpose, shell.isTower)) : undefined;
         const act = zero ? (scene: BuildingScene) => blow.ring === Ring.Core ? tearAway(scene, zero) : sweepAway(scene, zero) : way && COLLAPSES[way];
         const row = shell && act ? art.takeRow(solids.palette, look, shell.paints, color, way ? GLOWS[way] : undefined) : undefined;
@@ -272,6 +275,10 @@ export class BuildingCollapse {
         const { random } = this.tools.ctx;
         return { x: death.x + death.width * random.range(0.12, 0.88), z: death.z + death.depth * random.range(0.12, 0.88) };
     }
+}
+/** The marks of the shots are still on the walls when they come down. */
+function keepScars(shell: ShellArt | undefined, { figure, wounds }: ObjectLook): ShellArt | undefined {
+    return shell && figure && wounds?.marks.length ? { ...shell, whole: { ...shell.whole, solid: scar(shell.whole.solid, wounds.marks) } } : shell;
 }
 function getTiles({ width, depth }: Footprint): number {
     return (width * depth) / (TILE * TILE);

@@ -178,28 +178,21 @@ describe('crews of the 3D view', () => {
         expect(limbs.length).toBeGreaterThan(4);
         expect([...source.figures].some(({ model }) => model.name === 'CONS' || model.name === 'CHARRED')).toBe(true);
     });
-    test('one hangs over the edge of the hatch, bends down more and more and is gone when he falls', () => {
-        for (let i = 0; i < 8; i++) {
-            const { ctx, kill, run, source, vehicle } = createCrewed();
+    test('end in many ways, and never twice in a row in the same one', () => {
+        const ways = new Set<string>();
+        for (let i = 0; i < 10; i++) {
+            const { ctx, module, kill, run, vehicle } = createCrewed(), { ends } = (module as any).crews, memory = ends.memory;
+            const remember = spyOn(memory, 'choose');
             Object.assign(ctx.random, { state: 77 + i });
             kill(vehicle, { weapon: BULLETS });
-            const find = () => [...source.figures].find(({ state }) => state === 'over');
-            for (let step = 0; step < 20 && !find(); step++) {
-                run(0.1);
-            }
-            const body = find();
-            if (!body) {
-                continue;
-            }
-            const lean = () => new THREE.Vector3(0, 1, 0).applyQuaternion(body.turn).y, before = lean();
-            run(1.5);
-            expect(find()).toBe(body);
-            expect(lean()).toBeLessThan(before - 0.5);
-            run(20);
-            expect(find()).toBeUndefined();
-            return;
+            run(6);
+            const names = remember.mock.results.flatMap(({ value }) => value ? [value.name as string] : []);
+            remember.mockRestore();
+            expect(names.length).toBeGreaterThan(0);
+            names.forEach((name, k) => expect(name).not.toBe(names[k - 1]));
+            names.forEach((name) => ways.add(name));
         }
-        throw new Error('nobody hung there');
+        expect(ways.size).toBeGreaterThan(4);
     });
     test('a soldier who is blown up leaves his own limbs', () => {
         const { ctx, kill, run, states } = createCrewed();

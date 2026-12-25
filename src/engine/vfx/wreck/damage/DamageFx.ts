@@ -1,4 +1,6 @@
+import * as THREE from "three";
 import type { BodyType } from "../../core/BodyPool";
+import type { PlacedModel } from "../../core/ModelPlaces";
 import { ParticleType } from "../../core/ParticlePool";
 import { defineHitSprites } from "../../hits/hitSprites";
 import { locatePixel, type Footprint } from "../art/footprint";
@@ -11,6 +13,7 @@ const SMOKING_HEALTH = 50;
 /** World units a leaking vehicle drives from one drop of oil to the next, at the end. */
 const DROP_DISTANCE = 230;
 const DROP_SECONDS = 40;
+const spot = new THREE.Vector3();
 export interface DamagedVehicle {
     x: number;
     y: number;
@@ -27,6 +30,8 @@ export interface DamagedVehicle {
     isCritical: boolean;
     /** Percent. */
     health: number;
+    /** What shows it in the 3D view: that knows where its engine is. */
+    model?: PlacedModel;
 }
 export interface DamagedBuilding {
     footprint: Footprint;
@@ -149,7 +154,11 @@ export class DamageFx {
         bodies.spawn(type, x + random.spread(40), y, z + random.spread(40), random.spread(reach), rise * random.range(0.4, 1), random.spread(reach), -1, row);
     }
     /** Top of the engine at the back of the hull. */
-    private findEngine({ x, y, z, direction, length, height }: DamagedVehicle): { x: number; y: number; z: number } {
+    private findEngine({ x, y, z, direction, length, height, model }: DamagedVehicle): { x: number; y: number; z: number } {
+        const engine = model?.locate("smoke", spot) ?? model?.locate("fire", spot);
+        if (engine) {
+            return engine;
+        }
         const offset = toWorld([-0.26 * length, this.tools.ctx.random.spread(3), 0.75 * height], direction);
         return { x: x + offset.x, y: y + offset.y, z: z + offset.z };
     }

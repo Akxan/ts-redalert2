@@ -13,12 +13,16 @@ export class ScreenRate {
     private lastTime?: number;
     private known?: number;
     private slowWindows = 0;
+    /** The match draws only every so many pictures of the screen, see `FramePacer`. */
+    every = 1;
+    /** It is the machine that cannot show all of them, and not the player who does not want them. */
+    isShort = false;
     /** Milliseconds between two pictures of the screen, undefined as long as nobody has looked. */
     get gap(): number | undefined {
         return this.known;
     }
     /**
-     * Once per frame.
+     * Once per picture of the screen, also when nothing is drawn for it.
      * @param isCardBusy The graphics card may be the reason for long gaps
      */
     addFrame(timestamp: number, isCardBusy: boolean): void {

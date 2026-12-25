@@ -2,6 +2,7 @@ import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { toDrawn } from "../core/drawnPlace";
 import type { VfxWorld } from "../core/VfxContext";
+import { findWhereabouts } from "../garrison/whereabouts";
 import type { UnitProfile } from "./UnitProfile";
 export enum Work {
     None = 0,
@@ -50,7 +51,7 @@ export class MatchUnit implements TrafficUnit {
     get silent(): boolean {
         const { object } = this;
         return !object.isSpawned || object.isDestroyed || object.isCrashing || !!object.cloakableTrait?.isCloaked() ||
-            !!object.submergibleTrait?.isSubmerged() || !!object.warpedOutTrait?.isActive();
+            !!object.submergibleTrait?.isSubmerged() || !!object.warpedOutTrait?.isActive() || !!findWhereabouts(object);
     }
     get parachuting(): boolean {
         return this.object.stance === StanceType.Paradrop;

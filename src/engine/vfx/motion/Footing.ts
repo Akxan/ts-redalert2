@@ -55,7 +55,8 @@ export class Footing {
     private atX = NaN;
     private atZ = NaN;
     private atHeading = NaN;
-    private clock = 0;
+    /** Time of the last look at the ground. Nobody asks a hull that stands in every frame. */
+    private lookedAt = 0;
     private readonly suspension: Suspension;
     /** Heights of what it rests on: below the left track and the right one from the tail to the nose, and below the middle. */
     private readonly rests = new Float32Array(2 * PLACES + 1);
@@ -71,16 +72,19 @@ export class Footing {
         this.cliff = Math.min(CLIFF, this.reach * STEEPEST_RAMP);
         this.suspension = new Suspension(bearing.springs);
     }
+    /** Whether its springs have come to rest. */
+    get isSettled(): boolean {
+        return this.suspension.isResting;
+    }
     /**
      * @param heading Direction of the nose in radians
      * @param level Height of the map from which `rise` counts
      * @param fresh Take the place at once instead of settling
      */
     follow(stage: MotionStage, x: number, z: number, heading: number, level: number, fresh: boolean): void {
-        this.clock += stage.dt;
-        if (x !== this.atX || z !== this.atZ || heading !== this.atHeading || this.clock >= LOOK_SECONDS) {
+        if (x !== this.atX || z !== this.atZ || heading !== this.atHeading || stage.time - this.lookedAt >= LOOK_SECONDS) {
             const way = Math.abs(x - this.atX) + Math.abs(z - this.atZ) + Math.abs(heading - this.atHeading) * this.reach;
-            this.clock = 0;
+            this.lookedAt = stage.time;
             this.atX = x;
             this.atZ = z;
             this.atHeading = heading;

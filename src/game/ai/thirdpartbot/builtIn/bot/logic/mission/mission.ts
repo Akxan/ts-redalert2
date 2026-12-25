@@ -46,8 +46,7 @@ export abstract class Mission<FailureReasons = undefined> {
     // TODO call this
     protected updateCenterOfMass(gameApi: GameApi) {
         const unitTiles = this.unitIds
-            .map((unitId) => gameApi.getGameObjectData(unitId))
-            .map((unit) => unit?.tile)
+            .map((unitId) => gameApi.peekObject(unitId)?.tile)
             .filter((tile) => !!tile) as Tile[];
         const tileMetrics = calculateCenterOfMass(unitTiles);
         if (tileMetrics) {
@@ -101,9 +100,8 @@ export abstract class Mission<FailureReasons = undefined> {
 
     public getUnitsOfTypes(gameApi: GameApi, ...names: string[]): UnitData[] {
         return this.unitIds
-            .map((unitId) => gameApi.getUnitData(unitId))
-            .filter((unit) => !!unit && names.includes(unit.name))
-            .map((unit) => unit!);
+            .filter((unitId) => names.includes(gameApi.peekObject(unitId)?.name))
+            .map((unitId) => gameApi.getUnitData(unitId)!);
     }
 
     public getUnitsMatchingByRule(gameApi: GameApi, filter: (r: TechnoRules) => boolean): number[] {
@@ -122,7 +120,7 @@ export abstract class Mission<FailureReasons = undefined> {
     }
 
     protected getMissingUnits(gameApi: GameApi, targetComposition: UnitComposition): [string, number][] {
-        const currentComposition: UnitComposition = countBy(this.getUnitsGameObjectData(gameApi), (unit) => unit.name);
+        const currentComposition: UnitComposition = countBy(this.unitIds, (unitId) => gameApi.peekObject(unitId)?.name);
         return Object.entries(targetComposition)
             .filter(([unitType, targetAmount]) => {
                 return !currentComposition[unitType] || currentComposition[unitType] < targetAmount;

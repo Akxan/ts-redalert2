@@ -4,12 +4,16 @@ import type { VfxContext } from "../../core/VfxContext";
 import { pickPlace } from "../../weather/places";
 import { Drive, type UnitProfile, type UnitProfiles, type UnitType } from "../../traffic/UnitProfile";
 import type { Ripples } from "./Ripples";
+import { Touches, type Touch } from "./touches";
 /** A jump of this many world units in one step is no voyage. */
 const JUMP = 400;
 /** World units per step below which a ship counts as lying still. */
 const DRIFT = 0.4;
 /** Steps until the water around a ship that stopped laps at its hull. */
 const REST = 45;
+/** World units per second of the gas of a jet that churns the water as much as it can, and world units by which it presses it down below a plane and below a rocket. */
+const JET_STORM = 1000;
+const PRESSED = [1.2, 3.4] as const;
 /** Splashes that can swing at the same time. */
 const MAX_SPLASHES = 16;
 const SPLASH_SECONDS = 1.5;
@@ -42,13 +46,16 @@ interface Splash {
     height: number;
     age: number;
 }
-/** Lets ships, explosions, falling pieces and rain act on the water. */
+/** Lets ships, explosions, falling pieces, jets and rain act on the water. */
 export class RippleSources {
     private berths = new WeakMap<object, Berth>();
     private splashes: Splash[] = Array.from({ length: MAX_SPLASHES }, () => ({ x: 0, z: 0, radius: 0, height: 0, age: SPLASH_SECONDS }));
     private next = 0;
+    private readonly touches: Touches;
     constructor(private ctx: VfxContext, private ripples: Ripples, private scan: SceneScan, private profiles: UnitProfiles,
-        private isWater: (x: number, z: number) => boolean) { }
+        private isWater: (x: number, z: number) => boolean) {
+        this.touches = new Touches(ctx.air, (x, z) => (isWater(x, z) ? ctx.ground.mapY(x, z) : NaN), (touch) => this.tread(touch));
+    }
     /** Something hits the water. @param height World units that the water gives way */
     splash(x: number, z: number, radius: number, height: number): void {
         if (this.isWater(x, z) && this.ctx.view.contains(x, 0, z, 200)) {
@@ -71,7 +78,13 @@ export class RippleSources {
                 this.follow(unit);
             }
         }
+        this.touches.update();
         this.rain();
+    }
+    /** Gas and whirls that reach the water: white lines behind a low plane, a hole below a rocket that starts. */
+    private tread({ fromX, fromZ, x, z, wide, speed, isHole }: Touch): void {
+        const force = Math.min(1, speed / JET_STORM);
+        this.ripples.push(fromX, fromZ, x, z, wide, -PRESSED[isHole ? 1 : 0] * force, 0.3 + 0.65 * force);
     }
     private follow(unit: Swimmer): void {
         const profile = this.profiles.get(unit);

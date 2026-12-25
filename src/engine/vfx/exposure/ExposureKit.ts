@@ -9,6 +9,7 @@ import type { SpriteRef } from "../core/SpriteBank";
 import type { VfxContext } from "../core/VfxContext";
 import { RAMPS } from "../core/VfxPalette";
 import { HELMET_MODELS } from "../gore/goreSprites";
+import { FallenCanopies } from "./air/FallenCanopies";
 import type { Elements } from "./Elements";
 import { defineExposureSprites, type ExposureSprites } from "./exposureSprites";
 import { HotAir } from "./HotAir";
@@ -34,6 +35,8 @@ export class ExposureKit {
     readonly overlay: SpriteBatch;
     readonly lights: SpriteBatch;
     readonly hotAir = new HotAir(6.2);
+    /** Parachutes of those who have landed, in the 3D view. */
+    readonly canopies: FallenCanopies;
     readonly rows: { master: number; uniform: number; water: number; snow: number; steam: number; dust: number; sand: number; gold: number };
     /** Drops from an edge, and a spray that is torn along. */
     readonly drip: ParticleType;
@@ -64,6 +67,7 @@ export class ExposureKit {
     private readonly lamps: { x: number; y: number; z: number; reach: number; strength: number }[] = [];
     constructor(readonly ctx: VfxContext, readonly elements: Elements) {
         const { sprites: bank, palette, kit, root, particles, random } = ctx;
+        this.canopies = new FallenCanopies(ctx);
         const sprites = (this.sprites = defineExposureSprites(bank));
         this.overlay = new SpriteBatch(OVERLAYS, bank, palette, BatchMode.Solid, 3.1);
         this.lights = new SpriteBatch(LIGHTS, bank, palette, BatchMode.Light, 6.1);

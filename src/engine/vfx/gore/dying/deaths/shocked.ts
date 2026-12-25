@@ -5,9 +5,9 @@ import { hurl, keelOver, kneel, topple, writhe, type Death } from "../moves";
 import { Form, NO_GLOW, type Victim } from "../Victim";
 const GLARE = [1.25, 1.6, 1.95] as const;
 const DARK = [0.35, 0.4, 0.6] as const;
-const CRAMPS = [Gesture.Stiff, Gesture.ArmsUp, Gesture.LimpA, Gesture.Stiff, Gesture.HoldBelly];
+export const CRAMPS = [Gesture.Stiff, Gesture.ArmsUp, Gesture.LimpA, Gesture.Stiff, Gesture.HoldBelly];
 /** Every other flash shows the bones. */
-function* flicker(victim: Victim, fx: DeathFx, flashes: number): Death {
+export function* flicker(victim: Victim, fx: DeathFx, flashes: number): Death {
     const { random } = victim;
     fx.body.shine(victim, 0.3);
     for (let i = random.int(0, 1); i < flashes; i++) {

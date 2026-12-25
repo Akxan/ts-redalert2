@@ -47,7 +47,8 @@ export class DamageWatch {
             }
         }
         for (const { object, shape } of this.buildings) {
-            if (object.isSpawned) {
+            // A model burns where it was hit, see `HouseFires`.
+            if (object.isSpawned && !this.isModel(object)) {
                 this.fx.smokeBuilding(shape, dt);
             }
         }
@@ -59,9 +60,13 @@ export class DamageWatch {
         if (kind === DeathKind.Vehicle) {
             this.fx.shedVehicle(this.describeVehicle(object), this.tools.art.getPaintRow(object.owner?.color), health <= 25 ? 3 : 2);
         }
-        else if (kind === DeathKind.Building) {
+        else if (kind === DeathKind.Building && !this.isModel(object)) {
             this.fx.shedBuilding(this.describeBuilding(object));
         }
+    }
+    /** The 3D view shows it as something that is hit and burns at places of its own. */
+    private isModel(object: MatchObject): boolean {
+        return !!this.tools.ctx.models.find(object);
     }
     /** Pieces must not give away what is cloaked, submerged or in the shroud. */
     private isSeen(object: MatchObject): boolean {
@@ -109,7 +114,7 @@ export class DamageWatch {
         return {
             ...this.getPlace(object), direction: object.direction ?? 0, length: pictures?.length ?? USUAL_LENGTH, height: pictures?.height ?? USUAL_HEIGHT,
             ...getVelocity(object), isCritical: object.healthTrait?.level === HealthLevel.Red,
-            health: object.healthTrait?.health ?? 100,
+            health: object.healthTrait?.health ?? 100, model: this.tools.ctx.models.find(object),
         };
     }
     private getPlace(object: MatchObject): Point {

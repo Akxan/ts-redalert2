@@ -5,7 +5,7 @@ import { Plate, ScrollArea } from '@/gui/shell/parts';
 import { TIER_LABELS } from '@/gui/recovery/QualityNotice';
 import { WEATHER_CHOICES } from '@/gui/weatherChoices';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
-import { EffectsQuality, PixelFilter, ViewMode, WeatherMode } from '@/performance/quality/VisualQuality';
+import { EffectsQuality, FrameLimit, PixelFilter, ViewMode, WeatherMode } from '@/performance/quality/VisualQuality';
 import type { OptionsNeeds } from '../OptionsNeeds';
 import { ChoiceRow, SwitchRow } from './OptionRows';
 import { PreviewPhoto } from './PreviewPhoto';
@@ -19,6 +19,7 @@ const EFFECTS = [
     [EffectsQuality.Medium, 'TS:GfxQualityMed'], [EffectsQuality.Low, 'TS:GfxQualityLow'], [EffectsQuality.Minimal, 'TS:GfxEffectsMinimal'],
 ] as const;
 const FILTERS = [[PixelFilter.Off, 'TS:GfxQualityOff'], [PixelFilter.Palette, 'TS:PixelFilterPalette'], [PixelFilter.Pixel2, 'TS:PixelFilter2x'], [PixelFilter.Pixel3, 'TS:PixelFilter3x']] as const;
+const LIMITS = [[FrameLimit.Auto, 'TS:FrameLimitAuto'], [FrameLimit.Fps30, 'TS:FrameLimit30'], [FrameLimit.Fps60, 'TS:FrameLimit60'], [FrameLimit.Fps120, 'TS:FrameLimit120'], [FrameLimit.None, 'TS:FrameLimitNone']] as const;
 /** How the battle looks, with a picture that shows it at once. */
 export const PictureSheet: React.FC<OptionsNeeds & { isWeatherGiven?: boolean }> = ({ strings, options: { graphics }, fullScreen, isInMatch, isWeatherGiven }) => {
     const get = (key: string): string => strings.get(key), [told, setTold] = useState({ title: get('TS:GfxEffects'), text: get('STT:GfxEffects') });
@@ -39,6 +40,8 @@ export const PictureSheet: React.FC<OptionsNeeds & { isWeatherGiven?: boolean }>
         <h2 className="th-heading">{get('TS:GfxOpts')}</h2>
         <ScrollArea className="options-rows">
           <ResolutionRow resolution={graphics.resolution} fullScreen={fullScreen} strings={strings}/>
+          <SwitchRow box={graphics.performanceFirst} label={get('TS:PerformanceFirst')} hint={get('STT:PerformanceFirst')}/>
+          <ChoiceRow box={graphics.frameLimit} label={get('TS:FrameLimit')} hint={get('STT:FrameLimit')} choices={name<FrameLimit>(LIMITS)}/>
           <ChoiceRow box={graphics.view} label={get('TS:GfxView')} hint={get('STT:GfxView')} choices={name<ViewMode>(VIEWS)}/>
           <ChoiceRow box={graphics.models} label={get('TS:GfxModels')} hint={get('STT:GfxModels')} choices={name<ModelQuality>(MODELS)} why={isInMatch ? get('TS:OptionsNotInMatch') : undefined}/>
           <ChoiceRow box={graphics.shadows} label={get('TS:GfxShadows')} hint={get('STT:GfxShadows')} choices={name<ShadowQuality>(SHADOWS)}/>

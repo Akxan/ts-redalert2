@@ -24,6 +24,9 @@ export class Production {
     private factoryCounts: Map<any, number>;
     private veteranTypes: Set<any>;
     private stolenTech: Set<SideType>;
+    private availableObjects?: any[];
+    /** What the list of available objects was made from. */
+    private availableFrom?: any[];
     static factory(player: any, rules: any, gameOpts: any, availableObjects: any[]): Production {
         const production = new Production(player, rules.mpDialogSettings.techLevel, gameOpts, rules, availableObjects);
         const maxQueueSize = rules.general.maximumQueuedObjects + 1;
@@ -127,14 +130,52 @@ export class Production {
         );
     }
     getAvailableObjects(): any[] {
-        return this.allAvailableObjects.filter(obj => this.isAvailableForProduction(obj));
+        // Computer players ask for this many times a second: it is only worked out again when there is another reason for the answer
+        if (!this.isAvailableFromTheSame() || !this.availableObjects) {
+            this.availableObjects = undefined;
+            this.availableObjects = this.allAvailableObjects.filter(obj => this.isAvailableForProduction(obj));
+        }
+        return this.availableObjects.slice();
+    }
+    /** Whether everything that decides about the available objects is as it was when the list was made. Writes down how it is now. */
+    private isAvailableFromTheSame(): boolean {
+        const from = this.availableFrom ??= [];
+        let count = 0;
+        let isSame = true;
+        const compare = (value: any) => {
+            if (from[count] !== value || count >= from.length) {
+                from[count] = value;
+                isSame = false;
+            }
+            count++;
+        };
+        compare(this.maxTechLevel);
+        compare(this.gameOpts.superWeapons);
+        compare(this.player.isAi);
+        compare(this.player.country);
+        compare(this.stolenTech.size);
+        for (const building of this.player.buildings) {
+            compare(building.name);
+            compare(building.rules);
+            compare(building.factoryTrait?.type);
+        }
+        if (from.length !== count) {
+            from.length = count;
+            isSame = false;
+        }
+        return isSame;
     }
     hasFactoryFor(object: any): boolean {
         if (object.owner.length) {
             const factoryType = this.getFactoryTypeFor(object);
-            return !!Array.from(this.player.buildings).find((building: any) => building.factoryTrait?.type === factoryType &&
-                (factoryType !== FactoryType.UnitType || building.rules.naval === object.naval) &&
-                !!building.rules.owner.find((owner: string) => object.owner.includes(owner)));
+            for (const building of this.player.buildings) {
+                if (building.factoryTrait?.type === factoryType &&
+                    (factoryType !== FactoryType.UnitType || building.rules.naval === object.naval) &&
+                    !!building.rules.owner.find((owner: string) => object.owner.includes(owner))) {
+                    return true;
+                }
+            }
+            return false;
         }
         return true;
     }

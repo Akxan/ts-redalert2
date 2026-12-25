@@ -22,6 +22,7 @@ const CHECK_INTERVAL = 500;
 const LONGEST_STEP = 40000, REHEARSAL_CHECK = 250;
 /** Milliseconds for all of it. Direct3D may need minutes when it sees the shaders for the first time, later it has kept them. */
 const LONGEST_REHEARSAL = 200000;
+const NO_TIMES: ReadonlyMap<string, number> = new Map();
 interface ShaderProgram {
     /** Type of the materials that use it. */
     type: string;
@@ -137,6 +138,10 @@ export class Renderer {
     getGpuTime(): number | undefined {
         return this.gpuClock?.time;
     }
+    /** Milliseconds of the graphics card for each step of a frame, empty if the browser does not tell. */
+    getStepTimes(): ReadonlyMap<string, number> {
+        return this.gpuClock?.steps ?? NO_TIMES;
+    }
     supportsInstancing(): boolean {
         if (!this.renderer) {
             throw new Error('Renderer not yet initialized');
@@ -229,7 +234,8 @@ export class Renderer {
         this.keptPrograms.clear();
         this.preparedScenes = new WeakSet();
         // Measuring is extra work, and a card that has given up once has to do without it.
-        this.gpuClock = this.health.losses ? undefined : new GpuClock(context);
+        const clock = this.gpuClock = this.health.losses ? undefined : new GpuClock(context);
+        this.recorder.onStep = clock && ((step) => clock.mark(step));
         return renderer;
     }
     setSize(width: number, height: number, outputScale: number = this.outputScale): void {

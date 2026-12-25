@@ -84,7 +84,7 @@ export class Shots {
                 kit.burst(kinds.melt, ctx.amount(2 + power * 2), x, y, z, 260, 620);
             }
         }
-        this.heatGround(target, 34 + power * 12, 0.25 + power * 0.08, hit);
+        this.heatGround(target, 34 + power * 12, 0.25 + power * 0.08, hit, true);
         const ground = this.onGround(target);
         if (!beams.isOn && isWet(ctx, x, z, ground.y)) {
             stage.add(new Creep(ground, 170 + power * 60, 4 + power, colors));
@@ -233,7 +233,7 @@ export class Shots {
         }
     }
     /** Soot on the ground, steam where water boils and snow melts. */
-    private heatGround(target: Point, radius: number, strength: number, hit?: ShotTarget): void {
+    private heatGround(target: Point, radius: number, strength: number, hit?: ShotTarget, isBolt = false): void {
         const { ctx } = this.stage;
         const { kit, terrain, weather } = ctx;
         if (hit && hit.shape.width > COVER_WIDTH) {
@@ -251,6 +251,7 @@ export class Shots {
             this.stage.add(new Billow(place, ctx.amount(radius / 16), radius * 0.8, "steam"));
         }
         terrain.scorch(x, z, radius, strength);
+        ctx.signals.scald.emit({ x, y, z, power: radius / 40, isBolt });
         kit.burst(kit.wisp, ctx.amount(3), x, y + 10, z, 60, 150);
     }
     /** The ground that a beam meets glows for a moment and stays black for a while. */

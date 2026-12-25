@@ -56,6 +56,10 @@ export class RareWeather {
     blast(blast: Blast): void {
         this.frost.blast(blast);
     }
+    /** Side from which the wind is louder, -1 to 1. */
+    set windPan(pan: number) {
+        this.gale.loops.pan = pan;
+    }
     /** A piece strikes something. Returns whether the weather has a sound of its own for that. */
     clatter(clatter: Clatter): boolean {
         const { ctx, voices } = this.tools;

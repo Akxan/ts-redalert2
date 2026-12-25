@@ -35,6 +35,9 @@ export class Bystanders {
                 this.pauses.delete(id);
             }
         }
+        if (!this.hits.length) {
+            return;
+        }
         this.hits = this.hits.filter((hit) => {
             hit.seconds -= dt;
             if (hit.seconds <= 0) {

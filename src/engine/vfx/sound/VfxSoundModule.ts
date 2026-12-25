@@ -4,6 +4,8 @@ import { EffectsQuality, type QualityProfile, type QualityTier } from "@/perform
 import type { Signal } from "../core/Signal";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { Bodies } from "./Bodies";
+import { viewFrame } from "../core/ViewFrame";
+import { AirSound } from "./air/AirSound";
 import { Blows } from "./Blows";
 import { EnergySound } from "./EnergySound";
 import { isWeatherOn } from "../WeatherInfo";
@@ -11,6 +13,7 @@ import { Conduction } from "./Conduction";
 import { Fires } from "./Fires";
 import { Fallout } from "./Fallout";
 import { Gusts } from "./Gusts";
+import { HitSounds } from "./hits/HitSounds";
 import { Impacts } from "./Impacts";
 import { IronSound } from "./IronSound";
 import type { SingleName } from "./levels";
@@ -39,7 +42,7 @@ const BACKGROUND = 1500;
 const PRELOAD_DELAY = 3;
 const LIKELY: readonly SingleName[] = [
     "stepPaved", "stepRock", "brassOnStone", "brassOnSoil", "magazineClick", "breechClack", "stoneSmall", "metalPlate", "metalPipe", "metalSoft", "flesh",
-    "bulletLight", "bulletHard", "fallSoft", "helmetRing", "whipCrack",
+    "bulletLight", "bulletHard", "fallSoft", "helmetRing", "whipCrack", "airPush", "airPull",
 ];
 const LIKELY_ON_SNOW: readonly SingleName[] = ["stepSnow", "snowPuff", ...LIKELY];
 const LIKELY_ON_SAND: readonly SingleName[] = ["stepSand", "sandPuff", ...LIKELY];
@@ -57,11 +60,11 @@ interface Limits {
     room: number;
 }
 const LIMITS: Record<QualityTier, Limits> = {
-    [EffectsQuality.Minimal]: { voices: 4, beds: 3, grounds: 1, variety: 3, room: 24 },
-    [EffectsQuality.Low]: { voices: 6, beds: 4, grounds: 1, variety: 3, room: 32 },
-    [EffectsQuality.Medium]: { voices: 10, beds: 6, grounds: 2, variety: 5, room: 80 },
-    [EffectsQuality.High]: { voices: 16, beds: 8, grounds: 3, variety: Infinity, room: 112 },
-    [EffectsQuality.Ultra]: { voices: 20, beds: 10, grounds: 4, variety: Infinity, room: 128 },
+    [EffectsQuality.Minimal]: { voices: 5, beds: 3, grounds: 1, variety: 3, room: 32 },
+    [EffectsQuality.Low]: { voices: 8, beds: 4, grounds: 1, variety: 3, room: 48 },
+    [EffectsQuality.Medium]: { voices: 12, beds: 6, grounds: 2, variety: 5, room: 80 },
+    [EffectsQuality.High]: { voices: 18, beds: 8, grounds: 3, variety: Infinity, room: 112 },
+    [EffectsQuality.Ultra]: { voices: 24, beds: 10, grounds: 4, variety: Infinity, room: 128 },
 };
 /**
  * The sounds of what the effects show and the game has no recordings for: weather, steps, tracks, hits, falling pieces, fire, water, nature.
@@ -81,6 +84,7 @@ export class VfxSoundModule implements VfxModule {
     private blows!: Blows;
     private bodies!: Bodies;
     private rock!: RockSound;
+    private hits!: HitSounds;
     private trees!: Trees;
     private fires!: Fires;
     private fallout!: Fallout;
@@ -89,6 +93,7 @@ export class VfxSoundModule implements VfxModule {
     private energy!: EnergySound;
     private conduction!: Conduction;
     private ore!: OreSound;
+    private air!: AirSound;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
     private isOver = false;
@@ -112,6 +117,7 @@ export class VfxSoundModule implements VfxModule {
         this.blows = new Blows(tools);
         this.bodies = new Bodies(tools);
         this.rock = new RockSound(tools);
+        this.hits = new HitSounds(tools, this.impacts);
         this.fires = new Fires(tools);
         this.fallout = new Fallout(tools);
         this.nature = new Nature(tools);
@@ -119,6 +125,7 @@ export class VfxSoundModule implements VfxModule {
         this.energy = new EnergySound(tools);
         this.conduction = new Conduction(tools);
         this.ore = new OreSound(tools);
+        this.air = new AirSound(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
         globalThis.document?.addEventListener("visibilitychange", this.handleVisibility);
@@ -128,13 +135,17 @@ export class VfxSoundModule implements VfxModule {
         this.desk.connect(world.sound?.audioSystem);
         this.rare.connect(world);
         this.conduction.connect(world);
+        this.air.connect(world);
+        if (world.worldSound) {
+            world.worldSound.throughAir = ({ x, z }: { x: number; z: number }) => this.air.getWay(x, z);
+            world.onDispose(() => world.worldSound.throughAir = undefined);
+        }
         listener.isRevealed = world.isRevealed;
         this.nature.connect(world.sound);
         this.nature.isCovered = () => !!world.worldSound?.hasAmbience;
         world.on(EventType.ObjectDestroy, ({ target }) => {
             if (isTree(target)) {
-                const { x, y, z } = target.position.worldPosition;
-                this.trees.fell(x, y, z);
+                this.hits.downfalls.fell(target.position.worldPosition);
             }
         });
     }
@@ -144,6 +155,7 @@ export class VfxSoundModule implements VfxModule {
         if (now - this.lastUpdate > BACKGROUND) {
             voices.clear();
             this.conduction.clear();
+            this.hits.clear();
         }
         this.lastUpdate = now;
         const isPaused = dt === 0;
@@ -159,11 +171,19 @@ export class VfxSoundModule implements VfxModule {
             this.gusts.update(dt);
             this.thunder.update(dt);
         }
+        this.weather.windPan = this.rare.windPan = this.air.windPan;
+        this.weather.windWave = this.air.windWave;
+        this.weather.windShare = this.air.windShare;
         this.weather.update(realDt);
         this.rare.update(dt, realDt, this.hasWeather);
+        this.air.update(dt, realDt, this.hasWeather);
+        if (this.air.isStartling) {
+            this.nature.frighten(0);
+        }
         this.steps.update(dt);
         this.impacts.update(dt);
         this.blows.update(dt);
+        this.hits.update(dt);
         this.fires.update(dt);
         this.fallout.update(dt);
         this.nature.update(dt);
@@ -178,7 +198,7 @@ export class VfxSoundModule implements VfxModule {
         const { voices, beds, grounds, variety, room } = LIMITS[tier];
         Object.assign(this.tools.voices, { limit: voices, variety });
         this.tools.masking.limit = beds;
-        this.rolling.limit = grounds;
+        this.rolling.limit = this.air.limit = grounds;
         this.bank.room = room * 1e6;
         this.bank.isMono = tier <= EffectsQuality.Low;
     }
@@ -186,19 +206,22 @@ export class VfxSoundModule implements VfxModule {
         this.isOver = true;
         globalThis.document?.removeEventListener("visibilitychange", this.handleVisibility);
         this.tools?.voices.stop();
-        [this.weather, this.rare, this.rolling, this.ore, this.fires, this.fallout, this.nature, this.iron, this.energy].forEach((loops) => loops?.stop());
+        [this.weather, this.rare, this.rolling, this.ore, this.fires, this.fallout, this.nature, this.iron, this.energy, this.air].forEach((loops) => loops?.stop());
         this.desk.dispose();
     }
     private listen(): void {
         const { signals } = this.tools.ctx;
         this.hear(signals.step, (step) => this.steps.add(step));
         this.hear(signals.roll, (rolling) => this.rolling.add(rolling));
-        this.hear(signals.clatter, (clatter) => this.rare.clatter(clatter) || this.impacts.clatter(clatter));
-        this.hear(signals.splash, ({ x, y, z, size }) => this.impacts.splash(x, y, z, size));
+        this.hear(signals.clatter, (clatter) => this.rare.clatter(clatter) || this.hits.clatter(clatter) || this.impacts.clatter(clatter));
+        this.hear(signals.splash, (splash) => this.hits.splash(splash));
         this.hear(signals.reload, ({ x, y, z, heavy }) => this.impacts.reload(x, y, z, heavy));
-        this.hear(signals.strike, (strike) => this.blows.strike(strike));
+        this.hear(signals.strike, (strike) => this.hits.strike(strike) || this.blows.strike(strike));
         this.hear(signals.body, (noise) => this.bodies.hear(noise));
-        this.hear(signals.creak, (creak) => this.blows.creak(creak));
+        this.hear(signals.shot, (shot) => this.hits.shot(shot));
+        this.hear(signals.downfall, (fall) => this.hits.downfalls.begin(fall));
+        this.hear(signals.creak, (creak) => this.hits.downfalls.creak(creak, creak.size, creak.fabric));
+        this.hear(signals.mend, (work) => this.hits.mend(work));
         this.hear(signals.rock, (note) => this.rock.note(note));
         this.hear(signals.jolt, (jolt) => this.blows.jolt(jolt));
         this.hear(signals.ore, (event) => this.ore.hear(event));
@@ -208,6 +231,9 @@ export class VfxSoundModule implements VfxModule {
         this.hear(signals.fire, ({ x, y, z, seconds, size }) => this.fires.burn(x, y, z, seconds, size));
         this.hear(signals.corrode, ({ x, y, z, strength }) => this.fallout.corrode(x, y, z, strength));
         this.hear(signals.energy, (noise) => this.energy.play(noise));
+        this.hear(signals.shock, (gun) => this.air.shoot(gun, gun.strength));
+        this.hear(signals.launch, (rocket) => this.air.launch(rocket, rocket.strength));
+        this.hear(signals.ruin, (ruin) => this.air.ruin(ruin));
         this.hear(signals.lightning, ({ x, z, strength, isMade }) => {
             if (this.hasWeather || isMade) {
                 this.thunder.strike(x, z, strength);
@@ -215,8 +241,12 @@ export class VfxSoundModule implements VfxModule {
         });
         this.hear(signals.blast, (blast) => {
             this.impacts.blast(blast);
+            this.hits.blast(blast);
             this.fires.blast(blast);
-            this.trees.shake(blast.x, blast.z, blast.power);
+            this.air.blast(blast);
+            if (!viewFrame.isSolid) {
+                this.trees.shake(blast.x, blast.z, blast.power);
+            }
             this.nature.frighten(blast.power);
             this.rare.blast(blast);
         });

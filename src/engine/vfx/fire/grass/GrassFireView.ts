@@ -1,9 +1,11 @@
+import { flameWind } from "../../air/FlameWind";
 import { CloudKind } from "../../core/cloudShader";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
 import { waver } from "../../core/fireLight";
 import type { ParticleType } from "../../core/ParticlePool";
-import { createCloudLook } from "../../core/SpriteBatch";
+import { createCloudLook, PIXEL_RISE } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import { viewFrame } from "../../core/ViewFrame";
 import type { BurntGround } from "../BurntGround";
 import type { FireKit } from "../FireKit";
 import type { FireStage } from "../FireStage";
@@ -56,8 +58,18 @@ export class GrassFireView {
         const sprite = kit.flames.grass[getLick(cells.age[i], cells.fuel[i], seed)];
         look.seed = seed & 255;
         look.time = (time + seed * 0.13) % LONGEST_TIME;
-        flames.addCloud(sprite, (seed % sprite.variants) * FLAME_FRAMES, time * FPS + seed, true, kit.fireRow, x + ((seed % 5) - 2) * 9, y,
-            z + ((seed % 7) - 3) * 7, 1, tilt, 1, NEUTRAL_TINT, sprite.h[0] * 0.5 + 2, look);
+        x += ((seed % 5) - 2) * 9;
+        z += ((seed % 7) - 3) * 7;
+        look.length = 1;
+        if (viewFrame.isSolid) {
+            const flame = flameWind.lean(x, y, z, sprite.lift * PIXEL_RISE, look.seed);
+            x += flame.x;
+            y += flame.y;
+            z += flame.z;
+            tilt = flame.turn;
+            look.length = flame.length;
+        }
+        flames.addCloud(sprite, (seed % sprite.variants) * FLAME_FRAMES, time * FPS + seed, true, kit.fireRow, x, y, z, 1, tilt, 1, NEUTRAL_TINT, sprite.h[0] * 0.5 + 2, look);
     }
     /** One lamp for every fire. */
     private shine(time: number): void {

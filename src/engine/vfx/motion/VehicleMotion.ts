@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { BodySprings } from "@/engine/view3d/things/BodySprings";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { viewFrame } from "../core/ViewFrame";
 import { Barrel } from "./Barrel";
@@ -6,11 +7,12 @@ import { Drive } from "./Drive";
 import { Footing } from "./Footing";
 import { Glide } from "./Glide";
 import { HitFlash } from "./HitFlash";
-import { clearPose, lowerMarks, setHeight, setLean, type Motion } from "./Motion";
+import { clearPose, hasLowMarks, lowerMarks, setHeight, setLean, type Motion } from "./Motion";
 import type { MotionStage } from "./MotionStage";
 import { Recoil } from "./Recoil";
 import { Medium, type Ride } from "./rides";
 import type { Shot } from "./Shot";
+import { Stillness } from "./Stillness";
 import { Sway } from "./Sway";
 import { Swing } from "./Swing";
 const RADIANS = Math.PI / 180;
@@ -48,6 +50,10 @@ const MOST_FLOODED = 0.5;
 const RIPPLE = 6;
 /** Share of its height above the ground that a hover craft keeps in the 3D view. The match has it higher than a man, but its skirt nearly touches the ground. */
 const SKIRT_GAP = 0.12;
+/** In the 3D view a body rocks on its springs above wheels and tracks that stay on the ground: radians and world units until these are lifted as well. */
+const TRAVEL = { wheels: 0.095, tracks: 0.055, up: 5, down: 12 };
+const NOTHING = { x: 0, y: 0, z: 0 };
+const taken = { x: 0, y: 0, z: 0 };
 const scratch = new THREE.Quaternion();
 /** Tanks, trucks, ships, hover craft and helicopters made of voxels. */
 export class VehicleMotion implements Motion {
@@ -63,6 +69,7 @@ export class VehicleMotion implements Motion {
     private readonly barrel?: Barrel;
     private readonly recoil = new Recoil();
     private readonly lamp: HitFlash;
+    private readonly stillness: Stillness;
     /** How strongly it answers to a push. */
     private readonly give: number;
     private readonly length: number;
@@ -85,6 +92,9 @@ export class VehicleMotion implements Motion {
     private slideZ = 0;
     private x = NaN;
     private z = NaN;
+    /** The lean that the match has it in, on a bridge or a ramp. */
+    private tiltX = 0;
+    private tiltY = 0;
     private posed = false;
     private aimed = false;
     /**
@@ -112,6 +122,11 @@ export class VehicleMotion implements Motion {
         });
         this.barrel = drawn.barrel && new Barrel(drawn.barrel);
         this.lamp = new HitFlash((amount) => drawn.flash(amount));
+        this.stillness = new Stillness(unit, drawn, Math.max(length, height));
+    }
+    rests(stage: MotionStage): boolean {
+        const { velocity } = this.unit.moveTrait ?? {}, { rotation } = this.drawn.tiltObj;
+        return !velocity?.x && !velocity?.z && rotation.x === this.tiltX && rotation.y === this.tiltY && this.stillness.holds(stage);
     }
     update(stage: MotionStage): void {
         const { unit, drawn, tilt, shove, footing, hull, sway, drive } = this;
@@ -135,6 +150,8 @@ export class VehicleMotion implements Motion {
         this.slideX = -Math.sin(this.heading) * slide - Math.cos(this.heading) * drift;
         this.slideZ = -Math.cos(this.heading) * slide + Math.sin(this.heading) * drift;
         const { rotation } = drawn.tiltObj;
+        this.tiltX = rotation.x;
+        this.tiltY = rotation.y;
         const mapX = Math.sin(rotation.y) * rotation.x;
         const mapZ = Math.cos(rotation.y) * rotation.x;
         const medium = unit.zone === ZoneType.Air ? Medium.Air
@@ -165,8 +182,12 @@ export class VehicleMotion implements Motion {
         drawn.recoil = this.recoil.offset;
         this.aim(facing, stage);
         this.lamp.step(stage.dt);
+        this.stillness.begin(stage, medium === Medium.Ground && drive.isResting && tilt.resting && shove.resting && this.twist.resting &&
+            footing.isSettled && sway.isAground && hull.behind === 0 && this.gun.behind === 0 && this.recoil.isHome && this.barrel?.isSteady !== false &&
+            !this.lamp.isBusy && !hasLowMarks(drawn) && (viewFrame.isSolid || !footing.flooded));
     }
     fire(shot: Shot, heading: number): void {
+        this.stillness.end();
         const force = shot.push * this.give;
         const x = Math.sin(heading);
         const z = Math.cos(heading);
@@ -197,18 +218,26 @@ export class VehicleMotion implements Motion {
     }
     flash(heavy: boolean): void {
         this.lamp.start(heavy);
+        this.stillness.end();
     }
     shake(turn: number, lift: number): void {
+        this.stillness.end();
         this.twist.kick(0, turn * this.give * JOLT_TURN, 0);
         this.shove.kick(0, lift * this.give * JOLT_LIFT, 0);
     }
     list(front: number, right: number, depth: number): void {
+        // Whoever is damaged says so in every frame.
+        if (front === this.listFront && right === this.listRight && depth === this.depth) {
+            return;
+        }
+        this.stillness.end();
         this.listFront = front;
         this.listRight = right;
         this.depth = depth;
     }
     reset(): void {
         this.stop();
+        this.drawn.springs?.set(0, 0, 0);
         this.x = NaN;
         this.recoil.reset();
         this.lamp.reset();
@@ -226,6 +255,7 @@ export class VehicleMotion implements Motion {
         return this.posed ? this.drawn.poseObj : undefined;
     }
     private stop(): void {
+        this.stillness.end();
         this.tilt.reset();
         this.shove.reset();
         this.twist.reset();
@@ -234,6 +264,7 @@ export class VehicleMotion implements Motion {
     }
     /** Leans the top of the hull over by an angle, more across than along. */
     private push(x: number, z: number, angle: number): void {
+        this.stillness.end();
         const sin = Math.sin(this.heading);
         const cos = Math.cos(this.heading);
         const along = (x * sin + z * cos) * PITCH_SHARE * angle;
@@ -244,9 +275,10 @@ export class VehicleMotion implements Motion {
         const { drawn, tilt, shove, footing, sway, aside } = this;
         const sin = Math.sin(this.heading);
         const cos = Math.cos(this.heading);
-        const leanX = (this.leanX = footing.leanX + tilt.x + sway.leanX + this.listRight * cos - this.listFront * sin);
-        const leanZ = (this.leanZ = footing.leanZ + tilt.z + sway.leanZ - this.listRight * sin - this.listFront * cos);
-        const rise = footing.rise + shove.y + sway.lift + this.drive.tremble - this.low - (this.medium === Medium.Water ? this.depth : 0);
+        const { x: takenX, y: takenY, z: takenZ } = this.spring(grounded, tilt.x + sway.leanX, shove.y + sway.lift + this.drive.tremble, tilt.z + sway.leanZ);
+        const leanX = (this.leanX = footing.leanX + tilt.x + sway.leanX - takenX + this.listRight * cos - this.listFront * sin);
+        const leanZ = (this.leanZ = footing.leanZ + tilt.z + sway.leanZ - takenZ - this.listRight * sin - this.listFront * cos);
+        const rise = footing.rise + shove.y + sway.lift + this.drive.tremble - takenY - this.low - (this.medium === Medium.Water ? this.depth : 0);
         const wayX = shove.x + sway.wayX + this.slideX;
         const wayZ = shove.z + sway.wayZ + this.slideZ;
         if (leanX === mapX && leanZ === mapZ && rise === 0 && aside === 0 && wayX === 0 && wayZ === 0) {
@@ -269,6 +301,19 @@ export class VehicleMotion implements Motion {
         quaternion.multiply(setLean(scratch, -mapX, -mapZ));
         drawn.poseObj.updateMatrix();
         this.posed = true;
+    }
+    /** Hands as much of a movement to the body alone as its springs can take. @returns That share of it */
+    private spring(grounded: boolean, leanX: number, lift: number, leanZ: number): Readonly<{ x: number; y: number; z: number }> {
+        const springs: BodySprings | undefined = this.drawn.springs;
+        if (!springs) {
+            return NOTHING;
+        }
+        const size = Math.sqrt(leanX * leanX + leanZ * leanZ), most = this.ride.hasAxles ? TRAVEL.wheels : TRAVEL.tracks, share = !grounded ? 0 : size > most ? most / size : 1;
+        taken.x = leanX * share;
+        taken.y = grounded ? clamp(lift, -TRAVEL.down, TRAVEL.up) : 0;
+        taken.z = leanZ * share;
+        springs.set(taken.x, taken.z, taken.y);
+        return taken;
     }
     /** Sinks it into the water, snow or ice of a crater. */
     private wade(stage: MotionStage, x: number, y: number, z: number): void {

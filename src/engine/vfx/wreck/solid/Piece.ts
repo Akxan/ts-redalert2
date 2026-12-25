@@ -70,6 +70,8 @@ export interface PieceOptions {
     /** When it hits the ground hard for the first time. */
     onStrike?: (piece: Piece, speed: number) => void;
 }
+/** Seconds between two looks at something that rests: snow and dust gather slower than that. */
+const NAP = 0.25;
 /** Something broken in motion: one or more solids that move together, with their own picture. */
 export class Piece {
     readonly body: RigidBody;
@@ -123,6 +125,11 @@ export class Piece {
     /** Levels of the ground when it came to rest: below its middle, and below some of its corners. */
     base?: number[];
     isLanded = false;
+    /** Nothing was done with it in this frame, and its models stay as they are. */
+    isResting = false;
+    /** Seconds since it was looked at last, and how it looked then. */
+    private slept = 0;
+    private lastTrace = NaN;
     /** Set while it goes under in the water. */
     descent?: Descent;
     /** Was taken away. */
@@ -245,6 +252,30 @@ export class Piece {
     burnThrough(limit: number, seconds: number): void {
         this.eatLimit = limit;
         this.eating = (limit - this.wear.gone) / seconds;
+    }
+    /** Lies there, cold and whole. Nothing changes but what the weather leaves on it, and that is slow. */
+    private get isAtRest(): boolean {
+        const { body, wear, members } = this;
+        return this.isLanded && body.isAsleep && !this.isHeld && !this.descent && this.burn <= 0 && wear.heat === 0 && this.restedFor < this.keep &&
+            (this.slumping <= 0 || this.height <= this.slumpHeight) && (this.sooting <= 0 || wear.soot >= this.sootLimit) && (this.eating <= 0 || wear.gone >= this.eatLimit) &&
+            !members.some(({ blur }) => blur);
+    }
+    /** Another number whenever somebody else has changed how it looks. */
+    private get trace(): number {
+        const { wear, members, sunk } = this;
+        return wear.soot + wear.gone * 3e2 + this.shade * 9e4 + members.length * 2e5 + this.shiftX * 7e6 + this.shiftY * 3e7 + sunk * 11 + this.rust * 13 + this.height * 17;
+    }
+    /**
+     * Has to be asked in every frame before anything is done with it.
+     * @param isCarried The ground below it moves in this very frame
+     * @returns Seconds for which it has to be moved on now, 0 = it rests, and that is made up for later
+     */
+    wake(dt: number, isCarried = false): number {
+        const { trace } = this, isAtRest = !isCarried && this.isAtRest && trace === this.lastTrace, passed = isAtRest ? this.slept + dt : dt;
+        this.lastTrace = trace;
+        this.isResting = isAtRest && passed < NAP;
+        this.slept = this.isResting ? passed : 0;
+        return this.isResting ? 0 : passed;
     }
     /** What the fire has eaten by the end of this frame, 0 to 255. */
     getEaten(dt: number): number {

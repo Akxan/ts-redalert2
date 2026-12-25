@@ -49,13 +49,14 @@ import type { TreeFireTrait } from "./trait/TreeFireTrait";
 import type { BreachTrait } from "./breach/BreachTrait";
 import type { ConductionTrait } from "./trait/ConductionTrait";
 import type { WeatherPlan } from "./weather/WeatherPlan";
+import { UpdateOrder } from "./UpdateOrder";
 export enum GameStatus {
     NotStarted = 0,
     Started = 1,
     Ended = 2
 }
 export class Game {
-    public updatableObjects = new Set<any>();
+    public updatableObjects = new UpdateOrder();
     public constructionWorkers = new Map<any, ConstructionWorker>();
     public currentTick = 0;
     public currentTime = 0;
@@ -774,6 +775,7 @@ export class Game {
     }
     addObjectTrait(obj: any, trait: any) {
         obj.addTrait(trait);
+        this.updatableObjects.wake(obj);
         this.traits.filter(NotifyObjectTraitAdd).forEach((t: NotifyObjectTraitAdd) => {
             t[NotifyObjectTraitAdd.onAdd](obj, trait, this);
         });
@@ -795,11 +797,7 @@ export class Game {
                 this.lastGameEndCheck = this.currentTime;
             }
         }
-        for (const obj of [...this.updatableObjects]) {
-            if (obj.isSpawned) {
-                obj.update(this);
-            }
-        }
+        this.updatableObjects.run(this);
         this.playerList.getCombatants().forEach((player: any) => {
             player.cheerCooldownTicks = Math.max(0, player.cheerCooldownTicks - 1);
         });

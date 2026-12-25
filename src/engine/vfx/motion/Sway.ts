@@ -44,6 +44,11 @@ export class Sway {
         this.phase = (id * 2.399) % (Math.PI * 2);
         this.pitch = Math.min(1, SMALL_HULL / length);
     }
+    /** Whether only the weather moves it. */
+    get isAground(): boolean {
+        const { own } = this;
+        return own.leanX === 0 && own.leanZ === 0 && own.lift === 0 && own.wayX === 0 && own.wayZ === 0;
+    }
     /**
      * @param heading Direction of the nose in radians
      * @param medium What carries it at the moment

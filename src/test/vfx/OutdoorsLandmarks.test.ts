@@ -68,7 +68,8 @@ describe('Leaves', () => {
     });
     test('a wood does not lose more than some single trees', () => {
         const few = blow(4, { trees: 12 }), many = blow(4, { trees: 48 });
-        expect(few).toBeGreaterThan(40);
+        // Trees take the wind from each other.
+        expect(few).toBeGreaterThan(15);
         expect(many).toBeLessThan(few * 1.6);
     });
 });

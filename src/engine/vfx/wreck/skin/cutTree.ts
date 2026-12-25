@@ -34,6 +34,11 @@ export interface CutTree {
 /** Trunks break above their roots. */
 const HIGHEST_BREAK = 46;
 const BREAK_SHARE = 0.16;
+/** One that was hit breaks there: at one of a few heights, so many world units from each other, up to this share of its own. */
+const STEP = 28;
+const HIGHEST_SHARE = 0.55;
+/** Signs give way below their board. */
+const SIGN_SHARE = 0.4;
 /** Of a crown the branches give way, of a bare tree there are fewer of them. */
 const BARE_CROWN = 0.45;
 /** From this share of the height on branches count as a crown. */
@@ -58,25 +63,29 @@ interface Leaf {
     corners: readonly Corner[];
     mark: number;
 }
-const known = new WeakMap<LoadedModel, CutTree>();
+const known = new WeakMap<LoadedModel, Map<number, CutTree>>();
 /**
  * Cuts through the trunk of a tree and tells its wood from its leaves. Signs and poles work too.
- * It is done at once and only the first time for each model.
+ * It is done at once and only the first time for each model and height.
+ * @param struckAt Height at which it was hit, left out if it gives way at its foot
  */
-export function cutTree(model: LoadedModel): CutTree {
-    let tree = known.get(model);
+export function cutTree(model: LoadedModel, struckAt?: number): CutTree {
+    const breaksAt = struckAt === undefined ? findBreak(model) : Math.min(Math.floor((model.def.bounds[4] * (/SIGN/.test(model.name) ? SIGN_SHARE : HIGHEST_SHARE)) / STEP), Math.max(1, Math.round(struckAt / STEP))) * STEP;
+    const trees = known.get(model) ?? new Map<number, CutTree>();
+    let tree = trees.get(breaksAt);
     if (!tree) {
-        known.set(model, (tree = cut(model)));
+        known.set(model, trees.set(breaksAt, (tree = cut(model, breaksAt))));
     }
     return tree;
 }
+const POSTS = /POLE|SIGN|BOXES|TRFF|LAMP|LT/;
 /** Trees leave a stump, but not a pole or a sign. */
 function findBreak({ name, def: { bounds } }: LoadedModel): number {
-    return /POLE|SIGN|BOXES|TRFF|LAMP|LT/.test(name) ? 0 : Math.min(HIGHEST_BREAK, bounds[4] * BREAK_SHARE);
+    return POSTS.test(name) ? 0 : Math.min(HIGHEST_BREAK, bounds[4] * BREAK_SHARE);
 }
-function cut(model: LoadedModel): CutTree {
+function cut(model: LoadedModel, breaksAt: number): CutTree {
     const { name, def, source, source: { attributes, index } } = model;
-    const height = def.bounds[4], breaksAt = findBreak(model), pivots = findPivots(def.parts);
+    const height = def.bounds[4], pivots = findPivots(def.parts);
     // No corner of a model is exactly at this height.
     const level = breaksAt ? breaksAt + POSITION_STEP / 7 : -Infinity;
     const stump = new CornerList(), trunk = new CornerList(), leaves = new CornerList(), below = new CornerList(), rims: Rim[] = [], foliage: Leaf[] = [];
@@ -98,7 +107,8 @@ function cut(model: LoadedModel): CutTree {
     }
     const surface = /BURNT/.test(name) ? Surface.Charred : Surface.Broken;
     const { radius, trunks } = closeRings(rims, level, stump, trunk, surface);
-    if (!/PALM|CACTUS/.test(name)) {
+    // The lamps of a traffic light are made of the same stuff as leaves, but they are no crown.
+    if (!/PALM|CACTUS/.test(name) && !POSTS.test(name)) {
         closeCrowns(foliage, trunks, below);
     }
     const parts: Record<TreePart, Range> = {
@@ -217,15 +227,17 @@ function closeRings(rims: readonly Rim[], level: number, stump: CornerList, trun
 function closeRing(ring: readonly Rim[], level: number, stump: CornerList, trunk: CornerList, surface: Surface): Trunk {
     const x = ring.reduce((sum, { from }) => sum + from[0], 0) / ring.length, z = ring.reduce((sum, { from }) => sum + from[2], 0) / ring.length;
     const radius = ring.reduce((sum, { from }) => sum + Math.hypot(from[0] - x, from[2] - z), 0) / ring.length;
+    // The board of a sign is as wide as a trunk but thin: it has no long splinters.
+    const thick = Math.max(...ring.map(({ from }) => Math.abs(from[0] - x))), deep = Math.max(...ring.map(({ from }) => Math.abs(from[2] - z))), sharp = Math.min(radius, thick * 1.5, deep * 1.5);
     // What sticks out of the stump is missing in the trunk only here and there: both are frayed.
     const inner = ({ from }: Rim, i: number, way: number) => {
         const luck = (Math.imul(i * 2 + (way > 0 ? 3 : 8), 0x9e3779b1) >>> 0) / 0xffffffff;
-        return [x + (from[0] - x) * INNER, level + way * radius * SPLINTERS * (i % 2 ? luck : luck * 0.35), z + (from[2] - z) * INNER, 0, 0, 0, from[TEXEL], from[TEXEL + 1], 0];
+        return [x + (from[0] - x) * INNER, level + way * sharp * SPLINTERS * (i % 2 ? luck : luck * 0.35), z + (from[2] - z) * INNER, 0, 0, 0, from[TEXEL], from[TEXEL + 1], 0];
     };
     ring.forEach((rim, i) => {
         const { from: a, to: b, kind } = rim, next = (i + 1) % ring.length;
         for (const [way, piece] of [[1, stump], [-1, trunk]] as const) {
-            const innerA = inner(rim, i, way), innerB = inner(ring[next], next, way), middle = [x, level + way * radius * 0.3, z, 0, 0, 0, a[TEXEL], a[TEXEL + 1], 0];
+            const innerA = inner(rim, i, way), innerB = inner(ring[next], next, way), middle = [x, level + way * sharp * 0.3, z, 0, 0, 0, a[TEXEL], a[TEXEL + 1], 0];
             const faces = way > 0 ? [[b, a, innerA], [b, innerA, innerB], [innerB, innerA, middle]] : [[a, b, innerB], [a, innerB, innerA], [innerA, innerB, middle]];
             faces.forEach((face) => piece.addFlat(face, kind, markPiece(surface, 0)));
         }

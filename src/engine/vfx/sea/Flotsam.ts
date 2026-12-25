@@ -46,6 +46,8 @@ export interface Piece {
     strayZ: number;
     turn: number;
     spin: number;
+    /** How hard the air tosses it about, 0 to 1. */
+    tossed: number;
     fate: Fate;
     /** Seconds since its fate changed, and until it changes again. */
     since: number;
@@ -78,6 +80,10 @@ const DROWN_DEPTH = 60;
 const DROWN_TURN = 0.45;
 /** Slope of the waves that tilt it, and how fast it follows them. */
 const SWELL = 0.17;
+/** How much steeper the waves get below a rotor or in a storm, how that spins it, and seconds until it lies calm again. */
+const TOSSED = 2.6;
+const TOSSED_SPIN = 3.4;
+const TOSSED_SECONDS = 1.2;
 /** Seconds between two looks at what the weather has left on the models. */
 const WEATHER_SECONDS = 0.5;
 const IN_WATER = { isInWater: true };
@@ -141,7 +147,7 @@ export class Flotsam {
             flags: thing.flags ?? SpriteFlag.None, isFlesh: !!thing.isFlesh, weight, sail: kind?.sail ?? 0.014,
             waterline: views > 1 ? this.waterlines.find(thing.sprite) : undefined,
             beat: random.next() * TAU, x: thing.x, y: ground.mapY(thing.x, thing.z), z: thing.z, vx: thing.vx, vz: thing.vz,
-            strayX: random.spread(STRAY), strayZ: random.spread(STRAY), turn: thing.turn ?? random.next() * TAU, spin: random.spread(0.7),
+            strayX: random.spread(STRAY), strayZ: random.spread(STRAY), turn: thing.turn ?? random.next() * TAU, spin: random.spread(0.7), tossed: 0,
             fate: Fate.Adrift, since: 0, left: thing.seconds ?? random.range(...life), bleedIn: thing.isFlesh && !thing.isDry ? 0.3 : Infinity,
             body: thing.body, variant: thing.body ? Math.floor(thing.image / thing.body.sprite.frames) : 0, solid: thing.solid,
         });
@@ -258,7 +264,7 @@ export class Flotsam {
         solid.show(x, y - WATER_DROP + this.heave(piece) * PIXEL_RISE * (1 - drowned) + lift * (1 - 2 * draught) - drowned * (2 * lift + DROWN_DEPTH), z);
     }
     /** Its flat side lies on the waves, or on the ground. */
-    private turn({ x, y, z, spin, beat, solid }: Piece, fate: Fate, dt: number): void {
+    private turn({ x, y, z, spin, beat, tossed, solid }: Piece, fate: Fate, dt: number): void {
         if (!solid) {
             return;
         }
@@ -270,7 +276,7 @@ export class Flotsam {
             tumbler.float(dt, this.footing.read(x, z, y).normal, SWELL_RATE);
         }
         else {
-            const swell = SWELL / (1 + tumbler.radius / 90);
+            const swell = (SWELL * (1 + TOSSED * tossed)) / (1 + tumbler.radius / 90);
             normal.set(Math.sin(this.time * 1.3 + beat) * swell, 1, Math.cos(this.time * 1.05 + beat * 1.7) * swell).normalize();
             tumbler.float(dt, normal, SWELL_RATE);
             tumbler.rotate(UP, spin * dt);
@@ -318,7 +324,8 @@ export class Flotsam {
     }
     private drift(piece: Piece, dt: number): void {
         const { way, ctx: { random } } = this;
-        this.flow.carry(piece.x, piece.z, piece.sail, way);
+        const blown = this.flow.carry(piece.x, piece.z, piece.sail, way);
+        piece.tossed = Math.max(blown, piece.tossed - dt / TOSSED_SECONDS);
         const churn = this.flow.stir(piece.x, piece.z, way);
         const forget = dt / STRAY_SECONDS;
         const nudge = STRAY * Math.sqrt(6 * forget);
@@ -327,7 +334,7 @@ export class Flotsam {
         const keep = Math.pow(CALMING, dt);
         piece.vx *= keep;
         piece.vz *= keep;
-        piece.spin += random.spread(0.5) * Math.sqrt(dt) + (churn * dt * 2 - piece.spin * dt * 0.25);
+        piece.spin += random.spread(0.5 + TOSSED_SPIN * piece.tossed) * Math.sqrt(dt) + (churn * dt * 2 - piece.spin * dt * 0.25);
         piece.turn += piece.spin * dt;
         const vx = piece.vx + piece.strayX + way.x;
         const vz = piece.vz + piece.strayZ + way.z;

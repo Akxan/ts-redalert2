@@ -9,7 +9,7 @@ import { setMovingWearPlace, setWearPlace } from "../../gfx/weathering/picturePl
 import { PLAIN_WEAR, weathering, type Wear } from "../../gfx/weathering/weathering";
 import * as THREE from 'three';
 export class ShpBuilder {
-    static textureCache = new Map();
+    static textureCache = new Map<any, ShpTextureAtlas>();
     static geometryCache = new Map();
     /** Keeps unused materials, because explosions and the like come back all the time and need their batch again. */
     static materialCache = new Map();
@@ -45,11 +45,13 @@ export class ShpBuilder {
         x: number;
         y: number;
     };
-    static prepareTexture(shpFile) {
-        if (!ShpBuilder.textureCache.has(shpFile)) {
-            const atlas = new ShpTextureAtlas().fromShpFile(shpFile);
+    static prepareTexture(shpFile): ShpTextureAtlas {
+        let atlas = ShpBuilder.textureCache.get(shpFile);
+        if (!atlas) {
+            atlas = new ShpTextureAtlas().fromShpFile(shpFile);
             ShpBuilder.textureCache.set(shpFile, atlas);
         }
+        return atlas;
     }
     static clearCaches() {
         ShpBuilder.textureCache.forEach((texture) => texture.dispose());
@@ -164,8 +166,7 @@ export class ShpBuilder {
         this.frameOffset = frameOffset;
     }
     initTexture() {
-        ShpBuilder.prepareTexture(this.shpFile);
-        this.atlas = ShpBuilder.textureCache.get(this.shpFile);
+        this.atlas = ShpBuilder.prepareTexture(this.shpFile);
     }
     getSpriteGeometryOptions(frameNo) {
         frameNo += this.frameOffset;

@@ -46,7 +46,9 @@ export class SnowLoad {
         }
         const { pressure, windX, windZ, airSpeed } = craft;
         const { body } = model;
-        this.pack(craft, body);
+        if (!this.kit.isSolid) {
+            this.pack(craft, body);
+        }
         if (pressure > 0.2) {
             for (let i = random.round(DRIFT * this.load * pressure * dt); i > 0; i--) {
                 const rim = random.pick(body.shape.rims);

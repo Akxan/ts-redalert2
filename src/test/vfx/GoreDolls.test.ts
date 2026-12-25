@@ -124,7 +124,8 @@ function createStage(spec?: () => { terrainType: TerrainType }, size = 16) {
     };
 }
 const blow = (force: number, kind: Blow['kind'] = 'shell'): Blow => ({ dirX: 1, dirZ: 0, force, kind });
-const sizeOf = (view: FakeView) => view.look().reduce((sum, { parts }) => sum + parts.length, 0);
+/** @param isAlone His parachute lies there on its own */
+const sizeOf = (view: FakeView, isAlone = false) => view.look().reduce((sum, { figure, parts }) => isAlone && figure.model.name === CANOPY ? sum : sum + parts.length, 0);
 /** World units from the place of a figure up to the highest part of it. A rifle may lean on him. */
 const heightOf = ({ figure, parts }: ReturnType<FakeView['look']>[number]) => Math.max(...parts.filter((name) => name !== 'weapon').map((name) =>
     figure.pose.matrices[figure.model.def.parts.findIndex((part) => part.name === name) * 12 + 7] * figure.scale));
@@ -233,6 +234,8 @@ describe.skipIf(!hasPeople)('every death', () => {
         for (const harm of HARMS) {
             for (const { death } of findOptions(stage.createVictim(harm, changes, blow(0.5, 'fire')))) {
                 stage.dolls.clear();
+                // The parachute of the one before still lies there.
+                (fx as any).parts.chutes.clear();
                 const victim = stage.createVictim(harm, changes, blow(0.5, 'fire'), harm * 31 + death.name.length);
                 expect(victim.doll).toBeDefined();
                 const whole = sizeOf(view);
@@ -242,7 +245,7 @@ describe.skipIf(!hasPeople)('every death', () => {
                 expect([...stage.problems]).toEqual([]);
                 expect([death.name, dying.count]).toEqual([death.name, 0]);
                 // What flies about is not on him any more.
-                expect(sizeOf(view) <= whole).toBe(true);
+                expect(sizeOf(view, true) <= whole).toBe(true);
                 expect([death.name, stage.dolls.count >= stage.corpses.length]).toEqual([death.name, true]);
                 const isLying = stage.corpses.every(({ doll }) => heightOf(view.look().find(({ figure }) => figure === doll.model)!) < LYING);
                 expect([death.name, isLying]).toEqual([death.name, true]);
@@ -323,8 +326,10 @@ describe.skipIf(!hasPeople)('the figures of the dead', () => {
         }
         expect(heights).toBeGreaterThan(40);
         expect(height).toBeLessThan(0.1);
-        expect([...stage.problems, ...findCanopies()]).toEqual([]);
-        expect(countCloth()).toBe(1);
+        // It stays there as a model that the wind can fill again, not as a picture of cloth, and goes after some time.
+        expect([[...stage.problems], findCanopies().length, countCloth()]).toEqual([[], 1, 0]);
+        stage.see(110);
+        expect(findCanopies()).toEqual([]);
         add.mockRestore();
         // Whoever has no figure any more is a picture with everything that he has on him.
         const other = hang();

@@ -1,16 +1,14 @@
-import * as THREE from "three";
-import { TextureParts } from "@/engine/gfx/TextureParts";
-import { Coords } from "@/game/Coords";
+import type { DataTexture } from "three";
 import type { GroundModel } from "../core/GroundModel";
+import { type LandSheet, SHEET_CELL as CELL, SHEET_CELLS, sheetOf } from "../terrain/paint/LandSheet";
 /** Cells along the side of a tile. */
-export const MARK_CELLS = 4;
-const CELL = Coords.LEPTONS_PER_TILE / MARK_CELLS;
+export const MARK_CELLS = SHEET_CELLS;
 const CHANNELS = 4;
 const UPLOAD_SECONDS = 0.1;
 /** Rows that fade per frame. */
 const ROWS_PER_UPDATE = 24;
-/** Changed rows that are sent one by one. When there are more, the whole texture is sent. */
-const MAX_PARTS = 48;
+/** Changed rows that are sent one by one. When there are more, the whole texture is sent, with the snow on its other half. */
+const MAX_PARTS = 160;
 /** What the weather and the fight leave on the ground, the channels of the texture. */
 export enum Mark {
     /** Broken ice. */
@@ -21,10 +19,10 @@ export enum Mark {
     TurnX = 2,
     TurnZ = 3
 }
-/** Marks on the whole map that stay when the view moves away, four cells per tile. */
+/** Marks on the whole map that stay when the view moves away, four cells per tile. They lie on one half of a texture, see `markPlace`. */
 export class MarkMap {
-    readonly texture: THREE.DataTexture;
-    private readonly parts: TextureParts;
+    readonly texture: DataTexture;
+    private readonly sheet: LandSheet;
     private readonly width: number;
     private readonly height: number;
     private data: Uint8Array;
@@ -42,14 +40,13 @@ export class MarkMap {
     constructor(ground: GroundModel) {
         this.width = ground.width * MARK_CELLS;
         this.height = ground.height * MARK_CELLS;
-        this.data = new Uint8Array(this.width * this.height * CHANNELS);
+        this.sheet = sheetOf(ground);
+        this.texture = this.sheet.texture;
+        this.data = this.sheet.marks;
+        this.data.fill(0);
         for (let i = 0; i < this.data.length; i += CHANNELS) {
             this.data[i + Mark.TurnX] = this.data[i + Mark.TurnZ] = 128;
         }
-        this.texture = new THREE.DataTexture(this.data, this.width, this.height, THREE.RGBAFormat, THREE.UnsignedByteType);
-        this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
-        this.texture.colorSpace = THREE.NoColorSpace;
-        this.parts = new TextureParts(this.texture);
     }
     /** Breaks the ice around a place, most in the middle. A mark never gets weaker by a new one. @param strength 0 to 1 */
     crack(x: number, z: number, radius: number, strength: number): void {
@@ -84,6 +81,16 @@ export class MarkMap {
             this.to = Math.max(this.to, row);
         }
     }
+    /** The same for air that runs over a place in one direction: below a rotor, behind a jet. @param wayX Where it blows, a direction of length 1 */
+    comb(x: number, z: number, radius: number, strength: number, wayX: number, wayZ: number): void {
+        const { data } = this;
+        this.forCells(x, z, radius, (at, near) => {
+            if (this.raise(at + Mark.Swept, Math.min(1, near * 1.6) * strength)) {
+                data[at + Mark.TurnX] = 128 + wayX * 127;
+                data[at + Mark.TurnZ] = 128 + wayZ * 127;
+            }
+        });
+    }
     /** True as long as there are marks of any kind. */
     get isUsed(): boolean {
         return this.used;
@@ -111,20 +118,20 @@ export class MarkMap {
     }
     /** Call after the GL context was lost. */
     invalidate(): void {
-        this.parts.sendAll();
+        this.sheet.sendAll();
     }
     dispose(): void {
-        this.texture.dispose();
+        this.sheet.dispose();
     }
     private markChanges(): void {
-        const { parts, from, to } = this;
+        const { sheet, from, to } = this;
         if (to - from >= MAX_PARTS) {
-            parts.sendAll();
+            sheet.sendAll();
             return;
         }
         const length = this.width * CHANNELS;
         for (let row = from; row <= to; row++) {
-            parts.add(row * length, length);
+            sheet.sendMarks(row * length, length);
         }
     }
     /** Some rows per frame, by whole steps. */

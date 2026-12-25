@@ -1,3 +1,4 @@
+import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { WithPosition } from "@/engine/renderable/WithPosition";
 import * as ImageFinder from "@/engine/ImageFinder";
 import { MissingImageError } from "@/engine/ImageFinder";
@@ -133,6 +134,10 @@ export class Infantry {
         this.plugins.forEach((plugin) => plugin.updateLighting?.());
         this.updateBaseLight();
         this.extraLight.copy(this.baseExtraLight);
+    }
+    /** Where nobody sees it, it is looked after now and then only. */
+    get rhythm(): Rhythm {
+        return Rhythm.InSight;
     }
     get3DObject(): THREE.Object3D {
         return this.target;

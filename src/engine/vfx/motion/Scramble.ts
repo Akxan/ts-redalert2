@@ -1,6 +1,6 @@
 import { viewFrame } from "../core/ViewFrame";
 import type { Traction } from "../traction/Traction";
-import { PIXEL_DOWN, PIXEL_RIGHT } from "./Motion";
+import { approach, PIXEL_DOWN, PIXEL_RIGHT } from "./Motion";
 import type { Gait } from "./Stoop";
 const RADIANS = Math.PI / 180;
 /** Pixels, must be passed before the picture takes the next step. */
@@ -39,6 +39,9 @@ const BODY_SECONDS = 0.1;
 /** Steepest picture of somebody on four legs or on his belly, and what keeps one that looks to the viewer level. */
 const MOST_PITCH = 0.75;
 const NARROW = 0.1;
+/** Radians and share of his height that make no difference, and world units. */
+const TINY = 1e-4;
+const NEAR = 0.02;
 /** How somebody on foot gets over a slope: he leans into it, falls behind, lunges with every step and slips. */
 export class Scramble implements Gait {
     /** Whole pixels. */
@@ -52,6 +55,8 @@ export class Scramble implements Gait {
     leanZ = 0;
     duck = 0;
     pitch = 0;
+    /** Nothing about it changes any more, as long as the ground lets him stand. */
+    isResting = true;
     /** Speed of his legs relative to the usual one: one heavy step after the other uphill, none while he slides down on his soles. */
     pace = 1;
     /** How far he is with pushing himself off, and the world units that he has gained by it. */
@@ -85,12 +90,15 @@ export class Scramble implements Gait {
         const lean = isLong ? (isSolid ? -Math.atan(slope) : 0) : walking * clamp(slope * (slope > 0 ? UPHILL : DOWNHILL), MOST_LEAN) + strain * this.push * HEAVE + stumble * TOPPLE;
         const across = dirX - dirZ;
         const pitch = isLong && !isSolid ? (clamp(slope, MOST_PITCH) * across) / (across * across + NARROW) : 0;
-        this.leanX += (dirX * lean - this.leanX) * ease;
-        this.leanZ += (dirZ * lean - this.leanZ) * ease;
-        this.duck += (Math.abs(stumble) * STUMBLE - this.duck) * ease;
-        this.pitch += (pitch - this.pitch) * ease;
+        const toX = dirX * lean + 0, toZ = dirZ * lean + 0, duck = Math.abs(stumble) * STUMBLE;
+        this.leanX = approach(this.leanX, toX, ease, TINY);
+        this.leanZ = approach(this.leanZ, toZ, ease, TINY);
+        this.duck = approach(this.duck, duck, ease, TINY);
+        this.pitch = approach(this.pitch, pitch, ease, TINY);
+        this.isResting = strain === 0 && this.lunge === 0 && this.leanX === toX && this.leanZ === toZ && this.duck === duck && this.pitch === pitch;
     }
     reset(): void {
+        this.isResting = true;
         this.right = this.down = this.up = this.x = this.z = this.leanX = this.leanZ = this.duck = this.pitch = this.push = this.lunge = 0;
         this.pace = 1;
     }
@@ -102,6 +110,9 @@ export class Scramble implements Gait {
         if (isSolid) {
             const haste = RESTING_PACE + this.push * (PUSHING_PACE - RESTING_PACE) - 1;
             this.lunge += (strain * pace * haste - this.lunge * PULL) * dt;
+            if (strain === 0 && Math.abs(this.lunge) < NEAR) {
+                this.lunge = 0;
+            }
         }
         else {
             this.lunge = strain * LUNGE * (this.push - 0.5);

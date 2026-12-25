@@ -5,8 +5,10 @@ import type { Figure } from './Figure';
 import { FIGURE_FLOATS, put, writeFigure } from './figureNumbers';
 import type { LoadedPack } from './ModelLibrary';
 import type { Range } from './ModelPack';
+/** The numbers that all figures have, and how a plant leans, see `swayShader`. */
+const BATCH_FLOATS = FIGURE_FLOATS + 4;
 const FIRST_ROOM = 8;
-const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore'];
+const FIELDS = ['aPlace', 'aTurn', 'aWear', 'aLook', 'aMore', 'aSway'];
 const shell = new Float32Array(IRON_FIELDS.length * 4);
 /** All visible figures of one model in one state: a single draw call. */
 export class FigureBatch {
@@ -49,12 +51,13 @@ export class FigureBatch {
         if (this.count === this.room) {
             this.reserve(this.room * 2);
         }
-        const { values } = this, at = this.count++ * this.floats;
+        const { values } = this, { sway } = figure, at = this.count++ * this.floats;
         this.hasChanged = writeFigure(values, at, figure, slot, hasLine, this.isPiece) || this.hasChanged;
+        this.hasChanged = (sway ? put(values, at + FIGURE_FLOATS, sway.x, sway.y, sway.z, sway.w) : put(values, at + FIGURE_FLOATS, 0, 0, 0, 0)) || this.hasChanged;
         if (this.hasIron) {
             figure.iron?.write(shell, 0);
-            this.hasChanged = put(values, at + FIGURE_FLOATS, shell[0], shell[1], shell[2], shell[3]) || this.hasChanged;
-            this.hasChanged = put(values, at + FIGURE_FLOATS + 4, shell[4], shell[5], shell[6], shell[7]) || this.hasChanged;
+            this.hasChanged = put(values, at + BATCH_FLOATS, shell[0], shell[1], shell[2], shell[3]) || this.hasChanged;
+            this.hasChanged = put(values, at + BATCH_FLOATS + 4, shell[4], shell[5], shell[6], shell[7]) || this.hasChanged;
         }
     }
     /** Hands over what has changed since the last frame. */

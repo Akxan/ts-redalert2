@@ -24,5 +24,5 @@ export interface OptionsNeeds {
     isInMatch: boolean;
 }
 /** The parts of the page, in the order of the column at its left. */
-export const optionsTabs = ['game', 'picture', 'sound', 'keys', 'storage'] as const;
+export const optionsTabs = ['game', 'picture', 'sound', 'keys', 'report', 'storage'] as const;
 export type OptionsTab = (typeof optionsTabs)[number];

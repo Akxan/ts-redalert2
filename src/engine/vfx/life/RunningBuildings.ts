@@ -1,5 +1,6 @@
 import { FactoryStatus } from "@/game/gameobject/trait/FactoryTrait";
 import { EffectsQuality } from "@/performance/quality/VisualQuality";
+import { airLens } from "../air/AirLens";
 import { Surface } from "../core/GroundModel";
 import { NEUTRAL_TINT } from "../core/LightGrid";
 import { SpriteFlag } from "../core/SpriteBatch";
@@ -31,6 +32,10 @@ const TAIL_OUTPUT = 0.6;
 const TORN_OUTPUT = 2.2;
 /** Wind that is strong enough to keep smoke from rising straight up, in world units per second. */
 const DRAUGHT = 150;
+/** World units of hot air above an opening for each pixel of its width: half its own width, and its height. Its strength in pixels. */
+const HOT_MOUTH = 2.4;
+const HOT_HEIGHT = [70, 7] as const;
+const HOT_AIR = 0.85;
 /** Openings from this width on are cooling towers, in pixels. */
 const WIDE = 28;
 /** A lamp throws light around it from this gloom on. */
@@ -194,6 +199,9 @@ export class RunningBuildings {
         }
         const { gale } = this.ctx.weather, torn = getTorn(gale);
         for (const vent of running.vents) {
+            if (running.model && airLens.isFine) {
+                airLens.warm(vent, vent.x, vent.y, vent.z, 6 + vent.width * HOT_MOUTH, HOT_HEIGHT[0] + HOT_HEIGHT[1] * vent.width, HOT_AIR);
+            }
             vent.clock -= (dt * output * (vent.isTail ? TAIL_OUTPUT + (1 - TAIL_OUTPUT) * torn : 1) * (1 + TORN_OUTPUT * gale)) / PUFF_SECONDS;
             if (vent.clock <= 0) {
                 vent.clock += running.state === BuildingState.Damaged ? this.ctx.random.range(0.5, 2.2) : this.ctx.random.range(0.8, 1.2);

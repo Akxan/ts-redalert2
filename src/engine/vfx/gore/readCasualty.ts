@@ -5,6 +5,7 @@ import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import type { SequenceType } from "@/game/art/SequenceType";
 import type { GroundModel } from "../core/GroundModel";
 import type { VfxWorld } from "../core/VfxContext";
+import { findWhereabouts } from "../garrison/whereabouts";
 import type { Casualty } from "./Casualty";
 import type { ShooterData } from "../combat/weaponClass";
 import type { Vehicle } from "./CrushTrail";
@@ -137,8 +138,8 @@ export class CasualtyReader {
         };
     }
     /** Place of a soldier and the direction away from the attacker. Undefined when the player must not see it. */
-    readPush({ position }: Soldier, attacker: Attacker | undefined): Push | undefined {
-        const { x, y, z } = position.worldPosition;
+    readPush(soldier: Soldier, attacker: Attacker | undefined): Push | undefined {
+        const { x, y, z } = findWhereabouts(soldier) ?? soldier.position.worldPosition;
         if (!this.world.isRevealed(x, z)) {
             return undefined;
         }

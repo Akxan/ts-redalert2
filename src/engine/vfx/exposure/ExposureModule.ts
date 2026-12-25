@@ -4,10 +4,12 @@ import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxConte
 import type { Blast } from "../core/VfxSignals";
 import { viewFrame } from "../core/ViewFrame";
 import { Drive, UnitProfiles } from "../traffic/UnitProfile";
+import { senses } from "./air/Senses";
 import { Elements } from "./Elements";
 import type { Exposed } from "./Exposed";
 import { ExposureKit } from "./ExposureKit";
 import { Litter } from "./Litter";
+import { LooseThings } from "./loose/LooseThings";
 import { Machine } from "./machines/Machine";
 import { FigureCover } from "./people/FigureCover";
 import { LostHats } from "./people/LostHats";
@@ -27,8 +29,13 @@ interface Outdoors {
     readonly aircraft: readonly any[];
 }
 interface Entry {
+    readonly unit: any;
     readonly exposed: Exposed;
     seen: number;
+    /** Seconds since the last look at it. */
+    waited: number;
+    /** Of its patience that it waits this time. */
+    share: number;
 }
 /**
  * Soldiers, animals, vehicles, ships and aircraft in wind and weather: how they lean and slide, what they wear and
@@ -42,11 +49,13 @@ export class ExposureModule implements VfxModule {
     private covers!: FigureCover;
     private hats!: LostHats;
     private litter!: Litter;
+    private things!: LooseThings;
     private profiles = new UnitProfiles();
     private outdoors?: Outdoors;
     private getDrawn: (unit: any) => any = () => undefined;
     private readonly entries = new Map<any, Entry>();
     private frame = 0;
+    private frameSeconds = 0;
     init(ctx: VfxContext): void {
         this.ctx = ctx;
         this.elements = new Elements(ctx);
@@ -54,6 +63,7 @@ export class ExposureModule implements VfxModule {
         this.kit = new ExposureKit(ctx, this.elements);
         this.covers = new FigureCover(ctx);
         this.hats = new LostHats(this.kit);
+        this.things = new LooseThings(ctx);
         this.litter = new Litter(this.kit);
         ctx.signals.blast.on((blast: Blast) => this.blast(blast));
         ctx.signals.gust.on((gust: Blast) => this.blast(gust));
@@ -61,6 +71,7 @@ export class ExposureModule implements VfxModule {
     connect(world: VfxWorld): void {
         const { renderableManager } = world;
         this.profiles = new UnitProfiles(world.voxels);
+        this.things.connect(world);
         this.watch(world.scan, (unit) => renderableManager.getRenderableByGameObject(unit));
         world.on(EventType.WeaponFire, ({ weapon, gameObject }) => this.fire(gameObject, weapon));
         world.on(EventType.InflictDamage, ({ target, damageHitPoints }) =>
@@ -76,11 +87,14 @@ export class ExposureModule implements VfxModule {
     }
     update(frame: VfxFrame): void {
         const { outdoors, elements, kit, covers } = this;
+        this.things.update(frame.dt);
         if (!outdoors || !MAX_UNITS[this.ctx.quality.tier]) {
             return;
         }
         this.frame++;
+        this.frameSeconds = frame.dt;
         elements.begin(frame);
+        senses.begin(elements);
         kit.begin();
         covers.begin();
         this.hats.update(frame.dt);
@@ -93,12 +107,14 @@ export class ExposureModule implements VfxModule {
         for (const unit of outdoors.infantry) {
             this.expose(unit);
         }
-        for (const [unit, entry] of this.entries) {
+        for (const entry of this.entries.values()) {
             if (entry.seen !== this.frame) {
-                this.drop(unit, entry);
+                this.drop(entry);
             }
         }
+        elements.dt = frame.dt;
         this.litter.update(frame.dt);
+        kit.canopies.update(frame.dt, elements.time);
         covers.end();
         kit.end();
     }
@@ -117,6 +133,7 @@ export class ExposureModule implements VfxModule {
     }
     dispose(): void {
         this.clear();
+        this.things?.dispose();
         this.outdoors = undefined;
         this.kit?.dispose();
         this.covers?.dispose();
@@ -128,7 +145,7 @@ export class ExposureModule implements VfxModule {
         let entry = this.entries.get(unit);
         const drawn = this.getDrawn(unit);
         if (entry && entry.exposed.drawn !== drawn) {
-            this.drop(unit, entry);
+            this.drop(entry);
             entry = undefined;
         }
         if (!entry) {
@@ -136,11 +153,20 @@ export class ExposureModule implements VfxModule {
             if (!exposed) {
                 return;
             }
-            entry = { exposed, seen: 0 };
+            entry = { unit, exposed, seen: 0, waited: 0, share: 0 };
             this.entries.set(unit, entry);
         }
+        const { exposed } = entry;
         entry.seen = this.frame;
-        entry.exposed.update();
+        entry.waited += this.frameSeconds;
+        if (entry.waited < exposed.patience * entry.share && exposed.isStill()) {
+            return;
+        }
+        this.elements.dt = entry.waited;
+        entry.waited = 0;
+        // Those who come into view together do not all wait for the same frame.
+        entry.share = entry.share ? 1 : (1 + ((Number(unit.id) || 0) % 8)) / 8;
+        exposed.update();
     }
     private create(unit: any, drawn: any): Exposed | undefined {
         if (unit.isInfantry()) {
@@ -167,13 +193,14 @@ export class ExposureModule implements VfxModule {
             }
         }
     }
-    private drop(unit: any, { exposed }: Entry): void {
+    private drop({ unit, exposed }: Entry): void {
         this.entries.delete(unit);
         exposed.leave();
     }
     private clear(): void {
-        this.entries.forEach((entry, unit) => this.drop(unit, entry));
+        this.entries.forEach((entry) => this.drop(entry));
         this.hats?.clear();
+        this.kit?.canopies.clear();
         this.kit?.begin();
         this.kit?.end();
         this.covers?.begin();

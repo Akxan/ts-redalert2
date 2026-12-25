@@ -15,6 +15,7 @@ interface Sample {
 const MAKERS: Record<FigureLook, (speck: LoadedPack, range: Range, material: SolidMaterial) => Sample> = {
     usual: (speck, range, material) => new FigureBatch(speck, range, material),
     piece: (speck, range, material) => new FigureBatch(speck, range, material),
+    scar: (speck, range, material) => new FigureBatch(speck, range, material),
     heap: (_speck, _range, material) => createHeapSample(material),
     iron: (speck, range, material) => new FigureBatch(speck, range, material, range, true),
     ironedCoat: (speck, range, material) => new FigureBatch(speck, range, material, undefined, true),

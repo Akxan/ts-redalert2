@@ -1,4 +1,5 @@
 import { PixelFilter } from "@/performance/quality/VisualQuality";
+import { airLens } from "../air/AirLens";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { RAMPS } from "../core/VfxPalette";
 import type { Blast } from "../core/VfxSignals";
@@ -80,7 +81,8 @@ export class ScreenModule implements VfxModule {
             this.trauma = Math.min(1, this.trauma + Math.min(0.9, 0.1 + power * 0.075) * nearness);
             this.shakeSeconds = Math.max(this.shakeSeconds, Math.min(2.6, 0.18 + power * 0.18));
         }
-        if (power >= 0.9 && view.contains(x, y, z, 120)) {
+        // In the 3D view the front itself bends the picture, there where it is.
+        if (power >= 0.9 && !airLens.isOn && view.contains(x, y, z, 120)) {
             if (this.waves.length >= MAX_WAVES) {
                 this.waves.shift();
             }

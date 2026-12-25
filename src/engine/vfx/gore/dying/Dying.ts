@@ -8,7 +8,7 @@ import { measureShove, shoveBody } from "../shove";
 import type { DeathFx } from "./DeathFx";
 import type { FigureArt } from "./FigureArt";
 import { findHarm, Harm } from "./harm";
-import type { Death } from "./moves";
+import type { Death, DeathScript } from "./moves";
 import { Victim } from "./Victim";
 import { VictimLayer } from "./VictimLayer";
 interface Actor {
@@ -17,6 +17,8 @@ interface Actor {
     /** Seconds until it goes on. */
     wait: number;
     age: number;
+    /** Seconds after which it is over in any case. */
+    most: number;
     isOver: boolean;
 }
 const CAPACITY = 48;
@@ -75,6 +77,24 @@ export class Dying {
         const victim = new Victim(pushed, harm, detail, this.ctx.random, this.figures, blow);
         this.start(victim, chooseDeath(victim, this.fx, this.memory)(victim, this.fx), Math.floor(this.begun++ / AT_ONCE) * MOMENT);
     }
+    /**
+     * Somebody whose end is written elsewhere, like those who get out of a wreck.
+     * @param seconds Nobody is on the stage for longer
+     */
+    stage(casualty: Casualty, harm: Harm, detail: number, script: DeathScript, seconds: number): Victim {
+        const victim = new Victim(casualty, harm, detail, this.ctx.random, this.figures);
+        this.start(victim, script(victim, this.fx), 0, seconds);
+        return victim;
+    }
+    /** Something else happens to somebody who is still on the stage. @returns False if it is over for him already */
+    redirect(victim: Victim, script: DeathScript): boolean {
+        const actor = this.actors.find((other) => other.victim === victim && !other.isOver);
+        if (actor) {
+            actor.death = this.play(victim, script(victim, this.fx));
+            actor.wait = 0;
+        }
+        return !!actor;
+    }
     /** The next explosion throws those about who still die, as soon as nothing holds them any more. */
     blast(blast: Blast): void {
         for (const { victim, age } of this.actors) {
@@ -99,7 +119,7 @@ export class Dying {
             if (speed) {
                 this.land(victim, speed);
             }
-            if (actor.age > MAX_SECONDS) {
+            if (actor.age > actor.most) {
                 actor.isOver = true;
                 if (victim.doll) {
                     this.end(victim);
@@ -127,8 +147,8 @@ export class Dying {
     dispose(): void {
         this.layer.dispose();
     }
-    private start(victim: Victim, death: Death, wait: number = 0): void {
-        const actor: Actor = { victim, death: this.play(victim, death), wait, age: 0, isOver: false };
+    private start(victim: Victim, death: Death, wait: number = 0, most: number = MAX_SECONDS): void {
+        const actor: Actor = { victim, death: this.play(victim, death), wait, age: 0, most, isOver: false };
         if (this.act(actor, 0)) {
             this.actors.push(actor);
         }

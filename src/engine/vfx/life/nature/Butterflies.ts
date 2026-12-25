@@ -1,6 +1,7 @@
 import { Surface } from "../../core/GroundModel";
 import { SpriteFlag } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import { viewFrame } from "../../core/ViewFrame";
 import type { Point } from "../Facade";
 import type { LifeSprites } from "../lifeSprites";
 import type { LifeStage } from "../LifeStage";
@@ -21,7 +22,11 @@ const FADE = 0.6;
 const MODEST = 0.4;
 /** Open and closed wings, closed ones only for a moment. */
 const WINGS = [0, 0, 1, 2, 1];
+/** Share of the air that carries them along, and its speed from which on they give up and are blown away. */
+const CARRIED = 0.85;
+const TOO_MUCH = 420;
 const point: Point = { x: 0, y: 0, z: 0 };
+const flow = { x: 0, y: 0, z: 0 };
 /** They flutter over the grass while the sun shines and nobody shoots. */
 export class Butterflies {
     private butterflies: Butterfly[] = [];
@@ -81,8 +86,20 @@ export class Butterflies {
         butterfly.heading += random.spread(9) * dt * (butterfly.isScared ? 0.3 : 1);
         butterfly.beat = (butterfly.beat + dt * 3.4) % 1;
         butterfly.height = Math.min(butterfly.isScared ? 500 : 170, Math.max(35, butterfly.height + (random.spread(260) + (butterfly.isScared ? 120 : 0)) * dt));
-        butterfly.x += (Math.cos(butterfly.heading) * speed + wind.x * 0.4) * dt;
-        butterfly.z += (Math.sin(butterfly.heading) * speed + wind.z * 0.4) * dt;
+        flow.x = wind.x * 0.4;
+        flow.y = 0;
+        flow.z = wind.z * 0.4;
+        if (viewFrame.isSolid && !this.ctx.air.isCalm(butterfly.x, butterfly.z)) {
+            this.ctx.air.at(butterfly.x, butterfly.y, butterfly.z, flow);
+            if (Math.hypot(flow.x, flow.z) > TOO_MUCH) {
+                this.frighten(butterfly.x - flow.x, butterfly.z - flow.z, Math.hypot(flow.x, flow.z) + 1);
+            }
+            flow.x *= CARRIED;
+            flow.z *= CARRIED;
+            butterfly.height = Math.min(700, Math.max(20, butterfly.height + flow.y * CARRIED * dt));
+        }
+        butterfly.x += (Math.cos(butterfly.heading) * speed + flow.x) * dt;
+        butterfly.z += (Math.sin(butterfly.heading) * speed + flow.z) * dt;
         const target = ground.groundY(butterfly.x, butterfly.z) + butterfly.height + Math.sin(butterfly.beat * Math.PI * 2) * 12;
         butterfly.y += (target - butterfly.y) * Math.min(1, dt * 7);
     }

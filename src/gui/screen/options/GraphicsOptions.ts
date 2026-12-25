@@ -1,6 +1,6 @@
 import { ModelQuality } from "@/engine/renderable/entity/unit/ModelQuality";
 import { ShadowQuality } from "@/engine/renderable/entity/unit/ShadowQuality";
-import { EffectsQuality, PixelFilter, ViewMode, WeatherMode } from "@/performance/quality/VisualQuality";
+import { EffectsQuality, FrameLimit, PixelFilter, ViewMode, WeatherMode } from "@/performance/quality/VisualQuality";
 import { BoxedVar } from "@/util/BoxedVar";
 interface Resolution {
     width: number;
@@ -27,6 +27,9 @@ export class GraphicsOptions {
     hdIcons: BoxedVar<boolean>;
     /** Models that can be seen from all sides, or the pictures of the original. */
     view: BoxedVar<ViewMode>;
+    frameLimit: BoxedVar<FrameLimit>;
+    /** Many pictures per second count more than beautiful ones. */
+    performanceFirst: BoxedVar<boolean>;
     constructor() {
         this.resolution = new BoxedVar<Resolution | undefined>(undefined);
         this.models = new BoxedVar(ModelQuality.High);
@@ -38,10 +41,12 @@ export class GraphicsOptions {
         this.screenShake = new BoxedVar(true);
         this.hdIcons = new BoxedVar(true);
         this.view = new BoxedVar<ViewMode>(ViewMode.Solid);
+        this.frameLimit = new BoxedVar<FrameLimit>(FrameLimit.Auto);
+        this.performanceFirst = new BoxedVar(false);
     }
     // Fields are positional and only ever appended, so options saved by older versions keep loading.
     unserialize(data: string): this {
-        const [t, i, r, effects, weather, pixelFilter, gore, screenShake, hdIcons, view] = data.split(",");
+        const [t, i, r, effects, weather, pixelFilter, gore, screenShake, hdIcons, view, frameLimit, performanceFirst] = data.split(",");
         this.models.value = Number(t) as ModelQuality;
         this.shadows.value = Number(i) as ShadowQuality;
         if (r !== undefined) {
@@ -56,6 +61,8 @@ export class GraphicsOptions {
         this.screenShake.value = readFlag(screenShake, this.screenShake.value);
         this.hdIcons.value = readFlag(hdIcons, this.hdIcons.value);
         this.view.value = readEnum(view, ViewMode, this.view.value);
+        this.frameLimit.value = readEnum(frameLimit, FrameLimit, this.frameLimit.value);
+        this.performanceFirst.value = readFlag(performanceFirst, this.performanceFirst.value);
         return this;
     }
     serialize(): string {
@@ -72,6 +79,8 @@ export class GraphicsOptions {
             Number(this.screenShake.value),
             Number(this.hdIcons.value),
             this.view.value,
+            this.frameLimit.value,
+            Number(this.performanceFirst.value),
         ].join(",");
     }
     applyLowPreset(): void {

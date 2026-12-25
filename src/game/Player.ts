@@ -102,6 +102,18 @@ export class Player {
         }
         return objects;
     }
+    /** The ids of getOwnedObjects, of those whose rules pass the test. */
+    findOwnedObjectIds(test: (rules: any) => boolean): string[] {
+        const ids: string[] = [];
+        for (const objects of this.objectsByType.values()) {
+            for (const object of objects as Set<any>) {
+                if (!object.limboData && test(object.rules)) {
+                    ids.push(object.id);
+                }
+            }
+        }
+        return ids;
+    }
     removeAllOwnedObjects(): void {
         this.objectsByType.forEach(set => set.clear());
         this.objectsById.clear();

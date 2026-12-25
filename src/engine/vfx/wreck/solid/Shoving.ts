@@ -1,5 +1,5 @@
 import { PACE } from "@/engine/view3d/things/proportions";
-import type { Heavy, SolidPlace, SolidSize } from "../../core/BodyPool";
+import type { Heavy, HeavyBlock, SolidPlace, SolidSize } from "../../core/BodyPool";
 import type { VfxContext } from "../../core/VfxContext";
 import type { DebrisTypes } from "../pieces/DebrisTypes";
 import { floorBelow, hitsWall } from "../pieces/motion";
@@ -43,7 +43,9 @@ export class Shoving implements Heavy {
         const reach = Math.hypot(Math.max(size.front, size.rear), size.side);
         for (const piece of this.pieces()) {
             const { body: { x, y, z, radius } } = piece;
-            if (!piece.isFixed && piece.isSkinned && Math.abs(y - place.y) < APART && Math.hypot(x - place.x, z - place.z) < reach + radius && findPush(piece, place, size)) {
+            const dx = x - place.x, dz = z - place.z, most = reach + radius;
+            // Hundreds of pieces lie around, and few of them next to a vehicle.
+            if (dx * dx + dz * dz < most * most && !piece.isFixed && piece.isSkinned && Math.abs(y - place.y) < APART && findPush(piece, place, size)) {
                 if (stands) {
                     this.ease(piece);
                 }
@@ -51,6 +53,13 @@ export class Shoving implements Heavy {
                     this.eased.delete(piece);
                     this.shove(piece, place, mass);
                 }
+            }
+        }
+    }
+    each(visit: (block: HeavyBlock) => void): void {
+        for (const piece of this.pieces()) {
+            if (!piece.isFixed && piece.isSkinned && !piece.sunk) {
+                visit(piece.body);
             }
         }
     }
@@ -93,7 +102,7 @@ export class Shoving implements Heavy {
         this.scratch(piece, dirX, dirZ, way, floor, speed);
     }
     /** It leaves a furrow, dust and noise behind. */
-    private scratch(piece: Piece, dirX: number, dirZ: number, way: number, floor: number, speed: number): void {
+    scratch(piece: Piece, dirX: number, dirZ: number, way: number, floor: number, speed: number): void {
         const { ctx: { terrain }, debris } = this, { body: { x, z, radius }, material } = piece;
         const ways = this.ways.get(piece) ?? { furrow: 0, noise: NOISE * 0.7 };
         this.ways.set(piece, ways);
@@ -105,7 +114,7 @@ export class Shoving implements Heavy {
         }
         if (ways.noise > NOISE) {
             ways.noise = 0;
-            debris.hitHard(x, floor, z, 150 + Math.min(260, speed / PACE), material, Math.min(2, radius / 45));
+            debris.hitHard(x, floor, z, 150 + Math.min(260, speed / PACE), material, Math.min(2, radius / 45), material === "metal" ? "scrap" : material === "stone" ? "rubble" : undefined);
         }
     }
 }

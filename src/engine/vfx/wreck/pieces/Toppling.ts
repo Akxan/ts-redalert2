@@ -7,6 +7,9 @@ const START = 0.04;
 export const LYING = 1.47;
 /** Slower than this, in radians per second, it stays where it is. */
 const QUIET = 0.12;
+/** Seconds of one step in which the fall is worked out in advance, and after which nothing falls any more. */
+const STEP = 1 / 60;
+const LONGEST = 6;
 /** The branches below a lying trunk are pressed down to this share of the crown. */
 const PRESSED = 0.38;
 /** The trunk slides off its stump between these angles, and comes to lie so many of its radii beside it. */
@@ -26,6 +29,16 @@ export class Toppling {
      * @param spring Share of its speed with which the crown throws it back
      */
     constructor(private readonly length: number, private speed: number, private readonly lying = LYING, private readonly spring = 0) { }
+    /** Until it hits the ground. */
+    get secondsLeft(): number {
+        let { lean, speed } = this, seconds = 0;
+        while (lean < this.lying && seconds < LONGEST) {
+            speed += ((1.5 * GRAVITY) / this.length) * Math.sin(lean) * STEP;
+            lean += speed * STEP;
+            seconds += STEP;
+        }
+        return seconds;
+    }
     /** @returns True in the moment in which it hits the ground */
     update(dt: number): boolean {
         if (this.isAtRest) {

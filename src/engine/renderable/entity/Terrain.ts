@@ -1,3 +1,4 @@
+import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { SnowHold } from "@/engine/gfx/material/snowCover";
 import { wearOf } from "@/engine/gfx/weathering/wearOf";
 import { WithPosition } from "@/engine/renderable/WithPosition";
@@ -57,6 +58,10 @@ export class Terrain {
         this.extraLight
             .copy(this.lighting.compute(this.objectArt.lightingType, this.gameObject.tile))
             .addScalar(-1);
+    }
+    /** Only a tree that grows ore moves. */
+    get rhythm(): Rhythm {
+        return this.tiberiumTreeTrait ? Rhythm.EveryFrame : Rhythm.Never;
     }
     public get3DObject(): THREE.Object3D | undefined {
         return this.target;

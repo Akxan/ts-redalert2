@@ -18,7 +18,7 @@ export const isOwnedByNeutral = (unitData: UnitData | undefined) => unitData?.ow
 
 // Return if the given unit would have .isSelectableCombatant = true.
 // Usable on GameObjectData (which is faster to get than TechnoRules)
-export const isSelectableCombatant = (rules: GameObjectData | undefined) =>
+export const isSelectableCombatant = (rules: Pick<GameObjectData, "rules"> | undefined) =>
     !!(rules?.rules as any)?.isSelectableCombatant;
 
 // Thanks use-strict!

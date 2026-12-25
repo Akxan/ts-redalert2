@@ -3,6 +3,7 @@ import type { LoadedModel, LoadedPack } from "@/engine/view3d/model/ModelLibrary
 import { POSITION_STEP } from "@/engine/view3d/model/ModelPack";
 import { VOXEL } from "../units";
 import { range, type Solid } from "../solid/Solid";
+import type { HitMark } from "../../hits/HitState";
 import type { SkinMesh } from "./SkinMesh";
 /** Fourth byte of a vertex: a piece of something, the kind of its surface, and in the lowest bits how hot it is when the piece is hot. */
 const PIECE = 128;
@@ -33,6 +34,8 @@ export interface Skin {
     isMassive?: boolean;
     /** `Surface` of each triangle if not all of them are as they were built. */
     surfaces?: Uint8Array;
+    /** Traces of the hits on the whole thing that it was a part of. */
+    scars?: readonly HitMark[];
 }
 /** Fourth byte of a vertex. @param glow How hot it is when the piece is hot, 0 to 255 */
 export function markPiece(surface: Surface, glow: number): number {

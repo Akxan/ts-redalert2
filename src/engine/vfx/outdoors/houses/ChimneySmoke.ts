@@ -37,7 +37,7 @@ export class ChimneySmoke {
         for (const { building, facade } of houses) {
             if (this.getAnimations(building, facade).length) {
                 const { x, z } = building.position.worldPosition;
-                const left = faded.get(building) ?? 1, target = 1 - Math.round(getTorn(air.galeAt(x, z)) * STEPS) / STEPS;
+                const left = faded.get(building) ?? 1, target = 1 - Math.round(getTorn(air.galeOver(x, z)) * STEPS) / STEPS;
                 // The renderable sets the opacity of some pictures in every frame.
                 if (left < 1 || target < 1) {
                     this.show(building, left < target ? Math.min(target, left + FADING * dt) : Math.max(target, left - FADING * dt));

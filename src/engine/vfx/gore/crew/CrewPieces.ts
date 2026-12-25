@@ -7,6 +7,7 @@ import type { Place } from "../../core/VfxSignals";
 import type { Bleeding } from "../Bleeding";
 import { Budget } from "../Budget";
 import type { Corpses } from "../Corpses";
+import type { Dying } from "../dying/Dying";
 import { Limb } from "../figureCutter";
 import type { Fragments, Push } from "../Fragments";
 import { LimbPieces } from "../LimbPieces";
@@ -20,6 +21,7 @@ export interface CrewTools {
     art: SoldierArt;
     bleeding: Bleeding;
     corpses: Corpses;
+    dying: Dying;
     fragments: Fragments;
     stains: Stains;
 }

@@ -23,8 +23,13 @@ export class Alliances {
     private alliances: Alliance[] = [];
     constructor(private playerList: PlayerList) { }
     findByPlayers(player1: Player, player2: Player): Alliance | undefined {
-        const pair = new PlayerPair(player1, player2);
-        return this.alliances.find(alliance => alliance.players.equals(pair));
+        // Asked for everybody who looks at somebody: no pair is made for it
+        for (const alliance of this.alliances) {
+            const { first, second } = alliance.players;
+            if ((first === player1 && second === player2) || (first === player2 && second === player1)) {
+                return alliance;
+            }
+        }
     }
     filterByPlayer(player: Player): Alliance[] {
         return this.alliances.filter(alliance => alliance.players.first === player || alliance.players.second === player);

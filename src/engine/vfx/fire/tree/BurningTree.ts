@@ -65,6 +65,10 @@ export class BurningTree implements TreeState {
     get isStump(): boolean {
         return this.crumbled >= 1;
     }
+    /** Until it hits the ground. */
+    get secondsLeft(): number {
+        return this.motion?.secondsLeft ?? 0;
+    }
     /** Nothing is left to see. */
     get isGone(): boolean {
         return this.rest > STUMP_SECONDS;
