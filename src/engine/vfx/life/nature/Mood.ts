@@ -15,13 +15,15 @@ export interface Mood {
     isCalm: boolean;
     /** Birds stay on the ground somewhere else. */
     isRough: boolean;
+    /** It is only the wind: whoever is on his way fights against it. */
+    isGale: boolean;
 }
 export function readMood(ctx: VfxContext, x: number, z: number): Mood {
     const { weather, wind } = ctx;
     const windSpeed = Math.hypot(wind.x, wind.z);
     const isRough = weather.intensity > 0.3 && (ROUGH.has(weather.kind) || (weather.kind === WeatherKind.Rain && weather.rain > 0.5));
     return {
-        gloom: getGloom(ctx, x, z), windSpeed, isRough,
+        gloom: getGloom(ctx, x, z), windSpeed, isRough, isGale: weather.kind === WeatherKind.Gale && !weather.whirl,
         isCalm: windSpeed < CALM_WIND && weather.rain < 0.05 && weather.snowfall < 0.05 && !isRough,
     };
 }

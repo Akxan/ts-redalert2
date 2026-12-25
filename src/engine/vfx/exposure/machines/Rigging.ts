@@ -51,6 +51,11 @@ export class Rigging {
     }
     update({ windX, windZ, airSpeed, pressure, mover, gainX, gainZ, id }: Craft, { body }: HullModel): void {
         const { kit, foot, tarp } = this;
+        if (kit.isSolid) {
+            // A model has its own antenna.
+            this.bend = this.speed = 0;
+            return;
+        }
         const { elements, sprites, rows } = kit;
         const { dt, time, right } = elements;
         const length = Math.hypot(right.x, right.z);

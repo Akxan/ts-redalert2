@@ -100,7 +100,7 @@ export class ThrownTurrets implements PieceGroup {
             this.debris.hiss(x, floor, z, 2);
             return true;
         }
-        this.debris.hitHard(x, floor, z, speed / PACE, "metal");
+        this.debris.hitHard(x, floor, z, speed / PACE, "metal", 3, "turret");
         flight.flip = Math.round(flight.flip / Math.PI) * Math.PI;
         flight.flipSpeed = 0;
         flight.turnSpeed *= 0.35;

@@ -1,4 +1,5 @@
 import { Surface } from "../../core/GroundModel";
+import { viewFrame } from "../../core/ViewFrame";
 import type { Footing } from "../Footing";
 import type { Mover } from "../Mover";
 import type { TrafficKit } from "../TrafficKit";
@@ -36,6 +37,9 @@ const WAVE_SPEED = 1.5;
 const BOW = 1.8;
 /** Speed at which wet wheels begin to make spray. */
 const SPRAYING = 260;
+/** Share of the fastest from which on a plume of it stands behind a vehicle, and clouds of that for one of the haze at its wheels. */
+const PLUMED = 0.45;
+const PLUME = 0.5;
 const SIDES = [-1, 1];
 /** What wheels and tracks throw out of puddles, slush and blood, and the spray behind them on wet roads. */
 export class HullSplash {
@@ -151,6 +155,11 @@ export class HullSplash {
         if (kit.amount(amount * (0.2 + 0.35 * footing.wet))) {
             particles.spawn(splash.haze, x + random.spread(8), footing.y + 4, z + random.spread(8),
                 outX * 26 + dirX * speed * 0.24, 30 + 30 * fast, outZ * 26 + dirZ * speed * 0.24, 1, -1, 0.7 + 0.4 * fast);
+        }
+        if (viewFrame.isSolid && fast > PLUMED && kit.amount(amount * PLUME)) {
+            // It follows in the wake of the vehicle at first, then it is left to the wind.
+            particles.spawn(splash.plume, x + random.spread(22), footing.y + random.range(14, 40), z + random.spread(22),
+                dirX * speed * 0.42 + random.spread(30), 25 + 55 * fast, dirZ * speed * 0.42 + random.spread(30), (0.6 + 0.8 * fast) * random.range(0.8, 1.25));
         }
     }
     private wave(footing: Footing, ...wave: [x: number, z: number, dirX: number, dirZ: number, vx: number, vz: number, lifeScale: number]): void {

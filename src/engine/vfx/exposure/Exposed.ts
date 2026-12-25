@@ -3,7 +3,11 @@ export interface Exposed {
     readonly unit: any;
     /** Its entity in the scene. */
     readonly drawn: any;
-    /** Runs every frame while the unit is on the screen, also while the match is paused. */
+    /** Seconds that may go by until the next `update`, as long as it `isStill`. 0 while more than a light wind moves it. */
+    readonly patience: number;
+    /** Whether it is where it was at the last update and does nothing new. Asked in every frame. */
+    isStill(): boolean;
+    /** Moves on by `Elements.dt`, also while the match is paused. */
     update(): void;
     /**
      * It fires.

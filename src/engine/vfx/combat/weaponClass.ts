@@ -19,6 +19,7 @@ export enum WeaponClass {
 export interface WeaponData {
     type?: WeaponType;
     rules: {
+        name?: string;
         damage: number;
         range: number;
         rof: number;

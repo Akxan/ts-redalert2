@@ -8,13 +8,13 @@ import type { ModelPlaces } from "../../core/ModelPlaces";
 import { getMuddy } from "../../core/pieces/mire";
 import type { VfxRandom } from "../../core/VfxRandom";
 import { landPoison } from "../../terrain/paint/LandPoison";
-import { Gesture } from "../dying/postures";
+import { Gesture, GESTURE_COUNT } from "../dying/postures";
 import type { Limb } from "../figureCutter";
 import { bend } from "./bearings";
 import { getBones } from "./bones";
 import { mixFrames, readFrames, writeFrames } from "./frames";
 import { findPieces, PIECE, type Solid } from "./pieces";
-import { Ragdoll } from "./Ragdoll";
+import { Ragdoll, type Floor } from "./Ragdoll";
 import { findPose, FRAME, getSkeleton, type Bearing, type Fall, type Skeleton } from "./Skeleton";
 import { multiply, rotate, setAxisAngle, setFromTo } from "./turns";
 /** What somebody does. */
@@ -27,7 +27,9 @@ enum Mode {
     Lying = 4,
     Crawling = 5,
     /** Nothing holds him any more: he falls, slides and lies by himself. */
-    Limp = 6
+    Limp = 6,
+    /** Turns over and over on the ground, about the line from his head to his feet. */
+    Rolling = 7
 }
 /** Where bodies fall, and whether there is room for one more that does it by itself. */
 export interface Surroundings {
@@ -36,6 +38,8 @@ export interface Surroundings {
     admit(place: Readonly<Point>): boolean;
     /** How soft the ground is there, 0..1. */
     mudAt(x: number, z: number): number;
+    /** Steps per second in which bodies fall right now, unknown = as fine as possible. */
+    readonly rate?: number;
 }
 interface Point {
     x: number;
@@ -51,6 +55,9 @@ const LANDING = 0.24;
 const ROLLING = 0.6;
 /** World units that he comes up meanwhile, or his shoulder would go into the ground. */
 const ROLLING_HEIGHT = 9;
+/** World units from the ground to the middle of somebody who rolls, and seconds until he does. */
+const HALF_THICKNESS = 12;
+const DOWN_AND_OVER = 0.3;
 /** Share of the way per second: how fast he turns round, moves his arms, goes down on his knees and is shaken. */
 const TURNING = 15;
 const GESTURING = 26;
@@ -128,6 +135,10 @@ const MOST_TIRED = 8;
 const MOST_TIMES = 5;
 /** World units per second with which a dead limb twitches. */
 const TWITCH = 85;
+/** Seconds between two looks at somebody who lies there, and nothing about him moves: snow falls slower than that. */
+const NAP = 0.24;
+/** World units by which nobody sees that he still goes up or down. */
+const UNSEEN = 0.02;
 /**
  * The figure of somebody who is dead or dies. There is one for each of them, from the last moment of his life to the one
  * in which the ground has taken him in. Others say what happens to him, the doll shows it.
@@ -138,8 +149,14 @@ export class Doll implements Solid {
     isGone = false;
     /** Somebody has a use for it. What nobody holds any more sinks into the ground. */
     isHeld = true;
+    /** What he falls on if that is not the ground alone. */
+    floor?: Floor;
     /** He is not on his feet any more. */
     isDown = false;
+    /** Seconds since somebody held it last. */
+    idle = 0;
+    /** Seconds since he was looked at last, while he lies still. */
+    private slept = 0;
     /** Seconds since he is dead or dies. */
     private age = 0;
     private figure: Figure;
@@ -370,7 +387,7 @@ export class Doll implements Solid {
             return this.ragdoll;
         }
         const posture = { frames, isMissing, scale, x: place.x, y: place.y, z: place.z };
-        const ragdoll = new Ragdoll(this.skeleton, posture, this.world.ground);
+        const ragdoll = new Ragdoll(this.skeleton, posture, this.floor ?? this.world.ground);
         ragdoll.carryOn(posture, before, { x: place.x - was.x, y: place.y - was.y, z: place.z - was.z }, this.lastStep);
         this.enter(Mode.Limp, 0);
         this.ragdoll = ragdoll;
@@ -394,7 +411,27 @@ export class Doll implements Solid {
     }
     /** He lay on somebody who is not there any more, or not where he was. */
     get isUnsupported(): boolean {
-        return !this.ragdoll && this.props.some(({ solid, x, y, z }) => !solid.isSolid || Math.hypot(solid.x - x, solid.y - y, solid.z - z) > GIVING_WAY);
+        const { props } = this;
+        return !this.ragdoll && (!!this.floor?.hasMoved || props.length > 0 && props.some(({ solid, x, y, z }) => !solid.isSolid || Math.hypot(solid.x - x, solid.y - y, solid.z - z) > GIVING_WAY));
+    }
+    /** He lies there, and nothing about him moves or burns. Weather and dirt go on, but slowly. */
+    get isAsleep(): boolean {
+        const { figure: { place }, depth } = this;
+        return this.isStill && !this.ragdoll && !this.isDrowning && this.taint === 0 && !(this.brittle > 1 && this.flatness < 1) && (!this.isCharring || this.burntOut === 1) && Math.abs(this.depthGoal - depth) < UNSEEN &&
+            place.x === this.x && place.z === this.z && Math.abs(place.y - this.y + depth + this.sunk * this.grave) < UNSEEN;
+    }
+    /**
+     * Has to be asked in every frame before `update`.
+     * @returns Seconds for which he has to be moved on now, 0 = he sleeps, and it is made up for later
+     */
+    wake(dt: number): number {
+        if (!this.isAsleep) {
+            this.slept = 0;
+            return dt;
+        }
+        const passed = this.slept + dt;
+        this.slept = passed < NAP ? passed : 0;
+        return this.slept ? 0 : passed;
     }
     /** Others may lie on him. */
     get isSolid(): boolean {
@@ -410,7 +447,7 @@ export class Doll implements Solid {
     }
     /** Nobody goes through him, and he through nobody. */
     crowd(others: readonly Solid[]): void {
-        this.ragdoll?.crowd(this.pieces, others);
+        this.ragdoll?.crowd(others.length ? this.pieces : this.hull, others);
     }
     /** Falls once more, for nobody is below him now. */
     settle(): void {
@@ -603,6 +640,26 @@ export class Doll implements Solid {
         this.goal = head;
         this.isStill = false;
     }
+    /**
+     * Rolls over the ground.
+     * @param head Direction in which his head points, @param turn Radians by which he has turned over, 0 = on his belly
+     */
+    rollAlong({ x, y, z }: Point, slope: Slope, head: number, turn: number): void {
+        if (this.isLoose) {
+            return;
+        }
+        this.isDown = true;
+        if (this.enter(Mode.Rolling, DOWN_AND_OVER)) {
+            this.clip = this.skeleton.clip("Prone");
+            this.angle = head;
+            this.turn = turn;
+        }
+        this.move(x, y, z);
+        this.leanOn(slope);
+        this.goal = head;
+        this.turnGoal = turn;
+        this.isStill = false;
+    }
     /** Shakes him. @param way World units to one side */
     jerk(way: number): void {
         if (way === this.shakeGoal) {
@@ -669,6 +726,10 @@ export class Doll implements Solid {
             this.rotten = share <= MOST_ROTTEN || this.find(BONES) ? share : MOST_ROTTEN;
         }
     }
+    /** He was in a fire that is out again. @param share 0 = clean .. 1 = black */
+    singe(share: number): void {
+        this.soot = Math.max(this.soot, share);
+    }
     /** @param isRest Whether his bones are all that is left of him, or one sees them only for a moment */
     showBones(isShown: boolean, isRest = false): void {
         this.isBare ||= isRest;
@@ -683,6 +744,10 @@ export class Doll implements Solid {
     }
     get isFlat(): boolean {
         return this.isPressed;
+    }
+    /** The fire has got him, now or before. */
+    get isBurnt(): boolean {
+        return this.isCharring;
     }
     /** @param share 0 = as it was .. 1 = nothing is above the ground */
     sink(share: number): void {
@@ -828,7 +893,7 @@ export class Doll implements Solid {
     }
     /** His weight moves him. @returns False when he lies still */
     private fallOn(ragdoll: Ragdoll, dt: number): boolean {
-        const goesOn = ragdoll.update(dt), { middle, floor, isDown, isAfloat, isBroken } = ragdoll;
+        const goesOn = ragdoll.update(dt, this.world.rate), { middle, floor, isDown, isAfloat, isBroken } = ragdoll;
         if (isBroken) {
             this.isDown = true;
             return false;
@@ -1022,6 +1087,17 @@ export class Doll implements Solid {
                 about[1] = 0;
                 this.leanOnSlope();
                 break;
+            case Mode.Rolling:
+                if (clip) {
+                    skeleton.read(clip, 0, bearing);
+                }
+                bend(skeleton, Gesture.Tuck, 1, bearing);
+                this.setMiddle();
+                setAxisAngle(tip, 0, Math.cos(this.angle), 0, -Math.sin(this.angle), this.turn);
+                multiply(tip, 0, root, 0, root, 0);
+                to[1] += HALF_THICKNESS / scale;
+                this.leanOnSlope();
+                break;
         }
         skeleton.place(bearing, root, about, to, frames);
     }
@@ -1122,7 +1198,7 @@ export class Doll implements Solid {
     }
 }
 /** How many of them there are. */
-const GESTURES = Gesture.Hang + 1;
+const GESTURES = GESTURE_COUNT;
 /** What his arms do when he is thrown out of a seat. */
 const CURLED = [Gesture.HoldHead, Gesture.HoldBelly, Gesture.LimpA, Gesture.LimpC, Gesture.LimpD];
 const UPRIGHT = [0, 0, 0, 1];

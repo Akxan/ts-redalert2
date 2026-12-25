@@ -8,6 +8,8 @@ export const FIGURE_LOOKS = {
     usual: {},
     /** Pieces that were cut out of a model show their inside too. */
     piece: { side: THREE.DoubleSide, defines: { PIECE: '' } },
+    /** Marks on such a piece. */
+    scar: { defines: { PIECE: '' } },
     /** Many of them in one draw call. */
     heap: { side: THREE.DoubleSide, defines: { PIECE: '', HEAP: '' } },
     /** Figures of iron break, and show their inside then. */

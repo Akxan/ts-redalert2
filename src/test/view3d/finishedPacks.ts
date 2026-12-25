@@ -1,7 +1,7 @@
 import { join } from 'node:path';
-import type { ModelLibrary } from '@/engine/view3d/model/ModelLibrary';
+import type { LoadedModel, ModelLibrary, Paint } from '@/engine/view3d/model/ModelLibrary';
 import { parseModelPack, type PackIndex } from '@/engine/view3d/model/ModelPack';
-import { createSizes } from '@/engine/view3d/model/readPicture';
+import { createSizes, halve } from '@/engine/view3d/model/readPicture';
 import { readPack } from '../../../scripts/models/lib/container.mjs';
 import { readList } from '../../../scripts/models/lib/list.mjs';
 
@@ -34,4 +34,11 @@ export function addPainted(library: ModelLibrary, pack: string): PackIndex {
     }
     library.add(pack, parseModelPack(pack, json, Uint8Array.from(bin).buffer), createSizes(texels, width, height, index.pictureLevels ?? 2));
     return index;
+}
+/** What is painted on a model of `addPainted`, as its file says. The picture itself has gone to the graphics card, as in a match. */
+export function readPaint({ source: { picture, pack: { index: { atlas } } } }: LoadedModel, isHalf = false): Paint {
+    const image = picture.image as { data: Uint8Array | null; width: number; height: number }, { data, width, height } = image;
+    image.data = null;
+    const paint = { data: data!, width, height, shrink: width / atlas[0] };
+    return isHalf ? { data: halve(paint.data, width, height), width: width / 2, height: height / 2, shrink: paint.shrink / 2 } : paint;
 }

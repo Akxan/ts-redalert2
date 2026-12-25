@@ -1,3 +1,4 @@
+import { LAND_BREEZE } from "./landBreeze";
 /** GLSL: the meadow and its wind. */
 export const LAND_GRASS = `
 /** World units between two blades and between two looks for them, and half their width in pixels: fewer and broader ones save time. */
@@ -51,6 +52,10 @@ vec3 withered(vec3 color, float tone, float chance) {
     color = mix(color, rust, smoothstep(0.24, 0.5, way));
     return mix(color, mix(blend(CINDER, tone + 0.2), rust * 0.62, step(0.84, fract(chance * 7.0))), smoothstep(0.55, 0.92, way));
 }
+/** The same as landBlown with the wind of the weather, and how much the blades tremble, 0..1. */
+vec2 grassBlown = vec2(0.0);
+float grassStir = 0.0;
+${LAND_BREEZE}
 #endif
 vec3 grassColor(Meadow m, float tone, float chance) {
 #ifdef FINE_MEADOW
@@ -94,17 +99,36 @@ Meadow meadowAt(vec2 p, float soil, float mud) {
     float force = uWind.z;
     float breath = sin(uTime * 1.5033 + (landBroad.b + landFine.r) * 9.0);
 #ifdef FINE_MEADOW
-    // In its sheath of ice it stands stiffly.
+    // In its sheath of ice it stands stiffly, and snow holds what lies below it.
     float stiff = 1.0 - 0.9 * landIced;
-    force *= stiff;
     breath *= stiff;
-    gust.y *= stiff;
-#endif
+    breezeAt(p);
+    vec2 windy = breezePress() * stiff * (1.0 - 0.5 * landSnow);
+    if (uWhirl.w > 0.0 || uEddyCount > 0) {
+        windy += ((uWhirl.w > 0.0 ? whirlAt(p) : vec2(0.0)) + eddyAt(p)) * stiff * (0.7 + 0.6 * breezeWave);
+        windy *= min(1.0, 0.94 / max(0.01, length(windy)));
+    }
+    force = length(windy);
+    // Broad patches of a light wind give way to the fronts of the gusts as it grows.
+    float patchy = (1.0 - uBreezeForm.z) * stiff;
+    lean = lean * (1.0 - 0.6 * force) + uBreezeForce.xy * ((0.3 * force + 0.42 * gust.x * patchy * uWind.z) + 0.08 * breath) * (1.0 - 0.25 * m.dry);
+    // The light undersides show where a gust arrives, behind it the blades straighten up again.
+    m.tone += gust.y * (1.4 + 2.6 * uWind.z) * patchy + stiff * (breezeCrest * (0.2 + 2.7 * force) + 3.4 * breezeRise + (0.9 * breezeWave - 0.35) * force);
+    grassBlown = landBlown * stiff + windy;
+    grassBlown *= min(1.0, 0.94 / max(0.01, length(grassBlown)));
+    grassStir = stiff * min(1.0, 0.12 + 1.1 * force + 0.9 * length(landBlown));
+#else
     lean = lean * (1.0 - 0.6 * force) + uWind.xy * (force * (0.25 + 0.3 * force + (1.1 + 0.4 * uWind.w) * gust.x) + 0.08 * breath) * (1.0 - 0.25 * m.dry);
     // The light undersides show where a gust arrives, behind it the blades straighten up again.
     m.tone += gust.y * (1.9 + 3.6 * force + 1.6 * uWind.w) + (gust.x - 0.45) * 0.9 * force;
     // A storm presses the grass flat.
     m.tall *= 1.0 - 0.34 * smoothstep(0.55, 1.0, force) * (0.4 + 0.6 * gust.x);
+#endif
+#elif defined(FINE_MEADOW)
+    // The plain meadow of weak devices: its strokes lean with the wind and away from a rotor, and waves of light run over it.
+    float stiff = 1.0 - 0.9 * landIced, crest = plainBreezeAt(p);
+    lean = lean * (1.0 - uBreezeForce.z) + (uBreezeForce.xy * uBreezeForce.z * (1.1 + 0.6 * crest) + (landBlown + eddyAt(p) + (uWhirl.w > 0.0 ? whirlAt(p) : vec2(0.0))) * 1.7) * stiff;
+    m.tone += crest * (0.12 + 0.9 * uBreezeForce.z) * stiff;
 #endif
 #ifdef FINE_MEADOW
     // What has been worn away stands short. Whatever goes over it only lays it down.
@@ -129,7 +153,9 @@ Meadow meadowAt(vec2 p, float soil, float mud) {
     // So do those that the wash of a rotor turns over, wave by wave.
     float blown = length(landBlown);
     m.tone += (1.9 * landWave + 0.35 * blown) * (1.0 - m.laid);
-    lean *= 1.5 * (1.0 - 0.8 * m.laid) * (1.0 - 0.6 * blown);
+#if DETAIL > 0
+    lean *= 1.5 * (1.0 - 0.8 * m.laid) * (1.0 - 0.6 * min(1.0, blown + force));
+#endif
 #else
     // Feet and wheels press it flat. What they kill is known by the turf.
     float pressed = smoothstep(0.015, 0.11, soil);
@@ -200,7 +226,7 @@ float findBlade(vec2 p, Meadow m, vec3 roots, float floorAt, out vec4 chance, ou
     int first = landTrodden ? 1 : 0;
     for (int layer = first; layer <= first * 2; layer++) {
         float rise;
-        vec2 way1 = bladeWay(m.lie * (layer < 2 ? min(m.laid, LAID) : max(m.laid, LAID)) + landBlown * (layer < 2 ? 1.0 : 0.3), rise);
+        vec2 way1 = bladeWay(m.lie * (layer < 2 ? min(m.laid, LAID) : max(m.laid, LAID)) + grassBlown * (layer < 2 ? 1.0 : 0.3), rise);
         vec2 back = TURNED * way1 / size;
         // The direction of a blade on the picture, in pixels per pixel of its length.
         vec2 axis = vec2(dot(way1, landRight) / BRUSH, dot(way1, uView) / landDepth);
@@ -253,8 +279,9 @@ float findBlade(vec2 p, Meadow m, vec3 roots, float floorAt, out vec4 chance, ou
                     continue;
                 }
             }
-            // Every tuft leans a little its own way.
-            float off = q.x - (m.bend * axis.y + (tuft.z - 0.5) * 0.5 * room) * up * up * full;
+            // Every tuft leans a little its own way, and trembles with a time of its own.
+            float quiver = grassStir > 0.0 ? sin(uTime * (13.0 + 11.0 * tuft.x) + tuft.y * 40.0 + 3.0 * up) * grassStir * 0.3 : 0.0;
+            float off = q.x - (m.bend * axis.y + (tuft.z - 0.5 + quiver) * 0.5 * room) * up * up * full;
             float wide = (0.2 + 0.28 * up) * room * (0.45 + 0.55 * full);
             if (abs(off) > wide + 0.5) {
                 continue;
@@ -351,7 +378,13 @@ vec3 paintLawn(vec2 p, Meadow m, out float luck) {
 }
 /** Heads of flowers: all of a colony are about equally high. */
 bool paintColony(vec2 p, Meadow m, float head, inout vec3 color) {
+#ifdef FINE_MEADOW
+    // They nod with the grass around them.
+    float rise;
+    vec2 heart = p - bladeWay(grassBlown * 0.8, rise) * head - landRight * m.bend * 0.52 * BRUSH;
+#else
     vec2 heart = p - uView * head * landDepth - landRight * m.bend * 0.52 * BRUSH;
+#endif
     vec4 colony = noiseAt(heart + 5000.0, 4600.0);
     if (colony.g < 0.8) {
         return false;

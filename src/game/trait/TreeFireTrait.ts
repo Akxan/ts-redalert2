@@ -7,6 +7,7 @@ import { GameSpeed } from '../GameSpeed';
 import type { TerrainRules } from '../rules/TerrainRules';
 import type { WarheadRules } from '../rules/WarheadRules';
 import { Warhead } from '../Warhead';
+import type { Air } from '../weather/climate';
 import { NotifyDestroy } from './interface/NotifyDestroy';
 import { NotifyTick } from './interface/NotifyTick';
 import { NotifyUnspawn } from './interface/NotifyUnspawn';
@@ -24,6 +25,14 @@ const MAX_STEPS = 30;
 const CLIMB_STEPS = 4;
 /** Percent in each step. A tree lights less than one other tree on average, so that every forest fire ends by itself. */
 const SPREAD_CHANCE = 2;
+/** How many times that much a storm wind carries the fire on, and the wind in world units per second from which on it does and with which it does so fully. */
+const WIND_SPREADS = 5;
+const [LIGHT_WIND, STORM_WIND] = [150, 600];
+/** Percent in each step with which a cloudburst puts a burning tree out, and thick snowfall. */
+const RAIN_QUENCHES = 45;
+const SNOW_QUENCHES = 25;
+/** Share of the hits and of the flying sparks that light nothing in a cloudburst. */
+const TOO_WET = 0.8;
 /** Percent for every tree beside a tank or an aircraft that blows up. */
 const WRECK_CHANCE = 30;
 /** The original rules call no terrain object flammable. By name these are the ones of wood. */
@@ -70,6 +79,8 @@ interface Match {
  */
 export class TreeFireTrait {
     private burning = new Map<Terrain, TreeFire>();
+    /** @param weather Of the match. Recordings from before it had a hand in these fires go without */
+    constructor(private readonly weather?: { readonly air: Pick<Air, 'rain' | 'snowfall' | 'wind'> }) { }
     /** In the order in which they caught fire. */
     get fires(): Iterable<TreeFire> {
         return this.burning.values();
@@ -77,7 +88,7 @@ export class TreeFireTrait {
     /** A weapon took hit points from a tree that still stands. */
     onHit(tree: Terrain, damage: number, warhead: WarheadRules, game: Match): void {
         const { percent, limit } = getHeat(warhead);
-        const chance = Math.min(limit, Math.floor((damage * percent) / 100));
+        const chance = Math.floor(Math.min(limit, Math.floor((damage * percent) / 100)) * this.dryness);
         if (chance > 0 && this.canCatchFire(tree) && game.generateRandomInt(1, 100) <= chance) {
             this.ignite(tree, game);
         }
@@ -93,7 +104,8 @@ export class TreeFireTrait {
     }
     [NotifyDestroy.onDestroy](object: any, game: Match): void {
         if (leavesBurningWreck(object)) {
-            const lit = this.findTrees(object, game).filter(() => game.generateRandomInt(1, 100) <= WRECK_CHANCE);
+            const chance = Math.floor(WRECK_CHANCE * this.dryness);
+            const lit = this.findTrees(object, game).filter(() => game.generateRandomInt(1, 100) <= chance);
             lit.slice(0, MAX_FIRES - this.burning.size).forEach((tree) => this.ignite(tree, game));
         }
     }
@@ -106,6 +118,18 @@ export class TreeFireTrait {
     debugGetState(): { id: number; stepsLeft: number }[] {
         return [...this.fires].map(({ tree, stepsLeft }) => ({ id: tree.id, stepsLeft }));
     }
+    /** 1 in dry air, less while it rains or snows. */
+    private get dryness(): number {
+        return this.weather ? 1 - TOO_WET * Math.min(1, this.weather.air.rain + this.weather.air.snowfall) : 1;
+    }
+    /** Percent in each step. */
+    private get quenchChance(): number {
+        return this.weather ? Math.round(RAIN_QUENCHES * this.weather.air.rain + SNOW_QUENCHES * this.weather.air.snowfall) : 0;
+    }
+    private get spreadChance(): number {
+        const storm = this.weather ? Math.min(1, Math.max(0, (this.weather.air.wind - LIGHT_WIND) / (STORM_WIND - LIGHT_WIND))) : 0;
+        return Math.round(SPREAD_CHANCE * (1 + (WIND_SPREADS - 1) * storm) * this.dryness);
+    }
     private canCatchFire(tree: Terrain): boolean {
         return this.burning.size < MAX_FIRES && !this.burning.has(tree) && isWooden(tree.rules);
     }
@@ -114,13 +138,17 @@ export class TreeFireTrait {
         this.burning.set(tree, { tree, steps, stepsLeft: steps });
     }
     private burn(fire: TreeFire, flames: Warhead, game: Match): void {
-        const { tree } = fire;
+        const { tree } = fire, { quenchChance } = this;
+        if (quenchChance && game.generateRandomInt(1, 100) <= quenchChance) {
+            this.burning.delete(tree);
+            return;
+        }
         const damage = Math.floor(tree.healthTrait.getHitPoints() / fire.stepsLeft);
         fire.stepsLeft--;
         if (damage && flames.inflictDamage(damage, tree as any, undefined, game as any, true)) {
             return;
         }
-        if (fire.steps - fire.stepsLeft > CLIMB_STEPS && game.generateRandomInt(1, 100) <= SPREAD_CHANCE) {
+        if (fire.steps - fire.stepsLeft > CLIMB_STEPS && game.generateRandomInt(1, 100) <= this.spreadChance) {
             this.spread(tree, game);
         }
     }

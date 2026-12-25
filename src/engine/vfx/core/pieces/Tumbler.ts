@@ -25,20 +25,30 @@ export class Tumbler {
     readonly foot = new THREE.Vector3();
     /** Does it lie on one of its sides? */
     isLying = false;
+    /** It does, and it has stopped turning too. On the same ground there is nothing left to do for `lean`. */
+    isFlat = false;
+    readonly radius: number;
     /** @param scale World units per unit of the model */
-    constructor(readonly shape: PieceShape, readonly scale = 1) { }
-    get radius(): number {
-        return this.shape.radius * this.scale;
+    constructor(readonly shape: PieceShape, readonly scale = 1) {
+        this.radius = shape.radius * scale;
     }
     /** Distance from the centre to a plane with the normal `n` below it that it just touches. */
-    reach(n: Readonly<THREE.Vector3>): number {
-        const { support, radius } = this.shape, { foot } = this;
+    measure(n: Readonly<THREE.Vector3>): number {
+        const { support } = this.shape;
         // In its own frame the plane is what turns.
-        down.copy(n).negate().applyQuaternion(back.copy(this.turn).conjugate());
+        const { x, y, z } = down.copy(n).negate().applyQuaternion(back.copy(this.turn).conjugate());
         let far = -Infinity;
         for (let i = 0; i < support.length; i += 3) {
-            far = Math.max(far, support[i] * down.x + support[i + 1] * down.y + support[i + 2] * down.z);
+            const way = support[i] * x + support[i + 1] * y + support[i + 2] * z;
+            if (way > far) {
+                far = way;
+            }
         }
+        return far * this.scale;
+    }
+    /** The same, and finds the foot on which it stands there. */
+    reach(n: Readonly<THREE.Vector3>): number {
+        const { support, radius } = this.shape, { foot } = this, distance = this.measure(n), far = distance / this.scale;
         let count = 0;
         foot.set(0, 0, 0);
         for (let i = 0; i < support.length; i += 3) {
@@ -50,7 +60,7 @@ export class Tumbler {
             }
         }
         foot.multiplyScalar(this.scale / Math.max(1, count)).applyQuaternion(this.turn);
-        return far * this.scale;
+        return distance;
     }
     fall(dt: number): void {
         const { spin } = this, fast = spin.length();
@@ -58,7 +68,7 @@ export class Tumbler {
             spin.multiplyScalar(MAX_SPIN / fast);
         }
         this.rotate(spin, Math.min(fast, MAX_SPIN) * dt);
-        this.isLying = false;
+        this.isLying = this.isFlat = false;
     }
     /**
      * Hits the ground with its foot. Changes the velocity and its spin like a push there does.
@@ -104,9 +114,10 @@ export class Tumbler {
             this.isLying = true;
             spin.copy(n).multiplyScalar(yaw);
             this.rotate(spin, Math.abs(yaw) * dt);
+            this.isFlat = !yaw;
             return 0;
         }
-        this.isLying = false;
+        this.isLying = this.isFlat = false;
         axis.crossVectors(own, down);
         if (axis.lengthSq() < 1e-8) {
             axis.set(1, 0, 0);
@@ -152,6 +163,7 @@ export class Tumbler {
         this.rotate(this.spin, Math.abs(around) * dt);
         // It lies on its round side, whatever strip of it that is.
         this.isLying = true;
+        this.isFlat = false;
     }
     /** Lies on one of its sides, turned around by an angle. */
     lay(side: Side, angle: number, n: Readonly<THREE.Vector3>): void {

@@ -40,10 +40,10 @@ export class Struggle {
     private readonly aim: Aim = { outX: 0, outZ: 0, alongX: 0, alongZ: 0 };
     private share = 1;
     constructor(private kit: TrafficKit, private splashes: Splashes) { }
-    /** Call once per frame before the updates. */
-    begin(movers: ReadonlyMap<number, Mover>): void {
+    /** Call once per frame before the updates, with everybody who gets one. */
+    begin(movers: readonly Mover[]): void {
         let struggling = 0;
-        for (const { traction } of movers.values()) {
+        for (const { traction } of movers) {
             struggling += Math.abs(traction.slip) > SPINNING || traction.strain > LABOURING ? 1 : 0;
         }
         this.share = Math.min(1, QUIET_CROWD / Math.max(1, struggling));

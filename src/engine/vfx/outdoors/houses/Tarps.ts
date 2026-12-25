@@ -38,7 +38,7 @@ export class Tarps {
             if (!place) {
                 continue;
             }
-            const gale = Math.max(air.galeAt(x, z), air.pullAt(x, z)), color = Math.floor(chance * 30) % 3;
+            const gale = Math.max(air.galeOver(x, z), air.pullAt(x, z)), color = Math.floor(chance * 30) % 3;
             house.placeAt(place, 0, spot);
             if (random.chance(TEARING * gale * gale * gale * dt)) {
                 memory.uncovered = REPLACED_SECONDS;

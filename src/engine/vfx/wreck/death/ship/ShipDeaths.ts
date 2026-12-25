@@ -68,7 +68,7 @@ export class ShipDeaths {
         const figure = look?.figure;
         // What another effect shows by now stays with that one.
         const model = figure?.isVisible ? art.getShip(look!) : undefined;
-        const shape = figure ? model && readFigure({ art: model, figure, color: color?.asHex() }) : readHull(drawn);
+        const shape = figure ? model && readFigure({ art: model, figure, color: color?.asHex(), scars: look!.wounds?.marks }) : readHull(drawn);
         if (!shape) {
             return false;
         }

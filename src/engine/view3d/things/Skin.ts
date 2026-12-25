@@ -1,6 +1,8 @@
+import type { Vector3 } from 'three';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import type { TerrainSurface } from '@/engine/vfx/core/Terrain';
 import type { Traction } from '@/engine/vfx/traction/Traction';
+import type { ViewArea } from '../camera/ViewArea';
 import type { PressField } from '../ground/PressField';
 import type { Lamps } from '../light/Lamps';
 import type { Figure } from '../model/Figure';
@@ -11,6 +13,14 @@ import { createClimate, type Cover } from './Cover';
 import { Covers } from './Covers';
 import type { Rotors } from './Rotors';
 import type { Sites } from './site/Sites';
+/** World units outside the picture from which on a unit is looked after in every frame: it has found into its movement when one sees it. */
+const MARGIN = 512;
+/** Seconds between two looks at something further away, times another number from 0.75 to 1.25 every time. So they never come all at once. */
+const PAUSE = 0.2;
+const GOLDEN = 0.618034;
+let looks = 0;
+/** Of something that has waited: more time has passed for it than for all others. */
+const late: Moment = { time: 0, dt: 0, tick: 0, progress: 1 };
 /** The time of a frame as the match sees it. */
 export interface Moment {
     /** Seconds since the beginning of the match. Stand still while it is paused. */
@@ -26,6 +36,8 @@ export interface Skin {
     /** What is shown right now. Undefined while the thing still has its picture. */
     readonly model?: Figure;
     update(moment: Moment): void;
+    /** Somebody wants to know where it is exactly, though nobody can see it. */
+    wake?(): void;
     /** The thing stays and gets its picture back. */
     takeOff(): void;
     /** The thing is gone, and its picture with it. */
@@ -42,6 +54,8 @@ export class Wardrobe {
     readonly covers = new Covers(this.climate);
     /** World units, 0 or less, that something stands lower next to a bank than the match says. Missing on maps without water. */
     sinkAt?: (x: number, z: number, floats: boolean) => number;
+    /** What the camera sees in this frame. Without it everything is looked after in every frame. */
+    area?: Pick<ViewArea, 'isNear'>;
     /** Until the first picture: what is there now has been there for long. */
     isBeginning = true;
     /** Rain, soot and earth that come down on what stays where it is. The battlefield brings it along before it dresses anything. */
@@ -92,11 +106,54 @@ export class Wardrobe {
 /** A skin with one figure. Which model that is can change at any time. */
 export abstract class FigureSkin implements Skin {
     protected figure?: Figure;
+    /** Somebody wants to know where it is exactly, though nobody can see it. */
+    protected isWanted = false;
+    /** Seconds since it was dressed last, and until it is dressed again if it can wait. */
+    private waited = 0;
+    private pause = 0;
+    private lastMoment?: Moment;
     constructor(protected readonly wardrobe: Wardrobe) { }
     get model(): Figure | undefined {
         return this.figure;
     }
     update(moment: Moment): void {
+        this.lastMoment = moment;
+        this.waited += moment.dt;
+        if (!this.figure || this.waited >= this.pause || !this.canWait(this.figure)) {
+            this.catchUp(moment);
+        }
+    }
+    /** Brings something that waits up to date. */
+    wake(): void {
+        const { lastMoment } = this;
+        if (!lastMoment || !this.waited || !this.figure) {
+            return;
+        }
+        this.isWanted = true;
+        try {
+            this.catchUp(lastMoment);
+        }
+        catch (error) {
+            // It is asked for in the middle of a tick, where an error would end the match.
+            console.error('A thing stays as it was seen last', error);
+        }
+        this.isWanted = false;
+    }
+    /** Can it stay as it is in this frame? Only asked during a short pause after it has been dressed. */
+    protected canWait(_figure: Figure): boolean {
+        return false;
+    }
+    /** @param drawn Knows where the match has it now @returns Whether it is so far outside the picture that nobody sees even its shadow */
+    protected isFar({ isInView, scale, model: { def: { bounds: [x0, y0, z0, x1, y1, z1] } } }: Figure, drawn: { getPosition(): Readonly<Vector3> }): boolean {
+        const { area } = this.wardrobe;
+        // Bounds go around the origin of a model, and no shadow is longer than its thing is high.
+        return !!area && !isInView && !area.isNear(drawn.getPosition(), (Math.hypot(x1 - x0, y1 - y0, z1 - z0) + Math.abs(y1)) * scale + MARGIN);
+    }
+    private catchUp(moment: Moment): void {
+        // For something new only this frame has passed.
+        const waited = this.figure ? this.waited : moment.dt;
+        this.waited = 0;
+        this.pause = PAUSE * (0.75 + 0.5 * (++looks * GOLDEN % 1));
         const name = this.findName();
         if (name !== this.figure?.model.name) {
             // Whatever was shown until now stays until the new model is there.
@@ -108,7 +165,7 @@ export abstract class FigureSkin implements Skin {
             }
         }
         if (this.figure) {
-            this.dress(this.figure, moment);
+            this.dress(this.figure, waited === moment.dt ? moment : delay(moment, waited));
         }
     }
     takeOff(): void {
@@ -128,10 +185,22 @@ export abstract class FigureSkin implements Skin {
     protected abstract showPicture(isShown: boolean): void;
     /** Puts the figure where the thing is and moves its parts. */
     protected abstract dress(figure: Figure, moment: Moment): void;
+    /** Goes on with another version of the same model, which has the same parts and maybe more. */
+    protected exchange(model: LoadedModel): void {
+        this.remove();
+        this.figure = this.wardrobe.figures.show(model, this.color);
+    }
     private remove(): void {
         if (this.figure) {
             this.wardrobe.figures.remove(this.figure);
             this.figure = undefined;
         }
     }
+}
+function delay({ time, tick, progress }: Moment, dt: number): Moment {
+    late.time = time;
+    late.dt = dt;
+    late.tick = tick;
+    late.progress = progress;
+    return late;
 }

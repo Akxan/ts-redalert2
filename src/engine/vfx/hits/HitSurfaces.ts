@@ -6,13 +6,13 @@ import type { GroundModel } from "../core/GroundModel";
 import type { ModelPlaces } from "../core/ModelPlaces";
 import { VfxRandom } from "../core/VfxRandom";
 import type { VfxWorld } from "../core/VfxContext";
-import { describeFootprint } from "../wreck/match/describe";
+import { describeFootprint, describeSmallThing, getFabric } from "../wreck/match/describe";
 import { HullFrame, type DrawnHull } from "./hull/HullFrame";
 import type { Aim, HullModel } from "./hull/HullModel";
 import { HullModels } from "./hull/HullModels";
 import { Part, type SurfacePoint } from "./HitState";
 import type { HitTarget } from "./matchTypes";
-import { ModelTargets } from "./model/ModelTargets";
+import { ModelTargets, type Build } from "./model/ModelTargets";
 import type { WallModel } from "./wall/WallModel";
 import { WallModels } from "./wall/WallModels";
 const RADIANS = Math.PI / 180;
@@ -126,7 +126,7 @@ export class HitSurfaces {
         const spread = place ? (index && !step ? SPLINTER_SPREAD : 0) : 1;
         const figure = this.getFigure(target);
         if (figure) {
-            return this.models!.strike(figure, getDirection(way), { place, spread, shift: index * step }, random);
+            return this.models!.strike(figure, getDirection(way), { place, spread, shift: index * step }, random, getBuild(target));
         }
         const point = target.isBuilding() ? this.strikeWall(target, way, random, index * step, spread, place)
             : this.strikeHull(target, way, random, index * step, spread, place);
@@ -173,8 +173,13 @@ export class HitSurfaces {
         return model.strike({ x: -(x * sin + z * cos), y, z: x * cos - z * sin }, turretAngle, random, aim);
     }
 }
+/** What a target is made of as a whole. Its model knows better what it is made of at one place. */
+function getBuild(target: HitTarget): Build {
+    const armor = target.rules?.armor;
+    return target.isBuilding() ? { armor, fabric: getFabric(target) } : target.isOverlay() || target.isTerrain?.() ? { armor, fabric: describeSmallThing(target).fabric } : { armor };
+}
 /** Direction of a shot in the world, a unit vector. What comes from nowhere comes from above. */
-function getDirection({ dx, dz, fromAbove }: Way): Point {
+export function getDirection({ dx, dz, fromAbove }: Way): Point {
     const fall = !dx && !dz ? -1 : fromAbove ? STEEP_FALL : FALL, level = Math.sqrt(1 - fall * fall);
     return { x: dx * level, y: fall, z: dz * level };
 }

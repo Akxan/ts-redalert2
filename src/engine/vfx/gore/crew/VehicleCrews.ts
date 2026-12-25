@@ -7,6 +7,9 @@ import type { Look } from "../SoldierArt";
 import { CrewPieces, type CrewTools, type Shove } from "./CrewPieces";
 import { CrewReader, type Loss, type MatchVehicle } from "./CrewReader";
 import { Ending, planByFate, planByLanding } from "./ending";
+import { HouseCrews } from "./HouseCrews";
+import { CrewEnds, type Party } from "./ends/CrewEnds";
+import { Cause } from "./ends/endOptions";
 type Locate = NonNullable<Ruin["locate"]>;
 /** A dead vehicle whose crew is not accounted for yet. */
 interface Scene {
@@ -32,6 +35,10 @@ interface Scene {
     trailX: number;
     trailZ: number;
     wait: number;
+    /** Those who are seen when they get out, or are thrown out, in the 3D view. */
+    party?: Party;
+    /** Seconds until somebody jumps out of a vehicle that is about to go off, if anybody still can do that. */
+    fleesIn: number;
 }
 interface Boom {
     x: number;
@@ -78,6 +85,14 @@ const TRAIL_SECONDS = 0.1;
 const COASTING_SECONDS = 0.7;
 /** Nothing takes longer than this to come down. */
 const FALLING_SECONDS = 6;
+/** Seconds that a vehicle burns at least before it goes off, or nobody has time to get out of it. */
+const TIME_TO_FLEE = 1;
+/** Something went off below it when it ends like this. */
+const FROM_BELOW = ["loseTrack", "loseWheels"];
+/** World units above the ground from which on somebody jumps out of a falling aircraft. */
+const JUMPING_HEIGHT = 330;
+/** Chance that a turret flies off with a man in it. */
+const RIDING = 0.14;
 /**
  * The people in vehicles. How they end follows from the way in which the vehicle dies, and when follows from its explosions:
  * one that burns first throws them out when its ammunition goes off.
@@ -91,15 +106,26 @@ export class VehicleCrews {
     private ruins: RecentRuin[] = [];
     /** Aircraft of the match that the player sees fall. */
     private falls = new WeakMap<object, Ruin>();
+    /** How many of its people have jumped out of an aircraft on its way down. */
+    private jumped = new WeakMap<object, number>();
+    readonly ends: CrewEnds;
+    /** Those who are in a building instead. */
+    private readonly houses: HouseCrews;
     private time = 0;
     /** Vehicles that were lost in the last moments. */
     private crowd = 0;
     constructor(private ctx: VfxContext, private tools: CrewTools) {
         this.pieces = new CrewPieces(ctx, tools);
-        ctx.signals.blast.on((blast) => this.feel(blast));
+        this.ends = new CrewEnds(ctx, tools);
+        this.houses = new HouseCrews(ctx, tools, this.pieces);
+        ctx.signals.blast.on((blast) => {
+            this.feel(blast);
+            this.ends.feel(blast);
+        });
         ctx.signals.ruin.on((ruin) => {
             if (ruin.unit) {
                 this.falls.set(ruin.unit, ruin);
+                this.jumpOut(ruin);
                 return;
             }
             if (this.ruins.length >= REMEMBERED) {
@@ -117,6 +143,7 @@ export class VehicleCrews {
     }
     connect(world: VfxWorld, reader: CasualtyReader): void {
         this.reader = new CrewReader(this.ctx, world, reader);
+        this.houses.connect(world);
         world.on(EventType.ObjectDestroy, ({ target, attackerInfo }: { target: MatchVehicle; attackerInfo?: Attacker }) => {
             if (this.ctx.source.settings.gore.value && (target.isVehicle?.() || target.isAircraft?.()) && this.waiting.length < MAX_SCENES) {
                 const loss = this.reader!.read(target, attackerInfo);
@@ -140,7 +167,9 @@ export class VehicleCrews {
                 this.scenes.splice(i, 1);
             }
         }
+        this.houses.update(dt);
         this.pieces.update(dt);
+        this.ends.update(dt);
         this.booms = forget(this.booms, this.time);
         this.ruins = forget(this.ruins, this.time);
     }
@@ -150,7 +179,9 @@ export class VehicleCrews {
     /** The option was switched off. */
     clear(): void {
         this.scenes.length = this.waiting.length = 0;
+        this.houses.clear();
         this.pieces.clear();
+        this.ends.clear();
     }
     dispose(): void {
         this.pieces.hanging.dispose();
@@ -176,13 +207,20 @@ export class VehicleCrews {
         const known = ruin && loss.plan.ending < Ending.Crushed ? planByFate(ruin.fate) : undefined;
         loss.plan = known ?? loss.plan;
         this.crowd++;
-        const { ending, stays } = loss.plan;
+        loss.isFromBelow = !!ruin && FROM_BELOW.includes(ruin.fate);
+        const { ending, stays, patience } = loss.plan, look = this.pieces.getLook(loss.suit, loss.owner), detail = this.crowd < 4 ? 1 : this.crowd < 9 ? 0.55 : 0.28;
         const scene: Scene = {
-            loss, look: this.pieces.getLook(loss.suit, loss.owner), time: 0, inside: loss.people, blast: 0, isDone: false,
+            loss, look, time: 0, inside: loss.people - (this.jumped.get(loss.unit) ?? 0), blast: 0, isDone: false,
             startsIn: ending === Ending.Burnt ? ctx.random.range(0.7, 1.7) : stays ? ctx.random.range(0.25, 0.9) : ctx.random.range(0.7, 1),
-            detail: this.crowd < 4 ? 1 : this.crowd < 9 ? 0.55 : 0.28, locate: (fall ?? ruin)?.locate, fall,
+            detail, locate: (fall ?? ruin)?.locate, fall,
             isRolling: !!ruin?.locate && Math.hypot(loss.vx, loss.vz) > ROLLING, trailX: x, trailZ: z, wait: 0,
+            party: this.ends.open(loss, fall ?? ruin, look, detail),
+            fleesIn: ending === Ending.Torn && known && patience > TIME_TO_FLEE ? ctx.random.range(0.1, 0.35) : Infinity,
         };
+        if (scene.party) {
+            // The hatches are open in time, not when half of the fire is over.
+            scene.startsIn *= 0.7;
+        }
         // What went off just now belongs to it, unless this is a vehicle that goes off later.
         if (!known || known.patience < 1) {
             const blast = this.booms.reduce((most, boom) => isNear(boom, loss, NEAR * size) ? Math.max(most, boom.power) : most, 0);
@@ -190,6 +228,17 @@ export class VehicleCrews {
             scene.blast = isCertain || blast >= SHATTERING * size ? blast : 0;
         }
         this.scenes.push(scene);
+    }
+    /** Somebody does not wait for the end. */
+    private jumpOut(ruin: Ruin): void {
+        const { ctx: { ground, source, view }, reader } = this, { x, y, z, unit } = ruin;
+        if (!reader || !source.settings.gore.value || y - ground.groundY(x, z) < JUMPING_HEIGHT || !view.contains(x, y, z, VIEW_MARGIN)) {
+            return;
+        }
+        const loss = reader.readFall(unit as MatchVehicle), party = loss && this.ends.open(loss, ruin, this.pieces.getLook(loss.suit, loss.owner), 1);
+        if (party) {
+            this.jumped.set(unit!, this.ends.leave(party, Cause.Fall, loss.people));
+        }
     }
     private feel({ x, z, power, kind }: Blast): void {
         if (kind === "toxic") {
@@ -236,6 +285,10 @@ export class VehicleCrews {
         if (scene.blast >= TEARING * loss.size) {
             this.tearApart(scene);
             return false;
+        }
+        if (scene.party && time > scene.fleesIn) {
+            scene.fleesIn = Infinity;
+            scene.inside -= this.ends.leave(scene.party, Cause.Fuse, scene.inside);
         }
         if (ending !== Ending.Torn && !scene.isDone && time > scene.startsIn) {
             scene.isDone = true;
@@ -308,8 +361,10 @@ export class VehicleCrews {
         const force = 330 + 190 * might;
         const hung = pieces.hanging.tearOff(loss.x, loss.z, TEAR_OFF);
         const people = Math.max(1, scene.inside + hung);
-        let torn = people;
-        if (torn > 1 && random.chance(0.9 - 0.35 * might) && pieces.throwBody(look, loss, height, force * 0.8, 0.5, random.chance(heat))) {
+        const { party } = scene, turret = party?.wreck.turret, isRiding = !!turret && scene.inside > 0 && random.chance(RIDING) && this.ends.riders.add(turret, look);
+        const thrown = party ? this.ends.leave(party, Cause.Blast, scene.inside - (isRiding ? 1 : 0)) : 0;
+        let torn = people - thrown;
+        if (!party && torn > 1 && random.chance(0.9 - 0.35 * might) && pieces.throwBody(look, loss, height, force * 0.8, 0.5, random.chance(heat))) {
             torn--;
         }
         pieces.tearLimbs(suit, owner, loss, height, amount(torn * random.range(1.6, 2.7) * might * might * detail), force, heat);
@@ -332,10 +387,14 @@ export class VehicleCrews {
         this.follow(loss, scene.locate);
         const { suit, owner, hasDoors, plan: { ending, stays } } = loss;
         const isBurnt = ending === Ending.Burnt || ending === Ending.Shocked;
+        const { party } = scene;
         const side = getVisibleSide(loss);
         const exit = this.findExit(scene, side);
         const { x, y, z } = exit() ?? loss;
-        if (!stays) {
+        if (party) {
+            scene.inside -= this.ends.leave(party, this.ends.findCause(party), inside);
+        }
+        else if (!stays) {
             this.fallOut(scene, isBurnt);
         }
         else if (inside > 0 && random.chance(isBurnt ? 0.6 : 0.85)) {
@@ -384,7 +443,7 @@ export class VehicleCrews {
         }
     }
     /** Pressed flat: it comes out at the seams on all sides. */
-    private pressOut({ loss, detail }: Scene): void {
+    private pressOut({ loss, detail, party, inside }: Scene): void {
         const { ctx: { amount }, pieces, tools } = this;
         const { x, y, z, people } = loss;
         const allSides: Push = { x, y, z, dirX: 0, dirZ: 0 };
@@ -392,6 +451,7 @@ export class VehicleCrews {
         pieces.puff(allSides, 14, 2 * detail, 12 * detail, 230);
         pieces.dropClothes(allSides, 25, loss.suit, loss.owner, amount(0.6 * detail), amount(0.8 * detail), 0, 190);
         tools.bleeding.open(x, y, z, 0.4 + 0.2 * people, 1.5);
+        party && this.ends.leave(party, Cause.Weight, inside);
     }
     /** An aircraft hits the ground and strews its crew along the way on which it came. */
     private strew(scene: Scene): void {
@@ -401,10 +461,11 @@ export class VehicleCrews {
         // Its speed is in the force already.
         const push: Shove = { ...loss, vx: 0, vz: 0, dirX: speed > 40 ? loss.vx / speed : loss.headX, dirZ: speed > 40 ? loss.vz / speed : loss.headZ };
         const force = 340 + Math.min(260, speed * 0.4);
-        const { people, suit, owner } = loss;
+        const { suit, owner } = loss, people = scene.inside;
         const heat = random.range(0.35, 0.7);
-        const whole = Math.min(3, Math.round(people * random.range(0.2, 0.55)));
-        for (let n = 0; n < whole; n++) {
+        const seen = scene.party ? this.ends.leave(scene.party, Cause.Crash, people) : 0;
+        const whole = scene.party ? seen : Math.min(3, Math.round(people * random.range(0.2, 0.55)));
+        for (let n = seen; n < whole; n++) {
             pieces.throwBody(look, push, 30, force * random.range(0.5, 0.95), 0.5, random.chance(heat));
         }
         pieces.tearLimbs(suit, owner, push, 34, amount((1.5 + (people - whole) * random.range(1.5, 2.6)) * detail), force, heat);

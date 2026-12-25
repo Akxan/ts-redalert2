@@ -1,7 +1,7 @@
 import { GRAVITY } from "@/engine/view3d/things/proportions";
+import type { Flow } from "../air/AirField";
 import type { Air, Blown, BodyType } from "../core/BodyPool";
 import type { Whirl } from "../core/VfxSignals";
-import { landAir } from "../terrain/paint/LandAir";
 import { pickPlace, type Place } from "../weather/places";
 import { getGale, WHIRL_WALL } from "./Elements";
 import type { ExposureKit } from "./ExposureKit";
@@ -13,9 +13,6 @@ const STORM_LIFT = 0.85;
 const WHIRL_LIFT = 2.2;
 /** Share of the loose things in reach that go at once. */
 const SHARE = 0.4;
-/** The heaviest thing that the wash of a rotor picks up from the ground, and how often per second it tries. */
-const ROTOR_LIFT = 0.7;
-const ROTOR_GUSTS = 7;
 /** Share of the pool for flying pieces that wind may fill. Hits always need some. */
 const ROOM = 0.65;
 /** How many times its weight the air in the wall of the tornado lifts of something light, and how far out it still does, in radii of the wall. */
@@ -29,16 +26,26 @@ const LIFT = [1.12, 0.6] as const;
 /** Circle on which it carries them at the foot and at the crown, in radii of the wall. */
 const CIRCLE = [0.65, 1.35] as const;
 const place: Place = { x: 0, z: 0 };
-/** Gusts, the tornado and the rotors of helicopters take along what lies around: helmets, limbs, pieces of wrecks. */
+const flow: Flow = { x: 0, y: 0, z: 0 };
+/**
+ * The tornado carries what flies around itself, and in the classic view gusts and the tornado take along what lies around: helmets,
+ * limbs, pieces of wrecks. In the 3D view `LooseThings` moves whatever lies.
+ */
 export class Litter {
     private readonly air: Air = { x: 0, y: 0, z: 0 };
     constructor(private readonly kit: ExposureKit) { }
     update(dt: number): void {
         const { ctx, elements: { gale, whirl } } = this.kit;
-        if (!whirl && gale <= 0 && !landAir.isBlowing || dt <= 0) {
+        if (dt <= 0 || (!whirl && gale <= 0)) {
             return;
         }
-        ctx.bodies.blow(dt, this.airAt);
+        if (whirl) {
+            // It keeps what it has taken along on a circle. All other air moves flying pieces without a word from here, see `BodyPool`.
+            ctx.bodies.blow(dt, this.airAt);
+        }
+        if (ctx.models.isShown) {
+            return;
+        }
         const { random, view } = ctx;
         for (let i = random.round(ctx.amount(GUSTS) * gale * dt); i > 0; i--) {
             const { x, z } = pickPlace(view, random, 1);
@@ -50,12 +57,6 @@ export class Litter {
             const out = wall * (UPDRAFT_REACH - 1) * Math.sqrt(random.next());
             this.lift(whirl.x + Math.cos(angle) * out, whirl.z + Math.sin(angle) * out, wall, WHIRL_LIFT * whirl.strength);
         }
-        landAir.forEach((x, z, reach, strength) => {
-            if (random.chance(ROTOR_GUSTS * dt)) {
-                const angle = random.range(0, Math.PI * 2), way = reach * random.range(0.05, 0.6);
-                this.lift(x + Math.cos(angle) * way, z + Math.sin(angle) * way, REACH, ROTOR_LIFT * strength);
-            }
-        });
     }
     private lift(x: number, z: number, radius: number, weight: number): void {
         const { bodies, decals, ground, quality, random } = this.kit.ctx;
@@ -70,11 +71,11 @@ export class Litter {
         }
     }
     private readonly airAt = (piece: Readonly<Blown>): Air => {
-        const { air, kit: { elements } } = this;
-        elements.airAt(piece.x, piece.z, place);
-        air.x = place.x;
+        const { air, kit: { elements, ctx } } = this;
+        ctx.air.at(piece.x, piece.y, piece.z, flow);
+        air.x = flow.x;
         air.y = 0;
-        air.z = place.z;
+        air.z = flow.z;
         if (elements.whirl) {
             this.carry(piece, elements.whirl, elements.time);
         }

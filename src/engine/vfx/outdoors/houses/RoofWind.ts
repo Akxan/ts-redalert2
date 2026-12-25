@@ -4,11 +4,11 @@ import type { LocalAir } from "../LocalAir";
 import type { Flyers, LooseKind } from "../loose/Flyers";
 import type { LooseName } from "../loose/looseKinds";
 import type { House } from "./House";
-/** `galeAt` from which something comes off. */
+/** `galeOver` from which something comes off. */
 const TEARING = 0.22;
 /** Pieces per second in the strongest gale: of a house in good order, of a ruin, and next to a tornado. */
-const SOUND_RATE = 0.03;
-const RUINED_RATE = 0.75;
+const SOUND_RATE = 0.05;
+const RUINED_RATE = 1.4;
 const WHIRL_RATE = 1.7;
 /** Pieces that can come off a house in good order, of a ruin on top of that, and next to a tornado. */
 const SOUND_PIECES = 2;
@@ -35,7 +35,7 @@ export class RoofWind {
             const { memory, damage } = house;
             const { x, z } = house.building.position.worldPosition;
             memory.lost = Math.max(0, memory.lost - dt / LOOSEN_SECONDS);
-            const pull = air.pullAt(x, z), gale = Math.max(0, air.galeAt(x, z) - TEARING) / (1 - TEARING);
+            const pull = air.pullAt(x, z), gale = Math.max(0, air.galeOver(x, z) - TEARING) / (1 - TEARING);
             const rate = gale * gale * (SOUND_RATE + RUINED_RATE * damage) + pull * pull * WHIRL_RATE;
             const most = SOUND_PIECES * (0.4 + house.chance) + RUINED_PIECES * damage + WHIRL_PIECES * pull;
             if (memory.lost < most && random.chance(rate * dt)) {

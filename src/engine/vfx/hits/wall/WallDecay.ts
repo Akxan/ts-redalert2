@@ -7,6 +7,7 @@ import { Condition, MarkKind, type HitMark, type TargetState } from "../HitState
 import type { Struck } from "../HitSurfaces";
 import type { HitTools } from "../HitTools";
 import type { HitTarget } from "../matchTypes";
+import { isExplosive } from "./smallThings";
 /** Per second, for all marks of a building together. */
 const HOT_PLUMES = 7;
 const PLUMES = 5;
@@ -25,7 +26,7 @@ const SPILL = 0.2;
 const SPOUT = 60;
 const CABLE_LENGTH = 90;
 /** Something that happens at a mark. */
-type Act = (this: WallDecay, place: Struck, target: HitTarget, fabric: Fabric) => void;
+type Act = (this: WallDecay, place: Struck, target: HitTarget, fabric: Fabric, mark: HitMark) => void;
 /** What goes on in a damaged building after the hits: smoke and flames out of its holes, short circuits, water, crumbs that come loose. */
 export class WallDecay {
     private paper: ParticleType;
@@ -48,14 +49,14 @@ export class WallDecay {
         }
         if (condition === Condition.Dying && random.chance(dt * GROANS)) {
             const { x, y, z } = target.position.worldPosition;
-            signals.creak.emit({ x, y, z, size: 3 });
+            signals.creak.emit({ x, y, z, size: 3, fabric });
         }
         // One place at a time is enough, all of them take turns.
         const mark = random.pick(marks);
         const act = this.choose(mark, state, dt);
         const place = act && this.tools.surfaces.show(target, mark);
         if (place) {
-            act.call(this, place, target, fabric);
+            act.call(this, place, target, fabric, mark);
         }
     }
     /** What comes out of a mark in this frame, mostly nothing. */
@@ -91,15 +92,21 @@ export class WallDecay {
         particles.spawn(types.lick, x + random.spread(16), y + random.range(-10, 40), z + random.spread(16), outX * 20, 90, outZ * 20);
     }
     /** The torn end of a cable touches the wall. */
-    private spark({ x, y, z }: Struck): void {
-        const { ctx: { kit, amount }, types } = this.tools;
-        kit.burst(types.crackle, amount(5), x, y - CABLE_LENGTH, z, 170, 190);
-        kit.flash(x, y - CABLE_LENGTH, z, 130, "electric", 0.1, 0.6);
+    private spark(place: Struck, target: HitTarget, _fabric: Fabric, mark: HitMark): void {
+        const { ctx: { kit, amount }, types, hangings, surfaces } = this.tools, end = hangings.findWire(mark) ?? (surfaces.getFigure(target) ? undefined : { ...place, y: place.y - CABLE_LENGTH });
+        if (end) {
+            kit.burst(types.crackle, amount(5), end.x, end.y, end.z, 170, 190);
+            kit.flash(end.x, end.y, end.z, 130, "electric", 0.1, 0.6);
+        }
     }
-    /** Oil out of a well, steam where there are machines, water out of every other pipe. */
-    private spout({ x, y, z, outX, outZ }: Struck, { rules }: HitTarget, fabric: Fabric): void {
+    /** Oil out of a well or a barrel, steam where there are machines, water out of every other pipe. */
+    private spout({ x, y, z, outX, outZ }: Struck, target: HitTarget, fabric: Fabric): void {
         const { ctx: { random, particles, kit, palette, terrain }, types } = this.tools;
-        const isOil = !!rules?.produceCashAmount;
+        const isFuel = isExplosive(target), isOil = isFuel || !!target.rules?.produceCashAmount;
+        if (isFuel && random.chance(0.5)) {
+            // What runs out of it is alight.
+            particles.spawn(types.lick, x + random.spread(8), y - 4, z + random.spread(8), outX * 30, -40, outZ * 30);
+        }
         if (fabric === "steel" && !isOil) {
             particles.spawn(types.plume, x, y, z, outX * random.range(120, 240), 40, outZ * random.range(120, 240), 1, palette.row("steam"));
             return;

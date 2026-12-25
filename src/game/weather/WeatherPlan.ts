@@ -93,6 +93,10 @@ export class WeatherPlan {
     get wetness(): number {
         return this.puddles;
     }
+    /** What is in the air, as of the last second that `advance` has seen. */
+    get air(): Readonly<Air> {
+        return this.now.air;
+    }
     phaseAt(tick: number): WeatherPhase {
         return this.phases[this.indexAt(tick)];
     }

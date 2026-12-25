@@ -26,6 +26,7 @@ void main() {
 const FRAGMENT_SHADER = `
 uniform highp sampler2D uDiscs;
 uniform sampler2D uLumps;
+uniform float uSolid;
 in vec2 vPlace;
 flat in int vRow;
 out vec4 fragColor;
@@ -41,7 +42,8 @@ void main() {
         last = next;
     }
     shade += (texture(uLumps, vPlace / 2600.0).b - 0.5) * 0.3 * min(1.0, shade * 4.0);
-    shade = floor(clamp(shade * 1.5, 0.0, 1.0) * ${STEPS}.0 + 0.4) / ${STEPS}.0;
+    shade = clamp(shade * 1.5, 0.0, 1.0);
+    shade = uSolid > 0.5 ? shade * shade * (3.0 - 2.0 * shade) : floor(shade * ${STEPS}.0 + 0.4) / ${STEPS}.0;
     if (shade <= 0.0) {
         discard;
     }

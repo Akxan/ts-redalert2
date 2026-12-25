@@ -67,7 +67,7 @@ describe('What the 3D view makes of a particle', () => {
 function draw(type: ParticleType, palette: number): { count: number; looks: Partial<CloudLook>[] } {
     const { particles } = createPools(8), looks: Partial<CloudLook>[] = [];
     let count = 0;
-    const batch = { add: () => count++, paint: (_index: number, _sprite: unknown, look: CloudLook) => looks.push({ ...look }) } as unknown as SpriteBatch;
+    const batch = { addSpot: () => count++, paint: (_index: number, _sprite: unknown, look: CloudLook) => looks.push({ ...look }) } as unknown as SpriteBatch;
     Object.assign(particles, { colors: new VfxPalette() });
     particles.spawn(type, 100, 50, 100, 0, 0, 0, 1, palette);
     particles.draw(batch, batch, batch);

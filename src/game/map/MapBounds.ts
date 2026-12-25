@@ -109,10 +109,9 @@ export class MapBounds {
         return this.clampedFullSize;
     }
     isWithinBounds(tile: Tile): boolean {
-        return rectContainsPoint(this.mapBuildableSize, {
-            x: tile.dx,
-            y: tile.dy - tile.z,
-        });
+        const { x, y, width, height } = this.mapBuildableSize;
+        const tileY = tile.dy - tile.z;
+        return tile.dx >= x && tile.dx <= x + width && tileY >= y && tileY <= y + height;
     }
     clampWithinBounds(tile: Tile): {
         dx: number;

@@ -28,8 +28,8 @@ const CLOTH = 94;
 const FOLLOWING = 0.35;
 /** How fast it stands upright once he is down, and how high and wide it is when it has fallen together. */
 const RIGHTING = 4;
-const FLAT = 0.06;
-const GATHERED = 0.6;
+const FLAT = 0.07;
+const GATHERED = 0.9;
 const UPRIGHT = new THREE.Quaternion();
 /** So near to the ground in world units he has come down with his parachute. */
 const DOWN = 70;
@@ -99,6 +99,12 @@ export class VictimLayer {
         for (const [victim, canopy] of canopies) {
             const isHeld = !!victim.canopy && !!victim.doll && victims.includes(victim), isFalling = !victim.canopy && canopy.age < COLLAPSING;
             if (canopy.version !== models.version || !(isHeld || isFalling)) {
+                const { cloth } = victim, { place } = canopy.model;
+                if (cloth) {
+                    cloth.x = place.x;
+                    cloth.z = place.z;
+                    cloth.isDown = true;
+                }
                 models.remove(canopy.model, canopy.version);
                 canopies.delete(victim);
             }
@@ -121,6 +127,7 @@ export class VictimLayer {
                 }
                 if (model && !known) {
                     canopies.set(victim, { model, version: models.version, age: 0, height: 0 });
+                    victim.cloth = { x: victim.x, z: victim.z, isDown: false };
                 }
             }
         }

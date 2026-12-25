@@ -3,6 +3,9 @@
 Everything in `public/res/sound` is calculated by the recipes in this folder: no downloads, no samples, nothing of the original
 game, no voices of a computer. The seeds are fixed, so the same recipes give the same files down to the last byte.
 
+Not in this folder yet: the recipes of `air`, `bank`, `energy`, `hits`, `iron`, `ore`, `radiation` and `rock`. Of these the repository has
+only the finished files and their lists.
+
 ## Rules
 1. **The recordings of the original game always win.** They come from the player's own copy. Nothing here replaces, mutes or covers
    them. The original has guns, explosions, voices, engines, sounds of buildings and some fixed sounds that a map can place. It has no

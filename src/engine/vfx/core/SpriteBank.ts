@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { IndexedCanvas } from "./IndexedCanvas";
-import { TONES } from "./VfxPalette";
+import { cutImage, findInGallery, hangInGallery, type CutImage } from "./spriteGallery";
 import { VfxRandom } from "./VfxRandom";
 /** Set of images in the atlas. Image number = variant * frames + frame. */
 export interface SpriteRef {
@@ -48,6 +48,8 @@ export class SpriteBank {
     /** Sprites without room. Nothing ever leaves the atlas, so they never get any. */
     private homeless = new Set<string>();
     private uploaded = false;
+    /** While the effects of a match are put together: these sprites are the same in every match. */
+    isOpening = false;
     constructor() {
         this.texture = new THREE.DataTexture(this.data, ATLAS_WIDTH / LANES, ATLAS_HEIGHT, THREE.RGBAFormat, THREE.UnsignedByteType);
         this.texture.minFilter = this.texture.magFilter = THREE.NearestFilter;
@@ -74,22 +76,19 @@ export class SpriteBank {
         if (existing) {
             return existing;
         }
-        const frames = options.frames ?? 1;
-        const variants = options.variants ?? 1;
-        const images: IndexedCanvas[] = [];
-        for (let variant = 0; variant < variants; variant++) {
-            const seed = VfxRandom.fromName(name + variant).int(0, 0x7fffffff);
-            for (let frame = 0; frame < frames; frame++) {
-                const canvas = new IndexedCanvas(options.width, options.height);
-                draw(canvas, frame, variant, new VfxRandom(seed));
-                images.push(canvas);
+        const { frames = 1, variants = 1, lift } = options;
+        let images = this.isOpening ? findInGallery(name) : undefined;
+        if (images?.length !== frames * variants) {
+            images = paint(name, options, draw);
+            if (this.isOpening) {
+                hangInGallery(name, images);
             }
         }
-        return this.capture(name, images, frames, options.lift) ?? this.leaveOut(name, images.length, frames);
+        return this.place(name, images, frames, lift) ?? this.leaveOut(name, images.length, frames);
     }
     /** Stores ready-made images. Returns undefined when the atlas has no room left. */
     capture(name: string, images: IndexedCanvas[], frames: number = images.length, lift: number = 0): SpriteRef | undefined {
-        return this.sprites.get(name) ?? (this.homeless.has(name) ? undefined : this.store(name, images, frames, lift));
+        return this.sprites.get(name) ?? (this.homeless.has(name) ? undefined : this.place(name, images.map(cutImage), frames, lift));
     }
     /** Empty images instead of those that found no room, for a sprite that something cannot do without. */
     leaveOut(name: string, count: number, frames: number = count): SpriteRef {
@@ -116,16 +115,13 @@ export class SpriteBank {
         this.texture.dispose();
         this.sprites.clear();
     }
-    private store(name: string, images: IndexedCanvas[], frames: number, lift: number): SpriteRef | undefined {
+    private place(name: string, images: readonly CutImage[], frames: number, lift = 0): SpriteRef | undefined {
         const sprite = createSprite(name, frames, images.length, lift);
         const strips = this.strips.map((strip) => ({ ...strip }));
-        const parts = images.map((image, i) => {
-            const [marginX, marginY] = getMargins(image);
-            return { image, i, marginX, marginY, width: image.width - marginX * 2, height: image.height - marginY * 2 };
-        });
         // The tallest first: images that grow from frame to frame would open a strip each.
-        parts.sort((a, b) => b.height - a.height);
-        for (const { image, i, marginX, marginY, width, height } of parts) {
+        const order = images.map((_, i) => i).sort((a, b) => images[b].height - images[a].height);
+        for (const i of order) {
+            const { data, stride, start, width, height, tone } = images[i];
             const position = this.allocate(width, height);
             if (!position) {
                 if (!this.homeless.size) {
@@ -135,16 +131,15 @@ export class SpriteBank {
                 this.strips = strips;
                 return undefined;
             }
-            for (let row = 0; row < height; row++) {
-                const start = marginX + (row + marginY) * image.width;
-                this.data.set(image.data.subarray(start, start + width), position.x + (position.y + row) * ATLAS_WIDTH);
+            for (let row = 0, from = start; row < height; row++, from += stride) {
+                this.data.set(data.subarray(from, from + width), position.x + (position.y + row) * ATLAS_WIDTH);
             }
             this.markDirty(position.x, position.y, width, height);
             sprite.x[i] = position.x;
             sprite.y[i] = position.y;
             sprite.w[i] = width;
             sprite.h[i] = height;
-            sprite.tone[i] = getMeanTone(image.data);
+            sprite.tone[i] = tone;
         }
         this.sprites.set(name, sprite);
         return sprite;
@@ -192,26 +187,16 @@ export function createBlankSprite(name: string, width: number, height: number, l
     sprite.h[0] = height;
     return sprite;
 }
-function getMeanTone(data: Uint8Array): number {
-    let sum = 0, count = 0;
-    for (const tone of data) {
-        sum += Math.min(tone, TONES);
-        count += tone ? 1 : 0;
-    }
-    return count ? sum / count : 0;
-}
-/** Empty border that can be cut off on both sides without moving the centre. */
-function getMargins(image: IndexedCanvas): [number, number] {
-    const { width, height, data } = image;
-    let marginX = Math.floor((width - 1) / 2);
-    let marginY = Math.floor((height - 1) / 2);
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            if (data[x + y * width]) {
-                marginX = Math.min(marginX, x, width - 1 - x);
-                marginY = Math.min(marginY, y, height - 1 - y);
-            }
+/** Every variant has its own random numbers, and all of its frames the same ones. */
+function paint(name: string, { width, height, frames = 1, variants = 1 }: SpriteOptions, draw: SpriteDrawer): CutImage[] {
+    const images: CutImage[] = [];
+    for (let variant = 0; variant < variants; variant++) {
+        const seed = VfxRandom.fromName(name + variant).int(0, 0x7fffffff);
+        for (let frame = 0; frame < frames; frame++) {
+            const canvas = new IndexedCanvas(width, height);
+            draw(canvas, frame, variant, new VfxRandom(seed));
+            images.push(cutImage(canvas));
         }
     }
-    return [marginX, marginY];
+    return images;
 }

@@ -109,7 +109,7 @@ describe('A drop in the 3D view', () => {
     const bank = new SpriteBank(), palette = new VfxPalette(), sprite = bank.define('drop-test', { width: 11, height: 11 }, (canvas) => canvas.map(() => 5));
     const heatOf = (options: Partial<ParticleOptions>, row = 'water') => {
         const { particles } = createPools(8), heats: number[] = [];
-        const batch = { add: () => 0, paint: (_index: number, _sprite: unknown, look: CloudLook) => heats.push(look.heat) } as unknown as SpriteBatch;
+        const batch = { addSpot: () => 0, paint: (_index: number, _sprite: unknown, look: CloudLook) => heats.push(look.heat) } as unknown as SpriteBatch;
         Object.assign(particles, { colors: palette });
         particles.spawn(new ParticleType({ sprite, palettes: [palette.row(row)], life: [9, 9], shine: Shine.Crown, ...options }), 100, 50, 100, 0, 0, 0);
         particles.draw(batch, batch, batch);

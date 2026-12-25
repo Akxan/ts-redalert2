@@ -202,7 +202,7 @@ export class DeathFx {
     releaseChute(victim: Victim): void {
         const { casualty: { chute, canopy }, x, y, z } = victim;
         if (chute) {
-            this.parts.chutes.release(x, y, z, canopy, !!victim.canopy);
+            this.parts.chutes.release(x, y, z, canopy, !!victim.canopy, victim.cloth);
         }
         victim.canopy = undefined;
     }

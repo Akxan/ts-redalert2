@@ -1,7 +1,10 @@
 import * as THREE from "three";
 import { Coords } from "@/game/Coords";
+import { PIXEL_RISE } from "../../core/SpriteBatch";
 import { viewFrame } from "../../core/ViewFrame";
 import type { ViewWindow } from "../../core/ViewWindow";
+import { FLAKE_AIR } from "../../snow/flakeAir";
+import { landAir } from "../../terrain/paint/LandAir";
 import { GUST_FRONTS } from "../GustFront";
 import { HEIGHT_RANGE } from "../TileMap";
 import { CELLS, CellTable } from "./CellTable";
@@ -23,6 +26,8 @@ const CELL = 8;
 const DRIFT_ROUND = CELL * 64 * PACES;
 /** More of them in the 3D view, where they are finer. */
 const FINER = 1.8;
+/** Seconds that a flake in fast air is smeared over. */
+const SMEARED = 0.045;
 const VERTEX_SHADER = `
 uniform float uSunk;
 uniform float uSway;
@@ -48,6 +53,7 @@ ${MAP_PLACES}
 ${CELLS}
 ${STROKE_SHAPE}
 ${GUST_FRONTS}
+${FLAKE_AIR}
 uvec3 scatter(uvec3 v) {
     v = v * 1664525u + 1013904223u;
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
@@ -85,6 +91,25 @@ void main() {
     if (map.g == 0.0 || left < 0.0 || rest < 0.0) {
         return;
     }
+    // Rotors and explosions take it along.
+    float shown = 1.0;
+    vec2 blown = vec2(0.0);
+    if (uSolid > 0.5 && uRushCount > 0) {
+        float before = 1.0;
+        vec3 calm = vec3(place.x * 256.0, level * ${PIXEL_RISE.toFixed(5)}, place.y * 256.0);
+        vec3 there = flakeAt(calm, dice, 0.0, shown), was = flakeAt(calm, dice, ${SMEARED}, before);
+        if (shown < 0.03) {
+            return;
+        }
+        place = there.xz / 256.0;
+        level = there.y / ${PIXEL_RISE.toFixed(5)};
+        float over = level - textureLod(uTiles, place / uTileCount, 0.0).a * ${HEIGHT_RANGE.toFixed(1)};
+        if (over < 0.0) {
+            return;
+        }
+        left = there == calm ? left : max(over, 3.0);
+        blown = lift(fromTile(was.xz / 256.0), was.y / ${PIXEL_RISE.toFixed(5)}) - lift(fromTile(place), level);
+    }
     vec2 at = fromTile(place);
     float size = isNear ? uStyle.w : isBig ? uStyle.z : uStyle.y;
     // The faster one flies, the longer is the stroke that is seen of it.
@@ -94,9 +119,16 @@ void main() {
     if (uSolid > 0.5) {
         // Fine soft dots that grow less than the picture does. They fade in at the top and just before they land.
         float radius = (0.55 + 0.6 * size) * sqrt(uPixel * 0.25) / uPixel;
-        float cover = clamp(min(rest, min(left * 0.25, (uCeiling - height) * 0.1)), 0.0, 1.0);
+        float cover = clamp(min(rest, min(left * 0.25, (uCeiling - height) * 0.1)), 0.0, 1.0) * shown;
         vec2 pixel;
-        if (dash > 0.0) {
+        float gone = length(blown);
+        if (gone > radius * 1.5) {
+            // The air whirls it along: a stroke in the direction in which it flies right here.
+            float wide = max(radius * 2.6, 1.2 / uPixel), far = min(gone, radius * 26.0);
+            pixel = toStroke(corner, blown / gone * far, wide, vAt);
+            vShape = vec4(wide, far, cover * (isNear ? 0.5 : 0.95) * min(1.0, radius * 2.8 / wide), -2.0);
+        }
+        else if (dash > 0.0) {
             // The air is full of eddies: none flies exactly like the next, and none is smeared as far.
             vec2 way = normalize(uFlight + vec2(-uFlight.y, uFlight.x) * ((dice.x - 0.5) * 0.55 + (chance.y - 0.5) * 0.35));
             float far = radius * 2.0 + size * dash * (0.08 + 0.42 * fract(dice.y * 13.0));
@@ -202,6 +234,7 @@ export class MoteLayer extends QuadLayer {
             uniforms: {
                 ...shared,
                 ...cells.uniforms,
+                ...landAir.uniforms,
                 uSunk: { value: 0 },
                 uSway: { value: 0 },
                 uCeiling: { value: style.ceiling },

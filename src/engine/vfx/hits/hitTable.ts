@@ -111,6 +111,10 @@ export const HIT_TABLE: Record<HitSource, HitRow> = {
         marks: [Scorch, Dent, Hole], count: 2, size: 1, heat: 0.7, soot: 1, tear: 0.35, push: 1,
         soldier: [Duck, Fall, Fall], blood: 1.4,
     },
+    [HitSource.Acid]: {
+        marks: [Graze, Pit, Pit], count: 2, size: 1, heat: 0.9, soot: 0, tear: 0, push: 0,
+        soldier: [Retch, Retch, Burn], blood: 0,
+    },
 };
 /** Damage in hit points that is hard for whoever takes it. */
 const HARD_DAMAGE = 700;

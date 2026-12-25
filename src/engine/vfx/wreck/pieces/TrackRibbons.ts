@@ -133,7 +133,7 @@ export class TrackRibbons implements PieceGroup {
         const speed = (before[i + 1] - now[i + 1]) / MAX_STEP;
         if (!ribbon.hasLanded && speed > LOUD_SPEED) {
             ribbon.hasLanded = true;
-            this.debris.hitHard(now[i], floor - THICKNESS, now[i + 2], speed / PACE, "metal");
+            this.debris.hitHard(now[i], floor - THICKNESS, now[i + 2], speed / PACE, "metal", 3, "links");
         }
         now[i + 1] = before[i + 1] = floor;
         before[i] += (now[i] - before[i]) * 0.35;

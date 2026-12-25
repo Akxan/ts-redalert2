@@ -40,8 +40,11 @@ export function circleContainsPoint(circle: Circle, point: Point): boolean {
         circle.radius * circle.radius);
 }
 export function rectContainsPoint(rect: Rect, point: Point): boolean {
-    const box = new THREE.Box2(new THREE.Vector2(rect.x, rect.y), new THREE.Vector2(rect.x + rect.width, rect.y + rect.height));
-    return box.containsPoint(new THREE.Vector2(point.x, point.y));
+    // The rules ask this for every tile they look at: the test of THREE.Box2, without its objects
+    return (point.x >= rect.x &&
+        point.x <= rect.x + rect.width &&
+        point.y >= rect.y &&
+        point.y <= rect.y + rect.height);
 }
 export function rectContainsRect(outer: Rect, inner: Rect): boolean {
     const outerBox = new THREE.Box2(new THREE.Vector2(outer.x, outer.y), new THREE.Vector2(outer.x + outer.width, outer.y + outer.height));

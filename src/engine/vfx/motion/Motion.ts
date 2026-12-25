@@ -6,6 +6,8 @@ import type { Shot } from "./Shot";
 /** What moves one unit or building on top of the match. It only touches the drawn entity. */
 export interface Motion {
     update(stage: MotionStage): void;
+    /** Whether it stands still and an `update` would change nothing that one sees. Asked in every frame before it. */
+    rests?(stage: MotionStage): boolean;
     /** @param heading Direction of the shot in radians, 0 is up and right on the screen */
     fire(shot: Shot, heading: number): void;
     /** Pushes it along the unit vector (x, z). `force` 1 = shell of a tank. */
@@ -66,6 +68,10 @@ export function lowerMarks(drawn: { pipOverlay?: { get3DObject(): THREE.Object3D
         marks.position.y = y;
         marks.updateMatrix();
     }
+}
+/** Whether its health bar came along into a crater. It is made anew now and then, and has to come along again. */
+export function hasLowMarks({ poseObj }: { poseObj: THREE.Object3D }): boolean {
+    return poseObj.position.y < -MARKS_STAY;
 }
 /** Rotation that leans the top of something towards (x, z), the length of this vector is the angle in radians. */
 export function setLean(target: THREE.Quaternion, x: number, z: number): THREE.Quaternion {

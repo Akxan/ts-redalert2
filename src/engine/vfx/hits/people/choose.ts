@@ -24,7 +24,7 @@ const CAUSES: Record<HitSource, Cause> = {
     [HitSource.Rifle]: Cause.Bullet, [HitSource.MachineGun]: Cause.Bullet, [HitSource.Sniper]: Cause.Bullet, [HitSource.Flak]: Cause.Bullet,
     [HitSource.Autocannon]: Cause.Bullet, [HitSource.Shell]: Cause.Blast, [HitSource.Artillery]: Cause.Blast, [HitSource.Rocket]: Cause.Blast,
     [HitSource.Bomb]: Cause.Blast, [HitSource.Torpedo]: Cause.Blast, [HitSource.Flame]: Cause.Flame, [HitSource.Tesla]: Cause.Current,
-    [HitSource.Beam]: Cause.Beam, [HitSource.Radiation]: Cause.Sickness, [HitSource.Sound]: Cause.Sound, [HitSource.Bite]: Cause.Bite,
+    [HitSource.Beam]: Cause.Beam, [HitSource.Radiation]: Cause.Sickness, [HitSource.Acid]: Cause.Sickness, [HitSource.Sound]: Cause.Sound, [HitSource.Bite]: Cause.Bite,
     [HitSource.Saw]: Cause.Saw, [HitSource.Contact]: Cause.Contact, [HitSource.Blast]: Cause.Blast,
 };
 export function getCause(source: HitSource, isSplash: boolean): Cause {

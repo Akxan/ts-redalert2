@@ -57,8 +57,33 @@ export enum Gesture {
     LimpC = 12,
     LimpD = 13,
     /** Without strength, on the belt of a parachute. */
-    Hang = 14
+    Hang = 14,
+    /** Both hands on the rim of a hatch or on the edge of a roof. */
+    Brace = 15,
+    /** One knee is on the rim already. */
+    Climb = 16,
+    /** In the air after a jump: arms wide, legs drawn up. */
+    Leap = 17,
+    /** One arm in front of the face, because of the heat. */
+    Shield = 18,
+    /** Hangs over a rim, forwards or backwards. */
+    Slump = 19,
+    SlumpBack = 20,
+    /** Holds one thigh and puts no weight on that leg. */
+    HoldLeg = 21,
+    /** Cannot see anything and stretches out his hands. */
+    Grope = 22,
+    /** Arms close to the body, to roll over the ground. */
+    Tuck = 23,
+    /** On the ground with the back against something. */
+    Sit = 24,
+    /** One arm stretched out for help. */
+    Reach = 25,
+    /** Beats out the flames on his clothes. */
+    Beat = 26
 }
+/** How many there are. */
+export const GESTURE_COUNT = Gesture.Beat + 1;
 /** One after the other they wave with both arms. */
 export const WAVING = [Gesture.WaveLeft, Gesture.ArmsUp, Gesture.WaveRight, Gesture.ArmsUp];
 /** One after the other they are limbs without strength that swing about. */
@@ -79,4 +104,17 @@ export const GESTURES: Record<Gesture, Sprawl> = {
     [Gesture.LimpC]: { head: -15, leftArm: [165, 0], rightArm: [65, -30], leftLeg: [52, -30], rightLeg: [26, -70] },
     [Gesture.LimpD]: { head: 0, leftArm: [35, 60], rightArm: [120, 40], leftLeg: [20, 0], rightLeg: [58, -20] },
     [Gesture.Hang]: { head: 24, leftArm: [16, 8], rightArm: [10, 12], leftLeg: [13, -6], rightLeg: [8, 6] },
+    // The classic view has no wrecks that somebody could climb out of, so nobody has drawn these with care.
+    [Gesture.Brace]: { head: 0, leftArm: [40, -30], rightArm: [40, -30], leftLeg: [0, 0], rightLeg: [0, 0] },
+    [Gesture.Climb]: { head: 10, leftArm: [40, -30], rightArm: [40, -30], leftLeg: [60, -90], rightLeg: [0, 0] },
+    [Gesture.Leap]: { head: 0, leftArm: [110, 20], rightArm: [110, 20], leftLeg: [40, -60], rightLeg: [30, -60] },
+    [Gesture.Shield]: { head: 12, leftArm: [125, 115], rightArm: [38, -125], leftLeg: [0, 0], rightLeg: [0, 0] },
+    [Gesture.Slump]: { head: 60, leftArm: [150, 0], rightArm: [150, 0], leftLeg: [0, 0], rightLeg: [0, 0] },
+    [Gesture.SlumpBack]: { head: -60, leftArm: [165, 0], rightArm: [165, 0], leftLeg: [0, 0], rightLeg: [0, 0] },
+    [Gesture.HoldLeg]: { head: 14, leftArm: [20, -40], rightArm: [20, -40], leftLeg: [8, 0], rightLeg: [24, -30] },
+    [Gesture.Grope]: { head: -6, leftArm: [95, 0], rightArm: [85, 0], leftLeg: [0, 0], rightLeg: [0, 0] },
+    [Gesture.Tuck]: { head: 10, leftArm: [38, -125], rightArm: [38, -125], leftLeg: [8, 0], rightLeg: [8, 0] },
+    [Gesture.Sit]: { head: 14, leftArm: [30, 0], rightArm: [38, -125], leftLeg: [80, 0], rightLeg: [80, 0] },
+    [Gesture.Reach]: { head: -10, leftArm: [140, 0], rightArm: [38, -125], leftLeg: [0, 0], rightLeg: [0, 0] },
+    [Gesture.Beat]: { head: 14, leftArm: [38, -125], rightArm: [60, -140], leftLeg: [0, 0], rightLeg: [0, 0] },
 };

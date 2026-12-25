@@ -1,5 +1,6 @@
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { warmTurbines } from "../air/turbines";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { Treading } from "../ore/Treading";
 import { Airflow } from "./Airflow";
@@ -48,6 +49,10 @@ export class TrafficModule implements VfxModule {
     private profiles = new UnitProfiles();
     private roster = new Roster(MAX_UNITS);
     private guests = new Map<number, TrafficUnit>();
+    /** Those of the roster that can be seen in this frame. */
+    private readonly present: Mover[] = [];
+    /** The look at the scene that the roster comes from, see `SceneScan`. */
+    private mustered?: number;
     private getUnits = (): any[] => this.world!.game.getWorld().getAllObjects();
     init(ctx: VfxContext): void {
         this.ctx = ctx;
@@ -83,7 +88,10 @@ export class TrafficModule implements VfxModule {
             this.ctx.covers?.pass(from, to);
         });
         // It comes back as a new unit at its new place, without a trail between the two.
-        world.on(EventType.ObjectTeleport, ({ target }) => this.roster.movers.delete(target?.id));
+        world.on(EventType.ObjectTeleport, ({ target }) => {
+            this.roster.movers.delete(target?.id);
+            this.mustered = undefined;
+        });
     }
     /** Follows a unit that does not belong to a match until `leave` is called. */
     follow(unit: TrafficUnit): void {
@@ -112,28 +120,45 @@ export class TrafficModule implements VfxModule {
         if (!dt) {
             return;
         }
-        this.muster();
         const { movers } = this.roster;
         const { traction, quality } = this.ctx;
+        const { present } = this;
+        const isNewRoster = this.muster();
+        if (isNewRoster) {
+            traction.clear();
+        }
         // Without the motion module nobody would show a slide.
         const maySlide = quality.tier !== EffectsQuality.Minimal;
-        traction.clear();
+        present.length = 0;
         let moving = 0;
         for (const mover of movers.values()) {
+            if (mover.sleeps(dt)) {
+                present.push(mover);
+                if (isNewRoster) {
+                    traction.set(mover.unit.id, mover.traction);
+                }
+                continue;
+            }
             if (mover.unit.silent) {
                 mover.reset();
+                traction.delete(mover.unit.id);
                 continue;
             }
             this.grounding.update(mover, dt, maySlide);
             mover.update(dt);
             traction.set(mover.unit.id, mover.traction);
             moving += mover.moving ? 1 : 0;
+            present.push(mover);
         }
         this.kit.setCrowd(moving);
         this.splashes.begin(movers, dt);
-        this.struggle.begin(movers);
-        for (const mover of movers.values()) {
-            if (!mover.unit.silent) {
+        this.struggle.begin(present);
+        for (const mover of present) {
+            if (mover.isAsleep) {
+                // What falls lands on those who only stand there too.
+                this.litter.update(mover);
+            }
+            else {
                 this.trace(mover, dt);
                 this.splashes.update(mover);
             }
@@ -187,6 +212,9 @@ export class TrafficModule implements VfxModule {
                 break;
             case Drive.Rotor:
                 this.downdraft.rotor(mover);
+                if (this.isAloft(mover)) {
+                    warmTurbines(mover, this.ctx.models);
+                }
                 break;
             case Drive.Wings:
             case Drive.Jet:
@@ -216,9 +244,14 @@ export class TrafficModule implements VfxModule {
     private isAloft({ x, y, z }: Mover): boolean {
         return this.kit.footing.heightOf(x, y, z) > 15;
     }
-    /** Finds out who is on the screen. */
-    private muster(): void {
+    /** Finds out who is on the screen, whenever the scene was looked through again. Returns whether it was. */
+    private muster(): boolean {
         const { roster, guests, world } = this;
+        const version = world?.scan.version;
+        if (version !== undefined && version === this.mustered && !guests.size) {
+            return false;
+        }
+        this.mustered = version;
         for (const unit of guests.values()) {
             if (!roster.keep(unit.id)) {
                 roster.add(unit);
@@ -230,6 +263,7 @@ export class TrafficModule implements VfxModule {
             this.musterAll(world.scan.aircraft, world);
         }
         roster.sweep();
+        return true;
     }
     private musterAll(objects: any[], world: VfxWorld): void {
         for (const object of objects) {

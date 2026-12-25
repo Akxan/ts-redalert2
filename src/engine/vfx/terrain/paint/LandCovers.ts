@@ -9,11 +9,11 @@ export class LandCovers {
         uCovers: { value: new Vector4() },
         /** Direction in which the wind piles up the snow (x, z). */
         uDriftWay: { value: new Vector2(Math.SQRT1_2, Math.SQRT1_2) },
-        /** Broken ice, strength of what a tornado has swept, the way it took (0.5 = none). See `MarkMap`. */
-        uTrails: { value: null as Texture | null },
-        /** Whether there is anything on that picture, and one divided by the size of the map in tiles. */
+        /** Broken ice, strength of what a tornado has swept, the way it took (0.5 = none), and on its other half the moved snow. See `LandSheet`. */
+        uSheet: { value: null as Texture | null },
+        /** Whether there is anything of the first, and the size of the map in tiles. */
         uTrailed: { value: 0 },
-        uTrailScale: { value: new Vector2(1, 1) },
+        uSheetTiles: { value: new Vector2(1, 1) },
         /** Sun that comes through the clouds while the ground may be wet, 0 to 1. */
         uSunny: { value: 0 },
     };
@@ -38,8 +38,8 @@ export class LandCovers {
     }
     /** @param width Of the map, in tiles */
     setTrails(texture: Texture, width: number, height: number): void {
-        this.uniforms.uTrails.value = texture;
-        this.uniforms.uTrailScale.value.set(1 / width, 1 / height);
+        this.uniforms.uSheet.value = texture;
+        this.uniforms.uSheetTiles.value.set(width, height);
     }
     set isTrailed(isTrailed: boolean) {
         this.uniforms.uTrailed.value = isTrailed ? 1 : 0;

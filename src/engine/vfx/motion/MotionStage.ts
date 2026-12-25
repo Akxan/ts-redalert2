@@ -1,9 +1,13 @@
 import { EffectsQuality } from "@/performance/quality/VisualQuality";
+import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
 import type { VfxContext, VfxFrame } from "../core/VfxContext";
+import { viewFrame } from "../core/ViewFrame";
 import { WeatherKind } from "../WeatherInfo";
 import { Rides } from "./rides";
 import { Waterline } from "./Waterline";
 const TICKS_PER_SECOND = 15;
+/** Share of a pixel by which nobody sees something jump. */
+const UNSEEN = 0.2;
 /** Seconds until driving at a new speed feels normal. */
 const HABIT_SECONDS = 0.17;
 /** World units per second. */
@@ -28,6 +32,8 @@ export class MotionStage {
     detailed = true;
     /** Waves and gusts, 1 = a storm. */
     swell = CALM_SWELL;
+    /** World units that are too small to be seen. The pictures of the classic view move by whole pixels, there every change counts. */
+    unseen = 0;
     /** Direction of the wind as a unit vector. */
     windX = 0.8;
     windZ = 0.6;
@@ -39,12 +45,13 @@ export class MotionStage {
         this.detailed = this.ctx.quality.tier >= EffectsQuality.Medium;
     }
     begin(frame: VfxFrame): void {
-        const { wind, weather, source } = this.ctx;
+        const { wind, weather, source, view } = this.ctx;
         this.dt = frame.dt;
         this.time = frame.time;
         this.realDt = frame.dt > 0 ? frame.realDt : 0;
         this.tick = 1 / (TICKS_PER_SECOND * Math.max(0.5, source.speed.value));
         this.habit = 1 - Math.exp(-frame.dt / HABIT_SECONDS);
+        this.unseen = viewFrame.isSolid ? (UNSEEN * PIXEL_IN_WORLD) / view.zoom : 0;
         this.rides.prepare(frame.dt);
         this.waterline.begin();
         const force = Math.hypot(wind.x, wind.z);

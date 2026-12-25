@@ -143,8 +143,11 @@ export class GameFactory {
             game.stalemateDetectTrait = stalemateDetectTrait;
             game.traits.add(stalemateDetectTrait);
         }
+        if (gameOpts.weather !== undefined) {
+            game.weather = new WeatherPlan(createWeatherSeed(game.id, game.startTimestamp), gameMap.getTheaterType(), gameOpts.weather, getWeatherTicks(gameOpts.gameSpeed));
+        }
         if (gameOpts.burningTrees) {
-            const treeFireTrait: TreeFireTrait = new TreeFireTrait();
+            const treeFireTrait: TreeFireTrait = new TreeFireTrait(gameOpts.calmFires ? undefined : game.weather);
             game.treeFireTrait = treeFireTrait;
             game.traits.add(treeFireTrait);
         }
@@ -156,8 +159,7 @@ export class GameFactory {
             game.conductionTrait = new ConductionTrait();
             game.traits.add(game.conductionTrait);
         }
-        if (gameOpts.weather !== undefined) {
-            game.weather = new WeatherPlan(createWeatherSeed(game.id, game.startTimestamp), gameMap.getTheaterType(), gameOpts.weather, getWeatherTicks(gameOpts.gameSpeed));
+        if (game.weather) {
             game.traits.add(new WeatherTrait(game.weather));
         }
     }

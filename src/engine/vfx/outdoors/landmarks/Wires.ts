@@ -1,11 +1,12 @@
+import { addLean } from "@/engine/view3d/model/cloth/addLean";
 import { GRAVITY } from "@/engine/view3d/things/proportions";
 import type { VfxContext } from "../../core/VfxContext";
-import type { Blast } from "../../core/VfxSignals";
 import { viewFrame } from "../../core/ViewFrame";
 import type { Point } from "../../life/Facade";
 import type { LocalAir } from "../LocalAir";
 import type { OutdoorsStage } from "../OutdoorsStage";
 import type { OutdoorsTypes } from "../OutdoorsTypes";
+import type { Showers } from "../Showers";
 import { getWireImage, WIRE_LENGTH, WireCover } from "../sprites/wireSprites";
 import { placeOnFigure, type Landmark } from "./Landmarks";
 const TILE = 256;
@@ -34,10 +35,12 @@ const ICICLES = 0.5;
 /** Drops and pieces of ice that fall per second. */
 const DROPS = 1.4;
 const ICE_CHIPS = 0.4;
+/** What comes down at once from one wire that is full of it, when it is shaken. */
+const HANGING = 34;
 /** How thick a wire is in the 3D view compared to its picture, with what clings to it. */
 const GIRTH: Record<WireCover, number> = { [WireCover.None]: 0.3, [WireCover.Snow]: 0.5, [WireCover.Glaze]: 0.45, [WireCover.Ice]: 0.6 };
-/** Tiles that the wave of a blast of power 1 reaches. */
-const WAVE = 3;
+/** Radians per second that the front of an explosion gives a wire per second at full pressure: it is past before the wire has moved. */
+const FRONT = 220;
 const FALLEN_SECONDS = 9;
 const FADE_SECONDS = 2;
 interface Wire {
@@ -56,6 +59,8 @@ interface Span {
     /** Angle to the vertical, and how fast it changes. */
     swing: number;
     pace: number;
+    /** World units that the wind has bent the masts at its ends, see `addLean`. */
+    readonly bent: readonly [Point, Point];
     /** 0 to 1 */
     snow: number;
     /** What fell down with its mast, and the seconds until it is gone. */
@@ -71,7 +76,7 @@ export class Wires {
     private time = 0;
     constructor(private readonly ctx: VfxContext, private readonly air: LocalAir, private readonly stage: OutdoorsStage, private readonly types: OutdoorsTypes,
         /** Share of the swinging that is left for players who want less of it. */
-        private readonly motion: number) { }
+        private readonly motion: number, private readonly showers?: Showers) { }
     get count(): number {
         return this.spans.length;
     }
@@ -104,19 +109,6 @@ export class Wires {
             return span.left > 0;
         });
     }
-    /** The wave of an explosion runs through the wires. */
-    kick({ x, z, power }: Blast): void {
-        const reach = WAVE * Math.sqrt(power) * TILE;
-        for (const span of this.spans) {
-            const [from, to] = span.masts;
-            const alongX = (from.x + to.x) / 2 - x, alongZ = (from.z + to.z) / 2 - z;
-            const distance = Math.hypot(alongX, alongZ);
-            if (distance < reach) {
-                const side = Math.sign(alongX * span.acrossX + alongZ * span.acrossZ) || 1;
-                span.pace += side * 5 * (1 - distance / reach) * this.motion;
-            }
-        }
-    }
     /** Every mast with the next one along both axes of the map. */
     private connect(): void {
         const { masts, spans } = this;
@@ -139,7 +131,7 @@ export class Wires {
         const alongX = to.x - from.x, alongZ = to.z - from.z, length = Math.hypot(alongX, alongZ);
         return !wires.length || this.isBlocked(wires[0]) ? undefined : {
             masts: [from, to], wires, chance: from.chance, length, acrossX: alongZ / length, acrossZ: -alongX / length,
-            swing: 0, pace: 0, snow: 0, fallen: [], fall: 0, left: FALLEN_SECONDS,
+            swing: 0, pace: 0, bent: [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }], snow: 0, fallen: [], fall: 0, left: FALLEN_SECONDS,
         };
     }
     /** A house stands in the way. */
@@ -163,14 +155,20 @@ export class Wires {
         return span.fallen.length > 0;
     }
     private move(span: Span, dt: number): void {
-        const { air, motion, ctx: { ground, weather: { ice, snowfall, snow } } } = this;
-        const [from, to] = span.masts;
-        const wind = air.at((from.x + to.x) / 2, (from.z + to.z) / 2);
-        const push = (wind.x * span.acrossX + wind.z * span.acrossZ) / PUSHING;
+        const { air, motion, ctx, ctx: { ground, models, weather: { ice, snowfall, snow } } } = this;
+        const [from, to] = span.masts, [{ from: high }] = span.wires, middleX = (from.x + to.x) / 2, middleY = high.y - span.length * SAG, middleZ = (from.z + to.z) / 2;
+        const wind = air.at(middleX, middleZ, undefined, middleY);
+        const push = (wind.x * span.acrossX + wind.z * span.acrossZ) / PUSHING, shock = ctx.air.isShaken ? ctx.air.shockAt(middleX, middleY, middleZ) : 0;
         const target = Math.atan(push * Math.abs(push) * (1 - ICE_WEIGHT * ice)) * motion;
+        for (let i = 0; i < 2; i++) {
+            const mast = span.masts[i], model = models.find(mast.thing), way = span.bent[i];
+            way.x = way.y = way.z = 0;
+            model && addLean(model, high.y - mast.y, way);
+        }
         const spring = GRAVITY / (span.length * SAG);
         span.pace = (span.pace + (target - span.swing) * spring * dt) * Math.exp(-2 * DAMPING * Math.sqrt(spring) * dt);
         span.swing += span.pace * dt;
+        span.pace += Math.sign(push) * shock * FRONT * motion * dt;
         const isShaken = Math.abs(span.pace) > SHAKING;
         if (isShaken && span.snow > COVERED) {
             this.powder(span);
@@ -192,7 +190,7 @@ export class Wires {
         const coverage = Math.min(1, span.left / FADE_SECONDS);
         // The 3D view has no steps of pixels: there straight thin pieces lead wherever they have to.
         const { isSolid } = viewFrame, snap = (value: number) => isSolid ? value : Math.round(value);
-        let x = from.x, y = from.y, z = from.z, column = snap(view.toScreenX(x, z)), row = snap(view.toScreenY(x, y, z));
+        let x = from.x + span.bent[0].x, y = from.y, z = from.z + span.bent[0].z, column = snap(view.toScreenX(x, z)), row = snap(view.toScreenY(x, y, z));
         for (let i = 1; i <= pieces; i++) {
             this.follow(span, from, to, i / pieces, index);
             const nextColumn = snap(view.toScreenX(node.x, node.z)), nextRow = snap(view.toScreenY(node.x, node.y, node.z));
@@ -213,18 +211,24 @@ export class Wires {
         }
     }
     /** Where the wire is after a share of its length. */
-    private follow({ swing, length, acrossX, acrossZ, chance, fallen }: Span, from: Point, to: Point, share: number, index: number): void {
+    private follow({ swing, length, acrossX, acrossZ, chance, fallen, bent: [first, last] }: Span, from: Point, to: Point, share: number, index: number): void {
         const { time, motion, ctx: { ground, weather: { ice, gale } } } = this;
         const hang = 4 * share * (1 - share) * length * SAG * (1 + ICE_WEIGHT * ice);
         const own = swing * (1 + 0.12 * index), jump = Math.sin(share * Math.PI * 2) * Math.sin(time * 7.3 + chance * 20 + index) * GALLOP * gale * motion;
-        node.x = from.x + (to.x - from.x) * share + acrossX * Math.sin(own) * hang;
-        node.z = from.z + (to.z - from.z) * share + acrossZ * Math.sin(own) * hang;
+        node.x = from.x + (to.x - from.x) * share + acrossX * Math.sin(own) * hang + first.x + (last.x - first.x) * share;
+        node.z = from.z + (to.z - from.z) * share + acrossZ * Math.sin(own) * hang + first.z + (last.z - first.z) * share;
         node.y = from.y + (to.y - from.y) * share - Math.cos(own) * hang + jump;
         if (fallen.length) {
             node.y = Math.max(node.y, ground.groundY(node.x, node.z) + 6);
         }
     }
     private shed(span: Span, dt: number): void {
+        const { showers } = this, { x, y, z } = span.wires[0].from;
+        for (let i = showers?.isStirred ? showers.shed(span, x, y, z, dt, HANGING * span.wires.length) : 0; i > 0; i--) {
+            const wire = this.ctx.random.pick(span.wires);
+            this.follow(span, wire.from, wire.to, this.ctx.random.range(0.05, 0.95), 0);
+            showers!.fall(node);
+        }
         const { types, ctx: { random, particles, quality, weather: { wetness, rain, ice, gale, heat } } } = this;
         const density = quality.weatherDensity * span.wires.length * dt;
         const drops = wetness > 0.06 ? wetness * (1 - ice) * (1 - 0.6 * rain) * DROPS : 0;

@@ -5,7 +5,7 @@ import type { Game } from "@/game/Game";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { OrderType } from "@/game/order/OrderType";
-import { isWooden } from "@/game/trait/TreeFireTrait";
+import { isWooden, TreeFireTrait } from "@/game/trait/TreeFireTrait";
 import { SpeedType } from "@/game/type/SpeedType";
 import { getTile, orderUnit, plant, run, spawnUnit, startMatch } from "./matchFixture";
 
@@ -309,5 +309,43 @@ describe("the option", () => {
         run(game, TICKS_PER_SECOND);
         expect(new Set([before, lit, treeFireTrait!.getHash()]).size).toBe(3);
         expect(game.debugGetState().traits.TreeFireTrait).toEqual([{ id: tree.id, stepsLeft: expect.any(Number) }]);
+    });
+});
+
+describe("the weather and a burning tree", () => {
+    const air = { rain: 0, snowfall: 0, wind: 80 };
+
+    /** Trees in rows with a gap between them, all alight at the same time. @returns How many burnt down, were put out, and catch fire beside them */
+    function burn(weather: Partial<typeof air>, isOld = false) {
+        const game = start(), trait = new TreeFireTrait(isOld ? undefined : { air: { ...air, ...weather } });
+        game.traits.remove(game.treeFireTrait!);
+        game.treeFireTrait = trait;
+        game.traits.add(trait);
+        const trees = Array.from({ length: 20 }, (_, i) => plant(game, "TREE01", X - 8 + (i % 5) * 4, Y - 6 + Math.floor(i / 5) * 3));
+        const others = trees.map(({ tile }) => plant(game, "TREE01", tile.rx + 1, tile.ry));
+        for (let round = 0; round < 60; round++) {
+            trees.filter((tree) => !getBurning(game).includes(tree)).forEach((tree) => hit(game, tree, "TankOGas", 200));
+        }
+        const lit = trees.filter((tree) => getBurning(game).includes(tree)).length, caught = new Set<unknown>();
+        for (let second = 0; second < 35; second++) {
+            run(game, TICKS_PER_SECOND);
+            getBurning(game).filter((tree) => others.includes(tree)).forEach((tree) => caught.add(tree));
+        }
+        return { lit, burnt: trees.filter((tree) => tree.isDestroyed).length, caught: caught.size };
+    }
+
+    test("a cloudburst puts it out before it falls, snow does so more slowly, in dry air it burns down", () => {
+        const [dry, wet, snowy] = [burn({}), burn({ rain: 1 }), burn({ snowfall: 1 })];
+        expect(dry).toMatchObject({ lit: 20, burnt: 20 });
+        expect(wet).toMatchObject({ lit: 20, burnt: 0, caught: 0 });
+        expect(snowy.burnt).toBeLessThanOrEqual(3);
+    });
+
+    test("a storm carries the fire to the next trees", () => {
+        expect(burn({ wind: 600 }).caught).toBeGreaterThan(burn({}).caught + 4);
+    });
+
+    test("old recordings know nothing of it", () => {
+        expect(burn({ rain: 1, wind: 600 }, true)).toMatchObject({ lit: 20, burnt: 20 });
     });
 });

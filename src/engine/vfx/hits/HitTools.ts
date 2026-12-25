@@ -4,7 +4,9 @@ import type { MotionModule } from "../motion/MotionModule";
 import type { HitMark, HitState, TargetState } from "./HitState";
 import type { HitSurfaces } from "./HitSurfaces";
 import type { HitParticles } from "./HitParticles";
+import type { Hangings } from "./Hangings";
 import type { MarkLayer } from "./MarkLayer";
+import type { MatterPieces } from "./MatterPieces";
 import type { ModelMarks } from "./model/ModelMarks";
 import type { WoundCoats } from "./model/WoundCoats";
 import type { HitTarget } from "./matchTypes";
@@ -17,10 +19,14 @@ export interface HitTools {
     readonly surfaces: HitSurfaces;
     readonly motion: MotionModule;
     readonly timeline: Timeline;
+    /** Marks on the pictures of the classic view. */
     readonly layer: MarkLayer;
-    /** The same marks on the models of the 3D view. */
+    /** Marks on the models of the 3D view. */
     readonly coats: ModelMarks;
     readonly wounds: WoundCoats;
+    /** What breaks out of the models of the 3D view, and what hangs in shreds from them. */
+    readonly pieces: MatterPieces;
+    readonly hangings: Hangings;
 }
 /** How one kind of target answers to its hits. */
 export interface Reactions {
@@ -31,4 +37,6 @@ export interface Reactions {
     mend?(target: HitTarget, marks: readonly HitMark[]): void;
     /** Draws the marks and what they do. Call it once per frame. */
     update(target: HitTarget, state: TargetState, frame: VfxFrame): void;
+    /** Whether nothing of it moves by itself after an update, so that it need not be drawn anew in every frame. */
+    rests?(target: HitTarget, state: TargetState): boolean;
 }

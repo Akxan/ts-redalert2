@@ -60,6 +60,8 @@ const EDGE = [2, 11] as const;
 const BOTTOM = [1.6, 7] as const;
 const BLOW_SECONDS = 0.045;
 const FAST = 700;
+/** World units, and world units per second, that nobody can see. */
+const UNSEEN = 0.02;
 /** The ground below a unit as far as its drive is concerned. All but the first two are shares of its weight. */
 export interface Bed {
     /** Rise per world unit in the direction of the nose, below 0 downhill. */
@@ -174,6 +176,17 @@ export class Traction {
         this.swinging = clamp(((aim - this.aim) * gauge) / dt, SWINGING);
         this.goal = goal;
         this.aim = aim;
+    }
+    /** It stands at its place, and nothing about it changes before the match moves it. */
+    get isAtRest(): boolean {
+        return this.still > PATIENCE && Math.abs(this.slide) < UNSEEN && Math.abs(this.slideSpeed) < UNSEEN && Math.abs(this.drift) < UNSEEN &&
+            Math.abs(this.driftSpeed) < UNSEEN && Math.abs(this.pace) < UNSEEN && Math.abs(this.spin) < UNSEEN && Math.abs(this.yaw) < 1e-4 && this.effort < 1e-3;
+    }
+    /** Takes away what is left of the last movement and can no longer be seen. */
+    settle(): void {
+        this.effort = this.slip = this.slide = this.slideSpeed = this.drift = this.driftSpeed = this.yaw = this.trackL = this.trackR = 0;
+        this.edge = this.impact = this.bite = this.rough = this.pace = this.gain = this.spin = this.spinning = this.bend = this.blow = 0;
+        this.roll = 1;
     }
     private get room(): number {
         return this.widest * (1 - LESS_ROOM * this.bed.care);

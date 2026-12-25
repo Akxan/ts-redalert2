@@ -25,7 +25,7 @@ enum Bed {
 }
 /** How somebody falls on every ground, and what the ground adds. */
 const FALLS: Record<Bed, readonly [SingleName, SingleName?]> = {
-    [Bed.Hard]: ["fallHard"], [Bed.Soft]: ["fallSoft"], [Bed.Snow]: ["fallSoft", "snowPuff"], [Bed.Wet]: ["fallWet"], [Bed.Water]: ["splashBig"],
+    [Bed.Hard]: ["fallHard"], [Bed.Soft]: ["fallSoft"], [Bed.Snow]: ["fallSoft", "snowPuff"], [Bed.Wet]: ["fallWet"], [Bed.Water]: ["bodySplash"],
 };
 /** Something light that he loses, by what it falls on. Hard ground lets it sound as it is. */
 const SWALLOWED: Partial<Record<Bed, SingleName>> = { [Bed.Snow]: "snowPuff", [Bed.Water]: "splashSmall", [Bed.Wet]: "squelch" };

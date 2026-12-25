@@ -144,6 +144,29 @@ describe('BurningTree', () => {
         expect(tree.charred).toBe(1);
     });
 
+    test('goes out in the rain, stays black and can catch fire again', () => {
+        const tree = create();
+        tree.burnTo(0.5);
+        run(tree, 3);
+        tree.douse();
+        run(tree, 1);
+        expect(tree.burning).toBeWithin(0.3, 0.8);
+        expect(tree.quenched).toBeWithin(0.2, 0.7);
+        run(tree, 2);
+        expect(tree.burning).toBe(0);
+        expect(tree.burnt).toBeCloseTo(0.5, 2);
+        tree.burnTo(0.6);
+        run(tree, 3);
+        expect(tree.burning).toBe(1);
+        // A shell fells it afterwards, no flames are left on the ground.
+        tree.douse();
+        run(tree, 3);
+        tree.topple(1, 0, 1);
+        run(tree, 6);
+        expect(tree.burning).toBe(0);
+        expect(tree.glow).toBe(0);
+    });
+
     test('falls faster and faster, lands once, glows and goes to dust', () => {
         const tree = create();
         tree.burnTo(1);

@@ -12,11 +12,12 @@ export class PlayerList {
         return this.players[index];
     }
     getPlayerByName(name: string): Player {
-        const player = this.players.find(p => p.name === name);
-        if (!player) {
-            throw new Error(`Player with name "${name}" not found`);
+        for (const player of this.players) {
+            if (player.name === name) {
+                return player;
+            }
         }
-        return player;
+        throw new Error(`Player with name "${name}" not found`);
     }
     getPlayerNumber(player: Player): number {
         const index = this.players.indexOf(player);

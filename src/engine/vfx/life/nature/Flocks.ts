@@ -1,6 +1,7 @@
 import { EffectsQuality } from "@/performance/quality/VisualQuality";
 import { PIXEL_RISE } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import { viewFrame } from "../../core/ViewFrame";
 import type { Point } from "../Facade";
 import { BirdKind, type LifeSprites } from "../lifeSprites";
 import type { LifeStage } from "../LifeStage";
@@ -16,6 +17,10 @@ const ALTITUDE_PIXELS = 720 / PIXEL_RISE;
 const PATH_SAMPLES = 16;
 /** Pixels outside of the screen where a flock starts. */
 const MARGIN = 110;
+/** World units per second of a wind that is worth fighting, how many try it, and steps in world units in which the edge of the view is looked for. */
+const STRONG_WIND = 330;
+const BRAVE = 0.6;
+const EDGE = { step: 160, most: 40, margin: 60 };
 const point: Point = { x: 0, y: 0, z: 0 };
 /** Now and then a few birds cross the battlefield or look for food on it. */
 export class Flocks {
@@ -28,20 +33,23 @@ export class Flocks {
     get count(): number {
         return this.flocks.length;
     }
-    update(dt: number, { isRough, gloom }: Mood, units: Iterable<LifeObject>): void {
-        const { random, wind } = this.ctx;
+    update(dt: number, { isRough, isGale, gloom }: Mood, units: Iterable<LifeObject>): void {
+        const { random, wind } = this.ctx, areBrave = isGale && viewFrame.isSolid;
         this.pause -= dt;
         if (this.pause <= 0) {
             this.pause = random.range(22, 55);
-            if (!isRough && gloom < 0.75) {
+            if (gloom < 0.75 && !isRough) {
                 this.send(random.chance(0.5));
+            }
+            else if (gloom < 0.75 && areBrave && random.chance(BRAVE)) {
+                this.sendAgainstWind();
             }
         }
         this.check -= dt;
         if (this.check <= 0) {
             this.check = CHECK_SECONDS;
             for (const flock of this.flocks) {
-                if (isRough) {
+                if (isRough && !areBrave) {
                     // From a point far upwind, so they leave with the wind.
                     flock.frighten(-wind.x * FAR, -wind.z * FAR, Infinity);
                 }
@@ -99,6 +107,22 @@ export class Flocks {
         this.flocks.push(new Flock(this.ctx, this.stage, this.sprites, {
             kind: this.crossesWater(startX, startY + ALTITUDE_PIXELS, directionX, directionY) ? BirdKind.Gull : BirdKind.Crow,
             size: random.int(3, 6), start, directionX, directionY, landing,
+        }));
+    }
+    /** In a gale a few of them struggle over the battlefield, with their beaks to the wind. */
+    sendAgainstWind(): void {
+        const { view, wind, random } = this.ctx, speed = Math.hypot(wind.x, wind.z);
+        if (this.flocks.length || speed < STRONG_WIND || !this.scout.find(view.centerX, view.centerY + ALTITUDE_PIXELS, point)) {
+            return;
+        }
+        const aheadX = -wind.x / speed, aheadZ = -wind.z / speed, aside = random.spread(400);
+        const start = { x: point.x - aheadZ * aside, y: point.y + 720, z: point.z + aheadX * aside };
+        for (let i = 0; i < EDGE.most && view.contains(start.x, start.y, start.z, EDGE.margin); i++) {
+            start.x -= aheadX * EDGE.step;
+            start.z -= aheadZ * EDGE.step;
+        }
+        this.flocks.push(new Flock(this.ctx, this.stage, this.sprites, {
+            kind: random.chance(0.5) ? BirdKind.Gull : BirdKind.Crow, size: random.int(2, 5), start, directionX: aheadX - aheadZ, directionY: (aheadX + aheadZ) / 2,
         }));
     }
     /** Open ground without buildings where a flock may come down. */

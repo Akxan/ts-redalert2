@@ -4,6 +4,7 @@ import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { Cover, Exposure } from "@/engine/view3d/things/Cover";
 import type { ModelPlaces } from "../ModelPlaces";
 import type { Fallen } from "../WeatherCover";
+import type { HitMark } from "../../hits/HitState";
 import type { VfxRandom } from "../VfxRandom";
 import { getMuddy } from "./mire";
 import { measureShape, type PieceShape } from "./PieceShape";
@@ -33,6 +34,8 @@ export interface PieceWear {
     cover?: Readonly<Fallen>;
     /** Leaves, blades, twigs: with a dark line around them one would see nothing but the line. */
     isFine?: boolean;
+    /** Traces of the hits on what it was a part of, in the space of the same model. */
+    scars?: readonly HitMark[];
 }
 export const UP: Readonly<THREE.Vector3> = new THREE.Vector3(0, 1, 0);
 const RUST = 0.34;
@@ -47,6 +50,8 @@ export class LoosePiece {
     readonly tumbler: Tumbler;
     /** How much earth sticks to it, 0..1. */
     mud = 0;
+    /** Wind in which it came to rest, in world units per second. Only a stronger one moves it again. */
+    held = 0;
     private figure?: Figure;
     /** What the weather has left on it since it broke off. */
     protected cover?: Cover;
@@ -57,14 +62,16 @@ export class LoosePiece {
     private readonly state: string;
     protected worn?: Readonly<Fallen>;
     private readonly isFine: boolean;
+    private readonly scars?: readonly HitMark[];
     /** Of its middle, when it was shown last. */
     readonly place = new THREE.Vector3();
     /** @param model Undefined if somebody else draws it, then he has to tell its shape */
     protected constructor(protected readonly models: ModelPlaces, private readonly model: LoadedModel | undefined,
-        { state = "", size = 1, rust = RUST, soot = 0, mud = 0, isExact = false, cover, isFine = false }: PieceWear, private readonly color: number | undefined, random: VfxRandom, shape?: PieceShape) {
+        { state = "", size = 1, rust = RUST, soot = 0, mud = 0, isExact = false, cover, isFine = false, scars }: PieceWear, private readonly color: number | undefined, random: VfxRandom, shape?: PieceShape) {
         this.tumbler = new Tumbler(shape ?? measureShape(model!, state), size);
         this.state = state;
         this.isFine = isFine;
+        this.scars = scars;
         this.rust = isExact ? rust : rust * random.next();
         this.soot = isExact ? soot : Math.min(1, soot * random.range(0.75, 1.2) + random.next() * 0.12);
         this.wear(cover, mud);
@@ -171,18 +178,13 @@ export class LoosePiece {
             this.version = models.version;
             this.figure = this.model && models.show(this.model, this.color);
             this.cover = this.beginCover();
-            this.figure && this.cover?.apply(this.figure);
+            this.figure && this.equip(this.figure);
         }
         const { figure } = this;
         if (figure) {
             const { shape: { centre }, scale, turn } = tumbler;
-            figure.state = this.state;
-            figure.scale = scale;
-            figure.reach = this.isFine ? 0 : tumbler.radius;
             figure.turn.copy(turn);
             figure.place.set(x, y, z).sub(middle.copy(centre).multiplyScalar(scale).applyQuaternion(turn));
-            figure.rust = this.rust;
-            figure.soot = this.soot;
             figure.mud = this.mud;
         }
     }
@@ -190,6 +192,27 @@ export class LoosePiece {
     protected beginCover(): Cover | undefined {
         const before = this.cover ?? this.worn, cover = this.models.expose(MOST_SNOW);
         return before && cover ? cover.take(before) : cover;
+    }
+    /** Moves what is shown already straight up, or down if it is less than 0. Costs next to nothing. */
+    raise(way: number): void {
+        this.place.y += way;
+        if (this.figure) {
+            this.figure.place.y += way;
+            this.figure.mud = this.mud;
+        }
+    }
+    /** What stays the same as long as there is a figure. */
+    private equip(figure: Figure): void {
+        const { tumbler } = this;
+        this.cover?.apply(figure);
+        figure.state = this.state;
+        figure.scale = tumbler.scale;
+        figure.reach = this.isFine ? 0 : tumbler.radius;
+        figure.rust = this.rust;
+        figure.soot = this.soot;
+        if (this.scars?.length) {
+            this.models.scarred.set(figure, this.scars);
+        }
     }
     /** Bends down the grass on which it lies. Small things disappear between the blades. */
     press(x: number, z: number): void {
@@ -205,6 +228,7 @@ export class LoosePiece {
     }
     remove(): void {
         if (this.figure) {
+            this.models.scarred.delete(this.figure);
             this.models.remove(this.figure, this.version);
             this.figure = undefined;
             this.version = -1;

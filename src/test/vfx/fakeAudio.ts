@@ -147,6 +147,8 @@ export class FakeSource extends FakeNode {
         this.listeners.forEach((listener) => listener());
     }
 }
+/** Several sounds may share a file whose name is none of theirs. */
+const ALL_TAKES: readonly Take[] = Object.values<readonly Take[]>(SINGLES).flat();
 /** One sound as the player hears it. */
 export class Heard {
     /** @param tone Hertz above which it is dull */
@@ -159,7 +161,7 @@ export class Heard {
     /** Which take of the recording it is. */
     get take(): Take {
         const { offset, buffer, loop } = this.source;
-        const takes: readonly Take[] = loop ? [LOOPS[this.name as keyof typeof LOOPS]] : SINGLES[this.name as keyof typeof SINGLES];
+        const takes: readonly Take[] = loop ? [LOOPS[this.name as keyof typeof LOOPS]] : SINGLES[this.name as keyof typeof SINGLES] ?? ALL_TAKES;
         return takes.find(([file, start]) => file === buffer.file && (loop || start === offset))!;
     }
     /** Seconds from the request to the first sound. */

@@ -23,14 +23,21 @@ const ARM_LENGTH = 110;
 /** Pixels around the screen in which it matters how somebody falls. */
 const VIEW_MARGIN = 120;
 /**
+ * Steps that all falling bodies together take in a frame, and the most and the fewest per second for one of them. Where many
+ * fall at once each of them takes fewer: nobody sees that a joint opens by some centimetres for the moment of an impact.
+ */
+const MOST_STEPS = 48;
+const FINEST = 240;
+const COARSEST = 120;
+/**
  * The 3D figures of the dead. There is exactly one for each of them: the one that he had when he was alive, or a new one
  * for somebody who was inside something. In the classic view there are none, and pictures show the same.
  */
 export class Dolls implements Surroundings {
     private readonly dolls: Doll[] = [];
-    /** Seconds since somebody held them last. */
-    private readonly idle = new WeakMap<Doll, number>();
     private readonly others: Doll[] = [];
+    /** Steps per second for those who fall. */
+    rate = FINEST;
     private version: number;
     constructor(private readonly ctx: VfxContext) {
         this.version = ctx.models.version;
@@ -40,7 +47,11 @@ export class Dolls implements Surroundings {
     }
     /** How many move by themselves right now. */
     get limp(): number {
-        return this.dolls.reduce((sum, { limp }) => sum + (limp ? 1 : 0), 0);
+        let sum = 0;
+        for (const { limp } of this.dolls) {
+            sum += limp ? 1 : 0;
+        }
+        return sum;
     }
     get ground() {
         return this.ctx.ground;
@@ -139,24 +150,28 @@ export class Dolls implements Surroundings {
     update(dt: number): void {
         this.checkView();
         const { ground } = this.ctx;
+        this.rate = Math.max(COARSEST, Math.min(FINEST, MOST_STEPS / (this.limp * dt)));
         for (let i = this.dolls.length - 1; i >= 0; i--) {
             const doll = this.dolls[i];
             try {
                 const { x, y, z } = doll;
-                const idle = doll.isHeld ? 0 : (this.idle.get(doll) ?? 0) + dt;
-                this.idle.set(doll, idle);
+                doll.idle = doll.isHeld ? 0 : doll.idle + dt;
                 doll.isHeld = false;
-                if ((doll.isLost || idle > LINGERING) && !doll.vanish(dt, ground.floorY(x, z, y))) {
+                if ((doll.isLost || doll.idle > LINGERING) && !doll.vanish(dt, ground.floorY(x, z, y))) {
                     this.remove(doll);
                     continue;
                 }
                 if (doll.isUnsupported) {
                     doll.settle();
                 }
+                const passed = doll.wake(dt);
+                if (!passed) {
+                    continue;
+                }
                 if (doll.limp) {
                     doll.crowd(this.findOthers(doll));
                 }
-                doll.update(dt, ground.roofY(x, z) > y + 10);
+                doll.update(passed, ground.roofY(x, z) > y + 10);
             }
             catch (error) {
                 this.drop(doll, error);
@@ -171,7 +186,7 @@ export class Dolls implements Surroundings {
         const { others } = this, { x, y, z } = doll;
         others.length = 0;
         for (const other of this.dolls) {
-            if (other !== doll && other.isSolid && Math.abs(other.x - x) + Math.abs(other.z - z) < ARM_LENGTH * 1.4 &&
+            if (Math.abs(other.x - x) + Math.abs(other.z - z) < ARM_LENGTH * 1.4 && other !== doll && other.isSolid &&
                 Math.hypot(other.x - x, other.y - y, other.z - z) < ARM_LENGTH) {
                 others.push(other);
             }

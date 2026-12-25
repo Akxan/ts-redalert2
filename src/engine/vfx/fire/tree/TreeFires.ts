@@ -100,6 +100,10 @@ export class TreeFires {
             this.events.caughtFire(figure);
         }
     }
+    /** Rain or snow has put a standing tree out. */
+    douse(object: MatchObject): void {
+        this.find(object)?.tree.douse();
+    }
     /** Nothing is left of it. */
     forget(object: MatchObject): void {
         const { x, z } = getPlace(object);

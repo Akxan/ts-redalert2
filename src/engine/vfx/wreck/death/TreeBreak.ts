@@ -2,6 +2,8 @@ import { PACE, TREE_SCALE } from "@/engine/view3d/things/proportions";
 import { Surface } from "../../core/GroundModel";
 import type { GroundZero } from "../../core/GroundZeros";
 import type { PieceModel } from "../../core/pieces/LoosePiece";
+import { viewFrame } from "../../core/ViewFrame";
+import { throwLeaves } from "../../flora/throwLeaves";
 import type { ObjectLook } from "../art/ArtSource";
 import { cutTree } from "../skin/cutTree";
 import type { Foliage } from "../sprites/natureSprites";
@@ -26,6 +28,10 @@ export interface TreeDeath {
 }
 /** What is left of a tree in the 3D view. */
 const STUMPS: readonly PieceModel[] = ["STUMP_1", "STUMP_2"].map((model) => ({ model, size: TREE_SCALE, rust: 0 }));
+/** Height at which it was hit, in the units of its model. */
+function findBreak({ figure, wounds }: ObjectLook): number | undefined {
+    return figure && wounds?.struckAt !== undefined ? wounds.struckAt / figure.scale : undefined;
+}
 /** Trees fall over, lose their leaves and leave a stump. Poles and signs do the same without leaves. */
 export class TreeBreak {
     constructor(private tools: WreckTools) { }
@@ -39,12 +45,13 @@ export class TreeBreak {
         const pictures = look && art.getTree(look);
         const row = look && art.getRow(look);
         const splinter = kind === "sign" ? debris.metal[1] : debris.splinter;
+        const { figure, wounds } = look ?? {}, cut = figure && cutTree(figure.model, findBreak(look!)), broken = Math.max(30, (cut?.breaksAt ?? 0) * (figure?.scale ?? 1));
         for (let n = ctx.amount(6); n > 0; n--) {
-            bodies.spawn(splinter, x, y + 30, z, dirX * 105 + random.spread(150), random.range(105, 325), dirZ * 105 + random.spread(150));
+            bodies.spawn(splinter, x, y + broken, z, dirX * 105 + random.spread(150), random.range(105, 325), dirZ * 105 + random.spread(150));
         }
-        if (kind === "tree" && !isTorn) {
-            const figure = look?.figure, cut = figure && cutTree(figure.model);
-            const own = figure && cut?.breaksAt ? [{ model: cut.model, state: "stump", size: figure.scale, rust: 0, soot: figure.soot, isExact: true, cover: figure }] : undefined;
+        // Poles that were hit leave a stump as well.
+        if ((kind === "tree" || cut?.breaksAt) && !isTorn) {
+            const own = figure && cut?.breaksAt ? [{ model: cut.model, state: "stump", size: figure.scale, rust: 0, soot: figure.soot, isExact: true, cover: figure, scars: wounds?.marks }] : undefined;
             decals.add({
                 sprite: nature.stump, image: random.int(0, nature.stump.variants - 1), palette: palette.row("master"), x, y, z, seconds: STUMP_SECONDS,
                 models: own ?? STUMPS, turn: own && figure?.angle,
@@ -52,24 +59,27 @@ export class TreeBreak {
         }
         if (!pictures || row === undefined) {
             if (kind === "tree") {
-                this.scatter(x, y + 120, z, "green", 1);
+                this.scatter(x, y + 120, z, "green", 1, look);
             }
             return;
         }
         const foliage = kind === "tree" ? pictures.foliage : undefined;
         if (foliage) {
-            this.dropLeaves(x, y, z, pictures.height, foliage, 14);
+            this.dropLeaves(x, y, z, pictures.height, foliage, 14, look);
         }
-        trees.fell({
-            art: pictures, row, figure: look?.figure, x, y, z, dirX, dirZ, isTorn, push: PACE * random.range(0.5, 1.1),
+        const seconds = trees.fell({
+            art: pictures, row, figure, struckAt: findBreak(look!), scars: wounds?.marks, x, y, z, dirX, dirZ, isTorn, push: PACE * random.range(0.5, 1.1),
             onLanded: (px, py, pz) => {
                 debris.hitHard(px, py, pz, 520, kind === "sign" ? "metal" : "wood");
                 this.raiseDust(px, py, pz, pictures.width);
                 if (foliage) {
-                    this.scatter(px, py + 20, pz, foliage, pictures.width / 34);
+                    this.scatter(px, py + 20, pz, foliage, pictures.width / 34, look);
                 }
             },
         });
+        if (seconds > 0) {
+            ctx.signals.downfall.emit({ x, y, z, what: kind, fabric: kind === "sign" ? "steel" : "wood", size: pictures.height / USUAL_HEIGHT, seconds });
+        }
     }
     /** One of the strongest explosions tears it out of the ground: burning wood that comes down outside of the hole. */
     tear({ x, y, z }: Pick<TreeDeath, "x" | "y" | "z">, zero: GroundZero): void {
@@ -82,14 +92,17 @@ export class TreeBreak {
     /** A blast shakes a standing tree. `strength` 1 = a tank blew up beside it. */
     shake({ x, y, z, look }: Pick<TreeDeath, "x" | "y" | "z" | "look">, strength: number): void {
         const pictures = look && this.tools.art.getTree(look);
-        this.dropLeaves(x, y, z, pictures?.height ?? USUAL_HEIGHT, pictures?.foliage ?? "green", 14 * strength);
+        this.dropLeaves(x, y, z, pictures?.height ?? USUAL_HEIGHT, pictures?.foliage ?? "green", viewFrame.isSolid ? 0 : 14 * strength, look);
     }
     /** `height` in pixels. */
-    private dropLeaves(x: number, y: number, z: number, height: number, foliage: Foliage, count: number): void {
+    private dropLeaves(x: number, y: number, z: number, height: number, foliage: Foliage, count: number, look?: ObjectLook): void {
         const { ctx, debris } = this.tools;
         const { random, particles, weather } = ctx;
+        if (viewFrame.isSolid && foliage !== "snowy") {
+            throwLeaves(ctx, look?.figure?.model, count * 5, x, y + height * 4.7, z, 120, 170, 120);
+        }
         // Wet leaves stick, and snow on them comes down as a cloud.
-        for (let n = ctx.amount(count * (1 - 0.4 * weather.wetness)); n > 0; n--) {
+        for (let n = viewFrame.isSolid ? 0 : ctx.amount(count * (1 - 0.4 * weather.wetness)); n > 0; n--) {
             particles.spawn(debris.leaf[foliage], x + random.spread(110), y + height * random.range(3, 6.4), z + random.spread(110),
                 random.spread(150), random.range(-20, 160), random.spread(150));
         }
@@ -110,7 +123,7 @@ export class TreeBreak {
             particles.spawn(kit.wisp, x + dx * reach, y + 6, z + dz * reach, dx * 170, 30, dz * 170, 1, kit.surfaceRow(surface));
         }
     }
-    private scatter(x: number, y: number, z: number, foliage: Foliage, size: number): void {
+    private scatter(x: number, y: number, z: number, foliage: Foliage, size: number, look?: ObjectLook): void {
         const { ctx, debris } = this.tools;
         const { random, bodies, particles } = ctx;
         for (let n = ctx.amount(5 * size); n > 0; n--) {
@@ -120,6 +133,10 @@ export class TreeBreak {
         for (let n = ctx.amount(1.4 * size); n > 0; n--) {
             bodies.spawn(debris.log, x + random.spread(60), y + 10, z + random.spread(60),
                 random.spread(95), random.range(60, 150), random.spread(95));
+        }
+        if (viewFrame.isSolid) {
+            throwLeaves(ctx, look?.figure?.model, 70 * size, x, y + 40, z, 120, 330, 420);
+            return;
         }
         for (let n = ctx.amount(16 * size); n > 0; n--) {
             particles.spawn(debris.leaf[foliage], x + random.spread(120), y + 20, z + random.spread(120),

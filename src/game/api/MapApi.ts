@@ -29,6 +29,7 @@ interface Map {
     };
     getObjectsOnTile(tile: any): any[];
     tileOccupation: {
+        peekObjectsOnTile(tile: any): ReadonlySet<any>;
         getBridgeOnTile(tile: any): {
             isHighBridge(): boolean;
         };
@@ -78,6 +79,11 @@ export class MapApi {
     }
     getStartingLocations() {
         return this.map.startingLocations.map(loc => new Vector2(loc.x, loc.y));
+    }
+    /** One of getStartingLocations. */
+    getStartingLocation(index: number) {
+        const location = this.map.startingLocations[index];
+        return location && new Vector2(location.x, location.y);
     }
     getTheaterType() {
         return this.map.getTheaterType();
@@ -136,6 +142,15 @@ export class MapApi {
         }
         return !this.game.mapShroudTrait.getPlayerShroud(player)?.isShrouded(tile, level);
     }
+    /** The answers of isVisibleTile for one player, for whoever asks for many tiles in one go. */
+    getVisibilityTest(playerName: string, level: number = 0): (tile: any) => boolean {
+        const player = this.game.getPlayerByName(playerName);
+        if (!player) {
+            throw new Error(`Player "${playerName}" doesn't exist`);
+        }
+        const shroud = this.game.mapShroudTrait.getPlayerShroud(player);
+        return (tile) => !shroud?.isShrouded(tile, level);
+    }
     private getResourceData(obj: any): ResourceData | undefined {
         if (obj.isOverlay() && obj.isTiberium()) {
             const trait = obj.traits.get(TiberiumTrait);
@@ -158,9 +173,30 @@ export class MapApi {
             };
         }
     }
+    private findResourceOnTile(tile: any): any {
+        for (const obj of this.map.tileOccupation.peekObjectsOnTile(tile)) {
+            if ((obj.isOverlay() && obj.isTiberium()) || (obj.isTerrain() && obj.rules.spawnsTiberium)) {
+                return obj;
+            }
+        }
+    }
     getTileResourceData(tile: any) {
-        const obj = this.map.getObjectsOnTile(tile).find(obj => (obj.isOverlay() && obj.isTiberium()) || (obj.isTerrain() && obj.rules.spawnsTiberium));
+        const obj = this.findResourceOnTile(tile);
         return obj ? this.getResourceData(obj) : undefined;
+    }
+    /** The ore and gems of getTileResourceData, added up for all tiles of getTilesInRect. */
+    getResourceAmountInRect({ x, y, width, height }: { x: number; y: number; width: number; height: number; }): number {
+        let amount = 0;
+        for (let dx = 0; dx < width; dx++) {
+            for (let dy = 0; dy < height; dy++) {
+                const tile = this.getTile(x + dx, y + dy);
+                const obj = tile && this.findResourceOnTile(tile);
+                if (obj?.isOverlay()) {
+                    amount += obj.traits.get(TiberiumTrait).getBailCount();
+                }
+            }
+        }
+        return amount;
     }
     getAllTilesResourceData() {
         const data: ResourceData[] = [];
@@ -171,6 +207,16 @@ export class MapApi {
             }
         }
         return data;
+    }
+    /** The tiles of getAllTilesResourceData that ore spreads from. */
+    getOreSpawnTiles(): any[] {
+        const tiles: any[] = [];
+        for (const obj of this.game.getWorld().getAllObjects()) {
+            if (obj.isTerrain() && obj.rules.spawnsTiberium) {
+                tiles.push(obj.tile);
+            }
+        }
+        return tiles;
     }
     getReachabilityMap(speedType: SpeedType, isInfantry: boolean) {
         const terrain = this.map.terrain as any;

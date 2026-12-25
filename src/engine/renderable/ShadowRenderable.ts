@@ -110,7 +110,7 @@ export class ShadowRenderable {
         }
     }
     frameHasShadowData(frameNo: number): boolean {
-        return !!this.shpFile.getImage(this.frameOffset + frameNo).imageData.length;
+        return !this.shpFile.getImage(this.frameOffset + frameNo).isEmpty;
     }
     get3DObject(): THREE.Object3D | undefined {
         return this.object3d;

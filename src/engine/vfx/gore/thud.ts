@@ -15,7 +15,7 @@ export function thud(ctx: VfxContext, x: number, y: number, z: number, strength:
         const size = 1 + strength * 0.6;
         const level = ground.floorY(x, z, y) + depth;
         kit.splash(x, level, z, size);
-        signals.splash.emit({ x, y: level, z, size });
+        signals.splash.emit({ x, y: level, z, size, isBody: true });
         return;
     }
     signals.clatter.emit({ x, y, z, speed: 100 + 250 * strength, material: "flesh", surface });

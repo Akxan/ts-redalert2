@@ -1,237 +1,183 @@
-# Playing over the network
+# 联机
 
-Every computer calculates the whole battle itself; only orders travel. So all computers must execute the same orders in the same tick, and one place has to decide which orders belong to which tick. That place is the **authority** of the match. It knows nothing about the game.
+每台电脑都自己计算整局对战，网络上只传命令。所以所有电脑必须在同一个 tick 执行同样的命令，而决定“哪条命令属于哪个回合”的只有一处：对局的**裁判**（`MatchAuthority`）。它对游戏内容一无所知。模拟必须遵守的规则见[对局模拟](simulation.md)。
 
-There are two kinds of match. Both use the same room rules, the same messages, the same authority and the same client code.
+## 怎样一起玩
 
-| | Over the server | Direct (local network) |
+| | 局域网联机 | 联机（经过服务器） |
 | --- | --- | --- |
-| Lines | WebSocket to the server the page came from | WebRTC between all players, opened by exchanging codes |
-| Room rules (`Room`) | run on the server | run on the computer of the host |
-| Authority (`MatchAuthority`) | runs on the server | runs on the computer of the first seat; the next one takes over |
-| After a reload of the page | room and match go on | the lines are gone, and the seat with them |
+| 适合 | 同一个家庭网络 | 不同地点，或人数较多 |
+| 需要 | 大家打开同一个网址 | [自己的服务器](deploy-vps.md) |
+| 进入房间 | 输入 8 位房间码 | 房间列表、快速加入，或带 `?room=` 的邀请链接；可设密码 |
+| 线路 | 玩家之间用 WebRTC 直接连接 | WebSocket 连到服务器 |
+| 房间规则（`Room`） | 在房主的电脑上 | 在服务器上 |
+| 裁判 | 在第一个座位的电脑上，他离开后由下一位接手 | 在服务器上 |
+| 刷新网页后 | 线路断开，失去座位 | 回到房间和对局 |
+
+两种方式使用同样的房间规则、消息、裁判和客户端代码。每个人都要有自己的游戏文件，而且内容要一致。
+
+## 代码
 
 ```
-GameAnimationLoop ── NetworkTurnManager ── MatchSession ── MatchLink ─┬─ OnlineClient ── ServerLine ── server: MatchHost ── MatchAuthority
-   frames              ticks, checksums     orders, turns   transport   └─ LanMatchLink ── LanMeshSession ── MatchAuthority of the leader
+GameAnimationLoop -- NetworkTurnManager -- MatchSession -- MatchLink -+- OnlineClient -- ServerLine -- 服务器：MatchHost -- MatchAuthority
+   画面帧              tick、校验           命令、回合      传输        +- LanMatchLink -- LanMeshSession -- 领头电脑的 MatchAuthority
 ```
 
-| Folder | Contents |
+| 目录 | 内容 |
 | --- | --- |
-| `src/network/online` | everything shared, and the client of the server |
-| `src/network/lan` | the direct mode |
-| `server` | the server; `server/ws` is WebSocket (RFC 6455) without any package |
-| `src/test/online` | tests, among them the bundled server in a process of its own, and the load test |
-| `deploy` | service, proxy, containers and upload for a server of your own |
+| [src/network/online](../src/network/online) | 公用部分，以及服务器的客户端 |
+| [src/network/lan](../src/network/lan) | 局域网直连 |
+| [server](../server) | 服务器；`server/ws` 是不依赖任何包的 WebSocket（RFC 6455） |
+| [src/test/online](../src/test/online) | 测试，包括在单独进程里运行打包后的服务器，以及负载测试 |
+| [deploy](../deploy) | 服务、反向代理、容器和上传脚本 |
 
-## The server
+## 房间码（局域网）
 
-```
+- 8 位字母和数字，不分大小写；不用容易看错的 I、L、O、0、1（[roomCode.ts](../src/network/lan/roomCode.ts)）。
+- 两个浏览器要先交换连接信息才能直连。这一步经过提供网页的那台电脑上的“服务台”：地址 `/lan-rooms`，代码在 [RoomDesk.ts](../server/RoomDesk.ts)，开发服务器和正式服务器都有。
+- 连上以后，对局数据直接在玩家之间传输，不经过服务台。
+- 房主关闭房间或离开后，房间码很快失效（房间 60 秒没有消息就删除）。一个地址一分钟内最多输错 20 次；一个房间最多接待 16 位来客。
+
+`LanMeshSession` 在每两名玩家之间保持一条线路：第一条用房间码建立，其余经由它建立。不是发送者自己线路上来的消息不会转发。`LanRoomSession` 在房主电脑上运行 `Room`，房主离开后由下一位成员用最后的状态继续。
+
+对局中领头的电脑离开时，其他人直接转向下一位，由他取最长的回合记录继续。互相失去联系的两组里，人多的一组继续；只剩两个人时，双方都会继续各自的对局。断线后有 10 秒可以恢复。
+
+## 服务器
+
+```bash
 npm run release
 node release/server/server.mjs
 ```
 
-`release` holds the page (`dist`) and the program of the server, one file for plain Node 20 or newer. Copied to a server it runs as it is; [Playing online over your own server](deploy-vps.en.md) ([中文](deploy-vps.md)) goes through it step by step. `npm run build` and `npm run build:server` make the two parts one by one, in `dist` and `dist-server`.
+`release` 里有网页（`dist`）和服务器程序（一个文件，普通的 Node 20 或更新即可运行）。服务器在同一个端口提供网页、`/online` 上的房间和对局、`/lan-rooms`；它不计算战斗，也不保存游戏文件。收到 SIGTERM 时，先通知所有玩家再退出。
 
-The program hands out the page, carries rooms and matches on `/online` of the same port, and never calculates a battle or holds game files. SIGTERM ends it: all players are told, then the process exits with code 0.
-
-| Variable | Default | |
+| 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `HOST`, `PORT` | `0.0.0.0`, `8080` | |
-| `STATIC_DIR` | `../dist` beside `server.mjs` | the built page |
-| `SERVER_PASSWORD` | none | asked from everybody who wants to play |
-| `MAX_CLIENTS`, `MAX_CLIENTS_PER_ADDRESS` | 64, 16 | |
+| `HOST`、`PORT` | `0.0.0.0`、`8080` | |
+| `STATIC_DIR` | `server.mjs` 旁边的 `../dist` | 构建好的网页 |
+| `SERVER_PASSWORD` | 无 | 每个想玩的人都要输入 |
+| `MAX_CLIENTS`、`MAX_CLIENTS_PER_ADDRESS` | 64、16 | |
 | `MAX_ROOMS` | 16 | |
-| `RECONNECT_SECONDS` | 120 | how long a seat is kept after its line broke |
-| `LOAD_SECONDS` | 180 | how long a computer may load without any progress. After three times as long the others begin without it in any case |
-| `DOWNLOAD_MBIT` | 50 | how fast all downloads together may be while a match is running, in megabits per second; `0`: no limit |
-| `ALLOWED_ORIGINS` | none | further pages that may connect, separated by commas; the own page always may |
-| `TRUST_PROXY` | off | `1`: take the address of a client from the last entry of `X-Forwarded-For`. Only behind a proxy of your own |
-| `TLS_CERT`, `TLS_KEY` | none | files for HTTPS without a proxy |
+| `RECONNECT_SECONDS` | 120 | 断线后座位保留多久 |
+| `LOAD_SECONDS` | 180 | 载入没有任何进展时最多等多久；三倍时间后，其他人无论如何都会开始 |
+| `DOWNLOAD_MBIT` | 50 | 有对局时，所有下载合计的上限（Mbit/s）；`0` 不限制 |
+| `ALLOWED_ORIGINS` | 无 | 其他允许连接的网页，用逗号分隔 |
+| `TRUST_PROXY` | 关 | `1`：从 `X-Forwarded-For` 的最后一项取来客地址，只在自己的反向代理后面使用 |
+| `TLS_CERT`、`TLS_KEY` | 无 | 不用反向代理时的 HTTPS 证书 |
 
-Browsers only give the page what the game needs (files of the player, shared memory) on `https://` or on `localhost`.
+浏览器只在 `https://` 或 `localhost` 上提供游戏需要的功能。`GET /healthz` 返回运行时间、人数、房间数、对局数和内存。日志只写编号和数字，不写名字、地址和聊天。
 
-`GET /healthz` answers with numbers: uptime, players, rooms, matches, memory. The log has one line per event on standard output, with numbers and room identifiers only. Names, addresses and chat never get there.
+### 提供网页文件
 
-### Files of the page
+- 带 `Cross-Origin-Opener-Policy: same-origin` 和 `Cross-Origin-Embedder-Policy: require-corp`。
+- 文件名含散列的缓存一年；其他文件每次询问，没有变化就回答“未修改”。
+- 构建时为文件准备 brotli 和 gzip 副本。比原文件旧的副本会被忽略，所以可以直接在服务器上改 `config.ini`，重启后生效。
+- 原版游戏的归档（`.mix`、`.mmx`、`.yro`、`.bag`、`.bik`）从不提供，只有本项目自己的 `ra2cd.mix` 例外。
 
-[How the game starts](startup.md) tells when a browser asks for which of them.
+### 负载
 
-- They come with `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
-- Files with a hash in their name are cached for a year. The browser asks for all others again each time and gets a short "not modified" as long as their content is the same.
-- The build puts a brotli and a gzip copy beside each file (`x.js.br`, `x.js.gz`). A copy that is older than its file is ignored, so a file such as `config.ini` can be changed on the server; it counts after a restart. What has no copy is compressed in memory after the start, up to 16 MB for each file.
-- Archives of the original game (`.mix`, `.mmx`, `.yro`, `.bag`, `.bik`) are never handed out, except the archive of this project, `ra2cd.mix`. The log tells how many there were.
-- While a match is running all downloads share `DOWNLOAD_MBIT`. A visitor with a fast line would otherwise fill the line of the server, and the turns would wait behind his files.
+`bun src/test/online/loadTest.ts --rooms 20 --players 8 --minutes 4` 用模拟玩家测试。以前在一台 Apple M3 Pro 上（同时在做别的工作，内存限制 256 MB）测得：
 
-### What it costs
+| | 1 局 8 人 | 20 局 8 人 |
+| --- | --- | --- |
+| 处理器 | 一个核心的 1 % | 9 % |
+| 内存最多 | 70 MB | 113 MB |
+| 命令返回时间（50 / 99 %） | 36 / 72 毫秒 | 36 / 75 毫秒 |
 
-`bun src/test/online/loadTest.ts --rooms 20 --players 8 --minutes 4` plays with artificial players who give two orders a second. Measured on an Apple M3 Pro that was busy with other work, with 256 MB of heap:
+每名玩家每秒收到约 1.9 KB，发送约 0.6 KB。`--hostile 1` 会加入发送垃圾数据的来客。
 
-| | 1 match of 8 | 20 matches of 8 | the same with hostile visitors |
+## 消息
+
+文字消息属于大厅，格式是 JSON；二进制消息看第一个字节：`0` 心跳，`1`–`9` 玩家到裁判，`32`–`38` 裁判到玩家，`64` 地图片段。
+
+**大厅**，定义和检查在 [protocol.ts](../src/network/online/protocol.ts)。新旧版本会互相误解时，要提高 `PROTOCOL_VERSION`。
+
+| 方向 | 消息 |
+| --- | --- |
+| 客户端 | `hello`（10 秒内的第一条：版本、名字、文件指纹、旧凭证、密码）、`create-room`、`join-room`、`leave-room`、`rename`、`set-choice`、`take-seat`、`ready`、`map-status`、`chat` |
+| 只限房主 | `set-options`、`set-seat-kind`、`kick`、`give-host`、`start` |
+| 服务器 | `welcome`、`rooms`、`room`（每次变化后的完整状态）、`room-left`、`match`、`send-map`、`chat`、`error` |
+
+房间规则在 [Room.ts](../src/network/online/Room.ts)。`findStartObstacles` 说明为什么还不能开始，房主的按钮和服务器用同一个函数。
+
+**对局**，格式和检查在 [matchMessages.ts](../src/network/online/matchMessages.ts)。
+
+| 玩家到裁判 | | 裁判到玩家 | |
 | --- | --- | --- | --- |
-| Processor | 1 % of a core | 9 % | 15 % |
-| Memory at most | 70 MB | 113 MB | 241 MB |
-| An order comes back after (50 / 99 / 99.9 %) | 36 / 72 / 95 ms | 36 / 75 / 142 ms | 35 / 68 / 77 ms |
+| 1 `attach` | 已收到多少回合 | 32 `attached` | 已有多少条你的命令 |
+| 2 `progress` | 载入进度 | 33 `players` | 每个座位的状态、延迟、剩余时间 |
+| 3 `loaded` | 第一回合前的校验 | 34 `turns` | 回合和速度 |
+| 4 `orders` | 命令，带连续编号 | 35 `split` | 不同步 |
+| 5 `confirm` | 已执行到哪一回合，每 250 毫秒 | 36 `chat` | 聊天 |
+| 6 `checksum` | 校验 | 37 `pong` | |
+| 7 `chat` | 聊天 | 38 `over` | 退出原因 |
+| 8 `ping` | 带上自己测得的延迟 | | |
+| 9 `leave` | 放弃座位 | | |
 
-Each player receives 15.5 messages and 0.7 KB a second, about 1.9 KB with everything around it, and sends about 0.6 KB. `--hostile 1` adds visitors who send garbage, floods and messages of a gigabyte, ask for files without end, or never read what they asked for; no match broke. An order waits 33 ms on average for the end of its turn, so 36 ms is close to the best possible.
+## 回合
 
-On an artificial line of 30 Mbit/s and 50 ms with two matches of four, orders came back after 89 / 121 ms (50 / 99 %). With three visitors loading files at the same time it was 239 / 302 ms without a limit and 94 / 150 ms with `DOWNLOAD_MBIT=20`.
+- **长度**：约 1/15 秒。速度 6、5、4 时分别是 4、3、2 个 tick，更慢时 1 个。
+- **结束**：到时间就结束，不等所有人回答；晚到的命令进入下一回合。所以慢的线路不会拖住别人。
+- **自己的命令**：发出去，随回合回来才执行。延迟约等于往返时间加半个回合再加储备。
+- **储备**：`PlayoutClock` 看最近 150 个回合的延迟，让 95 % 的回合准时到达，再加 10 毫秒。
+- **追赶**：一帧里最多用 8 毫秒计算；落后超过 1 秒用 24 毫秒，超过 5 秒用 120 毫秒。
+- **慢的电脑**：延迟超过 1.5 秒时，全体逐步放慢，最多到平时用时的 135 %，低于 0.7 秒后恢复。落后超过 15 秒就不再等它，它必须在 `RECONNECT_SECONDS` 内追回来，否则失去座位。
 
-## Messages
+## 离开和回来
 
-A WebSocket text message belongs to the lobby and is JSON. A binary message is told apart by its first byte: `0` sign of life (the server returns it), `1`–`9` player to authority, `32`–`38` authority to player, `64` piece of a map.
-
-### Lobby
-
-Types and checks: [`protocol.ts`](../src/network/online/protocol.ts). `PROTOCOL_VERSION` goes up whenever old and new would misunderstand each other.
-
-| Client | |
+| 情况 | 结果 |
 | --- | --- |
-| `hello` | first message, within 10 s: protocol, name, fingerprint, `token` of an earlier visit, password |
-| `create-room`, `join-room`, `leave-room` | |
-| `rename`, `set-choice`, `take-seat`, `ready` | every member for himself |
-| `set-options`, `set-seat-kind`, `kick`, `start` | host only; `set-choice` also for computer players, and with `hostTeams` for the place and team of everybody |
-| `map-status` | says whether the map of the room is here |
-| `chat` | |
+| 退出 | 投降，立刻让出座位 |
+| 断线 | 座位保留 `RECONNECT_SECONDS`，对局继续，别人看到倒计时 |
+| 重新连上 | 从缺少的回合继续；没送到的命令重发，编号保证不丢也不重复 |
+| 刷新网页 | 凭证存在 `sessionStorage`，回到对局后从头快速重算 |
+| 超时、太慢、违反规则 | 裁判在下一回合放入 `DropPlayer`，所有电脑在同一 tick 移除他 |
+| 所有人都不在 | 对局停住，直到有人回来或座位都失效 |
+| 服务器停止 | 对局结束，不会保存 |
 
-| Server | |
+对局的全部回合留在内存里，8 个人一小时约 1 MB；超过 8 MB 时丢掉最旧的。
+
+## 校验
+
+第一回合之前以及之后每 60 回合，每台电脑发送各部分的散列：`random ids objects players alliances traits`，开始时还有 `map`。开始前就不同，对局不会开始；中途不同，三秒后所有人收到 `split`，界面指出与多数不同的人，并可以保存报告（`createMatchReport`）。比较两份报告可以找到第一个不同的回合。
+
+## 游戏文件和地图
+
+`computeFingerprint` 计算 `program rules art ai modes terrain` 六部分的摘要；房间会显示谁的文件不同，并且不会和他一起开始。
+
+地图用文件名和 CRC 区分。原版地图从不发送。自定义地图由有它的成员分块发送（每块 32 KB，最大 4 MB），服务器检查后转给没有的人。收到的地图保存在浏览器的 `maps` 文件夹，只接受 `.map`、`.mpr`、`.yrm`。
+
+## 限制和信任
+
+其他玩家发来的一切都在到达时检查：格式和范围由 `cleanClientMessage` 和 `decodePlayerMessage`，权限由 `Room`，回合和命令编号由 `MatchAuthority`。发送者以线路为准，不看消息里的内容。
+
+| 项目 | 上限 |
 | --- | --- |
-| `welcome` | own member id, token for coming back |
-| `rooms` | list of rooms, only for those without a room |
-| `room` | the complete state of the room after every change |
-| `room-left` | `left`, `kicked` or `timeout` |
-| `match` | game id, start time, options, own seat. Sent at the start and again after every new line |
-| `send-map` | asks a member who has the custom map of the room to send it |
-| `chat`, `error` | |
+| 大厅消息 / 对局消息 | 16 KB / 64 KB |
+| 每人的消息 | 文字一次 60 条、每秒 20 条；二进制一次 400 条、每秒 120 条 |
+| 每人的命令 | 一次 256 KB、每秒 24 KB；一条最多 8 KB，一回合最多 32 KB |
+| 单位上排队的命令 | 128 |
+| 聊天 | 200 字，一次 8 条、每秒 1 条 |
+| 密码 | 每个地址先 5 次，之后每 10 秒一次 |
+| 没有消息 | 服务器 15 秒后断开；客户端 8 秒没有回答就重连 |
+| 没有对局时的房间座位 | 断线后保留 60 秒 |
 
-The rules of a room are in [`Room.ts`](../src/network/online/Room.ts). `findStartObstacles` says why a room cannot start; the button of the host and the server use the same function.
+关闭码 4000 表示“不要自动重连”，4001 表示违反规则。其他情况下，客户端隔 0.5 到 5 秒重试。
 
-### Match
+不能防止的事：每台电脑都知道整场战斗，所以改过的客户端可以显示迷雾下的内容。它不能替别人改变战斗，否则会不同步。
 
-Types, layout and checks: [`matchMessages.ts`](../src/network/online/matchMessages.ts). Numbers are `varint` (seven bits a byte) unless noted; a block is its length and its bytes.
+## 界面
 
-| Player to authority | |
-| --- | --- |
-| 1 `attach` | number of turns that already arrived; first message on every new line |
-| 2 `progress` | loading, in percent (u8) |
-| 3 `loaded` | checksum before the first turn |
-| 4 `orders` | number of the first order since the start of the match, count, then type (u8) and block for each |
-| 5 `confirm` | number of turns executed, every 250 ms |
-| 6 `checksum` | turn, checksum (count as u8, parts as u32) |
-| 7 `chat` | scope (u8), seats as bits (u8), text |
-| 8 `ping` | any u32, comes back in `pong` |
-| 9 `leave` | gives the seat up at once |
+整个网页只有一个 `OnlineClient`，由 [OnlineLobby.ts](../src/gui/screen/mainMenu/online/OnlineLobby.ts) 持有；[OnlineScreen.ts](../src/gui/screen/mainMenu/online/OnlineScreen.ts) 显示房间列表或房间；`LanSetupScreen` 用 `LanRoomSession` 对局域网做同样的事。
 
-| Authority to player | |
-| --- | --- |
-| 32 `attached` | number of orders of this player it already has, number of closed turns |
-| 33 `players` | state, loading percent, delay and seconds left for each seat |
-| 34 `turns` | number of the first turn, pace in percent (u8), closing time of the last turn, then the turns |
-| 35 `split` | turn, checksums of all seats |
-| 36 `chat` | sender, scope, text |
-| 37 `pong` | |
-| 38 `over` | reason: dropped, too slow, broken rules, server stopped, files differ, too late, line lost |
+- `isServerReachable` 找到服务器时，菜单才提供“联机”：网页所在的地址，或 `config.ini` 里的 `onlineServerUrl`。
+- 请求都用 `client.send(message)`，回答是新的 `room` 或带代码的 `onError`。文字的键是 `TS:NetError:<代码>`、`TS:NetStart:<障碍>`、`TS:NetPart:<部分>`。
+- 对局中的提示、聊天和延迟显示由 `GameScreen` 负责，结束后回到 `returnTo`。
 
-A turn is the number of its orders and the orders (seat, type, payload). Turns without orders are one zero and their number, so a quiet second costs a few bytes.
+## 测试
 
-## Turns
-
-- **Length.** A turn is as many ticks as take about 1/15 s: 4, 3 and 2 ticks at the speeds 6, 5 and 4, one tick below (`turnTiming`).
-- **Closing.** The authority closes a turn when its time has come, not when everybody has answered. Orders that arrived until then are in it in the order of their arrival; later ones go into the next turn. Nobody waits for a slow line.
-- **Own orders** leave with the next frame and are executed when they come back in a turn. Expect the way there and back, half a turn and the reserve.
-- **Reserve.** `PlayoutClock` measures the delays of the last 150 turns and runs the battle so far behind the newest turn that 95 % arrive in time, plus 10 ms. Turns that may have come in while the page was busy for more than a quarter of a second do not count. The simulation follows this goal at 0.9 times the normal speed or faster, never in jumps.
-- **Catching up.** A frame spends at most 8 ms on ticks, 24 ms when more than a second is missing, 120 ms when more than five seconds are missing. The page stays usable, and `onCatchUp` tells how far it got.
-- **Hidden pages** have no frames; there the ticks run as soon as a turn arrives.
-- **Slow computers** are noticed by their confirmations. Above 1.5 s of delay, without the way of the messages, the pace goes down for all in steps of 3 % every half second, to 135 % of the usual time at most, and back when the delay is below 0.7 s; the others are told whose computer it is. A computer more than 15 s behind is not waited for any more. It has to gain 5 s within `RECONNECT_SECONDS`, or it loses its seat.
-- **A pause of the authority** itself (process stopped, computer asleep) is not made up for: the match goes on from there.
-
-## Leaving and coming back
-
-| Event | Effect |
-| --- | --- |
-| Player quits | he resigns (`ResignGame`) and leaves; his seat is given up at once |
-| Line breaks | the seat is kept for `RECONNECT_SECONDS`, the battle goes on, the others see the time left |
-| Line is back | `attach` names the turns that are here, the rest follows; orders the authority does not have yet are repeated. Order numbers make sure that none is lost or executed twice |
-| Page loaded again | the token in `sessionStorage` leads back to room and match; all turns come again and the battle is calculated from the start as fast as the computer can. A page that goes away cuts its line first, so that nothing it breaks off counts as leaving |
-| Time is over, too slow, broken rules | the authority puts `DropPlayer` into the next turn: every computer takes the player out in the same tick |
-| Back after that | within ten minutes the page still learns that the seat is gone, and why |
-| Nobody there | the match stands still until somebody is back or all seats are given up |
-| Server stops | everybody gets `over`; matches do not survive a restart |
-
-All turns of a match are kept in memory, the older ones as the bytes of a message. Eight players who give two orders a second fill about 1 MB an hour. Beyond 8 MB the oldest are forgotten, and whoever would need them gets `over` (too late).
-
-## Checksums
-
-Before the first turn and then every 60 turns each computer sends seven, later six numbers for the parts `random ids objects players alliances traits` and at the start `map` (`Game.getHashParts`). Different numbers before the first turn: the match does not begin. Later: three seconds after the first difference all get `split`, the display names the players who differ from the majority and offers to save a report (`createMatchReport`) with the turn, the parts, all checksums and the state. Two such files of the same match show the first turn that was different.
-
-## Files and maps
-
-Everybody plays with his own game files. `computeFingerprint` gives digests of `program rules art ai modes terrain`; the room shows who has something else and does not start with him. Whoever comes back into a match with other files is taken out.
-
-A map is named by file name and CRC. Original maps are never sent. A custom map comes in pieces of 32 KB, at most 4 MB, from a member who has it: the host at first, somebody else when he is gone. The server checks it (size, CRC, sections of a map), keeps it in memory as long as the room uses it, and passes it on to members who lack it.
-
-A player keeps the maps he receives in the folder `maps` of his browser. The game looks there for its own files too, so only names that end with `.map`, `.mpr` or `.yrm` are accepted, and a map with the name of an original one is played but not kept.
-
-## Limits and trust
-
-Whatever comes from another player is checked where it arrives: form and ranges by `cleanClientMessage` and `decodePlayerMessage`, permissions by `Room`, turn and order numbers by `MatchAuthority`. The sender is the line, never a field of a message. The client checks the description of a match and all turns again, because a broken value would end the match.
-
-An order that fails while it is read or given is dropped by every computer alike (`executeAction`). One that a unit has already taken and that fails later, in `Game.update`, ends the match for all. So an action checks everything its order needs before it hands it on.
-
-| | |
-| --- | --- |
-| Lobby message, match message | 16 KB, 64 KB |
-| Messages per client | text 60 at once and 20/s, binary 400 at once and 120/s |
-| Orders per player | 256 KB at once and 24 KB/s, where each order counts 256 bytes more than its payload; one order 8 KB, one turn 32 KB |
-| Orders waiting at a unit | 128 |
-| Chat | 200 characters; 8 at once and 1/s |
-| Waiting bytes per line | new turns wait above 128 KB, the line is cut at 2 MB |
-| Silence | the server asks every 5 s and cuts after 15 s, the client asks every 4 s and opens a new line when an answer is missing for 8 s |
-| Password | 5 tries at once, then one every 10 s for each address. Who comes back with his token needs none |
-| Requests for files and new lines | 3000 at once and 50/s for each address; then they wait a second, and with 200 waiting the line is cut |
-| Answers on their way | 400 for each address; whoever reads nothing for 30 to 60 s is cut |
-| Place in a room without a match | kept for 60 s after the line broke |
-
-All IPv6 addresses with the same first half (`/64`) count as one address: they belong to the same connection.
-
-Close code 4000 means "do not come back by yourself", its reason is an `OnlineErrorCode`; 4001 means broken rules. After any other end the client tries again after 0.5 s and up to every 5 s; after broken rules too, but only until the fourth time in a row. The page of a WebSocket must be the page of the server or one of `ALLOWED_ORIGINS`.
-
-What this does not prevent: every computer knows the whole battle, so a changed client can show it. It cannot change it for others without a split.
-
-## The screens
-
-There is one `OnlineClient` for the page. [`OnlineLobby`](../src/gui/screen/mainMenu/online/OnlineLobby.ts) holds it together with the name of the player, the invitation he came with and the chat, because the menu is built anew after each match. [`OnlineScreen`](../src/gui/screen/mainMenu/online/OnlineScreen.ts) shows the list of rooms or the room. `Gui` makes both, and takes the player into his match:
-
-```ts
-const client = createOnlineClient(serverUrl, mapFileLoader);
-client.onMatch.subscribe(({ session, map }) => rootController.goToScreen(ScreenType.Game, {
-    matchSession: session, map, returnTo: new MainMenuRoute(MainMenuScreenType.Online, {}),
-}));
+```bash
+bun test ./src/test/online/TurnModel.test.ts        # 模拟延迟和断线的网络
+bun test ./src/test/online/Server.test.ts           # 在单独进程里运行服务器
+bun test ./src/test/online                          # 全部
 ```
-
-- The menu offers online play only when `isServerReachable` has found a server: at the address of the page, or at `onlineServerUrl` in `config.ini`. The page looks for it when it starts, and once more whenever the main menu opens without one.
-- `?room=<code>` behind the address of the page leads into that room as soon as the game files are loaded, also after an import, and out of another room unless a match is running there. Whoever has no name yet is asked for one.
-- `status`, `rooms`, `room`, `member` (this computer), `isHost` and `map` (state and percent) are always current; each has an event. After a reload `connect` leads back into the room, and `onMatch` into the match.
-- Wishes go through `client.send(message)`. The answer is a new `room` or an `onError` with a code; texts are `TS:NetError:<code>`. If the server refuses the whole visit the status is `offline` as well.
-- The form of a room is the one of the skirmish lobby: `createRoomFormProps` and `findMissingTeam` in [`roomForm.ts`](../src/gui/screen/mainMenu/lobby/roomForm.ts); `PregameController` turns the choice of map and rules into `RoomOptions`.
-- The start button is free when `findStartObstacles(room, member.id)` is empty; texts are `TS:NetStart:<obstacle>`. Names of different parts are `TS:NetPart:<part>`.
-- `GameScreen` does everything during the match, also notices, chat and the length of the line, and goes to `returnTo` after the score.
-
-`LanSetupScreen` does the same for the direct mode with `LanRoomSession`, which has the same `send`, `onMatch`, `onError` and `map`.
-
-## The direct mode
-
-`LanMeshSession` holds a WebRTC line from every player to every other; only the first one needs codes, the others come about through it. It passes nothing on that did not come over the line of the sender. `LanRoomSession` runs the `Room` on the computer of the host. When he is gone, the member after him goes on with the last state.
-
-In a match the first seat leads and runs the `MatchAuthority` (`LanMatchLink`). All keep the turns. When the leader is gone, the next one asks nobody: the others join him, he takes the longest list of turns there is and goes on from its end. Of two groups that lost each other the bigger one goes on; two single players both do. A line that breaks is given 10 s to recover, since there is no second way to the same computer.
-
-## Rules for the simulation
-
-`src/game` has to give the same result on all computers.
-
-- No `Math.sin` and relatives, `**` with fractions, `Math.random` or `Date`; `GameMath`, `src/game/math` and `Game.generateRandom` instead.
-- No `localeCompare` and no order that depends on something loaded or drawn.
-- Nothing of the display is read, and the display changes nothing: orders are the only way in. Listeners that fail do not stop a tick (`EventDispatcher`).
-- `Game.localPlayer` and `Game.unitSelection` are different on every computer; use them for the display only.
-
-The tests with an artificial network (`TurnModel.test.ts`) use a small stand-in for the game. A recorded match that is played again must give the same hashes; that is the test for everything in `src/game`.

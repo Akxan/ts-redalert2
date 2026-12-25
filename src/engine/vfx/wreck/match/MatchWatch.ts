@@ -119,7 +119,7 @@ export class MatchWatch {
         const ring = zero?.ringAt(middleX, middleZ) ?? Ring.None;
         return zero ? { ...blow, ...zero.pushAt(middleX, middleZ, turn), cause: ring === Ring.Edge ? blow.cause : "nuke", zero, ring } : blow;
     }
-    private fell({ tree, isHot, push, figure, zero, ring, tornAt }: FelledTree): void {
+    private fell({ tree, isHot, push, figure, wounds, zero, ring, tornAt }: FelledTree): void {
         const { x, z } = tree.position.worldPosition;
         if (zero && ring === Ring.Core) {
             this.isRevealed(x, z) && this.module.tearTree(getPlace(tree), zero);
@@ -130,7 +130,7 @@ export class MatchWatch {
         else if (!isHot && this.isRevealed(x, z)) {
             const seen = describeTree(tree, push), { look } = seen, death = tornAt === undefined ? seen : { ...seen, y: tornAt, isTorn: true };
             // Its model has left the view by now.
-            this.module.fellTree(look && figure ? { ...death, look: { ...look, figure } } : death);
+            this.module.fellTree(look && figure ? { ...death, look: { ...look, figure, wounds } } : death);
         }
     }
     private crash(object: MatchObject): void {

@@ -34,6 +34,10 @@ export class Glaze {
         if (this.grown > FAINT && craft.isJolted && craft.random.chance(0.35)) {
             this.shatter(model);
         }
+        if (this.kit.isSolid) {
+            // A model wears its ice itself.
+            return;
+        }
         if (this.grown > FAINT) {
             this.hang(model, Math.round(ICICLES_ON_HULL * this.grown * (detail === Detail.Rich ? 1 : 0.6)));
         }

@@ -8,6 +8,9 @@ export class Recoil {
     private age = 0;
     private slide = 0;
     private seconds = 0;
+    get isHome(): boolean {
+        return this.slide === 0;
+    }
     /** @param seconds Until it is back in place */
     start(slide: number, seconds: number): void {
         this.slide = slide;

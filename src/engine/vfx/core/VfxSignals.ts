@@ -1,6 +1,9 @@
 import type { Matrix4 } from "three";
 import type { MudClimate } from "@/game/weather/MudClimate";
+import type { HitMaterial } from "../combat/ImpactFx";
+import type { HitSource } from "../hits/HitSource";
 import type { WeatherKind } from "../WeatherInfo";
+import type { SmallFabric } from "../wreck/death/fabric";
 import type { Surface } from "./GroundModel";
 import { Signal } from "./Signal";
 import type { Footfall, Jolt, Rolling } from "./Underfoot";
@@ -19,6 +22,14 @@ export interface Place {
     y: number;
     z: number;
 }
+/** A turret that has left its hull, for those who sat in it. */
+export interface Thrown {
+    readonly isGone: boolean;
+    /** It lies on the ground and does not move any more. */
+    readonly isResting: boolean;
+    /** Place on the line through its hatch and its ring, in shares of half its height: 1 = its roof, -1 = the ring below it. */
+    locate(up: number): Place;
+}
 /** A vehicle begins to fall apart, or an aircraft begins to fall. Explosions can follow later. */
 export interface Ruin extends Place {
     /** Name of the way in which it happens, `gore/crew/ending.ts` knows them. */
@@ -28,10 +39,15 @@ export interface Ruin extends Place {
      * Undefined when it is in pieces.
      */
     locate?: (front: number, left: number, up: number) => Place | undefined;
+    /** Its turret as soon as that has come off. */
+    turret?: () => Thrown | undefined;
     /** Only for aircraft: the one of the match, and whether the one that the player sees is still in the air. */
     unit?: object;
     isFalling?: () => boolean;
 }
+/** What a piece is, for those who hear it come down. Scrap and rubble do not fall, something pushes them over the ground. */
+export type Thing = "tyre" | "wheel" | "links" | "engine" | "turret" | "plate" | "sheet" | "pipe" | "girder" | "drum" | "chunk" | "slab" | "brick" | "tile" | "stone" |
+    "plank" | "splinter" | "log" | "bough" | "goods" | "window" | "helmet" | "rifle" | "magazine" | "shellCase" | "clod" | "sandbag" | "limb" | "scrap" | "rubble" | "soft";
 /** A piece hit the ground, a wall or water. */
 export interface Clatter {
     x: number;
@@ -40,6 +56,10 @@ export interface Clatter {
     speed: number;
     material: Material;
     surface: Surface;
+    /** 1 = a small part, 3 = a turret or a whole wall. */
+    size?: number;
+    /** Only if it cannot be told from the body that hits something, see `BodyPool.hitting`. */
+    thing?: Thing;
 }
 /** How blood leaves a body: a bullet, one of many, one that goes right through him, teeth and saws, an explosion, what the heart pumps out afterwards, and what drops out later. */
 export type WoundKind = "shot" | "stitch" | "pierced" | "torn" | "blown" | "pulse" | "drip";
@@ -69,6 +89,29 @@ export interface Strike {
     material: Material;
     /** It glances off, the weapon can do nothing to its target. */
     isBlocked: boolean;
+    /** What exactly it is made of at this place if a model can tell, see `hits/matter.ts`, and whether the shot slid along it. */
+    matter?: string;
+    isFlat?: boolean;
+    source?: HitSource;
+    /** Something beside it blew up and only splinters hit it. */
+    isSplash?: boolean;
+    /** What a building or a wall is made of. Units have armour. */
+    fabric?: SmallFabric;
+}
+/** A bullet hits the ground or whatever stands in its way. */
+export interface Shot extends Place {
+    material: HitMaterial;
+    /** One sees it fly on. */
+    isDeflected?: boolean;
+}
+/** Something large gives way and comes down: a house, a wall, a tower, a bridge, a tree, a pole or the sign of a road. */
+export interface Downfall extends Place {
+    what: "house" | "bridge" | "tree" | "pole" | "sign";
+    fabric: SmallFabric;
+    /** 1 = a house on four tiles, a tree of nine metres. */
+    size: number;
+    /** Seconds until it hits the ground. */
+    seconds: number;
 }
 /** What the iron curtain does. The iron rises and slams together, its device shoots or fails for lack of power, shells crack, rain hisses on them, people freeze, fall and break. */
 export type IronEvent = "rise" | "slam" | "shot" | "fail" | "arc" | "ricochet" | "crack" | "hiss" | "freeze" | "fall" | "break";
@@ -94,6 +137,8 @@ export interface RockNote extends Place {
 /** Something drops into water. `size` 1 = a big splinter. */
 export interface Splash extends Place {
     size: number;
+    /** Somebody, alive or dead. */
+    isBody?: boolean;
 }
 /** A bullet hits rock. */
 export interface RockShot extends Place {
@@ -142,8 +187,12 @@ export class VfxSignals {
     readonly strike = new Signal<Strike>();
     readonly wound = new Signal<Wound>();
     readonly body = new Signal<BodyNoise>();
+    /** A bolt or a ray burns the bare ground. `power` 1 to 4, `isBolt`: it runs on through the ground. */
+    readonly scald = new Signal<{ x: number; y: number; z: number; power: number; isBolt: boolean }>();
+    readonly shot = new Signal<Shot>();
+    readonly downfall = new Signal<Downfall>();
     /** A hull or a building that is badly damaged groans. `size` 1 = a tank. */
-    readonly creak = new Signal<{ x: number; y: number; z: number; size: number }>();
+    readonly creak = new Signal<{ x: number; y: number; z: number; size: number; fabric?: SmallFabric }>();
     /** Somebody welds or hammers at a damaged place. */
     readonly mend = new Signal<{ x: number; y: number; z: number; material: Material }>();
     /** Current runs through everything around a place: lights flicker. `radius` in world units. */
@@ -161,6 +210,8 @@ export class VfxSignals {
     readonly sputter = new Signal<{ x: number; y: number; z: number; size: number }>();
     /** Something bright and loud that breaks nothing: whatever has wings flies up. `radius` in world units. */
     readonly fright = new Signal<{ x: number; z: number; radius: number }>();
+    /** A rocket rises from its place: its fire hits the ground. `strength` 1 = one that carries a warhead as heavy as a man. */
+    readonly launch = new Signal<{ x: number; y: number; z: number; strength: number }>();
     /** Somebody on the screen makes a step. */
     readonly step = new Signal<Footfall>();
     /** A unit on the screen drives or swims. Comes about five times a second as long as it moves. */
@@ -188,6 +239,9 @@ export class VfxSignals {
         this.strike.clear();
         this.wound.clear();
         this.body.clear();
+        this.scald.clear();
+        this.shot.clear();
+        this.downfall.clear();
         this.creak.clear();
         this.mend.clear();
         this.surge.clear();
@@ -198,6 +252,7 @@ export class VfxSignals {
         this.corrode.clear();
         this.sputter.clear();
         this.fright.clear();
+        this.launch.clear();
         this.step.clear();
         this.roll.clear();
         this.jolt.clear();
@@ -245,4 +300,6 @@ export interface WeatherState {
     falling?: number;
     /** How soaked the ground is in the weather of the match. Undefined where every display makes a weather of its own. */
     soil?: MudClimate;
+    /** Air that has run over dry ground leaves a swept place there, see `MarkMap.comb`. */
+    comb?: (x: number, z: number, radius: number, strength: number, wayX: number, wayZ: number) => void;
 }
