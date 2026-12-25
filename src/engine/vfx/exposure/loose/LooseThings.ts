@@ -72,6 +72,8 @@ const PLANES = 7;
 /** How it goes on for something that moves. */
 interface Journey {
     readonly thing: Drifter;
+    /** Where and how it was before the last step. */
+    readonly was: { readonly place: THREE.Vector3; readonly turn: THREE.Quaternion };
     image: number;
     palette: number;
     rotation: number;
@@ -169,14 +171,23 @@ export class LooseThings implements Heavy {
             }
         }
         this.collide();
-        for (const { thing: { piece, place, exposure } } of journeys) {
-            if (this.weathered > WEATHER_SECONDS) {
+        if (this.weathered > WEATHER_SECONDS) {
+            for (const { thing: { piece, exposure } } of journeys) {
                 piece.expose(this.weathered, exposure < 0.9 ? IN_WATER : undefined);
             }
-            piece.show(place.x, place.y, place.z);
-        }
-        if (this.weathered > WEATHER_SECONDS) {
             this.weathered = 0;
+        }
+    }
+    /** @param share Of the way of the last step that they have come */
+    show(share: number): void {
+        for (const { was, thing: { piece, place } } of this.journeys) {
+            if (share < 1) {
+                spot.lerpVectors(was.place, place, share);
+                piece.show(spot.x, spot.y, spot.z, turned.slerpQuaternions(was.turn, piece.tumbler.turn, share));
+            }
+            else {
+                piece.show(place.x, place.y, place.z);
+            }
         }
     }
     /** A unit comes along: boots kick things, hulls are among the obstacles. */
@@ -250,6 +261,8 @@ export class LooseThings implements Heavy {
         journey.isInside = ground.roofY(piece.place.x, piece.place.z) > piece.place.y + WALL;
         // It rises out of the mud or the snow by itself.
         thing.place.copy(piece.place);
+        journey.was.place.copy(piece.place);
+        journey.was.turn.copy(piece.tumbler.turn);
         thing.velocity.set(0, 0, 0);
         thing.spin.set(0, 0, 0);
         thing.calm = thing.hit = 0;
@@ -270,7 +283,7 @@ export class LooseThings implements Heavy {
         if (!journey) {
             const thing = new Drifter(type, piece);
             this.known.set(piece, (journey = {
-                thing, image: 0, palette: 0, rotation: 0, left: 0, age: 0, wind: 0, phase: 0, contacts: 0, quiet: 0, way: 0, look: 0, ring: 0, fromX: 0, fromZ: 0, stays: 0, airX: 0, airY: 0, airZ: 0, isAsked: false, isInside: false,
+                thing, was: { place: new THREE.Vector3(), turn: new THREE.Quaternion() }, image: 0, palette: 0, rotation: 0, left: 0, age: 0, wind: 0, phase: 0, contacts: 0, quiet: 0, way: 0, look: 0, ring: 0, fromX: 0, fromZ: 0, stays: 0, airX: 0, airY: 0, airZ: 0, isAsked: false, isInside: false,
                 blood: type.isFlesh ? BLOOD : 0,
             }));
         }
@@ -284,6 +297,8 @@ export class LooseThings implements Heavy {
     /** @returns False when it does not move any more, or somebody else has it now */
     private advance(journey: Journey, dt: number): boolean {
         const { ctx: { ground, view }, air, planes, footing } = this, { thing } = journey, { place, velocity, piece, radius } = thing;
+        journey.was.place.copy(place);
+        journey.was.turn.copy(piece.tumbler.turn);
         journey.age += dt;
         journey.left -= dt;
         journey.quiet += dt;
@@ -473,7 +488,7 @@ export class LooseThings implements Heavy {
         });
     }
 }
-const normal = new THREE.Vector3();
+const normal = new THREE.Vector3(), spot = new THREE.Vector3(), turned = new THREE.Quaternion();
 /** Two things that touch push each other away, the lighter one more. */
 function push(one: Drifter, other: Drifter, dx: number, dy: number, dz: number): void {
     const far = Math.hypot(dx, dy, dz);

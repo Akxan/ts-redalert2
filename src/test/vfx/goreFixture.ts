@@ -113,10 +113,10 @@ export function createGore(size = 8, spec?: (rx: number, ry: number) => TileSpec
         renderableManager: { getRenderableByGameObject: (object: object) => shown.get(object) },
     } as unknown as MatchView);
     let now = 1000;
-    const run = (seconds: number, each?: (seconds: number) => void) => {
-        for (let i = Math.round(seconds * 60); i > 0; i--) {
-            now += 1000 / 60;
-            each?.(1 / 60);
+    const run = (seconds: number, each?: (seconds: number) => void, fps = 60) => {
+        for (let i = Math.round(seconds * fps); i > 0; i--) {
+            now += 1000 / fps;
+            each?.(1 / fps);
             system.update(now);
         }
     };

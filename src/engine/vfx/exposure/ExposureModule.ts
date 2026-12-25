@@ -43,10 +43,6 @@ interface Entry {
  */
 export class ExposureModule implements VfxModule {
     readonly name = "exposure";
-    /** In the classic view snow and drops are pictures that lie on whoever walks. */
-    get canWait(): boolean {
-        return viewFrame.isSolid;
-    }
     private ctx!: VfxContext;
     private elements!: Elements;
     private kit!: ExposureKit;
@@ -89,9 +85,14 @@ export class ExposureModule implements VfxModule {
         this.outdoors = outdoors;
         this.getDrawn = getDrawn;
     }
+    later({ dt }: VfxFrame): void {
+        this.things.update(dt);
+    }
+    between(share: number): void {
+        this.things.show(share);
+    }
     update(frame: VfxFrame): void {
         const { outdoors, elements, kit, covers } = this;
-        this.things.update(frame.dt);
         if (!outdoors || !MAX_UNITS[this.ctx.quality.tier]) {
             return;
         }

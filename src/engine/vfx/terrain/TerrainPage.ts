@@ -156,6 +156,11 @@ export function getTileBits(column: number, row: number, reach: number): number 
     }
     return bits;
 }
+/** The tiles of a page that lie beside the marked ones of the next page on a side of it: what is high there is seen in them too. */
+export function getTilesBeside(bits: number, { dx, dz }: Pick<Side, "dx" | "dz">): number {
+    bits = dx > 0 ? (bits & 0x1111) << 3 : dx < 0 ? (bits & 0x8888) >> 3 : bits;
+    return dz > 0 ? (bits & 0xf) << 12 : dz < 0 ? bits >> 12 & 0xf : bits;
+}
 /** Columns and rows of the tiles of a page in which any bit is set, four bits each: as much as fits into one channel of a texture. */
 export function getTileLines(bits: number): number {
     const columns = (bits | bits >> 4 | bits >> 8 | bits >> 12) & 15;

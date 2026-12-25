@@ -14,6 +14,7 @@ const KNOWN: Record<string, readonly string[]> = {
     'it hangs in the scene of every match, or is called before the first picture': [
         'gfx/Renderer.ts Renderer.enlarge',
         'renderable/builder/BatchShpBuilder.ts BatchShpBuilder.build',
+        'renderable/entity/Overlay.ts Overlay.createBridgeShadowSurface',
         'renderable/entity/map/MapRenderable.ts MapRenderable.showOreField',
         'renderable/entity/map/MapShroudLayer.ts MapShroudLayer.createTileObjects',
         'renderable/entity/map/MapSurface.ts MapSurface.createObject',

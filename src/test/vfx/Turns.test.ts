@@ -37,4 +37,28 @@ describe('Turns', () => {
         turns.advance(1 / 120, true);
         expect(turns.has(0) && turns.has(1)).toBeTrue();
     });
+    test('what waits is on its way in every frame, by the same part of it', () => {
+        for (const [rate, parts] of [[60, [1, 1, 1, 1]], [120, [0.5, 1, 0.5, 1]], [240, [0.25, 0.5, 0.75, 1]]] as const) {
+            const turns = new Turns(), shares: number[] = [];
+            for (let i = 0; i < rate * 3; i++) {
+                turns.advance(1 / rate);
+                shares.push(turns.share(1));
+            }
+            const last = shares.lastIndexOf(1) + 1;
+            expect(shares.slice(last - parts.length, last)).toEqual([...parts]);
+        }
+    });
+    test('nothing stops on its way when the pace changes or something urgent happens', () => {
+        const turns = new Turns();
+        // Steps that were made, and how far one sees them.
+        let steps = 0, shown = 0;
+        for (let i = 0; i < 1200; i++) {
+            const rate = i < 300 ? 120 : i < 600 ? 60 : i < 900 ? 240 : 120;
+            turns.advance(1 / rate, i % 97 === 50);
+            steps += Number(turns.has(0));
+            const now = steps - 1 + turns.share(0);
+            expect(now).toBeGreaterThan(shown);
+            shown = now;
+        }
+    });
 });

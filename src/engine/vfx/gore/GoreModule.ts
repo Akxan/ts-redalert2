@@ -58,7 +58,6 @@ const BLOODLESS = [InfDeathType.Fire, InfDeathType.Electro, InfDeathType.Nuke];
 /** What happens to soldiers who are hit or die: blood, limbs, bodies and what they carried. */
 export class GoreModule implements VfxModule {
     readonly name = "gore";
-    readonly canWait = true;
     private ctx!: VfxContext;
     private stains!: Stains;
     private bleeding!: Bleeding;

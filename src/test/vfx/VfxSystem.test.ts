@@ -101,17 +101,22 @@ describe('VfxSystem', () => {
         expect(steps[4]).toBeLessThan(0.1);
     });
 
-    test('on a fast screen whoever can wait gets every second frame, and all the time that has passed', () => {
-        const { system } = createSystem(), seen = { eager: [] as number[], patient: [] as number[] };
-        system.add({ name: 'eager', init: () => { }, update: ({ dt }) => seen.eager.push(dt) });
-        system.add({ name: 'patient', canWait: true, init: () => { }, update: ({ dt }) => seen.patient.push(dt) });
-        for (let i = 0; i <= 480; i++) {
+    test('on a fast screen every module has every frame, and only its small things take every second one', () => {
+        const { system } = createSystem(), seen = { all: [] as number[], small: [] as number[], shares: [] as number[] };
+        system.add({
+            name: 'both', init: () => { }, update: ({ dt }) => seen.all.push(dt), later: ({ dt }) => seen.small.push(dt), between: (share) => seen.shares.push(share),
+        });
+        const frames = 480;
+        for (let i = 0; i <= frames; i++) {
             system.update(1000 + i * 1000 / 120);
         }
         const sum = (steps: number[]) => steps.reduce((all, dt) => all + dt, 0);
-        expect(seen.patient.length).toBeLessThan(0.55 * seen.eager.length);
-        expect(seen.patient.at(-1)).toBeCloseTo(2 * seen.eager.at(-1)!, 6);
-        expect(Math.abs(sum(seen.patient) - sum(seen.eager))).toBeLessThan(0.01);
+        expect([seen.all.length, seen.shares.length]).toEqual([frames + 1, frames + 1]);
+        expect(seen.small.length).toBeLessThan(0.55 * seen.all.length);
+        // They get all the time that has passed, and are shown half way before they are there.
+        expect(seen.small.at(-1)).toBeCloseTo(2 * seen.all.at(-1)!, 6);
+        expect(Math.abs(sum(seen.small) - sum(seen.all))).toBeLessThan(0.01);
+        expect(seen.shares.slice(-2).sort()).toEqual([0.5, 1]);
     });
 
     test('every module hears of a restored GL context until the match ends, an error of one is not that of the others', () => {

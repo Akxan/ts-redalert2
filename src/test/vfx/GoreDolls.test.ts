@@ -22,6 +22,7 @@ import type { Look } from '@/engine/vfx/gore/SoldierArt';
 import type { Figure } from '@/engine/view3d/model/Figure';
 import { FakeView, hasPeople } from './dollFixture';
 import { createFile, createGore, createLook, createSoldier, SEQUENCES } from './goreFixture';
+import { FAST, Stillness, WARM } from './stillness';
 
 const errors = spyOn(console, 'error').mockImplementation(() => { });
 afterEach(() => {
@@ -473,6 +474,29 @@ describe.skipIf(!hasPeople)('the figures of the dead', () => {
             expect(Math.cos(angle)).toBeCloseTo(x / length);
             expect(-Math.sin(angle)).toBeCloseTo(z / length);
         });
+    });
+
+    test('whoever is thrown never stands still in a picture of a fast screen', () => {
+        const stage = createStage(undefined, 24), seen = new Stillness();
+        stage.run(WARM, undefined, FAST);
+        for (let i = 0; i < 12; i++) {
+            const soldier = createSoldier(6 + (i % 4) * 3, 6 + (i >> 2) * 4, { infDeathType: i % 2 ? InfDeathType.Explode : InfDeathType.ExplodeAlt });
+            stage.view.enter(soldier);
+            stage.kill(soldier);
+        }
+        // What lies there may be still, so only while they are in the air.
+        for (let frame = 0; frame < 2 * FAST; frame++) {
+            stage.run(1 / FAST, undefined, FAST);
+            for (const figure of [...stage.view.figures, ...stage.view.pieces]) {
+                if (figure.place.y > 60) {
+                    seen.noteFigure(figure);
+                }
+            }
+        }
+        const { moved, still, short } = seen.count();
+        expect(moved).toBeGreaterThan(FAST);
+        expect(still).toBe(0);
+        expect(short).toBeLessThan(0.05 * moved);
     });
 
     test('there are only as many as the device can show', () => {

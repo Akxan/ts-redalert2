@@ -60,8 +60,8 @@ export class OrePiece<Look> extends LoosePiece {
         piece.pose(axis.set(taken.x, taken.y, taken.z), piece.first.clone().invert());
         return piece;
     }
-    override show(x: number, y: number, z: number): void {
-        const { models, list, thing, tumbler: { shape: { centre }, scale, turn } } = this;
+    override show(x: number, y: number, z: number, turn: THREE.Quaternion = this.tumbler.turn): void {
+        const { models, list, thing, tumbler: { shape: { centre }, scale } } = this;
         this.place.set(x, y, z);
         if (this.version !== models.version) {
             this.version = models.version;

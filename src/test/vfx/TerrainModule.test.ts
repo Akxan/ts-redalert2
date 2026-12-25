@@ -137,7 +137,7 @@ test('a line of sight goes on into the crater of the next page', () => {
 });
 
 describe('the 3D view', () => {
-    /** What the shaders know about a page: its place in the textures, how deep and high its ground is, and whether anything dug is in reach. */
+    /** What the shaders know about a page: its place in the textures, how deep and high its ground is, and in which columns and rows of tiles anything dug is seen. */
     const readEntry = ({ picture }: TerrainModule, px: number, pz: number) => {
         const { image } = picture.uniforms.uPages.value as { image: { data: Uint8Array; width: number } };
         return [...image.data.slice((px * 2 + pz * image.width) * 4).slice(0, 4)];
@@ -155,7 +155,10 @@ describe('the 3D view', () => {
         expect(near).toBeLessThan(own / 2);
         module.isDrawnIn3D = true;
         run(0.1);
-        expect(readEntry(module, 1, 2).slice(1)).toEqual([own, readEntry(module, 2, 2)[2], 255]);
+        const [, depth, rim, lines] = readEntry(module, 1, 2);
+        expect([depth, rim]).toEqual([own, readEntry(module, 2, 2)[2]]);
+        // The column of tiles beside the crater, not the one at the far side.
+        expect(lines & 9).toBe(8);
         module.isDrawnIn3D = false;
         run(0.1);
         expect(readEntry(module, 1, 2)[1]).toBe(near);

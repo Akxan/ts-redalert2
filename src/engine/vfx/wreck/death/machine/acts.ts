@@ -188,10 +188,8 @@ export const ACTS: Record<Fate, (scene: MachineScene) => void> = {
         scene.sparks(12, scene.locate(0, 0, 0.8), 460, palette.row("electric"));
         scene.char(hold + 0.8, 245);
         scene.shiver(hold);
-        scene.during(hold, 34, () => {
-            scene.arc();
-            scene.turnTurret(spin);
-        });
+        scene.during(hold, 34, () => scene.arc());
+        scene.along(hold, (_progress, dt) => scene.turnTurret(spin * 34 * dt));
         scene.after(hold, () => {
             const middle = scene.locate(0, 0, 0.9);
             scene.boom(0.5 * scene.size, middle, "electric");

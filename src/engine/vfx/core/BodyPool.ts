@@ -178,6 +178,9 @@ enum State {
     Sinking = 4
 }
 const TAU = Math.PI * 2;
+/** Numbers for a place and a turn. */
+const WAS = 7;
+const turned = new THREE.Quaternion();
 const TURN_STEPS = 16 / TAU;
 const FADE_SECONDS = 0.8;
 const MAX_AGE = 25;
@@ -269,6 +272,10 @@ export class BodyPool {
     /** Contacts between bodies, the costly part. Off on weak devices. */
     collisions = true;
     private limit: number;
+    /** Place and turn of everything before the last step, whether they are known, 2 = both, and whether that step is seen in more than one frame. */
+    private was: Float32Array;
+    private isKnown: Uint8Array;
+    private isShared = false;
     private x: Float32Array;
     private y: Float32Array;
     private z: Float32Array;
@@ -342,6 +349,8 @@ export class BodyPool {
         this.lift = new Float32Array(capacity);
         this.fall = new Float32Array(capacity);
         this.carried = new Uint8Array(capacity);
+        this.was = new Float32Array(capacity * WAS);
+        this.isKnown = new Uint8Array(capacity);
         this.x = new Float32Array(capacity);
         this.y = new Float32Array(capacity);
         this.z = new Float32Array(capacity);
@@ -427,6 +436,7 @@ export class BodyPool {
         this.sunk[i] = 0;
         this.pause[i] = 0;
         this.lift[i] = 0;
+        this.isKnown[i] = 0;
         this.seen[i] = this.time;
         this.lookedTile[i] = this.felt[i * Felt.Count + Felt.Tile] = NOWHERE;
         this.shown[i * 3] = NaN;
@@ -503,13 +513,18 @@ export class BodyPool {
         }
         return false;
     }
-    update(dt: number): void {
+    /** @param isShared This step is seen in more than one frame, see `draw` */
+    update(dt: number, isShared = false): void {
         this.bucketsValid = false;
         this.isFallingKnown = false;
         if (this.maker && this.version !== this.maker.version) {
             this.changeView();
         }
         this.weather(dt);
+        this.isShared = isShared;
+        if (isShared) {
+            this.remember();
+        }
         if (this.ground.motion.touched.length) {
             this.ride();
         }
@@ -565,6 +580,24 @@ export class BodyPool {
         if (this.collisions && this.count > 1) {
             this.isOdd ^= 1;
             this.collide(dt < SHORT);
+        }
+    }
+    /** Notes where everything is and how it is turned, before it moves on. */
+    private remember(): void {
+        const { was, isKnown, x, y, z, state, pieces } = this;
+        for (let i = 0; i < this.count; i++) {
+            const at = i * WAS;
+            was[at] = x[i];
+            was[at + 1] = y[i];
+            was[at + 2] = z[i];
+            const turn = state[i] === State.Resting ? undefined : pieces[i]?.tumbler.turn;
+            isKnown[i] = turn ? 2 : 1;
+            if (turn) {
+                was[at + 3] = turn.x;
+                was[at + 4] = turn.y;
+                was[at + 5] = turn.z;
+                was[at + 6] = turn.w;
+            }
         }
     }
     /**
@@ -674,19 +707,25 @@ export class BodyPool {
             }
         }
     }
-    /** @param ahead Seconds since the last `update`, in which whatever flies has gone straight on */
-    draw(batch: SpriteBatch, ahead = 0): void {
-        const { shown } = this;
+    /** @param share Of the way of the last step that everything has come, 1 = all of it */
+    draw(batch: SpriteBatch, share = 1): void {
+        const { shown, was, isKnown } = this, isBetween = this.isShared && share < 1;
         for (let i = 0; i < this.count; i++) {
             const type = this.types[i];
-            const way = this.state[i] === State.Flying ? ahead : 0;
-            const x = this.x[i] + this.vx[i] * way;
-            const y = this.y[i] + this.vy[i] * way;
-            const z = this.z[i] + this.vz[i] * way;
             const piece = this.pieces[i];
+            let x = this.x[i], y = this.y[i], z = this.z[i], turn: THREE.Quaternion | undefined;
+            if (isBetween && isKnown[i] && this.state[i] !== State.Resting) {
+                const at = i * WAS;
+                x = was[at] + (x - was[at]) * share;
+                y = was[at + 1] + (y - was[at + 1]) * share;
+                z = was[at + 2] + (z - was[at + 2]) * share;
+                if (piece && isKnown[i] === 2) {
+                    turn = turned.fromArray(was, at + 3).slerp(piece.tumbler.turn, share);
+                }
+            }
             if (piece) {
                 if (this.state[i] !== State.Resting) {
-                    piece.show(x, y, z);
+                    piece.show(x, y, z, turn);
                     shown[i * 3] = NaN;
                     continue;
                 }
@@ -1402,6 +1441,8 @@ export class BodyPool {
             this.reach[i] = this.reach[last];
             this.felt.copyWithin(i * Felt.Count, last * Felt.Count, (last + 1) * Felt.Count);
             this.shown.copyWithin(i * 3, last * 3, (last + 1) * 3);
+            this.isKnown[i] = this.isKnown[last];
+            this.was.copyWithin(i * WAS, last * WAS, (last + 1) * WAS);
         }
     }
 }

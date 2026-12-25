@@ -170,8 +170,8 @@ export class LoosePiece {
         spot.copy(centre).multiplyScalar(scale).applyQuaternion(turn);
         this.show(x + spot.x, y + spot.y, z + spot.z);
     }
-    /** Shows it with its centre at a place. */
-    show(x: number, y: number, z: number): void {
+    /** Shows it with its centre at a place. @param turn If it is on its way to the turn that it has already */
+    show(x: number, y: number, z: number, turn: THREE.Quaternion = this.tumbler.turn): void {
         const { models, tumbler } = this;
         this.place.set(x, y, z);
         if (this.version !== models.version) {
@@ -182,7 +182,7 @@ export class LoosePiece {
         }
         const { figure } = this;
         if (figure) {
-            const { shape: { centre }, scale, turn } = tumbler;
+            const { shape: { centre }, scale } = tumbler;
             figure.turn.copy(turn);
             figure.place.set(x, y, z).sub(middle.copy(centre).multiplyScalar(scale).applyQuaternion(turn));
             figure.mud = this.mud;

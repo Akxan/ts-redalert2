@@ -41,12 +41,12 @@ interface Slot {
     module: VfxModule;
     failed: boolean;
     cleanups: (() => void)[];
-    /** Whose turn it is with, and what has passed since its last one. Only of modules that can wait. */
-    group: number;
+    /** What has passed since the last turn of its small things. */
     owed: { dt: number; time: number; realDt: number };
 }
-/** Who has a turn together with the bodies, so that both halves have about as much to do. */
-const LIGHT_HALF: ReadonlySet<string> = new Set(["traffic", "war", "patina"]);
+/** Groups of `Turns`: what flies and falls by the rules of the core, and what the modules move. */
+const BODIES = 0;
+const LOOSE = 1;
 export type MatchView = Omit<VfxWorld, "on" | "guard" | "onDispose" | "isRevealed" | "scan">;
 /**
  * Runs all effects of the battlefield. It only ever reads from the match, and an
@@ -146,7 +146,7 @@ export class VfxSystem {
         source.scene.onCameraUpdate?.subscribe(this.handleCamera);
     }
     add(module: VfxModule): void {
-        const slot: Slot = { module, failed: false, cleanups: [], group: LIGHT_HALF.has(module.name) ? 0 : 1, owed: { dt: 0, time: 0, realDt: 0 } };
+        const slot: Slot = { module, failed: false, cleanups: [], owed: { dt: 0, time: 0, realDt: 0 } };
         this.slots.push(slot);
         this.run(slot, () => module.init(this.ctx));
     }
@@ -259,7 +259,7 @@ export class VfxSystem {
         frame.time += frame.dt;
         const { motion } = this.ground, { turns } = this;
         motion.advance(frame.dt);
-        // Whoever has to know what has moved in this frame must not miss it.
+        // Whatever lies on ground that has moved in this frame has to know it at once.
         turns.advance(realDt, motion.touched.length > 0 || motion.turned.length > 0);
         this.light.forget(motion.turned);
         this.ride?.update();
@@ -268,7 +268,7 @@ export class VfxSystem {
         airField.update(frame.dt, this.ctx);
         this.ore.update(frame.dt);
         for (const slot of this.slots) {
-            if (!slot.failed && slot.module.update) {
+            if (!slot.failed) {
                 this.updateSlot(slot, frame);
             }
         }
@@ -278,8 +278,8 @@ export class VfxSystem {
             this.decals.weather.snowfall = weather.snowfall;
             this.decals.weather.snow = this.ground.isSnowy ? 1 : weather.snow;
             this.owed += frame.dt;
-            if (turns.has(0)) {
-                this.bodies.update(this.owed);
+            if (turns.has(BODIES)) {
+                this.bodies.update(this.owed, turns.share(BODIES) < 1);
                 this.particles.update(this.owed);
                 this.decals.update(this.owed);
                 this.owed = 0;
@@ -289,31 +289,30 @@ export class VfxSystem {
         this.glow.begin();
         this.lights.begin();
         this.lights.limit = this.quality.profile.value.groundLights * (viewFrame.isSolid ? SOLID_LAMPS : 1);
-        this.bodies.draw(this.solid, this.owed);
+        this.bodies.draw(this.solid, turns.share(BODIES));
         this.particles.draw(this.solid, this.glow, this.lights, this.owed);
         this.solid.end();
         this.glow.end();
         this.lights.end();
     }
     private updateSlot(slot: Slot, frame: VfxFrame): void {
-        const { module, owed, group } = slot;
-        let given = frame;
-        if (module.canWait) {
-            owed.dt += frame.dt;
-            owed.realDt += frame.realDt;
-            owed.time = frame.time;
-            if (!this.turns.has(group)) {
-                return;
-            }
-            given = owed;
-        }
+        const { module, owed } = slot;
         try {
-            module.update!(given);
+            module.update?.(frame);
+            if (module.later) {
+                owed.dt += frame.dt;
+                owed.realDt += frame.realDt;
+                owed.time = frame.time;
+                if (this.turns.has(LOOSE)) {
+                    module.later(owed);
+                    owed.dt = owed.realDt = 0;
+                }
+                module.between?.(this.turns.share(LOOSE));
+            }
         }
         catch (error) {
             this.giveUp(slot, error);
         }
-        owed.dt = owed.realDt = 0;
     }
     private run<R>(slot: Slot, action: () => R): R | undefined {
         if (slot.failed) {

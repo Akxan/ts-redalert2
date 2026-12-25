@@ -15,7 +15,7 @@ import { LandWind } from "./paint/LandWind";
 import { ShaderSwap, type Defines } from "./ShaderSwap";
 import { getPuddleLevel } from "./TerrainFlow";
 import type { TerrainGrid } from "./TerrainGrid";
-import { CELL, getTileBit, getTileBits, getTileLines, PAGE, PAGE_SIZE, PAGE_TILES, SIDES, STRIDE, type Side, type TerrainPage } from "./TerrainPage";
+import { CELL, getTileBit, getTileBits, getTileLines, getTilesBeside, PAGE, PAGE_SIZE, PAGE_TILES, SIDES, STRIDE, type Side, type TerrainPage } from "./TerrainPage";
 import { getTerrainNoise, NOISE_SIZE } from "./terrainNoise";
 import { COVER_FULL, FLUID_SCALE, OVERLAP, RED_SCALE, RELIEF_ZERO, TERRAIN_FRAGMENT_SHADER, TERRAIN_VERTEX_SHADER, WATER_SCALE } from "./terrainShader";
 import { createToneTable, TONE_STEPS } from "./terrainTones";
@@ -42,7 +42,6 @@ const RIM_CELLS = 3;
 const SOFT_CELLS = 2;
 /** Cells that something as high as 1 hides behind it at most, when the 3D view looks from as low as it can. */
 const HIDDEN_CELLS = 3.1 / CELL;
-const ALL_TILES = 0xffff;
 const PIT_CELLS = 14;
 /** Rows of a chunk that get their light worked out again per frame. */
 const LIGHT_ROWS = 14;
@@ -555,8 +554,8 @@ export class TerrainPicture {
                 if (other && (isTurning || (dx >= 0 && dz >= 0)) && isNear(other, side, RIM_CELLS)) {
                     rim = Math.max(rim, other.rim);
                     if (other.rim > 0) {
-                        wide = ALL_TILES;
-                        dug = other.dug ? ALL_TILES : dug;
+                        wide |= getTilesBeside(other.wide, side);
+                        dug = isTurning ? dug | getTilesBeside(other.dug, side) : dug || other.dug;
                     }
                 }
             }

@@ -29,7 +29,6 @@ const MARGIN = 100;
 /** The small life around moving units: dust, tracks, splashes, wakes, foot prints, exhaust, rotor wind. */
 export class TrafficModule implements VfxModule {
     readonly name = "traffic";
-    readonly canWait = true;
     private ctx!: VfxContext;
     private kit!: TrafficKit;
     private grounding!: Grounding;

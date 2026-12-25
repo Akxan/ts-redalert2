@@ -71,6 +71,16 @@ export class ReplayRecorder {
         });
     }
 
+    recordTaunt(tick: number, playerName: string, tauntNo: number): void {
+        const playerId = this.resolvePlayerId(playerName);
+        this.replay.eventRecords.push({
+            tick,
+            type: ReplayEventType.Taunt,
+            playerId,
+            payload: String(tauntNo),
+        });
+    }
+
     private resolvePlayerId(playerName: string): number {
         try {
             const player = this.game.getPlayerByName(playerName);
