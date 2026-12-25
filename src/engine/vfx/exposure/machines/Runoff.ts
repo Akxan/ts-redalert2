@@ -14,6 +14,10 @@ const HITS = 34;
 const DRIPS = 9;
 const BARREL_DRIPS = 1.6;
 const STREAMS = 7;
+/** Drops per second that air whips off the edges: with full force, and with the front of an explosion. How hard it has to blow for that. */
+const WHIPPED = 85;
+const SHAKEN = 420;
+const BREEZE = 0.3;
 const STREAM_PACE = 13;
 /** World units of one voxel, and how much of a wall the camera sees. */
 const VOXEL = 6.03;
@@ -48,6 +52,10 @@ export class Runoff {
             return;
         }
         this.drip(craft, model, dt, this.flow * (1 - ice * 0.7));
+        if (this.kit.isSolid) {
+            this.whip(craft, model, dt);
+            return;
+        }
         this.stream(craft, model, Math.round(STREAMS * Math.min(1, this.flow * 1.2) * (detail === Detail.Rich ? 1 : 0.6)));
     }
     private splash(model: HullModel): void {
@@ -72,6 +80,16 @@ export class Runoff {
             const { x, y, z } = body.toWorld(tip[0], tip[1], tip[2], spot);
             particles.spawn(drip, x, y, z);
         }
+    }
+    /** Rushing air takes the water along, and the hull gets dry from it. */
+    private whip({ x, y, z, windX, windZ, airSpeed, pressure }: Craft, { body }: HullModel, dt: number): void {
+        const { ctx: { particles, random, air, amount }, drip } = this.kit, shock = air.shockAt(x, y + 30, z);
+        const force = WHIPPED * Math.max(0, pressure - BREEZE) + SHAKEN * shock;
+        for (let i = amount(force * Math.min(1, this.flow) * dt); i > 0; i--) {
+            const rim = random.pick(body.shape.rims), spot2 = body.toWorld(rim.x, rim.y, random.range(rim.bottom, rim.top), spot), fast = airSpeed * random.range(0.15, 0.5);
+            particles.spawn(drip, spot2.x, spot2.y, spot2.z, windX * fast + random.spread(40), random.range(0, 130), windZ * fast + random.spread(40));
+        }
+        this.flow *= Math.exp(-dt * force / 60);
     }
     private stream({ id }: Craft, { body }: HullModel, count: number): void {
         const { kit } = this;

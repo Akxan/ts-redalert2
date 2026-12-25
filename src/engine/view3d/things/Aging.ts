@@ -1,6 +1,6 @@
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import type { Figure } from '../model/Figure';
-import { yardOf } from '../model/yard';
+import { getMudOnHouse } from '../model/mud';
 import { hash } from './hash';
 import { DRY_RUST, RUST_TIME } from './look';
 import type { Moment } from './Skin';
@@ -26,9 +26,6 @@ const SPLASH_SECONDS = 75;
 const CRUMBLE_SECONDS = 2400;
 /** World units: what is lower lies in the dirt anyway. */
 const LOW = 40;
-/** World units that all of `Figure.mud` covers, and the dirt from which on it has come up over the edge of a yard. */
-const MUD_HEIGHT = 46;
-const OVER_THE_EDGE = 0.06;
 /** Steps of dirt and of all else that nobody sees one by one. In between there is nothing to hand over to the graphics card. */
 const DIRT_STEPS = 100;
 const FINE_STEPS = 255;
@@ -89,9 +86,8 @@ export class Aging {
         const isCounted = this.age === undefined;
         figure.rust = Math.min(1, (isCounted ? figure.rust : this.dry) + this.wet);
         figure.soot = isCounted ? Math.max(figure.soot, this.sootShown) : this.sootShown;
-        // The walls of a building stand on its yard, and that is where the earth comes from.
         const dirt = this.house ? Math.max(this.dirtShown, dirtOf(this.house)) : this.dirtShown;
-        figure.mud = dirt + (isCounted && dirt > 0 ? yardOf(figure.model) / MUD_HEIGHT * Math.min(1, dirt / OVER_THE_EDGE) : 0);
+        figure.mud = isCounted ? getMudOnHouse(figure.model, dirt) : dirt;
     }
     private look(time: number, figure: Figure): void {
         const { around, spot, age } = this, seconds = Math.max(0, time - (this.seenAt ?? time));

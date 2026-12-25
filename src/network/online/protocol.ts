@@ -239,10 +239,11 @@ export function findStartObstacles(room: RoomState, memberId: string): StartObst
     if (seated.some((member) => !member.hasMap)) {
         obstacles.push('map-missing');
     }
-    if (fighters.length < 2) {
+    // Against the dead one is enough, and all are one team.
+    if (fighters.length < (room.options.zombies ? 1 : 2)) {
         obstacles.push('too-few');
     }
-    else if (fighters[0].teamId >= 0 && fighters.every((seat) => seat.teamId === fighters[0].teamId)) {
+    else if (!room.options.zombies && fighters[0].teamId >= 0 && fighters.every((seat) => seat.teamId === fighters[0].teamId)) {
         obstacles.push('one-team');
     }
     if (fighters.length > room.options.maxSlots) {

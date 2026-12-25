@@ -156,11 +156,11 @@ export class CombatTypes {
         });
         this.rollingDust = new ParticleType({
             sprite: kit.puff, palettes: [this.palettes.dust], life: [0.55, 1.05], drag: 3.6, gravity: -12, wind: 0.7, coverage: [0.9, 0.7, 0.3],
-            priority: 0,
+            priority: 0, dust: { radius: 42, thickness: 1.2 },
         });
         this.lowDust = new ParticleType({
             sprite: kit.wisp, palettes: [this.palettes.dust], life: [0.35, 0.75], drag: 4, gravity: -10, wind: 0.7, coverage: [0.85, 0.65, 0.25],
-            priority: 0,
+            priority: 0, dust: { radius: 26, thickness: 0.8 },
         });
         this.arc = new ParticleType({
             sprite: sprites.arc, palettes: [row("electric")], life: [0.05, 0.11], lit: false, turned: true, nearer: 14, shine: Shine.Arc,

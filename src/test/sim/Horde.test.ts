@@ -4,8 +4,9 @@ import { HordeNews } from '@/game/event/HordeEvent';
 import { EventType } from '@/game/event/EventType';
 import { AiDifficulty } from '@/game/gameopts/GameOpts';
 import { GameStatus } from '@/game/Game';
+import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { ALL_KINDS, BOSS, BRUTE, isDead, KINDS, WALKERS } from '@/game/horde/kinds';
-import { composeWave, countBosses, countSides, getStrength, type WaveInput } from '@/game/horde/waves';
+import { composeWave, countBosses, countSides, getReward, getStrength, type WaveInput } from '@/game/horde/waves';
 import { readZombieOpts, ZombieLevel, type ZombieOpts } from '@/game/horde/zombieOpts';
 import { OrderType } from '@/game/order/OrderType';
 import { hasGameFiles, type HeadlessMatch, startMatch } from './headlessMatch';
@@ -42,25 +43,28 @@ describe('a wave', () => {
     });
     test('brings a boss every fifth time, and he does not come first', () => {
         expect([4, 5, 6, 10, 15].map((n) => countBosses(wave({ wave: n })))).toEqual([0, 1, 0, 1, 2]);
+        expect([5, 10, 15, 20].map((n) => countBosses(wave({ wave: n, level: ZombieLevel.Easy })))).toEqual([1, 1, 1, 1]);
         const crowd = composeWave(wave({ wave: 5 }), createDice());
         expect(crowd.indexOf(BOSS)).toBeGreaterThanOrEqual(Math.floor((crowd.length - 1) / 2));
     });
 });
 test('options that make no sense are none', () => {
-    const good: ZombieOpts = { level: 2, waves: 0, infection: false };
+    const good: ZombieOpts = { level: 2, waves: 0, infection: false, start: 60 };
     expect(readZombieOpts({ ...good, more: 1 })).toEqual(good);
-    for (const bad of [undefined, null, 5, {}, { ...good, level: 3 }, { ...good, waves: -1 }, { ...good, waves: 1.5 }, { ...good, waves: 1e9 }, { ...good, infection: 1 }]) {
+    expect(readZombieOpts({ level: 1, waves: 5, infection: true })).toEqual({ level: 1, waves: 5, infection: true, start: 0 });
+    for (const bad of [undefined, null, 5, {}, { ...good, level: 3 }, { ...good, waves: -1 }, { ...good, waves: 1.5 }, { ...good, waves: 1e9 }, { ...good, infection: 1 }, { ...good, start: -5 }, { ...good, start: 1e6 }]) {
         expect(readZombieOpts(bad)).toBeUndefined();
     }
 });
 describe.skipIf(!hasGameFiles)('a match against the dead', () => {
-    const zombies: ZombieOpts = { level: ZombieLevel.Easy, waves: 2, infection: true };
+    const zombies: ZombieOpts = { level: ZombieLevel.Easy, waves: 2, infection: true, start: 0 };
     const alone = (more: object = {}) => startMatch('mp03t4.map', { zombies, shortGame: true, humanPlayers: [{ name: 'one', countryId: 0, colorId: 0, startPos: 0, teamId: -2 }], ...more } as any);
     const listen = ({ game }: HeadlessMatch): any[] => { const news: any[] = []; (game.events as any).subscribe((event: any) => event.type === EventType.Horde && news.push(event)); return news; };
     const dead = (match: HeadlessMatch): any[] => (match.game as any).hordeTrait.owner.getOwnedObjectsByType(ObjectType.Infantry);
     /** Lets the first wave come now. */
     const hurry = (match: HeadlessMatch): void => { const { hordeTrait, currentTick } = match.game as any; hordeTrait.phaseEnd = currentTick; };
-    const kill = (match: HeadlessMatch, objects: any[]): void => objects.forEach((object) => object.isDestroyed || match.game.destroyObject(object, undefined, true));
+    /** Burnt, or some of them would get up again. */
+    const kill = (match: HeadlessMatch, objects: any[]): void => objects.forEach((object) => { object.infDeathType = InfDeathType.Fire; object.isDestroyed || match.game.destroyObject(object, undefined, true); });
 
     test('nobody of them is there without the option', async () => {
         const { game } = await startMatch('mp03t4.map');
@@ -110,7 +114,7 @@ describe.skipIf(!hasGameFiles)('a match against the dead', () => {
         expect(hordeTrait.left).toBeGreaterThan(5);
         kill(match, [...dead(match)]);
         match.step(5);
-        expect(player.credits - before).toBe(500);
+        expect(player.credits - before).toBe(getReward(1));
         expect(match.game.status).not.toBe(GameStatus.Ended);
         hurry(match);
         match.step(200);
@@ -119,8 +123,14 @@ describe.skipIf(!hasGameFiles)('a match against the dead', () => {
         expect(news.map(({ news: what }) => what).filter((what) => what !== HordeNews.Risen)).toEqual([HordeNews.Begun, HordeNews.Beaten, HordeNews.Coming, HordeNews.Begun, HordeNews.Beaten, HordeNews.Over]);
         expect([hordeTrait.owner.defeated, player.defeated, match.game.status]).toEqual([true, false, GameStatus.Ended]);
     }, 60000);
+    test('on the easy level only some of the killed get up again', async () => {
+        const match = await alone({ zombies }), { hordeTrait } = match.game as any, victims = Array.from({ length: 30 }, (_, i) => match.spawn('E1', 0, 58 + i % 6, 58 + Math.floor(i / 6))), biter = dead(match)[0];
+        victims.forEach((victim) => match.game.destroyObject(victim, { player: hordeTrait.owner, obj: biter } as any));
+        expect(hordeTrait.infection.count).toBeGreaterThan(5);
+        expect(hordeTrait.infection.count).toBeLessThan(25);
+    });
     test.each([true, false])('a soldier whom they kill gets up again as one of them only with infection: %p', async (infection) => {
-        const match = await alone({ zombies: { ...zombies, infection } }), { hordeTrait } = match.game as any, soldier = match.spawn('E1', 0, 60, 60), biter = dead(match)[0], count = dead(match).length;
+        const match = await alone({ zombies: { ...zombies, level: ZombieLevel.Normal, infection } }), { hordeTrait } = match.game as any, soldier = match.spawn('E1', 0, 60, 60), biter = dead(match)[0], count = dead(match).length;
         match.game.destroyObject(soldier, { player: hordeTrait.owner, obj: biter, weapon: biter.primaryWeapon });
         match.step(140);
         const risen = dead(match).find(({ name }) => name === 'ZSOLA');
@@ -142,6 +152,24 @@ describe.skipIf(!hasGameFiles)('a match against the dead', () => {
         const guard = match.spawn('E1', 0, near.rx, near.ry);
         match.step(400);
         expect(sleeper.isDestroyed || guard.isDestroyed || sleeper.tile.rx !== rx || sleeper.tile.ry !== ry).toBe(true);
+    }, 60000);
+    test('whoever has no way to anybody goes back into the ground and comes out where the others did', async () => {
+        const match = await alone({ zombies: { ...zombies, waves: 1 } }), { hordeTrait } = match.game as any;
+        hurry(match);
+        match.step(200);
+        kill(match, dead(match));
+        expect(hordeTrait.phase).toBe(1);
+        const cut = match.game.createUnitForPlayer(match.game.rules.getObject('ZBOSS', ObjectType.Infantry), hordeTrait.owner) as any, water = match.game.map.tiles.getAll().find((tile: any) => hordeTrait.flow.measure(tile, false) === undefined);
+        match.game.spawnObject(cut, water);
+        cut.healthTrait.health = 40;
+        match.step(700);
+        expect(cut.isSpawned).toBe(false);
+        const [other] = dead(match);
+        expect([other.name, other.healthTrait.health]).toEqual(['ZBOSS', 40]);
+        expect(hordeTrait.flow.measure(other.tile, false)).toBeDefined();
+        kill(match, dead(match));
+        match.step(5);
+        expect(hordeTrait.isBeaten).toBe(true);
     }, 60000);
     test('two computers that play the same match see the same', async () => {
         const run = async () => {

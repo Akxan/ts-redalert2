@@ -5,6 +5,8 @@ import { GameModeType } from '@/game/ini/GameModeType';
 import { placeOf, type MapLabel, type Place } from '@/gui/shell/world';
 import { formatDate } from '@/language/formats';
 import { StorageKey, type LocalPrefs } from '@/LocalPrefs';
+import { describeWaves, HORDE_LEVELS } from '@/gui/hordeChoices';
+import { PreferredHostOpts } from '../lobby/PreferredHostOpts';
 import { EffectsQuality } from '@/performance/quality/VisualQuality';
 interface HomeNotesSources {
     strings: Strings;
@@ -52,6 +54,11 @@ export class HomeNotes {
     private get lastMap(): MapManifest | undefined {
         const { prefs, maps } = this.sources, fileName = prefs.getItem(StorageKey.LastMap);
         return maps().find((entry) => entry.fileName === fileName);
+    }
+    /** How the last match against the dead was set up. */
+    zombies(): MapLabel {
+        const { strings, prefs } = this.sources, { zombies: { level, waves } } = new PreferredHostOpts().unserialize(prefs.getItem(StorageKey.PreferredGameOpts) ?? '');
+        return { title: strings.get(HORDE_LEVELS[level]), text: describeWaves(strings, waves) };
     }
     lan(): MapLabel {
         const { strings, prefs } = this.sources, name = prefs.getItem(StorageKey.LanPlayerName)?.trim();

@@ -6,7 +6,7 @@ import { GameApi, TechnoRules } from "../../../game-api";
 const caches = new WeakMap<GameApi["rulesApi"], Map<string, TechnoRules | null>>();
 
 export const getCachedTechnoRules = (gameApi: GameApi, unitId: any): TechnoRules | null => {
-    const gameObject = gameApi.getGameObjectData(unitId);
+    const gameObject = gameApi.peekObject(unitId);
     if (!gameObject) {
         return null;
     }

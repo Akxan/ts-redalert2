@@ -46,7 +46,7 @@ export const MatchPlayers: React.FC<MatchPlayersProps> = ({ needs: { strings, mu
         {rows.map((row, i) => {
             const { player, isOwn, colour, country, alliance, isHeard, line, kills } = row, name = nameOf(row), { word, hint } = ALLIANCES[alliance?.state ?? 'none'];
             return (<Row key={`${i} ${player.name}`} own={isOwn} shut={player.defeated}>
-              <Cell strong className="match-who" hint={player.defeated ? strings.get('TS:MatchDefeated') : undefined}>
+              <Cell strong className={player.isAi ? 'match-who computer' : 'match-who'} hint={player.defeated ? strings.get('TS:MatchDefeated') : undefined}>
                 <i style={{ background: colour }}/>
                 <span>{name}</span>
                 {player.defeated && <Icon name="skull"/>}

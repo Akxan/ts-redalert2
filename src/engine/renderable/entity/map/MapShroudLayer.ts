@@ -182,6 +182,14 @@ export class MapShroudLayer {
         return (frameNo) => cornersByFrame[frameNo];
     }
     update(_deltaTime: number): void {
+        if (this.target && !this.target.visible) {
+            // The 3D view has a shroud of its own. This one catches up when it is shown again.
+            if (this.pendingFullUpdate || this.pendingCoords.length) {
+                this.pendingFullUpdate = "full";
+                this.pendingCoords.length = 0;
+            }
+            return;
+        }
         if (this.pendingFullUpdate) {
             if (this.pendingFullUpdate === "full") {
                 this.updateAllCells();

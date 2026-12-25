@@ -1,6 +1,7 @@
 import { AI_CHOICES, NO_TEAM_ID, OBS_COUNTRY_ID, RANDOM_COLOR_ID, RANDOM_COUNTRY_ID, RANDOM_START_POS } from '@/game/gameopts/constants';
 import { AiDifficulty, type AiPlayerInfo, type GameOpts, type HumanPlayerInfo } from '@/game/gameopts/GameOpts';
 import { GameSpeed } from '@/game/GameSpeed';
+import { readZombieOpts, type ZombieOpts } from '@/game/horde/zombieOpts';
 import { isWeatherMode, type WeatherMode } from '@/game/weather/WeatherMode';
 import { ProtocolError } from './ByteStream';
 import { MAX_PLAYERS } from './matchMessages';
@@ -116,6 +117,7 @@ export function cleanRoomOptions(raw: unknown): RoomOptions {
         breakableTerrain: from.breakableTerrain === true,
         conduction: from.conduction === true,
         weather: asWeather(from.weather),
+        zombies: asZombies(from.zombies),
         instantCapture: from.instantCapture === true,
         delayedOils: from.delayedOils === true,
         balanceChanges: from.balanceChanges === true,
@@ -191,6 +193,18 @@ export function asInteger(raw: unknown, min: number, max: number, field: string)
         throw new ProtocolError(`${field} is out of range`);
     }
     return raw as number;
+}
+
+/** Without them it is an ordinary match, with wrong ones it must not begin. */
+function asZombies(raw: unknown): ZombieOpts | undefined {
+    if (raw === undefined || raw === null) {
+        return undefined;
+    }
+    const zombies = readZombieOpts(raw);
+    if (!zombies) {
+        throw new ProtocolError('zombies are out of range');
+    }
+    return zombies;
 }
 
 /** A host with an older version does not name one, then every display makes its own. */

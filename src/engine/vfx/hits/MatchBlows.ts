@@ -10,6 +10,7 @@ import { toDrawn } from "../core/drawnPlace";
 import type { GroundModel } from "../core/GroundModel";
 import type { VfxWorld } from "../core/VfxContext";
 import { getHitRise } from "../energy/weaponEnergy";
+import { getPlace } from "../wreck/match/describe";
 import { getHitSource, HitSource } from "./HitSource";
 import type { HitSurfaces } from "./HitSurfaces";
 import { getForce } from "./hitTable";
@@ -151,7 +152,7 @@ export class MatchBlows {
         const weapon = attacker?.weapon;
         const isRadiated = !shot && !attacker;
         const warhead = shot?.warhead ?? weapon?.warhead?.rules ?? NO_WARHEAD;
-        const place = target.position.worldPosition;
+        const place = getPlace(target);
         const isDirect = !!shot?.projectile && shot.projectile.target?.obj === target;
         const way = { dx: 0, dz: 0 };
         if (isDirect) {
@@ -163,13 +164,18 @@ export class MatchBlows {
         else if (attacker?.obj && attacker.obj !== target) {
             aim(attacker.obj.position.worldPosition, place, way);
         }
+        // The explosion is seen on the deck, so that is where its marks belong.
+        const isDeck = !!shot && target.isOverlay() && !!target.isBridge?.(), fired = isDirect ? shot!.projectile : isDeck ? {} : undefined;
+        if (isDeck && !this.surfaces.getPlace(fired)) {
+            this.surfaces.remember(fired!, shot.position);
+        }
         this.listener.strike({
             target, health, before, ...way,
             source: isRadiated ? HitSource.Radiation : shot?.isLightning ? HitSource.Tesla : getHitSource(weapon, warhead, attacker?.obj),
             force: getForce(((before - health) / 100) * (target.isBuilding() ? BUILDING_SHARE : 1), damage),
-            fromAbove: !!shot && (!!shot.isLightning || isFromAbove(shot.projectile)),
+            fromAbove: isDeck || !!shot && (!!shot.isLightning || isFromAbove(shot.projectile)),
             isSplash: !!shot && !isDirect, isBlocked: false, delay: isDirect ? this.getDelay(warhead, shot!.projectile!, shot!.position) : 0,
-            shot: isDirect ? shot!.projectile : undefined,
+            shot: fired,
         });
     }
     /** Beams and bolts end in the middle of the picture of their target. */
@@ -194,11 +200,11 @@ export class MatchBlows {
     }
 }
 function isSolid(object: HitTarget): boolean {
-    return !!object.isSpawned && !object.isDestroyed && !!object.healthTrait && (object.isVehicle() || object.isAircraft() || object.isBuilding());
+    return !!object.isSpawned && !object.isDestroyed && !!object.healthTrait && !object.isInfantry();
 }
 function isNear(object: HitTarget, { x, y, z }: Readonly<Point>): boolean {
     const place = object.position.worldPosition;
-    return object.isBuilding() || Math.hypot(place.x - x, place.y - y, place.z - z) < DIRECT_HIT;
+    return object.isBuilding() || !!object.isBridge?.() || Math.hypot(place.x - x, place.y - y, place.z - z) < DIRECT_HIT;
 }
 function canHurt(warhead: WarheadData): boolean {
     return !(warhead.bombDisarm || warhead.ivanBomb || warhead.makesDisguise || warhead.mindControl || warhead.nukeMaker || warhead.temporal ||

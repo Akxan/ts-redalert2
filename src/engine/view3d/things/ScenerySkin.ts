@@ -2,6 +2,8 @@ import { Coords } from '@/game/Coords';
 import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
 import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import type { Figure } from '../model/Figure';
+import { natureOf } from '../plants/plantNature';
+import { TreeSway } from '../plants/TreeSway';
 import { Bedding } from './Bedding';
 import type { Cover } from './Cover';
 import { Aging, OLD } from './Aging';
@@ -26,6 +28,8 @@ const WEAK = 0.15;
 const DEAD = 0.75;
 /** A few shreds never let go. */
 const BARE = [0.88, 0.99] as const;
+/** Percent of health up to which something looks damaged. */
+const DAMAGED = 50;
 /** Numbers of a high bridge along one direction: whole, then more and more broken. */
 const BRIDGE_STATES = 9;
 /** The layer of the classic view in which many things of the map share one mesh. */
@@ -52,6 +56,11 @@ export abstract class ScenerySkin extends FigureSkin {
         this.z = this.ry * Coords.LEPTONS_PER_TILE + HALF_TILE;
         const { rx, ry } = this, age = wardrobe.isBeginning ? OLD * (0.5 + hash(ry, rx)) : 0;
         this.aging = new Aging(wardrobe.surroundings, { rx, ry, width: 1, height: 1 }, age);
+    }
+    /** Weather, soot and rust change it so slowly that nobody sees the steps, but where the ground moves it moves along. */
+    protected override canWait({ isVisible, isInView, model: { def } }: Figure): boolean {
+        const { drawn, wardrobe: { ground } } = this;
+        return !(def.anims && isInView) && isVisible === drawn.get3DObject().visible && !ground?.motion.stepAt(this.x, this.z);
     }
     protected showPicture(isShown: boolean): void {
         if (this.layer?.hasObject(this.thing)) {
@@ -87,6 +96,7 @@ export function wither(figure: Figure, x: number, z: number, rx: number, ry: num
 export class TreeSkin extends ScenerySkin {
     private isPlaced = false;
     private readonly bedding = new Bedding(this.wardrobe.terrain, this.x, this.z, 0, this.wardrobe.ground);
+    private sway?: TreeSway;
     protected findName(): string | undefined {
         const name = this.thing.art.imageName.toUpperCase();
         return this.wardrobe.has(name) ? name : undefined;
@@ -108,7 +118,10 @@ export class TreeSkin extends ScenerySkin {
                 figure.face(0);
                 figure.scale = 1;
             }
+            const nature = natureOf(figure.model);
+            this.sway = nature && new TreeSway(figure, nature);
         }
+        this.sway?.update(dt);
         if (this.bedding.look(dt)) {
             figure.place.y = this.bedding.mapY(this.drawn.getPosition().y) + this.bedding.level;
         }
@@ -138,6 +151,10 @@ export class OverlaySkin extends ScenerySkin {
         this.cover = wardrobe.isBeginning || this.isLoose ? undefined : wardrobe.expose(thing, false);
         this.bedding = thing.isBridge() ? undefined : new Bedding(wardrobe.terrain, this.x, this.z, this.isLoose ? HEAP_REACH : 0, wardrobe.ground);
     }
+    /** A change of its kind, its richness or its health is seen at once. */
+    protected override canWait(figure: Figure): boolean {
+        return this.look === this.shown && super.canWait(figure);
+    }
     override dispose(): void {
         if (this.cover) {
             this.wardrobe.forget(this.thing, this.cover);
@@ -149,7 +166,7 @@ export class OverlaySkin extends ScenerySkin {
         return this.wardrobe.has(name) ? name : undefined;
     }
     protected dress(figure: Figure, moment: Moment): void {
-        const { dt } = moment, { thing, cover, bedding } = this, { overlayId, value } = thing, isDamaged = thing.healthTrait?.health <= 50;
+        const { dt } = moment, { thing, cover, bedding, look: key } = this, { value } = thing, isDamaged = thing.healthTrait?.health <= DAMAGED;
         this.aging.update(figure, moment, thing.healthTrait?.health);
         figure.isVisible = this.drawn.get3DObject().visible;
         figure.taint = landPoison.isHot ? -1 : 0;
@@ -158,7 +175,6 @@ export class OverlaySkin extends ScenerySkin {
             cover.apply(figure);
         }
         this.scorch.update(figure, dt);
-        const key = overlayId * 1000 + value * 2 + (isDamaged ? 1 : 0);
         const hasMoved = bedding?.look(dt);
         if (key === this.shown && !hasMoved) {
             return;
@@ -188,6 +204,11 @@ export class OverlaySkin extends ScenerySkin {
         else {
             figure.state = isDamaged ? 'damaged' : '';
         }
+    }
+    /** Another number for everything that it can look like. */
+    private get look(): number {
+        const { overlayId, value, healthTrait } = this.thing;
+        return overlayId * 1000 + value * 2 + (healthTrait?.health <= DAMAGED ? 1 : 0);
     }
     private nameModel(image: string): string {
         const { thing } = this, { overlayId } = thing;

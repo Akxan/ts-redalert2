@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { BodyType, type BodyImpact } from '@/engine/vfx/core/BodyPool';
 import { GroundRule, ParticleType, sampleKeys } from '@/engine/vfx/core/ParticlePool';
-import { SpriteFlag, type SpriteBatch } from '@/engine/vfx/core/SpriteBatch';
+import { SpriteFlag, type Spot, type SpriteBatch } from '@/engine/vfx/core/SpriteBatch';
 import { createBuilding, createPools } from './fixture';
 
 const STEP = 1 / 60;
@@ -255,7 +255,7 @@ describe('ParticlePool', () => {
         const { particles, view, sprite } = createPools(8);
         view.update();
         const turns: number[] = [];
-        const batch = { add: (...values: any[]) => turns.push(values[7]) } as unknown as SpriteBatch;
+        const batch = { addSpot: (_sprite: unknown, { rotation }: Spot) => turns.push(rotation) } as unknown as SpriteBatch;
         particles.spawn(new ParticleType({ sprite, palettes: [0], life: [9, 9], streak: true }), 0, 0, 0, 100, 0, 0);
         particles.draw(batch, batch, batch);
         Object.assign(view, { toScreenX: (x: number) => x, toScreenY: (_x: number, y: number, z: number) => z / 2 - y });

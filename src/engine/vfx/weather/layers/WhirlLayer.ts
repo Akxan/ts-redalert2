@@ -12,19 +12,27 @@ enum Part {
     Column = 1,
     /** Dust that runs around its foot on the ground. */
     Floor = 2,
-    /** The cloud it hangs from. */
-    Cap = 3
+    /** One of the clouds that turn around its top. */
+    Cloud = 3
 }
 /** Columns at the same time, and quads: their floors, caps and everything that flies around them. */
 const MAX_COLUMNS = 2;
-const MAX_PARTS = 64;
+const MAX_PARTS = 96;
 const PIXELS_PER_TILE = Coords.LEPTONS_PER_TILE / PIXEL_IN_WORLD;
 /** The shader multiplies both by hundredths and thousandths, so that nothing jumps when they start again. */
 const TURNS_PERIOD = 100;
 const SECONDS_PERIOD = 1000;
-/** Radius of the dust on the ground and of the cloud, compared to the foot and to the top. */
+/** Radius of the dust on the ground, compared to the foot. */
 const FLOOR_SIZE = 5.4;
-const CAP_SIZE = 1.9;
+/**
+ * Rings of clouds that it widens into: how many, how far from its axis and how large compared to its top, how far up, turns per turn of
+ * the column, and how much of what is behind them they hide. Together they are one rolling collar with an eye in the middle.
+ */
+const COLLAR = [
+    { count: 6, away: 0.62, size: 0.5, up: 0.86, pace: 0.42, cover: 0.8 },
+    { count: 9, away: 1.12, size: 0.58, up: 0.97, pace: 0.24, cover: 0.72 },
+    { count: 8, away: 1.75, size: 0.5, up: 1.02, pace: 0.13, cover: 0.42 },
+] as const;
 const CLOUD: readonly Tone[] = [[0.27, 0.3, 0.33], [0.5, 0.55, 0.58], [0.78, 0.82, 0.83]];
 const VERTEX_SHADER = `
 uniform vec4 uBody[${MAX_COLUMNS}];
@@ -34,7 +42,10 @@ uniform vec2 uGround;
 in vec2 corner;
 /** Place in tiles, height in pixels, and radius in pixels. */
 in vec4 aPlace;
-/** What it is, the column it belongs to, a number of its own and its age from 0 to 1. For a ball of dust the number has its height above the ground behind the comma. */
+/**
+ * What it is, the column it belongs to, a number of its own and its age from 0 to 1. For a ball of dust the number has its height above the ground
+ * behind the comma. The last one of a cloud tells how much it hides, that of a column how much cloud there is above it.
+ */
 in vec4 aLook;
 /** A ball: pixels from its middle, y down. The column: pixels from its foot, y up. Flat things: from the middle to the edge. */
 out vec2 vAt;
@@ -48,7 +59,7 @@ void main() {
     vec2 side = corner * 2.0 - 1.0, place = fromTile(aPlace.xy), lean = fromTile(uLean[column]), shift = vec2(0.0);
     float height = aPlace.z, deep = aPlace.z, nearer = 3.0, rise = max(uRise, 0.2);
     vSize = vec4(aPlace.w, aPlace.z, lean);
-    if (part == ${Part.Puff}) {
+    if (part == ${Part.Puff} || part == ${Part.Cloud}) {
         vAt = shift = side * aPlace.w * 1.5;
         nearer = aPlace.w * 0.4;
     }
@@ -125,6 +136,21 @@ vec4 ball(int column, vec2 at) {
     float light = shine(normalize(vec3(q.x * 0.85 - heap.y * 0.25, -q.y * 0.85 + heap.z * 0.25, sqrt(max(1.0 - way, 0.0)) * 0.75 + 0.25)));
     return vec4(paintDust(column, 0.4 + light * 0.42 + (heap.x - 0.4) * 0.4), 1.0) * body;
 }
+/** A cloud at the top that rolls over while it is carried around, bright where the sun meets it and torn at its edge. */
+vec4 cloud(int column, vec2 at) {
+    float radius = vSize.x, number = vLook.z, time = uMotion[column].y;
+    vec2 q = at / radius;
+    if (dot(q, q) > 2.2) {
+        return vec4(0.0);
+    }
+    vec2 p = at / max(radius * 0.42, 2.0) + number * vec2(3.7, 5.3) + vec2(-time * 0.21, time * 0.08);
+    q += (vec2(billow(p * 0.5 + 3.0), billow(p * 0.5 + 29.0)) - 0.5) * 0.9;
+    vec3 heap = billows(p);
+    float way = dot(q, q), dense = max(1.0 - way + (heap.x - 0.42) * 1.5, 0.0);
+    float body = (1.0 - exp(-dense * dense * 1.5)) * vLook.w;
+    float light = shine(normalize(vec3(q.x * 0.85 - heap.y * 0.3, -q.y * 0.85 + heap.z * 0.3, sqrt(max(1.0 - way, 0.0)) * 0.7 + 0.25)));
+    return vec4(paintCloud(0.3 + light * 0.5 + (heap.x - 0.4) * 0.6 + uAir[column].w * 0.6), 1.0) * body;
+}
 /** Walls of dust one inside the other. Each turns at its own pace and lets the next one show through. */
 vec4 pillar(int column, vec2 at) {
     vec4 body = uBody[column], motion = uMotion[column], air = uAir[column];
@@ -148,7 +174,9 @@ vec4 pillar(int column, vec2 at) {
     vec4 torn = cloth(vec2(up * 1.3 * body.x / 390.0 - time * 0.11, across * 0.09 + time * 0.021));
     across *= 1.0 + (torn.r - 0.5) * 0.42 + (torn.g - 0.5) * 0.24;
     float foot = -body.y * uGround.y * sqrt(max(1.0 - across * across, 0.0)), ground = smoothstep(foot - 0.5, foot + body.y * 0.8 + 1.0, at.y);
-    float top = 1.0 - smoothstep(0.5, 1.0, up), thick = mix(0.85, 0.42, smoothstep(0.05, 0.8, up)), scale = body.x / 390.0;
+    // With a cloud above it, it goes on until it is lost in there, in rags and not like a picture that is faded out. A dust devil just ends.
+    float open = smoothstep(0.0, 0.3, (1.0 - up) * 1.5 + (torn.r - 0.5) * 0.5 + (torn.g - 0.5) * 0.3);
+    float top = mix(1.0 - smoothstep(0.5, 1.0, up), open, vLook.w), thick = mix(0.85, mix(0.42, 0.66, vLook.w), smoothstep(0.05, 0.8, up)), scale = body.x / 390.0;
     vec4 sum = vec4(0.0);
     for (int i = 0; i < 6; i++) {
         bool isBack = i == 5;
@@ -174,23 +202,23 @@ vec4 pillar(int column, vec2 at) {
     sum += vec4(mix(paintCloud(0.6), paintDust(column, 0.7), clamp(air.y - up * 1.6, 0.0, 1.0)), 1.0) * veil * (1.0 - sum.a);
     return sum * ground * top;
 }
-/** Streaks that run around the middle, seen from above. */
-vec4 disc(int column, vec2 at, bool isCloud) {
+/** Streaks of dust that run around the foot, seen from above. */
+vec4 disc(int column, vec2 at) {
     float far = length(at);
     if (far > 1.0) {
         return vec4(0.0);
     }
-    vec4 motion = uMotion[column], air = uAir[column];
-    float turn = atan(at.y, at.x) / TURN, pace = isCloud ? 0.09 : 0.62, wind = isCloud ? 0.5 : 0.8;
-    vec4 bands = cloth(vec2(turn + motion.x * pace + far * wind, far * 0.7 - motion.y * 0.03));
-    vec4 crumbs = cloth(vec2((turn + motion.x * pace) * 2.0 + far * wind * 1.8, far * 1.5 - motion.y * 0.07));
+    vec4 motion = uMotion[column];
+    float turn = atan(at.y, at.x) / TURN;
+    vec4 bands = cloth(vec2(turn + motion.x * 0.62 + far * 0.8, far * 0.7 - motion.y * 0.03));
+    vec4 crumbs = cloth(vec2((turn + motion.x * 0.62) * 2.0 + far * 1.44, far * 1.5 - motion.y * 0.07));
     float density = smoothstep(0.1, 0.95, bands.g * 0.75 + crumbs.r * 0.45 - far * 0.35) * smoothstep(1.0, 0.45, far);
-    float tone = 0.5 + (bands.b - 0.5) * 0.6 + (crumbs.b - 0.5) * 0.4 + air.w * (isCloud ? 0.5 : 0.0);
-    return isCloud ? vec4(paintCloud(tone), 1.0) * density * 0.42 : vec4(paintDust(column, tone + 0.1), 1.0) * density * smoothstep(0.0, 0.2, far) * 0.6 * air.z;
+    float tone = 0.6 + (bands.b - 0.5) * 0.6 + (crumbs.b - 0.5) * 0.4;
+    return vec4(paintDust(column, tone), 1.0) * density * smoothstep(0.0, 0.2, far) * 0.6 * uAir[column].z;
 }
 void main() {
     int part = int(vLook.x + 0.5), column = int(vLook.y + 0.5);
-    vec4 color = part == ${Part.Puff} ? ball(column, vAt) : part == ${Part.Column} ? pillar(column, vAt) : disc(column, vAt, part == ${Part.Cap});
+    vec4 color = part == ${Part.Puff} ? ball(column, vAt) : part == ${Part.Column} ? pillar(column, vAt) : part == ${Part.Cloud} ? cloud(column, vAt) : disc(column, vAt);
     color *= uAir[column].x;
     if (color.a < 0.004) {
         discard;
@@ -270,10 +298,10 @@ export class WhirlLayer extends QuadLayer {
             columns.slice(0, MAX_COLUMNS).forEach(({ x, z, ground, radii, strength }, i) => strength > 0 && this.add(Part.Floor, i, x, z, ground, radii[0] * FLOOR_SIZE));
             const behind = front < 0 ? sorted.length : front;
             sorted.slice(0, behind).forEach((puff) => this.addPuff(puff, first));
-            columns.slice(0, MAX_COLUMNS).forEach(({ x, z, ground }, i) => this.add(Part.Column, i, x, z, ground, 0));
+            columns.slice(0, MAX_COLUMNS).forEach((column, i) => this.addCollar(column, i, false));
+            columns.slice(0, MAX_COLUMNS).forEach(({ x, z, ground, cloud }, i) => this.add(Part.Column, i, x, z, ground, 0, 0, cloud));
             sorted.slice(behind).forEach((puff) => this.addPuff(puff, first));
-            columns.slice(0, MAX_COLUMNS).forEach(({ x, z, ground, height, radii: [foot, even, top], leanX, leanZ, cloud }, i) =>
-                cloud > 0 && this.add(Part.Cap, i, x + leanX, z + leanZ, ground + height, (foot + even + top) * CAP_SIZE));
+            columns.slice(0, MAX_COLUMNS).forEach((column, i) => this.addCollar(column, i, true));
         }
         this.places.needsUpdate = this.looks.needsUpdate = true;
         this.show(this.filled);
@@ -285,6 +313,26 @@ export class WhirlLayer extends QuadLayer {
         uAir.value[i].set(shown, dust, strength, flash);
         uLean.value[i].set(leanX, leanZ).divideScalar(Coords.LEPTONS_PER_TILE);
         tones.forEach((tone, k) => uTones.value[i * 3 + k].copy(tone));
+    }
+    /** @param isFront The half that hides the column, or the one behind it */
+    private addCollar({ x, z, ground, height, radii: [foot, even, top], leanX, leanZ, turns, cloud }: WhirlColumn, i: number, isFront: boolean): void {
+        if (cloud <= 0) {
+            return;
+        }
+        const wide = foot + even + top;
+        let number = 0;
+        for (const { count, away, size, up, pace, cover } of COLLAR) {
+            for (let k = 0; k < count; k++) {
+                number++;
+                // Every one has its own size and place, or one would see the ring.
+                const chance = (number * 0.618) % 1, other = (number * 0.381) % 1;
+                const angle = (k + 0.7 * chance + turns * pace * count) / count * Math.PI * 2, far = wide * away * (0.86 + 0.3 * other) * PIXEL_IN_WORLD;
+                const dx = Math.cos(angle) * far, dz = Math.sin(angle) * far;
+                if (viewFrame.toScreenY(dx, 0, dz) >= 0 === isFront) {
+                    this.add(Part.Cloud, i, x + leanX * up ** 1.25 + dx, z + leanZ * up ** 1.25 + dz, ground + height * up + wide * 0.16 * (chance - 0.5), wide * size * (0.8 + 0.45 * chance), number, cover * cloud);
+                }
+            }
+        }
     }
     private addPuff({ x, z, above, radius, look, age }: WhirlPuff, { ground }: WhirlColumn): void {
         this.add(Part.Puff, 0, x, z, ground + above, radius, Math.floor(look) + Math.min(0.996, Math.max(0, above) / 256), age);

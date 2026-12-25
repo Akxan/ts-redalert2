@@ -1,3 +1,5 @@
+import { tellRehearsal } from '@/gui/screen/game/loadingScreen/tellRehearsal';
+import { EntryGuard, PROOF_MILLIS } from '@/performance/quality/EntryGuard';
 import { RootScreen } from '@/gui/screen/RootScreen';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { MedianPing } from './MedianPing';
@@ -14,6 +16,7 @@ import { ActionQueue } from '@/game/action/ActionQueue';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
+import { HordeNotices } from '@/gui/screen/game/HordeNotices';
 import { BreachLesson } from './BreachLesson';
 import { StorageKey } from '@/LocalPrefs';
 import { CombatantUi } from '@/gui/screen/game/CombatantUi';
@@ -232,10 +235,18 @@ export class GameScreen extends RootScreen {
         }
         const loadingScreenApi = this.loadingScreenApiFactory.create(loadingScreenType, matchSession);
         this.loadingScreenApi = loadingScreenApi;
+        const guard = new EntryGuard(), isEased = guard.ease(this.generalOptions.graphics);
+        if (isEased) {
+            console.warn('[GameScreen] The last battlefield never appeared, this one is drawn in the light way');
+            this.localPrefs.setItem(StorageKey.Options, this.generalOptions.serialize());
+        }
         this.disposables.add(loadingScreenApi, () => this.loadingScreenApi = undefined);
         this.disposables.add(() => this.gameLoader.clearStaticCaches());
         let gameLoadResult: any;
         try {
+            if (isEased) {
+                loadingScreenApi.onNote(this.strings.get('TS:LoadingLighter'));
+            }
             gameLoadResult = await this.gameLoader.load(gameId, timestamp, gameOpts, mapFile, playerName, this.isSinglePlayer, loadingScreenApi, cancellationToken);
         }
         catch (error) {
@@ -327,7 +338,11 @@ export class GameScreen extends RootScreen {
         this.gameTurnMgr.init();
         // Behind the loading screen: in the match the picture would stand still for it.
         this.disposables.add(() => this.renderer.stopRehearsal());
-        await this.renderer.rehearse(uiInitResult.worldViewInitResult.worldScene, (share: number) => loadingScreenApi.onLoadProgress(95 + share * 5));
+        guard.begin();
+        this.disposables.add(guard.end);
+        await this.renderer.rehearse(uiInitResult.worldViewInitResult.worldScene, tellRehearsal(loadingScreenApi, this.strings));
+        const proof = setTimeout(guard.end, PROOF_MILLIS);
+        this.disposables.add(() => clearTimeout(proof));
         if (cancellationToken.isCancelled()) {
             return;
         }
@@ -1231,6 +1246,7 @@ export class GameScreen extends RootScreen {
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);
         this.initPace(game, messageList);
+        this.disposables.add(new HordeNotices({ game, player: localPlayer, strings: this.strings, messageList, sound: this.sound }));
         this.disposables.add(new BreachLesson({ game, player: localPlayer, strings: this.strings, messageList, localPrefs: this.localPrefs }));
         if (this.matchSession) {
             const { strings } = this;

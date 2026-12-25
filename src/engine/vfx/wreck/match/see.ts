@@ -4,5 +4,5 @@ import type { ObjectLook } from "../art/ArtSource";
 export function see<T extends { look?: ObjectLook }>({ models }: VfxContext, thing: object, death: T): T {
     const { look } = death;
     const figure = look && models.find(thing);
-    return figure ? { ...death, look: { ...look, figure } } : death;
+    return figure ? { ...death, look: { ...look, figure, wounds: models.findWounds?.(thing) } } : death;
 }

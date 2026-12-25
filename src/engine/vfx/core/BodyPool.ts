@@ -27,6 +27,12 @@ export interface BodyImpact {
     /** Which contact this is, 1 = first. */
     contact: number;
 }
+/** The body that hits something. */
+export interface Hitter {
+    readonly type: BodyType;
+    readonly variant: number;
+    readonly piece?: LoosePiece;
+}
 /** Speed of the air in world units per second. */
 export interface Air {
     x: number;
@@ -100,10 +106,23 @@ export interface SolidSize {
     side: number;
     top: number;
 }
+/** Something heavy that lies there, turned as it likes. */
+export interface HeavyBlock {
+    readonly x: number;
+    readonly y: number;
+    readonly z: number;
+    readonly radius: number;
+    /** Rows of a matrix that turns its own space into the world. */
+    readonly rotation: ArrayLike<number>;
+    /** x, y, z of its corners in its own space. */
+    readonly support: Float32Array;
+}
 /** Things too heavy for this pool that units push out of their way as well. */
 export interface Heavy {
     /** @param mass Of the unit, 1 = a soldier */
     meet(place: SolidPlace, size: SolidSize, mass: number): void;
+    /** All that lies around, for whatever the wind blows against it. */
+    each?(visit: (block: HeavyBlock) => void): void;
 }
 /** Body description with all defaults filled in. */
 export class BodyType {
@@ -223,10 +242,23 @@ const LIFTING = 0.8;
 /** Share of the wind that drives along what swims. */
 const DRIFT = 0.035;
 const flow: Flow = { x: 0, y: 0, z: 0 };
-/** Seconds after which the weather is added to the models, and the speed towards the ground at which they lose all that lay on them. */
+/** Seconds in which the weather is added once to every model, and the speed towards the ground at which they lose all that lay on them. */
 const WEATHER_SECONDS = 0.25;
 const SHAKEN = 280;
 const IN_WATER = { isInWater: true };
+/** No ground rises more than this per world unit, but for the edges of tiles. */
+const STEEPEST = 2.5;
+/** World units that something moves on, and seconds that pass, before it feels the ground anew. Until then that is a plane. */
+const NEAR = 8;
+const FEELING_SECONDS = 0.2;
+/** No tile has this number. */
+const NOWHERE = -2;
+/** Seconds of a frame up to which only every other body looks for contacts in it. */
+const SHORT = 0.025;
+/** What a body remembers of the ground that it felt last. */
+enum Felt {
+    X, Z, Tile, Seconds, Floor, Water, Bounce, Friction, Drag, Surface, NormalX, NormalY, NormalZ, Count
+}
 /** Pieces with real motion: they fall, bounce, roll down slopes, hit walls and each other, and sink. */
 export class BodyPool {
     count = 0;
@@ -262,6 +294,9 @@ export class BodyPool {
     readonly heavies = new Set<Heavy>();
     /** Bodies that a vehicle just crushed. */
     private crushed: number[] = [];
+    /** Bodies on their way down in this frame, looked up when somebody asks for the first time. */
+    private falling: number[] = [];
+    private isFallingKnown = false;
     private types: BodyType[] = [];
     /** Their models in the 3D view, and how far the centre of each was above the ground when it touched it. */
     private pieces: (LoosePiece | undefined)[] = [];
@@ -273,7 +308,20 @@ export class BodyPool {
     private round = 0;
     /** Of the models. */
     private version = 0;
-    private weathered = 0;
+    /** When the weather was added to each of them, and whose turn it is. */
+    private seen: Float64Array;
+    private time = 0;
+    private cursor = 0;
+    /** Where the ground below something that flies was looked at last, on which tile, and how high something it could touch was there at most. */
+    private lookedX: Float32Array;
+    private lookedZ: Float32Array;
+    private lookedTile: Int32Array;
+    private reach: Float32Array;
+    /** What a model close to the ground felt there, see `Felt`. */
+    private felt: Float32Array;
+    /** Where each model is shown. */
+    private shown: Float32Array;
+    private isOdd = 0;
     private readonly footing: Footing;
     private readonly velocity = new THREE.Vector3();
     private readonly place = new THREE.Vector3();
@@ -282,6 +330,8 @@ export class BodyPool {
     private bucketsValid = false;
     private slope = { x: 0, y: 0 };
     private readonly blown: Blown = { x: 0, y: 0, z: 0, speed: 0, hold: 0 };
+    /** Of the body whose impact is being reported. */
+    private hitter = -1;
     private impact: BodyImpact = { x: 0, y: 0, z: 0, speed: 0, surface: Surface.Soil, contact: 0 };
     constructor(readonly capacity: number, private ground: GroundModel, private light: LightGrid, private view: ViewWindow,
         private particles: ParticlePool, private decals: DecalPool, private random: VfxRandom, private shadow: SpriteRef, private shadowPalette: number,
@@ -313,7 +363,19 @@ export class BodyPool {
         this.sunk = new Float32Array(capacity);
         this.pause = new Float32Array(capacity);
         this.chain = new Int32Array(capacity);
+        this.seen = new Float64Array(capacity);
+        this.lookedX = new Float32Array(capacity);
+        this.lookedZ = new Float32Array(capacity);
+        this.lookedTile = new Int32Array(capacity).fill(NOWHERE);
+        this.reach = new Float32Array(capacity);
+        this.felt = new Float32Array(capacity * Felt.Count).fill(NOWHERE);
+        this.shown = new Float32Array(capacity * 3);
         decals.onFall = (type, image, palette, x, y, z, _rotation, piece) => this.spawn(type, x, y, z, 0, 0, 0, Math.floor(image / type.sprite.frames), palette, piece);
+    }
+    /** What hits something right now, for whoever hears of it while `onImpact` runs. */
+    get hitting(): Hitter | undefined {
+        const { hitter } = this;
+        return hitter < 0 ? undefined : { type: this.types[hitter], variant: this.variant[hitter], piece: this.pieces[hitter] };
     }
     /** The model of a body, undefined in the classic view. */
     pieceOf(index: number): LoosePiece | undefined {
@@ -365,7 +427,11 @@ export class BodyPool {
         this.sunk[i] = 0;
         this.pause[i] = 0;
         this.lift[i] = 0;
+        this.seen[i] = this.time;
+        this.lookedTile[i] = this.felt[i * Felt.Count + Felt.Tile] = NOWHERE;
+        this.shown[i * 3] = NaN;
         this.bucketsValid = false;
+        this.isFallingKnown = false;
         this.pieces[i] = piece ?? this.maker?.make(type, this.variant[i], this.palette[i]);
         this.fall[i] = getFallSpeed(type, this.pieces[i]);
         this.carried[i] = 0;
@@ -415,8 +481,31 @@ export class BodyPool {
             this.breakCrushed();
         }
     }
+    /** Whether something comes down next to this place that could land on a unit of this size. One that stands still meets nothing else. */
+    mayLandOn(x: number, z: number, { front, rear, side }: SolidSize): boolean {
+        if (!this.count || side < DECK) {
+            return false;
+        }
+        if (!this.isFallingKnown) {
+            this.isFallingKnown = true;
+            this.falling.length = 0;
+            for (let i = 0; i < this.count; i++) {
+                if (this.state[i] === State.Flying && this.vy[i] < 0) {
+                    this.falling.push(i);
+                }
+            }
+        }
+        const reach = Math.max(front, rear) + side + CELL;
+        for (const i of this.falling) {
+            if (Math.abs(this.x[i] - x) < reach && Math.abs(this.z[i] - z) < reach) {
+                return true;
+            }
+        }
+        return false;
+    }
     update(dt: number): void {
         this.bucketsValid = false;
+        this.isFallingKnown = false;
         if (this.maker && this.version !== this.maker.version) {
             this.changeView();
         }
@@ -474,7 +563,8 @@ export class BodyPool {
             i++;
         }
         if (this.collisions && this.count > 1) {
-            this.collide();
+            this.isOdd ^= 1;
+            this.collide(dt < SHORT);
         }
     }
     /**
@@ -585,6 +675,7 @@ export class BodyPool {
         }
     }
     draw(batch: SpriteBatch): void {
+        const { shown } = this;
         for (let i = 0; i < this.count; i++) {
             const type = this.types[i];
             const x = this.x[i];
@@ -592,8 +683,19 @@ export class BodyPool {
             const z = this.z[i];
             const piece = this.pieces[i];
             if (piece) {
-                const gone = this.state[i] === State.Resting && !type.staysAsDecal ? Math.max(0, this.since[i] - type.rest) / VANISH_SECONDS : 0;
-                piece.show(x, gone ? y - gone * gone * (2 * this.lift[i] + 2) : y, z);
+                if (this.state[i] !== State.Resting) {
+                    piece.show(x, y, z);
+                    shown[i * 3] = NaN;
+                    continue;
+                }
+                const gone = type.staysAsDecal ? 0 : Math.max(0, this.since[i] - type.rest) / VANISH_SECONDS;
+                // What rests is shown already.
+                if (gone || shown[i * 3] !== x || shown[i * 3 + 1] !== y || shown[i * 3 + 2] !== z) {
+                    piece.show(x, y - gone * gone * (2 * this.lift[i] + 2), z);
+                    shown[i * 3] = x;
+                    shown[i * 3 + 1] = y;
+                    shown[i * 3 + 2] = z;
+                }
                 continue;
             }
             if (!this.view.contains(x, y, z, 64)) {
@@ -652,16 +754,15 @@ export class BodyPool {
             }
         }
     }
-    /** Snow, rain and dust gather on the models, not in every frame because it is slow. */
+    /** Snow, rain and dust gather on the models. That is slow, so they take turns. */
     private weather(dt: number): void {
-        this.weathered += dt;
-        if (this.weathered < WEATHER_SECONDS) {
-            return;
+        const { count, seen } = this;
+        this.time += dt;
+        for (let n = Math.min(count, Math.ceil((count * dt) / WEATHER_SECONDS)); n > 0; n--) {
+            const i = (this.cursor = (this.cursor + 1) % count);
+            this.pieces[i]?.expose(this.time - seen[i], this.sunk[i] > 0 || this.state[i] >= State.Swimming ? IN_WATER : undefined);
+            seen[i] = this.time;
         }
-        for (let i = 0; i < this.count; i++) {
-            this.pieces[i]?.expose(this.weathered, this.sunk[i] > 0 || this.state[i] >= State.Swimming ? IN_WATER : undefined);
-        }
-        this.weathered = 0;
     }
     private fly(i: number, type: BodyType, dt: number): void {
         const { ground } = this;
@@ -679,7 +780,19 @@ export class BodyPool {
         let z = fromZ + this.vz[i] * dt;
         const y = fromY + this.vy[i] * dt;
         const piece = this.pieces[i];
-        let floor = ground.floorY(x, z, fromY);
+        const tile = ground.indexAt(x, z);
+        if (tile === this.lookedTile[i] && y > this.reach[i] + STEEPEST * (Math.abs(x - this.lookedX[i]) + Math.abs(z - this.lookedZ[i]))) {
+            // It was so high above everything on this tile that it cannot have come down to it yet.
+            this.x[i] = x;
+            this.y[i] = y;
+            this.z[i] = z;
+            this.turn[i] += this.spin[i] * dt;
+            this.tumble[i] += this.tumbleSpeed[i] * dt;
+            piece?.tumbler.fall(dt);
+            return;
+        }
+        let isKnown = !!piece && this.isSameGround(i, x, z, tile, dt);
+        let floor = isKnown ? this.recallFloor(i, x, z) : ground.floorY(x, z, fromY);
         const roof = ground.roofY(x, z);
         let onRoof = false;
         if (y >= roof) {
@@ -704,6 +817,7 @@ export class BodyPool {
                 piece?.tumbler.spin.multiplyScalar(-0.6);
                 this.report(i, type, Math.hypot(this.vx[i], this.vz[i]) * 2, Surface.Hard);
                 floor = ground.floorY(x, z, fromY);
+                isKnown = false;
             }
         }
         this.x[i] = x;
@@ -713,13 +827,19 @@ export class BodyPool {
         this.tumble[i] += this.tumbleSpeed[i] * dt;
         this.sunk[i] = 0;
         piece?.tumbler.fall(dt);
-        if (!onRoof && y < floor + DEEPEST_POOL && this.dive(i, type, dt, fromY, floor)) {
+        const isClose = !onRoof && y < floor + DEEPEST_POOL, depth = isClose ? this.findDepth(i, x, z, floor, isKnown) : 0;
+        if (isClose && this.dive(i, type, dt, fromY, floor, depth)) {
             return;
         }
-        const clearance = piece ? this.measureLift(i, piece, floor, onRoof) : type.radius * 0.35;
+        const clearance = piece ? this.measureLift(i, piece, floor, depth, onRoof, isKnown) : type.radius * 0.35;
         if (this.y[i] > floor + clearance) {
+            this.lookedX[i] = x;
+            this.lookedZ[i] = z;
+            this.lookedTile[i] = ground.indexAt(x, z);
+            this.reach[i] = Math.max(roof, floor + (isClose || onRoof ? depth : DEEPEST_POOL), floor + (piece ? 2 * piece.tumbler.radius : clearance));
             return;
         }
+        this.lookedTile[i] = NOWHERE;
         if (!onRoof && ground.isAwash(x, z, floor)) {
             this.enterWater(i, type, floor);
             return;
@@ -732,18 +852,28 @@ export class BodyPool {
             this.bounceOff(i, type, onRoof);
         }
     }
+    /** Water in a crater or a puddle. Where the ground is not lower than the map has it there is none worth mentioning. */
+    private findDepth(i: number, x: number, z: number, floor: number, isKnown: boolean): number {
+        const { ground, felt } = this;
+        if (isKnown) {
+            const at = i * Felt.Count, water = felt[at + Felt.Water];
+            return water && Math.max(0, water + felt[at + Felt.Floor] - floor);
+        }
+        return floor > ground.mapY(x, z) - SHALLOW ? 0 : ground.poolDepth(x, z, floor);
+    }
     /** How high the centre of a model is above the ground if it touches it the way it is turned now. 0 as long as it is far above it. */
-    private measureLift(i: number, { tumbler }: LoosePiece, floor: number, onRoof: boolean): number {
+    private measureLift(i: number, { tumbler }: LoosePiece, floor: number, depth: number, onRoof: boolean, isKnown: boolean): number {
         if (this.y[i] > floor + tumbler.radius * 2) {
             return 0;
         }
-        const { normal } = this.footing.read(this.x[i], this.z[i], this.y[i], onRoof);
-        return (this.lift[i] = tumbler.reach(normal) / normal.y);
+        const { normal } = isKnown ? this.recall(i) : this.feel(i, floor, depth, onRoof);
+        return (this.lift[i] = tumbler.measure(normal) / normal.y);
     }
     /** A model hits the ground with the part of it that is lowest. `footing` knows the ground there. */
     private strike(i: number, type: BodyType, piece: LoosePiece): void {
         const { velocity, footing: { normal, bounce, friction, surface } } = this, { tumbler } = piece;
         velocity.set(this.vx[i], this.vy[i], this.vz[i]);
+        tumbler.reach(normal);
         const towards = tumbler.strike(velocity, normal, Math.min(0.7, type.bounce * bounce), type.friction * friction);
         this.vx[i] = velocity.x;
         this.vy[i] = velocity.y;
@@ -755,8 +885,7 @@ export class BodyPool {
         }
     }
     /** Water in a crater slows a thing down. Returns whether it stays on top. */
-    private dive(i: number, type: BodyType, dt: number, fromY: number, floor: number): boolean {
-        const depth = this.ground.poolDepth(this.x[i], this.z[i], floor);
+    private dive(i: number, type: BodyType, dt: number, fromY: number, floor: number, depth: number): boolean {
         const surface = floor + depth;
         if (depth < SHALLOW || this.y[i] > surface) {
             return false;
@@ -844,6 +973,13 @@ export class BodyPool {
         const x = this.x[i] + this.vx[i] * dt;
         const z = this.z[i] + this.vz[i] * dt;
         const piece = this.pieces[i];
+        if (piece && this.isSameGround(i, x, z, ground.indexAt(x, z), dt)) {
+            const floor = this.recallFloor(i, x, z);
+            this.x[i] = x;
+            this.z[i] = z;
+            this.slip(i, type, piece, floor, this.findDepth(i, x, z, floor, true), false, dt, true);
+            return;
+        }
         const clearance = piece ? this.lift[i] : type.radius * 0.35;
         const floorBefore = this.y[i] - clearance;
         const roof = ground.roofY(x, z);
@@ -867,7 +1003,7 @@ export class BodyPool {
             return;
         }
         if (piece) {
-            this.slip(i, type, piece, floor, onRoof, dt);
+            this.slip(i, type, piece, floor, onRoof ? 0 : this.findDepth(i, x, z, floor, false), onRoof, dt, false);
             return;
         }
         this.y[i] = floor + clearance;
@@ -888,10 +1024,49 @@ export class BodyPool {
             this.change(i, State.Resting);
         }
     }
-    /** A model on the ground: it tips over onto one of its sides and slides on, or it rolls. */
-    private slip(i: number, type: BodyType, { tumbler }: LoosePiece, floor: number, onRoof: boolean, dt: number): void {
-        const { velocity, place, footing, ground } = this;
-        const { normal, friction, drag, surface } = footing.read(this.x[i], this.z[i], this.y[i], onRoof);
+    /** Whether a model is still so close to where it felt the ground last that it need not do that again. */
+    private isSameGround(i: number, x: number, z: number, tile: number, dt: number): boolean {
+        const { felt } = this, at = i * Felt.Count;
+        return felt[at + Felt.Tile] === tile && (felt[at + Felt.Seconds] += dt) < FEELING_SECONDS && Math.abs(x - felt[at + Felt.X]) + Math.abs(z - felt[at + Felt.Z]) < NEAR;
+    }
+    /** Feels the ground below a model, and remembers it. */
+    private feel(i: number, floor: number, depth: number, onRoof: boolean): Footing {
+        const { felt } = this, x = this.x[i], z = this.z[i], at = i * Felt.Count, footing = this.footing.read(x, z, this.y[i], onRoof);
+        felt[at + Felt.X] = x;
+        felt[at + Felt.Z] = z;
+        felt[at + Felt.Tile] = onRoof ? NOWHERE : this.ground.indexAt(x, z);
+        felt[at + Felt.Seconds] = 0;
+        felt[at + Felt.Floor] = floor;
+        felt[at + Felt.Water] = depth;
+        felt[at + Felt.Bounce] = footing.bounce;
+        felt[at + Felt.Friction] = footing.friction;
+        felt[at + Felt.Drag] = footing.drag;
+        felt[at + Felt.Surface] = footing.surface;
+        footing.normal.toArray(felt, at + Felt.NormalX);
+        return footing;
+    }
+    /** The ground that it felt a moment ago. */
+    private recall(i: number): Footing {
+        const { felt, footing } = this, at = i * Felt.Count;
+        footing.bounce = felt[at + Felt.Bounce];
+        footing.friction = felt[at + Felt.Friction];
+        footing.drag = felt[at + Felt.Drag];
+        footing.surface = felt[at + Felt.Surface];
+        footing.normal.fromArray(felt, at + Felt.NormalX);
+        return footing;
+    }
+    /** How high that ground is at a place next to it. */
+    private recallFloor(i: number, x: number, z: number): number {
+        const { felt } = this, at = i * Felt.Count;
+        return felt[at + Felt.Floor] - ((x - felt[at + Felt.X]) * felt[at + Felt.NormalX] + (z - felt[at + Felt.Z]) * felt[at + Felt.NormalZ]) / felt[at + Felt.NormalY];
+    }
+    /**
+     * A model on the ground: it tips over onto one of its sides and slides on, or it rolls.
+     * @param isKnown It is still the ground that it felt last
+     */
+    private slip(i: number, type: BodyType, { tumbler }: LoosePiece, floor: number, depth: number, onRoof: boolean, dt: number, isKnown: boolean): void {
+        const { velocity, place } = this;
+        const { normal, friction, drag, surface } = isKnown ? this.recall(i) : this.feel(i, floor, depth, onRoof);
         velocity.set(this.vx[i], 0, this.vz[i]);
         velocity.y = -(velocity.x * normal.x + velocity.z * normal.z) / normal.y;
         // The part of its weight that points downhill.
@@ -900,15 +1075,20 @@ export class BodyPool {
         velocity.z += PULL * normal.y * normal.z * dt;
         const grip = type.friction * friction, steepness = Math.hypot(normal.x, normal.z);
         const rolls = tumbler.canRoll(normal, velocity);
+        let isTurned = true;
         if (rolls) {
             tumbler.roll(dt, normal, velocity, grip, drag);
         }
         else {
             const speed = velocity.length();
             velocity.multiplyScalar(Math.max(0, speed - grip * PULL * normal.y * dt) / (speed || 1));
-            const hit = tumbler.lean(dt, normal, place.set(this.x[i], 0, this.z[i]), grip);
-            this.x[i] = place.x;
-            this.z[i] = place.z;
+            // One that lies flat already only slides on.
+            isTurned = !isKnown || !tumbler.isFlat;
+            const hit = isTurned ? tumbler.lean(dt, normal, place.set(this.x[i], 0, this.z[i]), grip) : 0;
+            if (isTurned) {
+                this.x[i] = place.x;
+                this.z[i] = place.z;
+            }
             if (hit) {
                 this.report(i, type, hit, surface);
             }
@@ -916,9 +1096,10 @@ export class BodyPool {
         this.vx[i] = velocity.x;
         this.vz[i] = velocity.z;
         this.vy[i] = 0;
-        this.lift[i] = tumbler.reach(normal) / normal.y;
+        if (isTurned) {
+            this.lift[i] = tumbler.measure(normal) / normal.y;
+        }
         this.y[i] = floor + this.lift[i];
-        const depth = onRoof ? 0 : ground.poolDepth(this.x[i], this.z[i], floor);
         this.sunk[i] = depth < SHALLOW ? 0 : Math.max(0, depth - this.lift[i]);
         const isCalm = tumbler.isLying && velocity.length() < REST_SPEED && !(rolls && steepness > drag);
         if (isCalm || this.since[i] > (rolls ? 3 : 1) * SLIDE_SECONDS) {
@@ -950,45 +1131,55 @@ export class BodyPool {
             impact.speed = force;
             impact.surface = surface;
             impact.contact = this.contacts[i] = Math.min(255, this.contacts[i] + 1);
+            this.hitter = i;
             type.onImpact(impact);
+            this.hitter = -1;
         }
     }
-    private collide(): void {
+    /** @param isShort Only every other model looks for others in this frame: within two short ones nobody gets through another one */
+    private collide(isShort: boolean): void {
         this.fillBuckets();
-        for (let i = 0; i < this.count; i++) {
-            if (this.state[i] > State.Sliding || this.age[i] < 0.15) {
+        const { x, y, z, vx, vy, vz, state, age, types, buckets, chain, count, pieces, isOdd } = this;
+        for (let i = 0; i < count; i++) {
+            if (state[i] > State.Sliding || age[i] < 0.15 || (isShort && (i & 1) !== isOdd && pieces[i])) {
                 continue;
             }
-            const radius = this.types[i].radius;
-            this.forEachNear(this.x[i], this.z[i], radius * 2, (j) => {
-                if (j === i || (this.state[j] <= State.Sliding && j < i) || this.state[j] > State.Resting || this.age[j] < 0.15) {
-                    return;
+            const { radius, weight } = types[i], px = x[i], py = y[i], pz = z[i], near = radius * 2;
+            const maxX = Math.floor((px + near) / CELL), minZ = Math.floor((pz - near) / CELL), maxZ = Math.floor((pz + near) / CELL);
+            for (let cx = Math.floor((px - near) / CELL); cx <= maxX; cx++) {
+                for (let cz = minZ; cz <= maxZ; cz++) {
+                    for (let j = buckets[hashCell(cx, cz)]; j >= 0; j = chain[j]) {
+                        const dx = x[j] - px;
+                        const dy = y[j] - py;
+                        const dz = z[j] - pz;
+                        const square = dx * dx + dy * dy + dz * dz;
+                        const reach = radius + types[j].radius;
+                        if (square > reach * reach || square < 0.01 || state[j] > State.Resting || (state[j] <= State.Sliding && j <= i) || age[j] < 0.15) {
+                            continue;
+                        }
+                        // Another part of the map can share the bucket, and then this one comes up twice.
+                        if (Math.floor(x[j] / CELL) !== cx || Math.floor(z[j] / CELL) !== cz) {
+                            continue;
+                        }
+                        const distance = Math.sqrt(square);
+                        const towards = ((vx[i] - vx[j]) * dx + (vy[i] - vy[j]) * dy + (vz[i] - vz[j]) * dz) / distance;
+                        if (towards < 40) {
+                            continue;
+                        }
+                        const mi = weight * radius;
+                        const mj = types[j].weight * types[j].radius;
+                        const share = ((1 + 0.3) * towards) / (mi + mj) / distance;
+                        vx[i] -= share * mj * dx;
+                        vy[i] -= share * mj * dy;
+                        vz[i] -= share * mj * dz;
+                        vx[j] += share * mi * dx;
+                        // What lies there can only be thrown up. In the air it would be pushed up again and again by what falls on it.
+                        vy[j] += share * mi * (state[j] === State.Flying ? dy : Math.abs(dy)) + towards * 0.15;
+                        vz[j] += share * mi * dz;
+                        this.wake(j, towards);
+                    }
                 }
-                const reach = radius + this.types[j].radius;
-                const dx = this.x[j] - this.x[i];
-                const dy = this.y[j] - this.y[i];
-                const dz = this.z[j] - this.z[i];
-                const square = dx * dx + dy * dy + dz * dz;
-                if (square > reach * reach || square < 0.01) {
-                    return;
-                }
-                const distance = Math.sqrt(square);
-                const towards = ((this.vx[i] - this.vx[j]) * dx + (this.vy[i] - this.vy[j]) * dy + (this.vz[i] - this.vz[j]) * dz) / distance;
-                if (towards < 40) {
-                    return;
-                }
-                const mi = this.types[i].weight * radius;
-                const mj = this.types[j].weight * this.types[j].radius;
-                const share = ((1 + 0.3) * towards) / (mi + mj) / distance;
-                this.vx[i] -= share * mj * dx;
-                this.vy[i] -= share * mj * dy;
-                this.vz[i] -= share * mj * dz;
-                this.vx[j] += share * mi * dx;
-                // What lies there can only be thrown up. In the air it would be pushed up again and again by what falls on it.
-                this.vy[j] += share * mi * (this.state[j] === State.Flying ? dy : Math.abs(dy)) + towards * 0.15;
-                this.vz[j] += share * mi * dz;
-                this.wake(j, towards);
-            });
+            }
         }
     }
     private touch(i: number, place: SolidPlace, size: SolidSize, mass: number): void {
@@ -1097,6 +1288,10 @@ export class BodyPool {
     private change(i: number, state: State): void {
         this.state[i] = state;
         this.since[i] = 0;
+        this.lookedTile[i] = NOWHERE;
+        if (state === State.Flying) {
+            this.felt[i * Felt.Count + Felt.Tile] = NOWHERE;
+        }
     }
     private getFrame(i: number): number {
         const frames = this.types[i].sprite.frames;
@@ -1127,6 +1322,7 @@ export class BodyPool {
             const piece = (this.pieces[i] = this.maker!.make(this.types[i], this.variant[i], this.palette[i]));
             this.fall[i] = getFallSpeed(this.types[i], piece);
             this.lift[i] = piece ? piece.lay(this.random, this.turn[i], UP) : 0;
+            this.shown[i * 3] = NaN;
         }
     }
     private findSettled(): number {
@@ -1168,6 +1364,7 @@ export class BodyPool {
     private remove(i: number): void {
         const last = --this.count;
         this.bucketsValid = false;
+        this.isFallingKnown = false;
         this.pieces[i]?.remove();
         this.pieces[i] = this.pieces[last];
         this.pieces[last] = undefined;
@@ -1196,6 +1393,13 @@ export class BodyPool {
             this.sunk[i] = this.sunk[last];
             this.pause[i] = this.pause[last];
             this.types[i] = this.types[last];
+            this.seen[i] = this.seen[last];
+            this.lookedX[i] = this.lookedX[last];
+            this.lookedZ[i] = this.lookedZ[last];
+            this.lookedTile[i] = this.lookedTile[last];
+            this.reach[i] = this.reach[last];
+            this.felt.copyWithin(i * Felt.Count, last * Felt.Count, (last + 1) * Felt.Count);
+            this.shown.copyWithin(i * 3, last * 3, (last + 1) * 3);
         }
     }
 }

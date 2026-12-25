@@ -5,6 +5,7 @@ import type { Rect } from "@/gui/screen/game/alarm/alarmPlaces";
 import { HudPart } from "@/gui/screen/game/component/hud/HudPart";
 import { HtmlContainer } from "@/gui/HtmlContainer";
 import { GameSpeed } from "@/game/GameSpeed";
+import { HordePhase, type HordeTrait } from "@/game/horde/HordeTrait";
 import { SuperWeaponStatus } from "@/game/SuperWeapon";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
 import { toReadableColor } from "@/engine/gfx/pixel/readableColor";
@@ -12,6 +13,8 @@ import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
 import { TIMER_HEIGHT, TIMER_WIDTH, TimerPanel, type TimerEntry } from "@/gui/screen/game/component/hud/TimerPanel";
 type Player = {
     defeated: boolean;
+    /** Of the dead. */
+    horde?: HordeTrait;
     color: {
         asHexString: () => string;
     };
@@ -50,7 +53,7 @@ type SuperWeaponTimersProps = UiComponentProps & {
     countdownTimer: CountdownTimer;
     stalemateDetectTrait?: StalemateDetectTrait;
     strings: {
-        get: (key: string) => string;
+        get: (key: string, ...args: unknown[]) => string;
     };
 };
 type TimerRow = {
@@ -96,6 +99,7 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
             this.showEntry();
         }
         for (const player of players) {
+            player.horde && this.showHorde(player.horde);
             if (!player.defeated) {
                 this.showPlayer(player);
             }
@@ -110,6 +114,17 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
         const { x, y } = this.getUiObject().getPosition(), { width, height } = this.props;
         const used = BOTTOM_MARGIN + this.shownRows * (TIMER_HEIGHT + ROW_SPACING);
         return this.shownRows ? { x: x + width - TIMER_WIDTH, y: y + height - used, width: TIMER_WIDTH, height: used } : undefined;
+    }
+    /** The next wave of the dead and the time until it comes, or how many of the present one are left. */
+    private showHorde(horde: HordeTrait): void {
+        const { strings } = this.props, { phase, wave, opts: { waves }, tick } = horde;
+        if (phase === HordePhase.Over) {
+            return;
+        }
+        this.fillEntry(waves ? strings.get("TS:ZombieWaveOf", wave, waves) : strings.get("TS:ZombieWave", wave), (horde.phaseEnd - tick) / GameSpeed.BASE_TICKS_PER_SECOND, toReadableColor(horde.owner.color.asHexString()));
+        this.entry.progress = horde.getProgress(tick);
+        this.entry.text = phase === HordePhase.Wave ? strings.get("TS:ZombieLeft", horde.left) : undefined;
+        this.showEntry();
     }
     private showPlayer(player: Player): void {
         const { localPlayer, strings } = this.props;
@@ -140,6 +155,7 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
         entry.seconds = seconds;
         entry.color = color;
         entry.progress = undefined;
+        entry.text = undefined;
         entry.friendly = false;
         entry.paused = false;
         entry.dueText = undefined;

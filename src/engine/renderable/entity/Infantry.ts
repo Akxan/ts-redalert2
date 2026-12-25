@@ -1,3 +1,4 @@
+import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { WithPosition } from "@/engine/renderable/WithPosition";
 import * as ImageFinder from "@/engine/ImageFinder";
 import { MissingImageError } from "@/engine/ImageFinder";
@@ -25,6 +26,7 @@ import { ExtraLightHelper } from "@/engine/renderable/entity/unit/ExtraLightHelp
 import { DebugRenderable } from "@/engine/renderable/DebugRenderable";
 import { MathUtils } from "@/engine/gfx/MathUtils";
 import type { Movement } from "@/engine/vfx/hits/body/movement";
+import { createOwnerPalettes } from "./ownerPalettes";
 export class Infantry {
     private gameObject: any;
     private rules: any;
@@ -115,7 +117,7 @@ export class Infantry {
         this.highlightAnimRunner = new HighlightAnimRunner(this.gameSpeed);
         this.objectArt = gameObject.art;
         this.label = "infantry_" + gameObject.rules.name;
-        this.paletteRemaps = [...this.rules.colors.values()].map((color: any) => this.palette.clone().remap(color));
+        this.paletteRemaps = createOwnerPalettes(this.rules.colors, this.palette, this.gameObject.owner.color);
         this.palette = this.palette.remap(this.gameObject.owner.color);
         this.withPosition = new WithPosition();
         this.updateBaseLight();
@@ -133,6 +135,10 @@ export class Infantry {
         this.plugins.forEach((plugin) => plugin.updateLighting?.());
         this.updateBaseLight();
         this.extraLight.copy(this.baseExtraLight);
+    }
+    /** Where nobody sees it, it is looked after now and then only. */
+    get rhythm(): Rhythm {
+        return Rhythm.InSight;
     }
     get3DObject(): THREE.Object3D {
         return this.target;

@@ -10,6 +10,8 @@ const SNOW_SHARE = 0.45;
 /** Light is added in quarters, what lies between them would show as a chequer. A little more, so that rounding does not make it less. */
 const STEP = 0.255;
 const SWITCH_SECONDS = 0.5;
+/** Less light than this does not show. */
+const FAINT = 0.05;
 /** Flakes and drops per second that shine in the light. */
 const FLAKES = 30;
 /** Share of the width of the hull between its middle and a lamp. */
@@ -32,13 +34,21 @@ export class Headlights {
     constructor(private readonly kit: ExposureKit, craft: Craft) {
         this.threshold = craft.random.range(0.35, 0.6);
     }
+    /** Whether they light up something. */
+    get isOn(): boolean {
+        return this.light >= FAINT;
+    }
     update({ x, y, z, mover: { dirX, dirZ }, profile: { front, side, middle } }: Craft): void {
         const { kit } = this;
         const { elements, ctx, sprites, rows, litFlake } = kit;
         const { dt, viewer } = elements;
         const isOn = this.getGloom() > this.threshold;
+        if (!isOn && !this.isOn) {
+            this.light = 0;
+            return;
+        }
         this.light += ((isOn ? STRENGTH : 0) - this.light) * (1 - Math.exp(-dt / SWITCH_SECONDS));
-        if (this.light < 0.05) {
+        if (!this.isOn) {
             return;
         }
         const { light } = this;

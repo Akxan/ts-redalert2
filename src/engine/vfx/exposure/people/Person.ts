@@ -1,3 +1,5 @@
+import type { CanopySource } from "../../drop/CanopySource";
+import type { VfxContext } from "../../core/VfxContext";
 import * as THREE from "three";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
@@ -5,13 +7,15 @@ import { VfxRandom } from "../../core/VfxRandom";
 import type { WeatherCover } from "../../core/WeatherCover";
 import { CALM, type WeatherPose } from "../../core/WeatherPose";
 import type { Place } from "../../weather/places";
+import { Descent } from "../air/Descent";
+import { PersonAir } from "../air/PersonAir";
 import { Detail, getPressure } from "../Elements";
 import type { Exposed } from "../Exposed";
 import type { ExposureKit } from "../ExposureKit";
 import { Act, Acts, type Situation } from "./Acts";
 import { Balance } from "./Balance";
 import { Drops } from "./Drops";
-import { readFigure, readUniform, type Figure } from "./Figure";
+import { readFigure, readUniform } from "./Figure";
 import type { FigureCover } from "./FigureCover";
 import { Garb } from "./Garb";
 import type { LostHats } from "./LostHats";
@@ -57,6 +61,10 @@ const MODEL_BREATH = 0.85;
 /** World units from the top of a head down to the mouth, and from there to the lips. */
 const MOUTH_BELOW = 14;
 const LIPS = 14;
+/** World units per second at which the head of somebody who stands sways in a wind of pressure 1. */
+const SWAY = 290;
+/** Less than this way, speed and share of his height is none. */
+const UNSEEN = [0.02, 0.1, 1e-3] as const;
 const air: Place = { x: 0, z: 0 };
 const spot = { x: 0, y: 0, z: 0 };
 const mouth = new THREE.Vector3();
@@ -65,6 +73,10 @@ export class Person implements Exposed {
     private readonly pose: WeatherPose = { ...CALM };
     private readonly random: VfxRandom;
     private readonly traits: Traits;
+    /** What moving air does to his model. */
+    private readonly breeze: PersonAir;
+    /** His parachute in the 3D view, as long as he comes down on it. */
+    private descent?: Descent;
     private readonly balance: Balance;
     private readonly acts: Acts;
     private readonly posture: Posture;
@@ -84,11 +96,18 @@ export class Person implements Exposed {
     private lastX = NaN;
     private lastZ = NaN;
     private breath: number;
+    /** See `Exposed`. */
+    patience = 0;
+    private atX = NaN;
+    private atY = NaN;
+    private atZ = NaN;
+    private stance: StanceType | undefined;
     constructor(readonly unit: any, readonly drawn: any, private readonly kit: ExposureKit, private readonly covers: FigureCover,
         private readonly hats: LostHats) {
         this.id = Number(unit.id) || 0;
         this.random = VfxRandom.fromName("weather" + this.id);
         this.traits = createTraits(this.id);
+        this.breeze = new PersonAir(unit, drawn, kit, this.traits);
         this.balance = new Balance(this.traits);
         this.acts = new Acts(this.random, this.traits);
         this.posture = new Posture(drawn);
@@ -104,21 +123,31 @@ export class Person implements Exposed {
         };
         kit.ctx.weatherPoses.set(this.id, this.pose);
     }
+    isStill(): boolean {
+        const { unit } = this;
+        const { x, y, z } = this.drawn.getPosition();
+        return x === this.atX && z === this.atZ && y === this.atY && unit.stance === this.stance && !unit.isFiring && this.breeze.canRest(x, z);
+    }
     update(): void {
         const { unit, drawn, kit, pose, balance, situation, acts } = this;
         const { elements } = kit;
         const { dt, time } = elements;
         const { x, y, z } = drawn.getPosition();
+        this.atX = x;
+        this.atY = y;
+        this.atZ = z;
+        this.patience = 0;
         if (unit.warpedOutTrait?.isActive()) {
             Object.assign(pose, CALM);
             return;
         }
         elements.airAt(x, z, air);
-        const speed = Math.hypot(air.x, air.z);
+        const speed = Math.sqrt(air.x * air.x + air.z * air.z);
         const windX = speed > 1 ? air.x / speed : elements.windX;
         const windZ = speed > 1 ? air.z / speed : elements.windZ;
         const pressure = getPressure(speed);
         const { stance, zone } = unit;
+        this.stance = stance;
         const isFalling = stance === StanceType.Paradrop;
         const isUpright = !isFalling && stance !== StanceType.Prone && stance !== StanceType.Deployed && zone === ZoneType.Ground;
         const isFree = isUpright && !unit.isFiring;
@@ -141,7 +170,11 @@ export class Person implements Exposed {
         }
         this.lie(dt, isFree);
         this.settle(dt);
-        this.duck += (this.getDuck(isUpright) - this.duck) * (1 - Math.exp(-dt * 9));
+        const duck = this.getDuck(isUpright);
+        this.duck += (duck - this.duck) * (1 - Math.exp(-dt * 9));
+        if (Math.abs(duck - this.duck) < UNSEEN[2]) {
+            this.duck = duck;
+        }
         const lean = balance.lean * (this.posture.isActive ? 0.1 : 1) + (acts.current === Act.Drink ? 0.07 : 0);
         pose.leanX = windX * lean;
         pose.leanZ = windZ * lean;
@@ -151,8 +184,16 @@ export class Person implements Exposed {
         if (acts.current === Act.Shake) {
             this.shakeCoat(x, y, z);
         }
-        if (isFalling) {
+        // Where canopies of real cloth are shown those carry him, see `DropModule`.
+        if (isFalling && kit.isSolid && !(kit.ctx as VfxContext & { canopies?: CanopySource }).canopies?.isShown) {
+            (this.descent ??= new Descent(kit.ctx, unit, drawn, kit.canopies)).update(dt, time, pose, elements.steady);
+        }
+        else if (isFalling) {
             this.drift(x, y, z, pressure, windX, windZ);
+        }
+        else {
+            this.descent = this.descent?.land();
+            this.breeze.update(pose, situation.hasHat, isUpright);
         }
         const own = kit.ctx.covers?.get(unit);
         if (own) {
@@ -167,18 +208,26 @@ export class Person implements Exposed {
         this.lastX = x;
         this.lastZ = z;
         if (elements.detail >= Detail.Gear) {
-            this.show(x, z, isUpright && !this.posture.isActive, isFree, speed, elements.turnOf(windX, windZ));
+            this.show(x, z, isUpright && !this.posture.isActive, isFree, speed, windX, windZ);
+        }
+        if (!situation.isMoving && !isFalling && acts.current === Act.None && !this.posture.isActive && this.duck === duck &&
+            this.wayX === 0 && this.wayZ === 0 && this.speedX === 0 && this.speedZ === 0 && this.breeze.canRest(x, z)) {
+            this.patience = elements.restFor(SWAY * pressure * this.traits.give);
         }
     }
     fire(heading: number): void {
+        this.patience = 0;
         this.dropSnow(0.35);
         this.balance.push(-(Math.sin(heading) * this.kit.elements.windX + Math.cos(heading) * this.kit.elements.windZ) * 0.2);
     }
     shake(force: number): void {
+        this.patience = 0;
         this.dropSnow(Math.min(1, 0.4 + force * 0.4));
     }
     leave(): void {
         this.posture.release();
+        this.breeze.leave();
+        this.descent = this.descent?.leave();
         this.kit.ctx.weatherPoses.delete(this.id);
     }
     private get builder(): any {
@@ -218,7 +267,7 @@ export class Person implements Exposed {
             this.speedX += windX * push;
             this.speedZ += windZ * push;
         }
-        if (situation.hasHat && this.acts.current !== Act.HoldHat) {
+        if (situation.hasHat && this.acts.current !== Act.HoldHat && this.hats.isInDanger(pressure)) {
             const figure = readFigure(this.builder);
             if (figure && this.hats.tryToTake(dt, this.unit, pressure, random)) {
                 this.toWorld(figure.headX, figure.top, spot);
@@ -244,10 +293,13 @@ export class Person implements Exposed {
         this.speedZ -= (this.wayZ * RETURN_FORCE + this.speedZ * RETURN_DAMPING) * dt;
         this.wayX += this.speedX * dt;
         this.wayZ += this.speedZ * dt;
-        const way = Math.hypot(this.wayX, this.wayZ);
+        const way = Math.sqrt(this.wayX * this.wayX + this.wayZ * this.wayZ);
         if (way > MOST_WAY) {
             this.wayX *= MOST_WAY / way;
             this.wayZ *= MOST_WAY / way;
+        }
+        else if (way < UNSEEN[0] && Math.abs(this.speedX) + Math.abs(this.speedZ) < UNSEEN[1]) {
+            this.wayX = this.wayZ = this.speedX = this.speedZ = 0;
         }
     }
     /** The wind carries a parachute along. Closer to the ground it comes to where the match lets it land. */
@@ -303,28 +355,28 @@ export class Person implements Exposed {
             }
         }
     }
-    private show(x: number, z: number, stands: boolean, isFree: boolean, speed: number, turn: number): void {
+    private show(x: number, z: number, stands: boolean, isFree: boolean, speed: number, windX: number, windZ: number): void {
         const { unit, kit, skin, acts, garb } = this;
         const { elements, ctx } = kit;
-        const mesh = this.drawn.shpRenderable?.getShapeMesh();
-        const figure = readFigure(this.builder);
         if (unit.zone === ZoneType.Water) {
             return;
         }
-        if (kit.isSolid || mesh && figure) {
-            this.breathe(figure);
+        if (kit.isSolid) {
+            // A model wears all of that itself.
+            this.breathe();
+            return;
         }
+        const mesh = this.drawn.shpRenderable?.getShapeMesh();
+        const figure = readFigure(this.builder);
         if (!mesh || !figure) {
             return;
         }
-        if (!kit.isSolid && !skin.isClean && !unit.cloakableTrait?.isCloaked()) {
+        const turn = elements.turnOf(windX, windZ);
+        if (!skin.isClean && !unit.cloakableTrait?.isCloaked()) {
             mesh.updateWorldMatrix(true, false);
             this.covers.add(mesh, skin.cover, Math.cos(turn) * Math.min(1, speed / 420), ctx.light.tintAt(x, z), elements.viewer);
         }
-        if (this.isAnimal) {
-            return;
-        }
-        if (stands) {
+        if (stands && !this.isAnimal) {
             const place = this.place;
             garb.showCloth(figure, place, getPressure(speed), turn);
             if (!this.situation.hasHat && this.hats.isBare(this.id)) {
@@ -334,9 +386,10 @@ export class Person implements Exposed {
                 garb.showArms(figure, place, acts, turn);
             }
         }
+        this.breathe();
     }
     /** A model has a head even where the picture of somebody is not to be read, as with cows, bears and many civilians. */
-    private breathe(figure: Figure | undefined): void {
+    private breathe(): void {
         const { kit, unit, random } = this;
         const { elements, ctx, breath } = kit;
         if (elements.cold < 0.3) {
@@ -344,10 +397,12 @@ export class Person implements Exposed {
         }
         this.breath -= elements.dt * (unit.isMoving ? 1.7 : 1);
         if (this.breath <= 0) {
-            this.breath = random.range(...this.pause);
+            // What it is late already does not count for the next one.
+            this.breath += random.range(...this.pause);
             const model = ctx.models.find(unit);
             // The place where an animal bites is its mouth. That of people is below the top of their head.
             const bite = this.isAnimal ? model?.locate("muzzle", mouth) : undefined, at = bite ?? model?.locate("head", mouth);
+            const figure = at ? undefined : readFigure(this.builder);
             if (!at && !figure) {
                 return;
             }

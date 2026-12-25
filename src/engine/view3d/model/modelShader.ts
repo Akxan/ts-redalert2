@@ -8,18 +8,24 @@ import { SITE_FRAGMENT, SITE_VERTEX } from '../things/site/blocks';
 import { GEM_RAMPS } from '../ground/ore/gemShader';
 import { SUN_DIRECTION } from '../light/Sun';
 import { PHASE_CORNER, PHASE_LOOK, PHASE_VERTEX } from '../phase/phase.glsl';
+import { PLANT_SWAY } from '../plants/swayShader';
+import { LOOSE_SHADER } from './cloth/looseShader';
 import { RAMP_START } from './MasterPalette';
 import { EVEN_SOOT, FIRE_SHADES, FIRE_WAYS } from './figureNumbers';
 import { POSITION_STEP } from './ModelPack';
+import { MOST_MUD } from './mud';
 import { SICKNESS, WITHERING } from './sicknessShader';
 /**
  * One instance = one thing on the map. Its parts are placed by matrices of three texels each in `uPoses`.
  * aPart   number of the part, material (weathering in the lower three bits, surface above them), how far it sways, see PIECE
  * aPlace  place in the world, scale
  * aTurn   rotation as a quaternion
- * aWear   rust, soot (see `packSoot`), mud, snow and ice (see `packShares`, below 0 = as on everything around)
+ * aWear   rust, soot (see `packSoot`), mud up to MOST_MUD, snow and ice (see `packShares`, below 0 = as on everything around)
  * aLook   row of the player's colour, number for the outline, white flash, share that is built (1 = finished)
  * aMore   share that can be seen, power + 2 * share of crystals in the ore that it carries, 0..31, + how sick it is / 64 (see `packSickness`: what withers does not rust, its share stands there), number of the first part in the poses, water and dust
+ * aSway   how a plant leans, see `swayShader`, 0 for everything else
+ *
+ * The last byte of `aPart` says what a vertex that sways belongs to, see `findLoose`: a flag, an aerial, a cable.
  *
  * With PIECE it draws pieces that were cut out of a model. The last byte of `aPart` says what they show there:
  * 128 + 32 * surface (0 as it was built, 1 broken, 2 charred, 3 flesh) + how hot it is when the piece is hot, 0..31, of flesh what is bone.
@@ -48,6 +54,7 @@ in vec2 aTexel;
 in vec4 position;
 uniform highp sampler2D uHeap;
 vec4 aPlace, aTurn, aWear, aLook, aMore;
+const vec4 aSway = vec4(0.0);
 #else
 in vec3 position;
 in vec4 aPlace;
@@ -55,6 +62,11 @@ in vec4 aTurn;
 in vec4 aWear;
 in vec4 aLook;
 in vec4 aMore;
+#ifdef PHASE
+const vec4 aSway = vec4(0.0);
+#else
+in vec4 aSway;
+#endif
 uniform highp sampler2D uPoses;
 #endif
 uniform float uTime;
@@ -92,10 +104,14 @@ vec2 unpack(float both, vec2 around) {
 vec3 turned(vec4 q, vec3 v) {
     return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
 }
+${PLANT_SWAY}
 uint four(vec4 shares) {
     uvec4 b = uvec4(clamp(shares, 0.0, 1.0) * 255.0 + 0.5);
     return b.x | b.y << 8 | b.z << 16 | b.w << 24;
 }
+#ifndef PIECE
+${LOOSE_SHADER}
+#endif
 /** A direction as two shares: the faces of an octahedron, laid out flat. */
 vec2 folded(vec3 n) {
     n /= max(abs(n.x) + abs(n.y) + abs(n.z), 0.0001);
@@ -132,14 +148,22 @@ void main() {
 #endif
     vec4 own = vec4(position.xyz * ${POSITION_STEP.toFixed(1)}, 1.0);
     vec3 local = vec3(dot(a, own), dot(b, own), dot(c, own));
-    vec3 place = turned(aTurn, local * aPlace.w) + aPlace.xyz;
-    // Leaves and flags follow the wind: long waves that run across the map, and a flutter of their own.
+    vec3 offset = turned(aTurn, local * aPlace.w), place = offset + aPlace.xyz;
     float sway = float(aPart.z) / 255.0;
-    if (sway > 0.0) {
+    if (aSway.w > 0.0) {
+        place += swayPlant(local, offset, sway);
+    }
+    // Flags follow the wind: long waves that run across the map, and a flutter of their own.
+    else if (sway > 0.0) {
         float wave = sin(uTime * 1.7 + dot(place.xz, uWind.xy) * 0.006) * 0.6 + sin(uTime * 4.3 + place.x * 0.021 + place.z * 0.017) * 0.25 + 0.55;
         place.xz += uWind.xy * wave * sway * (6.0 + 34.0 * uWind.z);
         place.y += sin(uTime * 5.1 + place.x * 0.05 + place.z * 0.04) * sway * 3.0 * uWind.z;
     }
+#ifndef PIECE
+    if (aSway.w < 0.0 && sway > 0.0) {
+        place = moveLoose(local, vec3(a.x, b.x, c.x), sway);
+    }
+#endif
     vTexel = aTexel * uShrink;
 #ifdef PHASE
 ${PHASE_CORNER}
@@ -166,7 +190,11 @@ ${PHASE_CORNER}
     vNormal = vec3(0.0, 1.0, 0.0);
 #else
     vNormal = turned(aTurn, normalize(vec3(dot(a.xyz, aNormal), dot(b.xyz, aNormal), dot(c.xyz, aNormal))));
-    vMarks.x = four(vec4(aWear.x, sootOn(vNormal), aWear.z, aLook.z));
+#ifndef PIECE
+    vNormal = flagNormal == vec3(0.0) ? vNormal : flagNormal;
+#endif
+    vMarks.x = four(vec4(aWear.x, sootOn(vNormal), aWear.z / ${MOST_MUD.toFixed(1)}, aLook.z));
+    vNormal = aSway.w > 0.0 ? tiltPlant(vNormal) : vNormal;
     vMarks.y = four(vec4(unpack(aWear.w, vec2(uClimate.x, uFrost.x)) * vec2(0.5, 1.0), unpack(aMore.w, vec2(uClimate.y, uFrost.y))));
     vMarks.w = four(vec4(folded(turned(aTurn, vec3(a.x, b.x, c.x))), folded(turned(aTurn, vec3(a.y, b.y, c.y)))));
 #endif
@@ -188,6 +216,9 @@ uniform sampler2D uPalette;
 uniform int uCoarsest;
 /** World units per pixel. */
 uniform vec2 uPixel3;
+uniform float uTime;
+uniform vec4 uWind;
+uniform vec4 uClimate;
 /** From this many texels per pixel on, the finer one of two pictures has more in a pixel than four samples can catch. */
 const float COARSER = 1.8;
 #ifdef SITE${SITE_FRAGMENT.declare}
@@ -274,7 +305,6 @@ vec4 weigh(vec2 share) {
     return vec4(1.0 - share.x, share.x, 1.0 - share.x, share.x) * vec4(1.0 - share.yy, share.yy);
 }
 #ifdef IRON
-uniform float uTime;
 ${IRON_SHELL}
 #endif
 #endif
@@ -397,6 +427,7 @@ void main() {
     more = texelFetch(uPalette, ivec2(index, 1), 0);
 #endif
     vec4 wear = bytes(vMarks.x);
+    wear.z *= ${MOST_MUD.toFixed(1)};
 #ifdef IRON
     if (isBall(index)) {
 #ifdef COAT

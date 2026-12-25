@@ -2,14 +2,17 @@ import type { VfxFrame } from "../../core/VfxContext";
 import { ironclad } from "../../iron/ironclad";
 import { getDustRow, getFabricTypes, getMaterial } from "../../wreck/death/fabric";
 import { getFabric } from "../../wreck/match/describe";
-import { Condition, isFlat, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
+import { Condition, isLoose, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
 import { HitSource } from "../HitSource";
 import type { Struck } from "../HitSurfaces";
 import { Force, getForceLevel, HIT_TABLE, type HitRow } from "../hitTable";
 import type { HitTools } from "../HitTools";
+import type { MatterHits } from "../MatterHits";
 import type { HitTarget } from "../matchTypes";
 import type { Blow } from "../MatchBlows";
 import { glance } from "../sparks";
+import { HouseDamage } from "./HouseDamage";
+import { isSmallThing } from "./smallThings";
 import { WallDecay } from "./WallDecay";
 import { WallMarks } from "./WallMarks";
 import type { Room, WallModel } from "./WallModel";
@@ -17,7 +20,7 @@ import { defineWallSprites } from "./wallSprites";
 /** Seconds from one bullet of a burst to the next. */
 const BURST_PAUSE = 0.06;
 /** How much wall a mark needs around its middle. */
-const ROOM: Record<MarkKind, Room> = {
+const ROOM: Partial<Record<MarkKind, Room>> = {
     [MarkKind.Blood]: { side: 2, above: 2, below: 4 }, [MarkKind.Graze]: { side: 1, above: 1, below: 1 }, [MarkKind.Pit]: { side: 3, above: 3, below: 3 },
     [MarkKind.Scorch]: { side: 6, above: 14, below: 4 }, [MarkKind.Arc]: { side: 7, above: 7, below: 7 },
     [MarkKind.Dent]: { side: 4, above: 4, below: 4 }, [MarkKind.Crack]: { side: 3, above: 8, below: 8 },
@@ -51,15 +54,19 @@ const SEARED = 7;
 export class WallHits {
     private marks: WallMarks;
     private decay: WallDecay;
-    constructor(private tools: HitTools) {
+    private readonly house: HouseDamage;
+    /** @param matter What hits do to models, whose materials are known */
+    constructor(private tools: HitTools, private readonly matter: MatterHits) {
         const { ctx, layer } = tools;
         this.marks = new WallMarks(layer, defineWallSprites(ctx.sprites), ctx.palette.row("master"), ctx.wind);
         this.decay = new WallDecay(tools);
+        this.house = new HouseDamage(tools, matter);
     }
     strike(blow: Blow, state: TargetState): void {
         const { surfaces, timeline } = this.tools;
         const { target, delay, isBlocked } = blow;
         const row = HIT_TABLE[blow.source];
+        this.matter.irradiate(blow, state);
         const count = isBlocked ? 1 : row.count;
         for (let i = 0; i < count; i++) {
             const struck = surfaces.find(target, blow, i, row.step);
@@ -67,7 +74,7 @@ export class WallHits {
                 timeline.after(delay + i * BURST_PAUSE, () => this.land(blow, row, struck, state));
             }
         }
-        if (!isBlocked && row.push * blow.force > QUAKE) {
+        if (!isBlocked && row.push * blow.force > QUAKE && (target.wallTrait || !isSmallThing(target, surfaces.getFigure(target)))) {
             this.shake(target, row.push * blow.force);
         }
         if (!isBlocked) {
@@ -109,7 +116,7 @@ export class WallHits {
             const kinds = random.pick(OLD_HITS).slice(-left);
             const angle = random.next() * Math.PI * 2;
             const struck = surfaces.find(target, { dx: Math.cos(angle), dz: Math.sin(angle), fromAbove: false }, left);
-            if (struck) {
+            if (struck && !this.matter.wear(target, struck)) {
                 kinds.forEach((kind) => this.mark(target, struck.point, kind, 1, 0));
             }
             left -= kinds.length;
@@ -129,7 +136,7 @@ export class WallHits {
         }
     }
     update(target: HitTarget, state: TargetState, { dt }: VfxFrame): void {
-        const { ctx, surfaces, hits, coats } = this.tools;
+        const { ctx, surfaces, hits, coats, hangings } = this.tools;
         const figure = surfaces.getFigure(target);
         const wall = figure ? undefined : surfaces.getWall(target);
         if (!(figure || wall) || target.warpedOutTrait?.isActive()) {
@@ -141,10 +148,11 @@ export class WallHits {
         if (figure) {
             coats.paint(target, figure, state.marks, fabric, hits.now);
             for (const mark of state.marks) {
-                if (!isFlat(mark)) {
-                    this.marks.hang(mark, surfaces.show(target, mark)!, hits.now, light);
+                if (mark.kind === MarkKind.Cable || mark.kind === MarkKind.Cloth) {
+                    hangings.hang(target, mark, surfaces.show(target, mark)!, dt, false);
                 }
             }
+            this.house.update(target, figure, state, dt);
         }
         else {
             this.marks.draw(wall!, fabric, state, hits.now, light);
@@ -152,6 +160,10 @@ export class WallHits {
         if (dt > 0) {
             this.decay.update(target, fabric, state, dt);
         }
+    }
+    /** Whether nothing of it moves by itself, see `HullHits.rests`. */
+    rests(_target: HitTarget, { marks }: TargetState): boolean {
+        return !this.tools.coats.isLate && !marks.some(isLoose);
     }
     private land(blow: Blow, row: HitRow, struck: Struck, state: TargetState): void {
         const { ctx, types } = this.tools;
@@ -162,10 +174,15 @@ export class WallHits {
         if (isBlocked && ironclad.repel(this.tools, struck, blow, row)) {
             return;
         }
+        if (this.matter.land(blow, row, struck, state)) {
+            this.house.strike(blow, row, struck, state);
+            this.tools.hangings.push(target, blow.dx, blow.dz, row.push * force);
+            return;
+        }
         const { x, y, z } = struck;
         const fabric = getFabric(target);
         if (row.push > 0) {
-            ctx.signals.strike.emit({ x, y, z, force, isBlocked, material: getMaterial(fabric) });
+            ctx.signals.strike.emit({ x, y, z, force, isBlocked, material: getMaterial(fabric), source, isSplash: blow.isSplash, fabric });
         }
         if (isBlocked) {
             glance(this.tools, struck, blow, row);
@@ -183,7 +200,7 @@ export class WallHits {
         if (level !== Force.Graze && isBreach && random.chance(0.5)) {
             this.mark(target, struck.point, MarkKind.Crack, 1, 0);
         }
-        if (isBreach && !target.wallTrait && random.chance(LOOSE_END + 0.12 * state.condition) && state.marks.filter((one) => !isFlat(one)).length < MOST_LOOSE) {
+        if (isBreach && !target.wallTrait && random.chance(LOOSE_END + 0.12 * state.condition) && state.marks.filter(isLoose).length < MOST_LOOSE) {
             this.mark(target, struck.point, random.pick(fabric === "steel" ? STEEL_ENDS : LOOSE_ENDS), 1, 0);
         }
         this.crumble(struck, blow, row, state, isBreach);
@@ -201,7 +218,7 @@ export class WallHits {
         }
         const wall = surfaces.getWall(target);
         for (let next: MarkKind | undefined = kind; wall && next !== undefined; next = SMALLER[next]) {
-            const place = findRoom(wall, point, ROOM[next]);
+            const room = ROOM[next], place = room && findRoom(wall, point, room);
             if (place) {
                 return put(place, next);
             }
@@ -241,6 +258,9 @@ export class WallHits {
         for (let n = isFence ? 0 : ctx.amount(5 / row.count); n > 0; n--) {
             particles.spawn(types.debris.glass, x, y + random.spread(40), z, outX * random.range(40, 260) + random.spread(120), random.range(0, 260),
                 outZ * random.range(40, 260) + random.spread(120));
+        }
+        if (!isFence) {
+            ctx.signals.clatter.emit({ x, y, z, speed: 300 + 300 * force, material: "glass", surface: ctx.ground.surfaceAt(x, z), size: 1, thing: "window" });
         }
     }
     /** The whole house trembles, dust runs out of its joints and parts of the roof slide down. */

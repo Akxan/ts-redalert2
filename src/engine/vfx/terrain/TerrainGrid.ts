@@ -1,8 +1,9 @@
+import { blownWater } from "../air/wet/BlownWater";
 import type { Texture } from "three";
 import { Loose } from "@/game/breach/GroundPlan";
 import type { GroundModel } from "../core/GroundModel";
 import { Paving, Surface } from "../core/GroundModel";
-import { Demise, Fluid, type TerrainSurface } from "../core/Terrain";
+import { Demise, Fluid, type Furrow, type TerrainSurface } from "../core/Terrain";
 import type { VfxRandom } from "../core/VfxRandom";
 import type { RoadBed } from "../breach/road/RoadBed";
 import { findCoast } from "./crater/coast";
@@ -12,12 +13,13 @@ import { Landslides } from "./crater/Landslides";
 import { createOutline } from "./crater/outline";
 import { stepPits } from "./crater/pitFlow";
 import { PoolWaves } from "./crater/PoolWaves";
+import { RecentHits } from "./crater/RecentHits";
 import { packDown } from "./crater/trench";
 import type { GroundLook } from "./GroundLook";
 import { getMud, getRoots, LIP_CELLS, RUT_SOIL, sinkIn, squeezeOut, SOFT } from "./MudFlow";
 import { landPoison } from "./paint/LandPoison";
 import { PageMemory } from "./PageMemory";
-import { getPuddleDepth, getPuddleLevel, stepPage, type Climate } from "./TerrainFlow";
+import { getPuddleDepth, getPuddleLevel, PUDDLE_DEPTH, stepPage, type Climate } from "./TerrainFlow";
 import { Bed, CELL, getTileBit, PAGE, PAGE_SIZE, PAGE_TILES, reachesSide, SIDES, STRIDE, TerrainPage, TILE_CELLS, type Side } from "./TerrainPage";
 import { hollowNoise } from "./terrainNoise";
 import { getPartKind, type TileParts } from "./TileParts";
@@ -56,6 +58,8 @@ const SILT = 0.2;
 const CLOUDS = 1.5;
 /** Share of the soot of a fire that stays on broken rock. */
 const SOOT_ON_ROCK = 0.45;
+/** Blood and oil that are worth to be carried on. */
+const TRACE = 0.01;
 /** How far the ice of a pool breaks below a heavy tank in one place. It drives over several until it has passed. */
 const CRACKS = 0.17;
 /** Water is as brown as it can be from here on, and ice breaks into floes that still carry. Only a hit does more. */
@@ -101,6 +105,8 @@ export class TerrainGrid implements TerrainSurface {
     readonly waves = new PoolWaves(this);
     /** What is left of the grass. */
     readonly turf: TurfMap;
+    /** Where explosions have changed the ground lately. */
+    readonly hits = new RecentHits();
     private digging: Digging;
     private parts?: TileParts;
     private freeSlots: number[] = [];
@@ -120,10 +126,11 @@ export class TerrainGrid implements TerrainSurface {
             this.freeSlots.push(slot);
         }
     }
-    dig(x: number, z: number, radius: number, depth: number = radius / 3, isOld: boolean = false): void {
+    dig(x: number, z: number, radius: number, depth: number = radius / 3, isOld: boolean = false, furrow?: Furrow): void {
         const pool = this.waterAt(x, z);
         ({ x, z, radius, depth } = this.road?.strike(x, z, radius, depth) ?? { x, z, radius, depth });
-        this.digging.dig(x, z, radius, depth);
+        this.hits.note(x, z, this.time);
+        this.digging.dig(x, z, radius, depth, furrow);
         this.road?.crush(x, z, radius);
         if (isOld) {
             this.slides.settle(x, z, radius * SLIDE_REACH);
@@ -139,6 +146,7 @@ export class TerrainGrid implements TerrainSurface {
     }
     scorch(x: number, z: number, radius: number, strength: number): void {
         const outline = createOutline(this.random, 0.38);
+        this.hits.note(x, z, this.time);
         const heatAt = (dx: number, dz: number) => strength * (1 - (dx * dx + dz * dz) / (radius * outline(Math.atan2(dz, dx))) ** 2);
         this.stamp(x, z, radius * 1.4, (page, i, cx, cz) => {
             if (page.bed[i] >= Bed.Drain) {
@@ -258,6 +266,23 @@ export class TerrainGrid implements TerrainSurface {
             this.waves.wade(x, z, radius, depth);
             this.churn(x, z, radius * CLOUDS, SILT * depth);
         }
+    }
+    drift(x: number, z: number, wayX: number, wayZ: number, share: number): void {
+        const from = this.pageAt(x, z);
+        const at = from ? Math.floor(x / CELL) - from.px * PAGE + 1 + (Math.floor(z / CELL) - from.pz * PAGE + 1) * STRIDE : 0;
+        const blood = from ? from.blood[at] * share : 0, oil = from ? from.oil[at] * share : 0;
+        if (!from || blood + oil < TRACE) {
+            return;
+        }
+        this.stamp(x + wayX, z + wayZ, 0, (page, i) => {
+            if (page.bed[i] < Bed.Drain) {
+                from.blood[at] -= blood;
+                from.oil[at] -= oil;
+                page.blood[i] += blood;
+                page.oil[i] += oil;
+            }
+        });
+        this.touch(from);
     }
     /** Clouds the water around a place, or breaks the ice there. */
     private churn(x: number, z: number, radius: number, strength: number): void {
@@ -396,8 +421,10 @@ export class TerrainGrid implements TerrainSurface {
             return 0;
         }
         const relief = page ? sample(page, x, z, page.relief) : 0;
-        const puddle = frozen ? 0 : getPuddleDepth(getPuddleLevel(this.climate), this.hollowAt(x, z), relief);
-        const water = page ? Math.max(sample(page, x, z, page.water), puddle) : puddle;
+        // Wind has driven some of it away, or here.
+        const blown = blownWater.levelAt(x, z);
+        const puddle = frozen ? 0 : getPuddleDepth(getPuddleLevel(this.climate) + blown, this.hollowAt(x, z), relief);
+        const water = page ? Math.max(sample(page, x, z, page.water) + Math.min(0, blown) * PUDDLE_DEPTH, puddle) : puddle;
         return this.isFlat ? Math.max(Math.min(water, WET), this.show(relief + water) - this.show(relief)) : water;
     }
     iceAt(x: number, z: number): number {
@@ -431,6 +458,10 @@ export class TerrainGrid implements TerrainSurface {
     soilAt(x: number, z: number): number {
         const page = this.pageAt(x, z);
         return page ? Math.min(1, sample(page, x, z, page.soil)) : 0;
+    }
+    sootAt(x: number, z: number): number {
+        const page = this.pageAt(x, z);
+        return page ? Math.min(1, sample(page, x, z, page.soot)) : 0;
     }
     /** What most of a tile is. */
     kindOf(index: number): Surface {

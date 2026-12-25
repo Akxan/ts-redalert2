@@ -8,7 +8,7 @@ import { HULL_PIECES } from "../wreck/pieces/DebrisTypes";
 import { Limb } from "./figureCutter";
 import { Helmet, HELMET_MODELS, Weapon, WEAPON_MODELS, type GoreSprites } from "./goreSprites";
 import { LimbPieces, type Worn } from "./LimbPieces";
-import type { Picture } from "./SoldierArt";
+import type { Look, Picture } from "./SoldierArt";
 import type { Smears } from "./Smears";
 import type { Stains } from "./Stains";
 /** Where something happened and which way it pushes. The direction is a unit vector, 0/0 = to all sides. */
@@ -18,6 +18,8 @@ export interface Push {
     z: number;
     dirX: number;
     dirZ: number;
+    /** Whose blood it is, one of the living if left out. */
+    look?: Pick<Look, "risen">;
 }
 /** Height above the ground in world units and how far it flies compared to the rest. */
 const LIMB_FLIGHT: Record<Limb, { height: number; reach: number }> = {
@@ -40,11 +42,13 @@ export interface Tearing {
     /** Snow, water, dust and mud on him. */
     worn?: Worn;
 }
+/** Drops, a jet and fine drops that stand in the air. */
+export type Blood = Readonly<Record<"drop" | "spurt" | "mist", ParticleType>>;
 /** Everything that flies around when somebody is hit: spray, drops, limbs, helmet and weapon. */
 export class Fragments {
-    readonly drop: ParticleType;
-    readonly spurt: ParticleType;
-    readonly mist: ParticleType;
+    private readonly fresh: Blood;
+    /** Of the dead who walk again. */
+    private readonly old: Blood;
     private reek: ParticleType;
     private types = new Map<string, BodyType>();
     private limbs: LimbPieces;
@@ -52,62 +56,78 @@ export class Fragments {
     constructor(private ctx: VfxContext, private sprites: GoreSprites, private stains: Stains, private bleeding: Bleeding,
         private smears: Smears) {
         this.limbs = new LimbPieces(ctx);
-        const blood = [ctx.palette.row("blood")];
-        this.drop = new ParticleType({
-            sprite: sprites.drop, palettes: blood, life: [1.6, 2.2], gravity: 1300, drag: 0.5, wind: 0.2, streak: true,
-            ground: GroundRule.Die, nearer: 3, onGround: (x, y, z, speed) => stains.drop(x, y, z, speed / 900),
-        });
-        this.spurt = new ParticleType({
-            sprite: sprites.spurt, palettes: blood, life: [0.2, 0.28], streak: true, nearer: 6, priority: 2,
-        });
-        this.mist = new ParticleType({
-            sprite: sprites.mist, palettes: blood, life: [0.25, 0.5], drag: 3.5, wind: 0.5, gravity: 60, nearer: 4, priority: 0,
-        });
+        this.fresh = this.defineBlood("blood", false);
+        this.old = this.defineBlood("old-blood", true);
         this.reek = new ParticleType({
             sprite: getSmokes(ctx).strand.sprite, palettes: [ctx.palette.row("smoke")], life: [0.16, 0.42], drag: 2.5, wind: 0.8, gravity: -40,
             priority: 0,
         });
     }
+    /** The blood of somebody. */
+    bloodOf(isOld: boolean): Blood {
+        return isOld ? this.old : this.fresh;
+    }
+    private defineBlood(row: string, isOld: boolean): Blood {
+        const blood = [this.ctx.palette.row(row)];
+        const drop = new ParticleType({
+            sprite: this.sprites.drop, palettes: blood, life: [1.6, 2.2], gravity: 1300, drag: 0.5, wind: 0.2, streak: true,
+            ground: GroundRule.Die, nearer: 3, onGround: (x, y, z, speed) => this.stains.drop(x, y, z, speed / 900, isOld),
+        });
+        const spurt = new ParticleType({
+            sprite: this.sprites.spurt, palettes: blood, life: [0.2, 0.28], streak: true, nearer: 6, priority: 2,
+        });
+        const mist = new ParticleType({
+            sprite: this.sprites.mist, palettes: blood, life: [0.25, 0.5], drag: 3.5, wind: 0.5, gravity: 60, nearer: 4, priority: 0,
+        });
+        return { drop, spurt, mist };
+    }
     /** A short spray away from where the shot came from. */
-    spray({ x, y, z, dirX, dirZ }: Push, height: number, drops: number, force: number): void {
-        const { particles, random } = this.ctx;
+    spray({ x, y, z, dirX, dirZ, look }: Push, height: number, drops: number, force: number): void {
+        const { particles, random } = this.ctx, { drop, spurt } = this.bloodOf(!!look?.risen);
         const top = y + height;
         if (dirX || dirZ) {
-            particles.spawn(this.spurt, x + dirX * 42, top, z + dirZ * 42, dirX * 90, 60, dirZ * 90);
+            particles.spawn(spurt, x + dirX * 42, top, z + dirZ * 42, dirX * 90, 60, dirZ * 90);
             if (drops > SPLATTERING) {
                 const reach = 60 + force * random.range(0.1, 0.3);
-                this.stains.splatter(x + dirX * reach, y, z + dirZ * reach, dirX, dirZ, 0.12 + height / 500);
+                this.stains.splatter(x + dirX * reach, y, z + dirZ * reach, dirX, dirZ, 0.12 + height / 500, !!look?.risen);
                 this.smears.spray(x, top, z, dirX, dirZ);
             }
         }
-        this.puff({ x, y, z, dirX, dirZ }, height, force * 0.6);
+        this.puff({ x, y, z, dirX, dirZ, look }, height, force * 0.6);
         for (let i = this.ctx.amount(drops); i > 0; i--) {
             const speed = force * random.range(0.35, 1.25);
             const wide = dirX || dirZ ? 0.4 : 1;
-            particles.spawn(this.drop, x, top + random.spread(10), z, (dirX + random.spread(wide)) * speed,
+            particles.spawn(drop, x, top + random.spread(10), z, (dirX + random.spread(wide)) * speed,
                 random.range(40, 160 + height * 2), (dirZ + random.spread(wide)) * speed);
         }
     }
     /** Fine drops that hang in the air behind him. */
-    puff({ x, y, z, dirX, dirZ }: Push, height: number, speed: number): void {
+    puff({ x, y, z, dirX, dirZ, look }: Push, height: number, speed: number): void {
         const { particles, random } = this.ctx;
-        particles.spawn(this.mist, x + dirX * 20, y + height + random.spread(8), z + dirZ * 20, dirX * speed + random.spread(30),
+        particles.spawn(this.bloodOf(!!look?.risen).mist, x + dirX * 20, y + height + random.spread(8), z + dirZ * 20, dirX * speed + random.spread(30),
             random.range(0, 40), dirZ * speed + random.spread(30));
     }
-    /** Straight up, for a head that is gone. */
-    fountain({ x, y, z }: Push, height: number, drops: number): void {
+    /** Drops that nothing drives: they fall from a hand or run over an edge. */
+    drip(x: number, y: number, z: number, count = 1): void {
         const { particles, random } = this.ctx;
-        particles.spawn(this.spurt, x, y + height + 10, z, 0, 120, 0);
+        for (let i = this.ctx.amount(count); i > 0; i--) {
+            particles.spawn(this.fresh.drop, x + random.spread(5), y, z + random.spread(5), random.spread(14), 0, random.spread(14));
+        }
+    }
+    /** Straight up, for a head that is gone. */
+    fountain({ x, y, z, look }: Push, height: number, drops: number): void {
+        const { particles, random } = this.ctx, { drop, spurt } = this.bloodOf(!!look?.risen);
+        particles.spawn(spurt, x, y + height + 10, z, 0, 120, 0);
         for (let i = this.ctx.amount(drops); i > 0; i--) {
-            particles.spawn(this.drop, x, y + height, z, random.spread(150), random.range(260, 720), random.spread(150));
+            particles.spawn(drop, x, y + height, z, random.spread(150), random.range(260, 720), random.spread(150));
         }
     }
     /** Small bits, each with a tail of drops. */
-    scatter({ x, y, z, dirX, dirZ }: Push, height: number, count: number, force: number): void {
+    scatter({ x, y, z, dirX, dirZ, look }: Push, height: number, count: number, force: number): void {
         const { bodies, random } = this.ctx;
-        const type = this.getFlesh("gib", {
+        const isOld = !!look?.risen, type = this.getFlesh(isOld ? "gib:old" : "gib", {
             sprite: this.sprites.gib, palette: this.ctx.palette.row("master"), radius: 7, weight: 0.45, bounce: 0.22, friction: 0.6, models: ["PC_GIB1", "PC_GIB2", "PC_GIB3"],
-            trail: { type: this.drop, perSecond: 7, seconds: 0.7 }, onImpact: this.dripOnImpact,
+            trail: { type: this.bloodOf(isOld).drop, perSecond: 7, seconds: 0.7 }, onImpact: isOld ? this.dripOldOnImpact : this.dripOnImpact,
         });
         for (let i = this.ctx.amount(count); i > 0; i--) {
             const speed = PACE * force * random.range(0.4, 1.3);
@@ -116,11 +136,11 @@ export class Fragments {
         }
     }
     /** Throws parts of the picture that `SoldierArt.limbs` cut. */
-    tearOff({ x, y, z, dirX, dirZ }: Push, { sprite, palette }: Picture, limbs: readonly Limb[], { force, heat = 0, lift = 1, worn }: Tearing): void {
+    tearOff({ x, y, z, dirX, dirZ, look }: Push, { sprite, palette }: Picture, limbs: readonly Limb[], { force, heat = 0, lift = 1, worn }: Tearing): void {
         const { bodies, random } = this.ctx;
-        const getType = (smokes: boolean) => this.getFlesh(sprite.name + (smokes ? ":hot" : ""), {
-            sprite, palette, radius: 13, weight: 0.8, bounce: 0.24, friction: 0.55, floats: true, isFlesh: true, onImpact: this.bleedOnImpact,
-            trail: smokes ? { type: this.reek, perSecond: 5, seconds: 1.1 } : { type: this.drop, perSecond: 12, seconds: 0.9 },
+        const isOld = !!look?.risen, getType = (smokes: boolean) => this.getFlesh(sprite.name + (smokes ? ":hot" : ""), {
+            sprite, palette, radius: 13, weight: 0.8, bounce: 0.24, friction: 0.55, floats: true, isFlesh: true, onImpact: isOld ? this.bleedOldOnImpact : this.bleedOnImpact,
+            trail: smokes ? { type: this.reek, perSecond: 5, seconds: 1.1 } : { type: this.bloodOf(isOld).drop, perSecond: 12, seconds: 0.9 },
         });
         const start = random.next() * Math.PI * 2;
         limbs.forEach((limb, i) => {
@@ -195,22 +215,27 @@ export class Fragments {
         }
         return type;
     }
-    private dripOnImpact = ({ x, y, z, speed, contact }: BodyImpact): void => {
+    private dripFrom({ x, y, z, speed, contact }: BodyImpact, isOld: boolean): void {
         if (contact < 3) {
-            this.stains.drop(x, y, z, speed / 500);
+            this.stains.drop(x, y, z, speed / 500, isOld);
         }
-    };
-    private bleedOnImpact = (impact: BodyImpact): void => {
+    }
+    private bleedOut(impact: BodyImpact, isOld: boolean): void {
         const { x, y, z, speed, surface, contact } = impact;
         if (contact > 3) {
             return;
         }
         this.ctx.signals.clatter.emit({ x, y, z, speed, surface, material: "flesh" });
         if (contact === 1 && speed > 260) {
-            this.bleeding.open(x, y, z, 0.09, 0);
+            this.bleeding.open(x, y, z, 0.09, 0, 0, isOld);
         }
-        this.dripOnImpact(impact);
-    };
+        this.dripFrom(impact, isOld);
+    }
+    // One of each for all pieces, so that nothing is made while they fly.
+    private dripOnImpact = (impact: BodyImpact): void => this.dripFrom(impact, false);
+    private dripOldOnImpact = (impact: BodyImpact): void => this.dripFrom(impact, true);
+    private bleedOnImpact = (impact: BodyImpact): void => this.bleedOut(impact, false);
+    private bleedOldOnImpact = (impact: BodyImpact): void => this.bleedOut(impact, true);
     private clatterOnImpact = ({ x, y, z, speed, surface, contact }: BodyImpact): void => {
         if (contact < 5) {
             this.ctx.signals.clatter.emit({ x, y, z, speed, surface, material: "metal" });

@@ -6,6 +6,7 @@ import { Film } from "../core/OpenWater";
 import { SpriteFlag } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
+import { fallHard } from "../horde/stomp";
 import type { Bleeding } from "./Bleeding";
 import { Budget } from "./Budget";
 import { FLOATING_DEPTH, MOST_SNOW, Pose, type Corpse } from "./Corpse";
@@ -62,6 +63,8 @@ const ADRIFT_SECONDS = [24, 42] as const;
 const BLEEDING_SECONDS = 9;
 const DROWNING_SECONDS = 5;
 /** Water has no slope. */
+/** World units around a place in which somebody who gets up there has lain: the blow that killed him has thrown him, too, and the match gives him another corner of the cell. */
+const WAKE_REACH = 300;
 const LEVEL = { x: 0, y: 0 };
 const incline = { x: 0, y: 0 };
 interface Point {
@@ -239,6 +242,9 @@ export class Corpses {
                 corpse.isCovered = undefined;
             }
             corpse.age += corpse.isCovered ? 0 : dt;
+            if (this.sleeps(corpse, dt)) {
+                continue;
+            }
             if (corpse.left <= 0 || !this.move(corpse, dt) || (corpse.pose === Pose.Floating && !corpse.doll && this.launchBody(corpse))) {
                 this.remove(i);
                 continue;
@@ -283,6 +289,21 @@ export class Corpses {
         this.dirty = true;
         return corpse;
     }
+    /** Somebody who lies at this place gets up: from now on another figure shows him. @param isRisen He has been one of the dead already */
+    wake(x: number, z: number, isRisen: boolean): void {
+        let nearest = -1, least = WAKE_REACH;
+        this.corpses.forEach(({ x: cx, z: cz, flat, isAsh, look }, index) => {
+            const way = Math.hypot(cx - x, cz - z);
+            if (way < least && !flat && !isAsh && !!look.risen === isRisen) {
+                nearest = index;
+                least = way;
+            }
+        });
+        if (nearest >= 0) {
+            this.dolls.remove(this.corpses[nearest].doll);
+            this.remove(nearest);
+        }
+    }
     private remove(index: number): void {
         this.corpses.splice(index, 1);
         this.dirty = true;
@@ -304,6 +325,21 @@ export class Corpses {
         corpse.pose = pose;
         corpse.since = 0;
         this.dirty = true;
+    }
+    /** Lies where he is going to lie, and his figure shows all there is to know about him. Until he looks round the next time nothing happens. */
+    private sleeps(corpse: Corpse, dt: number): boolean {
+        const { doll } = corpse;
+        if (this.ctx.ground.motion.stepAt(corpse.x, corpse.z)) {
+            // The ground takes him along.
+            return false;
+        }
+        if (!doll || corpse.pose !== Pose.Lying || corpse.isLimp || corpse.left <= 0 || corpse.careIn <= dt || corpse.y !== corpse.bed || corpse.isCovered || corpse.isMelting ||
+            corpse.flat !== doll.isFlat || (corpse.burnt && !doll.isBurnt) || !doll.isAsleep) {
+            return false;
+        }
+        corpse.careIn -= dt;
+        doll.hold();
+        return true;
     }
     /** Returns false when it is gone. */
     private move(corpse: Corpse, dt: number): boolean {
@@ -372,9 +408,10 @@ export class Corpses {
         const isFirst = corpse.pose === Pose.Flying && limp.hasLanded;
         if (isFirst || speed > LOUD) {
             thud(this.ctx, x, y, z, Math.min(1.3, speed / 500));
+            fallHard(this.ctx, corpse, Math.min(1.3, speed / 500));
         }
         if (isFirst || (corpse.pose === Pose.Floating && limp.isDown)) {
-            this.bleeding.open(x, y, z, corpse.blood, 1.3);
+            this.bleeding.open(x, y, z, corpse.blood, 1.3, 0, !!corpse.look.risen);
             corpse.blood = 0;
             this.change(corpse, Pose.Lying);
         }
@@ -485,7 +522,7 @@ export class Corpses {
             return;
         }
         corpse.blood = 0;
-        this.bleeding.open(x, y, z, blood, 1.3);
+        this.bleeding.open(x, y, z, blood, 1.3, 0, !!corpse.look.risen);
         measureSlope(ground, corpse, slope);
         const isSteep = Math.hypot(slope.x, slope.y) > STEEP;
         if (ground.poolDepth(x, z, y) <= FLOATING_DEPTH && speed > (isSteep ? 120 : 380)) {
@@ -606,16 +643,16 @@ export class Corpses {
         }
     }
     /** The match does not move the bodies it draws. The explosion only rips bits out of them. */
-    private shred({ x, y, z }: Corpse, { closeness, dirX, dirZ, speed }: Shove): void {
+    private shred({ x, y, z, look }: Corpse, { closeness, dirX, dirZ, speed }: Shove): void {
         if (closeness > 0.4 && this.shreds.take()) {
-            this.fragments.scatter({ x, y: y - 40, z, dirX, dirZ }, 60, 1 + closeness * 4, Math.min(500, speed));
-            this.bleeding.open(x, y, z, 0.15, 0);
+            this.fragments.scatter({ x, y: y - 40, z, dirX, dirZ, look }, 60, 1 + closeness * 4, Math.min(500, speed));
+            this.bleeding.open(x, y, z, 0.15, 0, 0, !!look.risen);
         }
     }
     /** Tears limbs off, and what is left of a figure flies without them. Returns false when nothing is left. */
     private tear({ look, burnt, x, y, z, doll }: Corpse, { dirX, dirZ, speed }: Shove): boolean {
         const { random } = this.ctx;
-        const push = { x, y: y - 40, z, dirX, dirZ };
+        const push = { x, y: y - 40, z, dirX, dirZ, look };
         const limbs = this.art.limbs(look);
         const picked = [0, 1, 2].map((i) => (random.int(0, 1) + i * 2) % LIMBS as Limb);
         const own = picked.filter((limb) => limb !== Limb.Torso && doll?.hasLimb(limb)), parts = !doll ? picked : own.length ? own : [Limb.Torso];
@@ -629,7 +666,7 @@ export class Corpses {
             { force: speed, heat: burnt ? 0.55 : 0, worn: doll?.model });
         if (!burnt) {
             this.fragments.scatter(push, 60, 4, speed);
-            this.bleeding.open(x, y, z, 0.3, 0);
+            this.bleeding.open(x, y, z, 0.3, 0, 0, !!look.risen);
         }
         return own.length > 0;
     }
@@ -650,7 +687,7 @@ export class Corpses {
         this.dirty = true;
         this.ctx.signals.clatter.emit({ x, y, z, speed: 120, material: "flesh", surface: this.ctx.ground.surfaceAt(x, z, y) });
         if (isFresh) {
-            this.bleeding.open(x, y, z, 0.3, 0);
+            this.bleeding.open(x, y, z, 0.3, 0, 0, !!corpse.look.risen);
         }
     }
 }

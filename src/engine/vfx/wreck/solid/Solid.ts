@@ -62,6 +62,14 @@ export interface Part {
     solid: Solid;
     center: Place;
 }
+/** A copy that keeps the traces of the hits on the whole thing. */
+export function scar(solid: Solid, scars: Skin["scars"]): Solid {
+    const own = solid.clone();
+    if (own.skin) {
+        own.skin.scars = scars;
+    }
+    return own;
+}
 export interface Voxels {
     places: ArrayLike<number>;
     facings: ArrayLike<number>;
@@ -108,7 +116,7 @@ export function getCenter(places: ArrayLike<number>, picked: ArrayLike<number>, 
     }
     return { x: x / total, y: y / total, z: z / total };
 }
-function cutSkin({ mesh, triangles, origin, isMassive, surfaces }: Skin, picked: ArrayLike<number>, { x, y, z }: Place): Skin {
+function cutSkin({ mesh, triangles, origin, isMassive, surfaces, scars }: Skin, picked: ArrayLike<number>, { x, y, z }: Place): Skin {
     const own = new Uint32Array(picked.length), looks = surfaces && new Uint8Array(picked.length);
     for (let i = 0; i < picked.length; i++) {
         own[i] = triangles[picked[i]];
@@ -116,7 +124,7 @@ function cutSkin({ mesh, triangles, origin, isMassive, surfaces }: Skin, picked:
             looks[i] = surfaces![picked[i]];
         }
     }
-    return { mesh, triangles: own, origin: { x: origin.x + x, y: origin.y + y, z: origin.z + z }, isMassive, surfaces: looks };
+    return { mesh, triangles: own, origin: { x: origin.x + x, y: origin.y + y, z: origin.z + z }, isMassive, surfaces: looks, scars };
 }
 /** Area of some of the triangles of a skin, or of all of them, in square voxels. */
 export function measureSkin({ mesh: { areas }, triangles }: Skin, picked?: ArrayLike<number>): number {

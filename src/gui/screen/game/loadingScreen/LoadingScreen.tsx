@@ -45,6 +45,8 @@ export interface LoadingScreenProps {
     };
     countryUiNames: Map<string, string>;
     mapName: string;
+    /** Why it takes long. The tips make room for it. */
+    note?: string;
     /** The picture can be seen. */
     onShown?(): void;
 }
@@ -150,7 +152,7 @@ export class LoadingScreen extends React.Component<LoadingScreenProps, LoadingSc
           </div>
           <div ref={this.gaugeHost} className="loading-gauge" role="progressbar" aria-label={strings.get("GUI:LoadingEx")} aria-valuenow={Math.floor(this.percent)}/>
         </div>
-        <LoadingTips strings={strings}/>
+        <LoadingTips strings={strings} note={this.props.note}/>
       </div>);
     }
     private get percent(): number {

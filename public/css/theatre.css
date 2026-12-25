@@ -1168,6 +1168,16 @@
     color: var(--off);
 }
 
+/* The level of a computer player is what counts, so its name takes a second line before it is cut. */
+#ra2web-root .th-table .computer > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 #ra2web-root .th-cell.th-ready {
     justify-content: center;
     gap: .3rem;

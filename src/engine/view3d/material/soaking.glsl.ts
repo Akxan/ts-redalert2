@@ -16,7 +16,7 @@ int soil(inout vec3 color, inout float gloss, inout float glow, float much, floa
         return fabric;
     }
     float fine = lumps(own / 5.0 + 23.0), damp = smoothstep(0.04, 0.4, wet);
-    float mud = much * 46.0 - height + (lumps(own / 14.0) * 0.6 + fine * 0.4 - 0.5) * 22.0 + (order - 8.0) * 0.8;
+    float mud = much * 46.0 - height + (lumps(own / 14.0) * 0.6 + fine * 0.4 - 0.5) * (22.0 + 16.0 * max(much - 1.0, 0.0)) + (order - 8.0) * 0.8;
     // Dry crusts come off in flakes.
     mud -= (1.0 - damp) * smoothstep(0.5, 0.8, lumps(own / 4.0 + 71.0)) * 13.0;
     float flung = min((much * 84.0 - height) * 0.012, 0.3), drops = lumps(own / 3.4 + 57.0) * 0.72 + lumps(own / 1.8 + 5.0) * 0.28;

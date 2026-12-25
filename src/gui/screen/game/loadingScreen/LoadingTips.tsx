@@ -61,10 +61,18 @@ export function tellTip(strings: TipTexts, tip: string): string {
 }
 interface LoadingTipsProps {
     strings: TipTexts;
+    /** Stands in the place of the tips. */
+    note?: string;
 }
 /** A few tips in turn. The change is a style sheet animation, because loading keeps the main thread busy. */
-export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings }) => {
+export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings, note }) => {
     const [tips] = useState(() => pickTips(SHOWN, !!window.matchMedia?.("(pointer: coarse)")?.matches));
+    if (note) {
+        return (<div className="loading-tips">
+      <div className="loading-tips-title">{strings.get("TS:LoadingWait")}</div>
+      <div className="loading-tips-list"><p className="loading-note" role="status">{note}</p></div>
+    </div>);
+    }
     return (<div className="loading-tips">
       <div className="loading-tips-title">{strings.get("TS:LoadingTip")}</div>
       <div className="loading-tips-list">

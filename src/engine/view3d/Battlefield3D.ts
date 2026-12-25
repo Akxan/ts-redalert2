@@ -3,11 +3,13 @@ import type { RenderableManager } from '@/engine/RenderableManager';
 import { setSpare } from '@/engine/gfx/rehearsal/cues';
 import type { WorldScene } from '@/engine/renderable/WorldScene';
 import { ShadowQuality } from '@/engine/renderable/entity/unit/ShadowQuality';
+import { airLens } from '@/engine/vfx/air/AirLens';
 import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import type { VfxSystem } from '@/engine/vfx/core/VfxSystem';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
+import { EffectsQuality } from '@/performance/quality/VisualQuality';
 import type { BoxedVar } from '@/util/BoxedVar';
 import { Ground3D } from './ground/Ground3D';
 import { Shore3D } from './ground/shore/Shore3D';
@@ -18,6 +20,8 @@ import { ShroudPicture, type ShroudSource } from './ground/ShroudPicture';
 import { applyDayTime } from './light/dayTime';
 import type { MatchModels } from './MatchModels';
 import { getModelLibrary } from './model/ModelLibrary';
+import { LeafPicture } from './plants/LeafPicture';
+import { plantWind } from './plants/plantWind';
 import { prepareModels } from './prepareModels';
 import { Cover, readClimate } from './things/Cover';
 import { SkinKeeper, type MapLayers } from './things/SkinKeeper';
@@ -68,6 +72,7 @@ export class Battlefield3D {
     private readonly gems: GemStones;
     private readonly stones: OreStones;
     private readonly keeper: SkinKeeper;
+    private readonly leaves: LeafPicture;
     private readonly shroud: ShroudPicture;
     private readonly quality = getVisualQuality();
     private readonly moment: Moment = { time: 0, dt: 0, tick: 0, progress: 1 };
@@ -106,12 +111,18 @@ export class Battlefield3D {
         pipeline.solids.add(this.gems.mesh, this.gems.loose.mesh);
         this.stones = new OreStones(ground, ctx.ore, this.ground.lots.texture, terrain.picture.uniforms, pipeline.uniforms, this.ground.press);
         pipeline.solids.add(this.stones.group);
+        this.leaves = new LeafPicture(pipeline.uniforms);
+        pipeline.solids.add(this.leaves.mesh);
         this.shroud = new ShroudPicture(ground.width, ground.height, game.map.tiles.getAll(), shroud);
         pipeline.setShroud(this.shroud.texture, ground.width, ground.height);
+        this.shroud.onChange = () => this.ground.cover(this.shroud.unseen);
+        this.shroud.onChange();
+        pipeline.area.isDark = (x, z, reach) => this.shroud.isDark(x, z, reach);
         ground.onReshape.subscribe(this.shroud.expire);
         pipeline.uniforms.uWind = terrain.picture.uniforms.uWind as typeof pipeline.uniforms.uWind;
         this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, shore?.shallows ?? ctx.terrain, this.ground.press, view.rotors, ctx.traction, ground);
         this.wardrobe.sinkAt = shore && ((x, z, floats) => shore.shallows.sinkAt(x, z, floats));
+        this.wardrobe.area = pipeline.area;
         this.around = new Cover(this.wardrobe.climate, true);
         this.wardrobe.sites = this.ground.sites.works = view.sites;
         // Minutes at the slowest speed, as the match counts them.
@@ -125,6 +136,7 @@ export class Battlefield3D {
         viewFrame.isSolid = true;
         viewFrame.surfaces = pipeline.surfaceUniforms;
         viewFrame.stage = pipeline;
+        airLens.attach(pipeline);
         this.applyQuality();
         this.quality.profile.onChange.subscribe(this.applyQuality);
         shadows.onChange.subscribe(this.applyQuality);
@@ -152,6 +164,8 @@ export class Battlefield3D {
         this.parts.vfx.ctx.ground.onReshape.unsubscribe(this.shroud.expire);
         this.gems.dispose();
         this.stones.dispose();
+        this.leaves.dispose();
+        plantWind.clear();
         this.shroud.dispose();
         this.view.dispose();
         this.hidePictures(false);
@@ -160,6 +174,7 @@ export class Battlefield3D {
         viewFrame.isSolid = false;
         viewFrame.surfaces = undefined;
         viewFrame.stage = undefined;
+        airLens.detach();
         worldScene.rig.look(0);
     }
     /** Most of them are there already, unless the player has just turned to this view. The rest comes while the match is running. */
@@ -188,6 +203,7 @@ export class Battlefield3D {
         this.gems.setQuality(profile);
         this.stones.setQuality(profile);
         this.keeper.quality = profile;
+        this.leaves.mesh.castShadow = profile.tier >= EffectsQuality.High;
     };
     /** Everything has moved and the camera is where it will be. */
     private readonly handleFrame = (): void => {
@@ -209,6 +225,7 @@ export class Battlefield3D {
         moment.tick = game.currentTick;
         moment.progress = renderableManager.tickProgress;
         this.hidePictures(true);
+        view.follow();
         this.updateSky(moment.dt);
         this.wardrobe.surroundings.update(moment.dt, this.wardrobe.climate);
         const { lamps } = view.pipeline;
@@ -221,7 +238,11 @@ export class Battlefield3D {
             batch.light(lamps);
         }
         lamps.end();
-        this.ground.update(view.pipeline.area, moment.dt);
+        const { area } = view.pipeline, { weather, wind } = vfx.ctx;
+        // The ground is seen from the side, so it reaches further into the picture than that is high.
+        this.ground.breeze.update(weather, wind, area.focus, Math.hypot(area.halfWidth, area.halfHeight * 2), moment.dt);
+        this.ground.update(area, moment.dt);
+        this.leaves.update();
         this.shroud.update(frame.realDt);
         this.followProduction(frame.realDt);
         view.update(frame.time);
@@ -240,6 +261,7 @@ export class Battlefield3D {
         around.update(dt);
         uniforms.uClimate.value.set(around.snow, around.wet, weather.rain, weather.snowfall);
         uniforms.uFrost.value.set(around.ice, around.dust);
+        plantWind.update(wind, around.ice, dt);
     }
     /** They come and go with the player who is watched, so this looks after them again and again. */
     private hidePictures(isHidden: boolean): void {

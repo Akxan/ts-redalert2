@@ -344,7 +344,6 @@ export class Engine {
         const artFileName = this.getFileNameVariant("art.ini");
         const aiFileName = this.getFileNameVariant("ai.ini");
         const rulesBase = this.iniFiles.get(rulesFileName);
-        console.log('current rulesBase', rulesBase);
         const artBase = this.iniFiles.get(artFileName);
         const aiBase = this.iniFiles.get(aiFileName);
         if (!rulesBase)
@@ -361,7 +360,6 @@ export class Engine {
             throw new Error(`Art "${this.customArtFileName}" not found`);
         this.art = artBase.clone().mergeWith(artCustom);
         this.rules = rulesBase.clone().mergeWith(rulesCustom);
-        console.log('current custom rules', rulesCustom);
         this.ai = aiBase;
         this.modHash = this.computeModHash();
     }
@@ -422,7 +420,6 @@ export class Engine {
     static getRules(): IniFile {
         if (!this.rules)
             throw new Error("Rules must be loaded first");
-        console.log('current rules', this.rules);
         return this.rules;
     }
     static getArt(): IniFile {

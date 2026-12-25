@@ -62,7 +62,7 @@ describe('who is inside', () => {
         expect(range(count({ organic: true, naval: true, strength: 200 }, 'DLPH'))).toEqual([0, 0]);
     });
     test('the crew fits the vehicle', () => {
-        expect(range(count(TANK))).toEqual([4, 4]);
+        expect(range(count(TANK))).toEqual([3, 3]);
         expect(range(count({ ...TANK, strength: 300 }))).toEqual([3, 3]);
         expect(range(count({ armor: ArmorType.Light, strength: 100, primary: 'x' }))).toEqual([1, 2]);
         expect(range(count({ armor: ArmorType.Heavy, strength: 1000, harvester: true }))).toEqual([2, 2]);

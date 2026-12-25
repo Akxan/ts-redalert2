@@ -9,12 +9,13 @@ export function calculateAreaVisibility(
     let validTiles: number = 0,
         visibleTiles: number = 0,
         clearTiles: number = 0;
+    const isVisible = mapApi.getVisibilityTest(playerData.name);
     for (let xx = startPoint.x; xx < endPoint.x; ++xx) {
         for (let yy = startPoint.y; yy < endPoint.y; ++yy) {
             let tile = mapApi.getTile(xx, yy);
             if (tile) {
                 ++validTiles;
-                if (mapApi.isVisibleTile(tile, playerData.name)) {
+                if (isVisible(tile)) {
                     ++visibleTiles;
                 }
                 if (tile.rampType === 0) {

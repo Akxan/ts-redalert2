@@ -41,12 +41,17 @@ interface Dress {
     changes: number;
     /** Number of the last frame that showed it. */
     round: number;
+    holder?: Holder;
+}
+/** What a solid is a part of. As long as it rests nobody has to show its solids again: they stay as they are. */
+interface Holder {
+    readonly isResting: boolean;
 }
 const matrix = new THREE.Matrix4(), offset = new THREE.Vector3(), hub = new THREE.Vector3(), axis = new THREE.Vector3(), along = new THREE.Vector3();
 /** Shows solids that have the skin of a model. Every frame starts with `begin`, then follow all solids, then `end`. */
 export class SkinFigures {
     private dresses = new Map<Solid, Dress>();
-    private shown: { solid: SkinnedSolid; place: SkinPlace }[] = [];
+    private shown: { solid: SkinnedSolid; place: SkinPlace; holder?: Holder }[] = [];
     private round = 0;
     private version: number;
     constructor(private readonly models: ModelPlaces) {
@@ -62,10 +67,11 @@ export class SkinFigures {
             // The figures went with the view.
             this.version = this.models.version;
             this.dresses.clear();
+            this.models.scarred.clear();
         }
     }
-    show(solid: SkinnedSolid, place: SkinPlace): void {
-        this.shown.push({ solid, place });
+    show(solid: SkinnedSolid, place: SkinPlace, holder?: Holder): void {
+        this.shown.push({ solid, place, holder });
     }
     /** Shows the blades of a rotor that turn too fast for a model, instead of `show`. */
     whirl(solid: SkinnedSolid, place: SkinPlace, { turns, speed }: { turns: number; speed: number }): void {
@@ -90,15 +96,16 @@ export class SkinFigures {
     }
     end(): void {
         this.dress();
-        for (const { solid, place } of this.shown) {
+        for (const { solid, place, holder } of this.shown) {
             const dress = this.dresses.get(solid);
             if (dress) {
                 dress.round = this.round;
+                dress.holder = holder;
                 put(dress.figure, solid, place);
             }
         }
         for (const [solid, dress] of this.dresses) {
-            if (dress.round !== this.round) {
+            if (dress.round !== this.round && !dress.holder?.isResting) {
                 this.undress(solid, dress);
             }
         }
@@ -108,7 +115,7 @@ export class SkinFigures {
     }
     /** Makes models for everything that has none yet or looks different now. */
     private dress(): void {
-        const fresh = new Map<SkinMesh, Map<number | undefined, SkinnedSolid[]>>();
+        let fresh: Map<SkinMesh, Map<number | undefined, SkinnedSolid[]>> | undefined;
         for (const { solid, place: { color } } of this.shown) {
             const dress = this.dresses.get(solid);
             if (dress?.changes === solid.changes) {
@@ -118,6 +125,7 @@ export class SkinFigures {
                 this.undress(solid, dress);
             }
             const { mesh } = solid.skin;
+            fresh ??= new Map();
             const colors = fresh.get(mesh) ?? new Map<number | undefined, SkinnedSolid[]>(), same = colors.get(color);
             fresh.set(mesh, colors);
             if (same) {
@@ -127,7 +135,7 @@ export class SkinFigures {
                 colors.set(color, [solid]);
             }
         }
-        for (const colors of fresh.values()) {
+        for (const colors of fresh?.values() ?? []) {
             for (const [color, solids] of colors) {
                 const batch: Batch = { model: createSkinModel(solids), users: 0 };
                 solids.forEach((solid, i) => {
@@ -135,6 +143,7 @@ export class SkinFigures {
                     if (figure) {
                         figure.state = String(i);
                         batch.users++;
+                        solid.skin.scars?.length && this.models.scarred.set(figure, solid.skin.scars);
                         this.dresses.set(solid, { figure, batch, changes: solid.changes, round: this.round });
                     }
                 });
@@ -143,6 +152,7 @@ export class SkinFigures {
     }
     private undress(solid: Solid, { figure, batch }: Dress): void {
         this.dresses.delete(solid);
+        this.models.scarred.delete(figure);
         if (this.version === this.models.version) {
             this.models.remove(figure, this.version);
             if (!--batch.users) {

@@ -56,9 +56,11 @@ export function readNoise(data: Uint8Array, u: number, v: number): number {
     const y = v * NOISE_SIZE - 0.5;
     const left = Math.floor(x);
     const top = Math.floor(y);
-    const at = (dx: number, dy: number) => data[(((left + dx) & (NOISE_SIZE - 1)) + ((top + dy) & (NOISE_SIZE - 1)) * NOISE_SIZE) * 4];
-    const upper = at(0, 0) + (at(1, 0) - at(0, 0)) * (x - left);
-    const lower = at(0, 1) + (at(1, 1) - at(0, 1)) * (x - left);
+    const column = left & (NOISE_SIZE - 1), next = (left + 1) & (NOISE_SIZE - 1);
+    const row = (top & (NOISE_SIZE - 1)) * NOISE_SIZE, below = ((top + 1) & (NOISE_SIZE - 1)) * NOISE_SIZE;
+    const upperLeft = data[(row + column) * 4], lowerLeft = data[(below + column) * 4];
+    const upper = upperLeft + (data[(row + next) * 4] - upperLeft) * (x - left);
+    const lower = lowerLeft + (data[(below + next) * 4] - lowerLeft) * (x - left);
     return (upper + (lower - upper) * (y - top)) / 255;
 }
 /** Every lump sits on what is already there, so that small ones cover the big ones like the head of a cauliflower. */

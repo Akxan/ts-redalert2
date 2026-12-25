@@ -22,8 +22,9 @@ describe('the tables of texts', () => {
 
     test('nothing the client asks for is left unexplained', () => {
         // A key put together at run time: scripts/strings/explained.mjs. A text in the code: give it a key, or written.mjs.
-        expect(found.open).toEqual([]);
-        expect(found.hard).toEqual([]);
+        // As lines: the entries hold pieces of the syntax tree, and to print one of them is to print the whole program, until the memory is full.
+        expect(found.open.map(({ place, text, holes }: any) => `${place} ${text} <- ${holes.map(({ why }: any) => why).join(', ')}`)).toEqual([]);
+        expect(found.hard.map(({ place, text }: any) => `${place} ${text}`)).toEqual([]);
         expect(found.list.length).toBeGreaterThan(1500);
     });
 

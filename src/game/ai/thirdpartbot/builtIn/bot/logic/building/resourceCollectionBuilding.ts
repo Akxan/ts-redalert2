@@ -32,18 +32,13 @@ export class ResourceCollectionBuilding extends BasicBuilding {
         var closeOreDist: number | undefined;
         let selectedLocation: Vector2 = conyardVectors[0];
 
+        const oreSpawnTiles = game.mapApi.getOreSpawnTiles();
         for (const conyard of conyardVectors) {
-            let allTileResourceData = game.mapApi.getAllTilesResourceData();
-            for (let i = 0; i < allTileResourceData.length; ++i) {
-                let tileResourceData = allTileResourceData[i];
-                if (tileResourceData.spawnsOre) {
-                    let dist = GameMath.sqrt(
-                        (conyard.x - tileResourceData.tile.rx) ** 2 + (conyard.y - tileResourceData.tile.ry) ** 2,
-                    );
-                    if (closeOreDist == undefined || dist < closeOreDist) {
-                        closeOreDist = dist;
-                        closeOre = tileResourceData.tile;
-                    }
+            for (const tile of oreSpawnTiles) {
+                let dist = GameMath.sqrt((conyard.x - tile.rx) ** 2 + (conyard.y - tile.ry) ** 2);
+                if (closeOreDist == undefined || dist < closeOreDist) {
+                    closeOreDist = dist;
+                    closeOre = tile;
                 }
             }
         }

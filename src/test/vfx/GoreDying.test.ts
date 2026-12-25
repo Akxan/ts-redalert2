@@ -155,6 +155,10 @@ describe('every death', () => {
         ['machine', { circumstances: circumstances({ machine: true }) }],
         ['paratrooper', { circumstances: circumstances({ place: Place.Air }), chute: true, y: 500, height: 500 }],
         ['somebody on a bridge that breaks', { circumstances: circumstances({ place: Place.Air }), y: 400, height: 400 }],
+        ['one of the dead', { look: createLook('ZCIVA', { risen: 'ZCIVA' }) }],
+        ['one of the dead who gets up again', { look: createLook('ZSOLA', { risen: 'ZSOLA' }), isRestless: () => true }],
+        ['dead burster', { look: createLook('ZBURST', { risen: 'ZBURST' }) }],
+        ['dead brute', { look: createLook('ZBRUTE', { risen: 'ZBRUTE', heft: 3 }) }],
         ['rocketeer', { circumstances: circumstances({ crashed: true }) }],
     ];
     for (const isGore of [true, false]) {

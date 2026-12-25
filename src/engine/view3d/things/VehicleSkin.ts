@@ -11,6 +11,7 @@ import { taintOf } from '@/engine/vfx/radiation/Sufferers';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { WATER_DROP } from '../ground/waterShader';
 import type { Figure } from '../model/Figure';
+import { BodySprings } from './BodySprings';
 import { ClipPlayer } from './ClipPlayer';
 import type { Cover } from './Cover';
 import { FigureTarget } from './FigureTarget';
@@ -93,6 +94,8 @@ export class VehicleSkin extends FigureSkin {
     private stood?: number;
     /** Degrees, its heading while it stands. */
     private faced = 0;
+    /** For what has wheels or tracks. `VehicleMotion` moves it. */
+    private springs?: BodySprings;
     private readonly groundAt = (x: number, z: number): number => this.wardrobe.terrain.reliefAt(x, z);
     /** @param unit Vehicle of the match, @param drawn its renderable */
     constructor(wardrobe: Wardrobe, private readonly unit: any, private readonly drawn: any) {
@@ -117,6 +120,7 @@ export class VehicleSkin extends FigureSkin {
     }
     /** The unit is gone, but its model stays for somebody who takes it over and removes it in the end. */
     release(): Figure | undefined {
+        this.wake();
         const { figure } = this;
         if (!figure?.isVisible) {
             return undefined;
@@ -141,9 +145,14 @@ export class VehicleSkin extends FigureSkin {
     }
     protected showPicture(isShown: boolean): void {
         this.drawn.tiltObj.visible = isShown;
-        this.drawn.modelStride = undefined;
+        this.drawn.modelStride = this.drawn.springs = undefined;
         this.target.hangOn(this.drawn, !isShown);
         this.drawn.hasModelTree = undefined;
+    }
+    /** The shadow of blades can lie in the picture while they are far outside. */
+    protected override canWait(figure: Figure): boolean {
+        const { unit, drawn } = this;
+        return unit.zone !== ZoneType.Air && !drawn.movement && !drawn.treePose && this.isFar(figure, drawn);
     }
     protected dress(figure: Figure, moment: Moment): void {
         const { unit, drawn } = this, { mainObj, poseObj, rockingTiltObj } = drawn;
@@ -267,7 +276,7 @@ export class VehicleSkin extends FigureSkin {
     }
     private move(figure: Figure, degrees: number, moment: Moment, rotors: RotorDrive): void {
         const { unit, wayLeft, wayRight } = this, { model, pose, scale } = figure, { def } = model, { time } = moment;
-        if (!figure.isInView && moment.dt > 0 && figure.slot >= 0) {
+        if (!figure.isInView && moment.dt > 0 && figure.slot >= 0 && !this.isWanted) {
             return;
         }
         const dt = time - (this.posedAt ?? time), { fittings } = this, wings = this.wings = findWings(def, this.wings);
@@ -295,6 +304,8 @@ export class VehicleSkin extends FigureSkin {
             figure.place.add(movement.beside as THREE.Vector3);
         }
         movement?.layer?.bend(figure);
+        this.springs = this.drawn.springs = BodySprings.find(def, this.springs);
+        this.springs?.bend(figure, (degrees + 90) * DEGREE);
         pose.compute();
         movement?.layer?.finish(figure);
         fittings.moor(figure);

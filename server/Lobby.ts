@@ -15,7 +15,7 @@ const LIST_MILLIS = 500;
 const FORGET_MILLIS = 600000;
 /** No letters that look like others: players read the name of a room to each other. */
 const ROOM_ID_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
-const ROOM_ID_LENGTH = 5;
+const ROOM_ID_LENGTH = 8;
 
 export type Hello = Extract<ClientMessage, { type: 'hello' }>;
 

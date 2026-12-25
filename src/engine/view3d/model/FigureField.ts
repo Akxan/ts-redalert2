@@ -4,8 +4,10 @@ import type { PaletteTexture } from '../material/PaletteTexture';
 import { SolidMaterial } from '../material/SolidMaterial';
 import { PhasedFigures } from '../phase/PhasedFigures';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
+import { plantWind } from '../plants/plantWind';
 import { Figure } from './Figure';
 import { FigureBatch } from './FigureBatch';
+import { Streamers } from './cloth/Streamers';
 import { FIGURE_LOOKS, type FigureLook } from './figureLooks';
 import { FigureSamples } from './FigureSamples';
 import type { LoadedModel, LoadedPack, Painted } from './ModelLibrary';
@@ -61,6 +63,7 @@ export class FigureField {
     private readonly hiddenCoats = new Map<LoadedModel, FigureBatch>();
     private readonly hiddenCoatMaterials = new Map<THREE.Texture, SolidMaterial>();
     private readonly phased: PhasedFigures;
+    private readonly scarMaterials = new Map<THREE.Texture, SolidMaterial>();
     private readonly poses = new PoseTexture();
     /** Pieces of wrecks by the pack that they were cut out of. */
     private readonly heaps = new Map<LoadedPack, PieceHeap>();
@@ -68,6 +71,7 @@ export class FigureField {
     private readonly heapMaterials = new Map<LoadedPack, SolidMaterial>();
     private readonly centre = new THREE.Vector3();
     private samples?: FigureSamples;
+    private readonly streamers = new Streamers();
     private nextId = 0;
     /** Pixels of the picture per pixel of the game. */
     private sharpness = 0;
@@ -157,18 +161,23 @@ export class FigureField {
         }
         this.coats.forEach((coat) => coat.begin());
         this.hiddenCoats.forEach((coat) => coat.begin());
+        this.streamers.begin(this.uniforms.uTime.value, this.simple);
         for (const figure of this.figures) {
             const entry = this.entries.get(figure.model) ?? this.createEntry(figure.model);
             figure.isInView = figure.isVisible && !figure.isReplaced && this.isSeen(figure, entry, area);
             if (figure.model.isUnique) {
                 const reach = (figure.reach ?? entry.radius * figure.scale) * zoom;
                 this.getHeap(figure).update(figure, figure.isInView, reach > LINED);
+                for (const coat of figure.isInView && reach > COATED && figure.coats || NO_COATS) {
+                    this.getCoat(coat, false).push(figure, this.findOwnSlot(figure, entry), reach > LINED);
+                }
             }
             else if (figure.phase) {
                 const state = figure.model.def.states?.[figure.state] ? figure.state : '';
                 this.phased.push(figure, figure.phase, this.findSlot(figure, entry), state, entry.radius * figure.scale * zoom > LINED ? figure.id : 0, this.findLevel(entry));
             }
             else if (figure.isInView) {
+                figure.model.def.airy && this.streamers.update(figure, figure.model.def.airy);
                 const state = figure.model.def.states?.[figure.state] ? figure.state : '', slot = this.findSlot(figure, entry);
                 if (figure.work) {
                     // Marks would hang in the air where the wall below them is gone.
@@ -224,6 +233,8 @@ export class FigureField {
             picture.dispose();
         });
         this.coatMaterials.clear();
+        this.scarMaterials.forEach((material) => material.dispose());
+        this.scarMaterials.clear();
         this.figures.clear();
         this.sites.dispose();
         this.poses.dispose();
@@ -231,7 +242,8 @@ export class FigureField {
     private isSeen(figure: Figure, { centre, radius, height }: ModelEntry, area: ViewArea): boolean {
         const { scale } = figure;
         const middle = this.centre.copy(centre).multiplyScalar(scale).applyQuaternion(figure.turn).add(figure.place);
-        return area.isNear(middle, (radius + height * SHADOW_REACH) * scale);
+        const reach = (radius + height * SHADOW_REACH) * scale;
+        return area.isNear(middle, reach) && !area.isDark?.(middle.x, middle.z, reach);
     }
     private findLevel({ isNear }: ModelEntry): Level {
         const { finest } = this;
@@ -259,6 +271,14 @@ export class FigureField {
             pose.needsUpload = false;
         }
         return figure.slot;
+    }
+    /** The heap knows the poses of its pieces by itself, only what lies on them asks for a place among those of the others. */
+    private findOwnSlot(figure: Figure, entry: ModelEntry): number {
+        if (!figure.hasOwnPose && entry.restSlot < 0) {
+            entry.restSlot = this.poses.allocate(figure.model.def.parts.length);
+            this.poses.write(entry.restSlot, new Pose(figure.model.def).matrices);
+        }
+        return this.findSlot(figure, entry);
     }
     private createEntry(model: LoadedModel): ModelEntry {
         const { bounds: [x0, y0, z0, x1, y1, z1], parts } = model.def;
@@ -302,15 +322,18 @@ export class FigureField {
         }
         return heap;
     }
-    /** @param isHidden Wherever there is iron */
+    /**
+     * What lies on a piece of a wreck is eaten by the same fire.
+     * @param isHidden Wherever there is iron
+     */
     private getCoat(model: LoadedModel, isHidden: boolean): FigureBatch {
-        const coats = isHidden ? this.hiddenCoats : this.coats, materials = isHidden ? this.hiddenCoatMaterials : this.coatMaterials;
+        const coats = isHidden ? this.hiddenCoats : this.coats, materials = isHidden ? this.hiddenCoatMaterials : model.source.base ? this.scarMaterials : this.coatMaterials;
         let coat = coats.get(model);
         if (!coat) {
             const { source, def } = model;
             let material = materials.get(source.picture);
             if (!material) {
-                materials.set(source.picture, (material = this.createMaterial(source, isHidden ? 'ironedCoat' : 'usual')));
+                materials.set(source.picture, (material = this.createMaterial(source, isHidden ? 'ironedCoat' : source.base ? 'scar' : 'usual')));
             }
             coat = new FigureBatch(source, def.range, material, undefined, isHidden);
             // What lies below it is drawn first.
@@ -342,7 +365,7 @@ export class FigureField {
         return new SolidMaterial({
             vertex: MODEL_VERTEX_SHADER, fragment: MODEL_FRAGMENT_SHADER,
             uniforms: {
-                uTime, uWind, uClimate, uFrost, uPixel3, uPoison, uPoisonScale, uPoisonLight, uPoses: this.poses.uniform, uHeap: this.heapRows.uniform, uPicture: { value: picture },
+                uTime, uWind, uPlants: plantWind.uniform, uClimate, uFrost, uPixel3, uPoison, uPoisonScale, uPoisonLight, uPoses: this.poses.uniform, uHeap: this.heapRows.uniform, uPicture: { value: picture },
                 uPalette: { value: this.palette.texture }, uSurfaces: this.palette.surfaces,
                 uShrink: sizes?.uShrink ?? { value: 1 }, uCoarsest: sizes?.uCoarsest ?? { value: Math.max(1, picture.mipmaps?.length ?? 0) - 1 },
             },

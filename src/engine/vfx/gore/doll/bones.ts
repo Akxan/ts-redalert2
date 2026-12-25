@@ -55,7 +55,7 @@ const JOINTS: Record<string, Joint> = {
 };
 const LOOSE: Joint = { x: [-1, 1], z: [-1, 1], twist: 1, rest: [0, 0] };
 /** Parts that are one piece with what they are on. */
-const CARRIED = /^(gear|foot[LR]|jaw|tail[1-9]|fluke)$/;
+const CARRIED = /^(gear|foot[LR]|jaw|tail[1-9]|fluke|\w+(Hem|Strand)|ear[LR])$/;
 const TRUNK = /^(hips|chest|head|rear|front|neck)$/;
 /** Weight compared to the size: heads are larger than in life, and a rifle is mostly air. */
 const DENSITY: Record<string, number> = { head: 0.35, weapon: 0.06, gear: 0.4, tail0: 0.5, neck: 0.6 };
@@ -67,7 +67,7 @@ const LIGHTEST = 0.14;
 const ROUND = 0.9;
 const LONG = 1.3;
 /** Nobody lies on these. */
-const THIN = /^(weapon|gear)$/;
+const THIN = /^(weapon|gear|\w+(Hem|Strand))$/;
 /** Without vertices, for tests: half the size of a part. */
 const UNKNOWN = 6;
 const known = new WeakMap<Skeleton, Bones>();

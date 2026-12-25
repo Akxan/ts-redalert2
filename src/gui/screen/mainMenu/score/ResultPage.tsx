@@ -1,4 +1,5 @@
 import React from 'react';
+import { KIND_NAMES } from '@/game/horde/kinds';
 import { aiUiNames } from '@/game/gameopts/constants';
 import { RankIndicator } from '@/gui/screen/mainMenu/lobby/component/RankIndicator';
 import { Cell, Icon, NationFlag, PixelTitle, Plate, Row, StatBar, Table } from '@/gui/shell/parts';
@@ -28,11 +29,11 @@ function sizeOf(text: string): number {
     return [7.6, 6.4, 4.7].find((size) => size * width < 24.5) ?? 2.7;
 }
 /** The word, map and time over the table of the players. All of it stands on the foot of the page, more players let it grow upwards. */
-export const ResultPage: React.FC<ResultPageProps> = ({ summary: { result, points, seconds, rows, best }, localPlayer, side, mapTitle, showsRank, strings }) => {
+export const ResultPage: React.FC<ResultPageProps> = ({ summary: { result, points, seconds, rows, best, horde }, localPlayer, side, mapTitle, showsRank, strings }) => {
     const { text, tone } = localPlayer ? resultWord(result) : { text: 'TS:ReplayFinished', tone: 'plain' as const }, word = strings.get(text);
     const columns = showsRank ? COLUMNS + RANK : COLUMNS, { px } = useScale();
     const renderRow = ({ player, color, country, winner, report, values: own }: ScoreRow, index: number) => (<Row key={`${index} ${player.name}`} own={player === localPlayer} shut={player.defeated}>
-        <Cell strong className="result-who" hint={winner ? strings.get('TS:ScoreWinner') : player.defeated ? strings.get('TS:ScoreDefeated') : undefined}>
+        <Cell strong className={player.isAi ? 'result-who computer' : 'result-who'} hint={winner ? strings.get('TS:ScoreWinner') : player.defeated ? strings.get('TS:ScoreDefeated') : undefined}>
           <i style={{ background: color }}/>
           <span>{player.isAi ? strings.get(aiUiNames.get(player.aiDifficulty!) ?? 'GUI:AIDummy') : player.name}</span>
           {winner ? <Icon name="star"/> : player.defeated && <Icon name="skull"/>}
@@ -51,6 +52,7 @@ export const ResultPage: React.FC<ResultPageProps> = ({ summary: { result, point
         <Fact label={strings.get('GUI:Time')} text={formatTimeDuration(seconds)}/>
         {points !== 0 && <Fact label={strings.get('TS:ScorePoints')} text={(points > 0 ? '+' : '−') + Math.abs(points)}/>}
       </div>
+      {horde && <HordeResult horde={horde} strings={strings}/>}
       <Plate className="shell-rise">
         <Table lines label={strings.get('GUI:Score')} columns={columns} head={['GUI:Player', 'GUI:Country', ...values, ...(showsRank ? ['TS:ScoreRank'] : [])].map((key) => strings.get(key))}>
           {rows.map(renderRow)}
@@ -58,6 +60,15 @@ export const ResultPage: React.FC<ResultPageProps> = ({ summary: { result, point
       </Plate>
     </div>);
 };
+/** How far they came against the dead, and what it has cost both sides. */
+const HordeResult: React.FC<{ horde: NonNullable<ScoreSummary['horde']>; strings: ResultPageProps['strings'] }> = ({ horde: { tally: { waves, kills, infected }, opts }, strings }) => (<Plate className="result-horde shell-rise">
+    <Fact label={strings.get('TS:ZombieSurvived')} text={opts.waves ? `${waves} / ${opts.waves}` : String(waves)}/>
+    <Fact label={strings.get('TS:ZombieKills')} text={String(Object.values(kills).reduce((sum, count) => sum + count, 0))}/>
+    <Fact label={strings.get('TS:ZombieLost')} text={String(infected)}/>
+    <ul>
+      {KIND_NAMES.map((kind) => (<li key={kind} className={kills[kind] ? undefined : 'none'}><span>{strings.get(`Name:${kind}`)}</span><b>{kills[kind]}</b></li>))}
+    </ul>
+  </Plate>);
 const Fact: React.FC<{ label: string; text: string }> = ({ label, text }) => (<div className="result-fact">
     <span>{label}</span>
     <b title={text}>{text}</b>

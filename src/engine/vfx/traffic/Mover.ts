@@ -10,6 +10,10 @@ const STILL_SECONDS = 0.09;
 /** Shorter stops do not count as a new start. */
 const REST_SECONDS = 0.4;
 const SMOOTHING = 9;
+/** Seconds after which nobody has to look any more at a unit that stands. */
+const SLEEP_SECONDS = 1;
+/** What only stirs up the ground where it moves. Air cushions, rotors and what swims below the surface do so on the spot. */
+const SLEEPERS = new Set([Drive.None, Drive.Tracks, Drive.Wheels, Drive.Legs, Drive.Boots, Drive.Paws, Drive.Ship]);
 /** World units that somebody on foot may lag behind. */
 const FOOT_ROOM = 24;
 /** Where a unit was, where it is and how it moves. Its speed comes from what can be seen, not from the match. */
@@ -62,6 +66,8 @@ export class Mover {
     effort = 0;
     private direction: number;
     private still = 0;
+    /** Nothing about it changes, see `sleeps`. */
+    isAsleep = false;
     constructor(readonly unit: TrafficUnit) {
         const { x, y, z } = unit.position;
         this.x = this.fromX = this.placeX = x;
@@ -85,6 +91,35 @@ export class Mover {
         this.moving = false;
         this.still = 0;
         this.traction.reset();
+    }
+    /**
+     * Whether the unit stands and nothing about it would be another in this frame than in the last one. Most units of a long
+     * match do. Then `update` and everything that follows from it can be left out until it is wanted again.
+     */
+    sleeps(dt: number): boolean {
+        const { unit, unit: { position } } = this;
+        const isIdle = position.x === this.placeX && position.z === this.placeZ && position.y === this.y && unit.direction === this.direction &&
+            this.dripping <= 0 && !unit.work && !unit.parachuting;
+        if (!isIdle) {
+            this.isAsleep = false;
+            return false;
+        }
+        if (!this.isAsleep) {
+            if (this.moving || this.still < SLEEP_SECONDS || this.revving > 0 || !this.traction.isAtRest || !SLEEPERS.has(unit.profile.drive)) {
+                return false;
+            }
+            this.isAsleep = true;
+            this.traction.settle();
+            this.x = this.fromX = this.placeX;
+            this.z = this.fromZ = this.placeZ;
+            this.vx = this.vy = this.vz = this.speed = this.turning = 0;
+            this.started = this.stopped = this.touchedDown = false;
+            this.way.advance(0);
+            this.turn.advance(0);
+        }
+        this.still += dt;
+        this.clock.advance(dt);
+        return true;
     }
     /** Water with this colour table runs off it for so many seconds. */
     soak(seconds: number, row: number): void {
@@ -135,8 +170,8 @@ export class Mover {
         const turned = ((unit.direction - this.direction + 540) % 360) - 180;
         this.turn.advance(Math.abs(turned));
         this.turning += ((turned * Math.PI) / 180 / dt - this.turning) * (1 - Math.exp(-SMOOTHING * dt));
+        this.direction = unit.direction;
         if (turned) {
-            this.direction = unit.direction;
             this.setHeading(unit.direction);
         }
     }

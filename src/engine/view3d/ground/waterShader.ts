@@ -1,7 +1,9 @@
 import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
+import { WATER_AIR, WATER_FETCH } from '@/engine/vfx/terrain/paint/waterAir';
 import { WATER_PAINTER } from '@/engine/vfx/terrain/paint/waterSurface';
 import { RIPPLES } from '@/engine/vfx/terrain/water/waterShader';
 import { POISON_UNIFORMS } from '@/engine/vfx/terrain/paint/LandPoison';
+import { ICE_SNOW } from './iceSnow';
 import { POISONED_WATER } from './poisonShader';
 import { BEACH, BEACH_WATER, EDGE_TIDE, LEVEL_AT, LEVEL_FROM } from './shore/beachShader';
 /** How far the water lies below the level of the ground around it, in world units. */
@@ -12,13 +14,18 @@ uniform highp sampler2D uLight;
 uniform highp sampler2DArray uBeach;
 uniform vec4 uField;
 uniform vec4 uTide;
+uniform highp sampler2D uShore;
+uniform vec4 uWind;
 out vec3 vPoint;
 out vec3 vLamp;
+out float vOpen;
+${WATER_FETCH}
 void main() {
     vPoint = position;
     // In front of a wall it rises in a long rain and falls in a drought. At a flat bank the line moves instead.
     vec2 at = (position.xz - uField.xy) / uField.zw;
     vPoint.y += ${EDGE_TIDE} * uTide.x * textureLod(uBeach, vec3(at, 1.0), 0.0).r * smoothstep(${LEVEL_AT}.0, ${LEVEL_FROM}.0, textureLod(uBeach, vec3(at, 0.0), 0.0).r);
+    vOpen = fetchAt(position.xz);
     vLamp = textureLod(uLight, position.xz / 256.0 / vec2(textureSize(uLight, 0)), 0.0).rgb * 1.99;
     gl_Position = projectionMatrix * viewMatrix * vec4(vPoint, 1.0);
 }`;
@@ -35,6 +42,7 @@ uniform vec4 uField;
 uniform vec4 uClimate;
 in vec3 vPoint;
 in vec3 vLamp;
+in float vOpen;
 ${WATER_PAINTER}
 ${POISON_UNIFORMS}
 ${POISONED_WATER}
@@ -42,6 +50,10 @@ ${RIPPLES}
 ${BEACH}
 ${BEACH_WATER}
 ${LAND_AIR}
+#ifdef WATER_ICE
+${ICE_SNOW}
+#endif
+${WATER_AIR}
 void main() {
 #ifndef SHADOW
     vec2 p = vPoint.xz;
@@ -56,16 +68,16 @@ void main() {
 #else
     vec3 ripple = vec3(0.0);
 #endif
-#if WATER_DETAIL > 1
-    if (uRushCount > 0) {
-        // The wash of a rotor: small waves that run outwards, and streaks of foam that it tears off them.
-        vec2 rush = rushAt(p);
-        ripple.xy -= rush * (0.11 * rushRipple + 0.05 * rushWave);
-        ripple.z = max(ripple.z, 0.85 * rushVeil * rushVeil);
+    blowWater(p, vOpen, ripple);
+    Water water = paintWater(p, bank, ripple);
+#ifdef WATER_ICE
+    // Nothing but a floe shines as little as this without any foam on it.
+    if (water.gloss == 0.3 && water.foam == 0.0) {
+        water.color = snowOnIce(p, water.color, uRushCount > 0 ? rushAt(p) : vec2(0.0));
     }
 #endif
-    Water water = paintWater(p, bank, ripple);
     vec3 shine = uPoisoned > 0.0 ? poisonWater(p, bank, water) : vec3(0.0);
+    coverWater(water);
     float shines = max(shine.r, max(shine.g, shine.b));
     writeSurface(mix(water.color * vLamp, shine / max(shines, 0.001), min(1.0, shines)), water.normal, water.gloss * 0.4, min(1.0, shines), 0);
 #endif

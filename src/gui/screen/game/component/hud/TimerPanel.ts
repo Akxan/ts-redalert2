@@ -16,6 +16,8 @@ export interface TimerEntry {
     /** 0..1, undefined for countdowns whose full length is not known. */
     progress?: number;
     color: string;
+    /** Stands in the place of the time. */
+    text?: string;
     /** Good news for the player: shown in green when it is due. */
     friendly: boolean;
     /** Replaces the time once it has run out. */
@@ -58,17 +60,19 @@ export class TimerPanel {
     readonly layer = new CanvasLayer(TIMER_WIDTH, TIMER_HEIGHT);
     private readonly segmentCount = countSegments(TIMER_WIDTH - BAR_WIDTH - 8, SEGMENT, GAP);
     private label?: string;
+    private text?: string;
     private color?: string;
     private stateKey = -1;
     update(entry: TimerEntry, lit: boolean): void {
         const seconds = Math.max(0, Math.floor(entry.seconds));
-        const urgency = entry.paused ? TimerUrgency.Calm : getTimerUrgency(seconds);
+        const urgency = entry.paused || entry.text !== undefined ? TimerUrgency.Calm : getTimerUrgency(seconds);
         const blink = urgency >= TimerUrgency.Imminent && lit;
         const filled = entry.progress === undefined ? 0 : countFilledSegments(entry.progress, this.segmentCount);
         const stateKey = ((((seconds * 64 + filled) * 2 + Number(blink)) * 2) + Number(entry.friendly)) * 2 + Number(!!entry.paused);
-        if (stateKey !== this.stateKey || entry.label !== this.label || entry.color !== this.color) {
+        if (stateKey !== this.stateKey || entry.label !== this.label || entry.text !== this.text || entry.color !== this.color) {
             this.stateKey = stateKey;
             this.label = entry.label;
+            this.text = entry.text;
             this.color = entry.color;
             this.paint(entry, seconds, urgency, blink);
         }
@@ -79,18 +83,18 @@ export class TimerPanel {
         this.layer.clear();
         this.paintPlate(ctx, entry.color, urgency >= TimerUrgency.Imminent ? color : undefined);
         const time = formatTimeDuration(seconds, true);
-        const isDue = urgency === TimerUrgency.Due && entry.dueText !== undefined;
+        const text = entry.text ?? (urgency === TimerUrgency.Due ? entry.dueText : undefined);
         const right = TIMER_WIDTH - 6;
         const textLeft = BAR_WIDTH + 5;
         const textY = entry.progress === undefined ? 12 : 9;
         let valueWidth = measurePixelText("small", time) * 2;
         ctx.textBaseline = "middle";
-        if (isDue) {
+        if (text !== undefined) {
             ctx.font = `600 12px ${HUD_FONT}`;
             ctx.textAlign = "right";
             ctx.fillStyle = color;
-            ctx.fillText(entry.dueText!, right, textY + 1);
-            valueWidth = ctx.measureText(entry.dueText!).width;
+            ctx.fillText(text, right, textY + 1);
+            valueWidth = ctx.measureText(text).width;
         }
         else {
             drawPixelText(ctx, time, right, textY - 5, { color, align: "right" });

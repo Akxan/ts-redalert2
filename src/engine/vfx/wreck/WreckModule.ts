@@ -157,6 +157,10 @@ export class WreckModule implements VfxModule {
     crumble(death: SmallDeath, dirX: number, dirZ: number): void {
         this.turns.take(death, SMALL_COST, (own) => this.smallThings.crumble(own, dirX, dirZ), getDelay(death));
     }
+    /** A piece of a bridge is half broken: holes open in its road. */
+    crackDeck(death: DeckDeath): void {
+        this.bridges.crack(death);
+    }
     /** A piece of a bridge falls. */
     dropDeck(death: DeckDeath): void {
         this.bridges.drop(death);

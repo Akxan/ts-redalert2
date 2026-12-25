@@ -31,10 +31,11 @@ const IMAGES: Record<string, string> = { E1: 'GI', E2: 'CONS', AMCV: 'MCV' };
 const ORE = 102, BRIDGE = BridgeOverlayTypes.minLowBridgeWoodId;
 const of = (type: ObjectType) => new Map(RULES.filter((one) => one.type === type).map((one) => [one.name, one]));
 
-function setup(countries = ['A', 'S'], without: string[] = []) {
+function setup(countries = ['A', 'S'], without: string[] = [], gameOpts: object = {}) {
     const find = (name: string, type: ObjectType) => RULES.find((one) => one.name === name && one.type === type);
     const queues = new Map(countries.map((name) => [name, [] as Rule[]]));
     const game = {
+        gameOpts,
         rules: {
             buildingRules: of(Building), infantryRules: of(Infantry), vehicleRules: of(Vehicle), aircraftRules: of(Aircraft),
             hasObject: (name: string, type: ObjectType) => !!find(name, type), getObject: find, getOverlayName: (id: number) => (id === ORE ? 'TIB01' : 'LOBRDG07'),
@@ -65,6 +66,11 @@ describe('the plan of the models of a match', () => {
         for (const name of ['GAPOWR', 'APOC', 'IVAN', 'CARRIER', 'OTHERS', 'NOTHING']) {
             expect(start.has(name)).toBe(false);
         }
+    });
+
+    test('has the dead only where they walk', () => {
+        expect(setup().plan.listStart().has('ZBRUTE')).toBe(false);
+        expect([...setup(undefined, undefined, { zombies: {} }).plan.listStart()]).toContainValues(['ZCIVA', 'ZDOG', 'ZBOSS']);
     });
 
     test('has the shape of every wall in it, and houses for buildings without a model', () => {

@@ -22,6 +22,7 @@ interface QueueItem {
 export interface StatsPlayer {
     name: string;
     isAi?: boolean;
+    isHorde?: boolean;
     aiDifficulty?: AiDifficulty;
     country?: {
         name: string;
@@ -97,7 +98,10 @@ const countedTypes: ReadonlyArray<readonly [
     [ObjectType.Aircraft, PixelIcons.plane],
 ];
 /** Bots only have a technical name in the simulation. */
-export function getPlayerTitle({ name, isAi, aiDifficulty }: Pick<StatsPlayer, "name" | "isAi" | "aiDifficulty">, strings: Strings): string {
+export function getPlayerTitle({ name, isAi, isHorde, aiDifficulty }: Pick<StatsPlayer, "name" | "isAi" | "isHorde" | "aiDifficulty">, strings: Strings): string {
+    if (isHorde) {
+        return strings.get("TS:Zombies");
+    }
     if (!isAi) {
         return name;
     }

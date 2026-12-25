@@ -83,6 +83,8 @@ export class WeatherModule implements VfxModule {
         this.soil = new MudClimate(this.ground.isWinter);
         this.falling = this.wantedFalling;
         this.stage = new WeatherStage(ctx, this.wind.direction);
+        // The water shows the same gusts at the same places.
+        Object.assign(ctx.weather, { fronts: this.stage.shared });
         for (let seconds = 0; seconds < WIND_BEFORE; seconds += WIND_STEP) {
             this.blowOver(WIND_STEP, this.director.air);
         }
@@ -127,7 +129,7 @@ export class WeatherModule implements VfxModule {
     /** An explosion blows fog and dust away. */
     blow({ x, z, power }: Pick<Blast, "x" | "z" | "power">): void {
         if (this.ctx.view.contains(x, this.ctx.ground.groundY(x, z), z, 400)) {
-            this.view.field.blow(x, z, 400 + 560 * Math.sqrt(power));
+            this.view.blow(x, z, 400 + 560 * Math.sqrt(power));
         }
     }
     update({ dt, realDt }: VfxFrame): void {
@@ -160,8 +162,12 @@ export class WeatherModule implements VfxModule {
         const frame: WeatherFrame = { dt, realDt, air, wind, ground, light: this.ownLight, sunlight: Math.max(director.sunBreak, air.rainbow) };
         this.parts.forEach((part) => part.update(frame));
     }
+    rehearse(): void {
+        this.view.rehearse();
+    }
     onContextRestored(): void {
         this.stage.invalidate();
+        this.view.onContextRestored();
     }
     dispose(): void {
         this.ctx.source.settings.weather.onChange.unsubscribe(this.handleMode);
@@ -171,7 +177,7 @@ export class WeatherModule implements VfxModule {
         Object.assign(this.ctx.wind, { x: 0, z: 0 });
         Object.assign(this.ctx.weather, {
             kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0,
-            whirl: undefined, gustAt: undefined, soil: undefined, falling: undefined,
+            whirl: undefined, gustAt: undefined, comb: undefined, fronts: undefined, soil: undefined, falling: undefined,
         });
         currentWeather.value = undefined;
     }
@@ -193,6 +199,7 @@ export class WeatherModule implements VfxModule {
         return this.director.isShared && this.ctx.source.settings.weather.value === WeatherMode.Off ? 0 : 1;
     }
     private gustAt = (x: number, z: number): number => this.stage.front.at(x, z);
+    private comb = (x: number, z: number, radius: number, strength: number, wayX: number, wayZ: number): void => this.stage.marks.comb(x, z, radius, strength, wayX, wayZ);
     private blowOver(seconds: number, air: Air): void {
         const { wind } = this;
         wind.update(seconds, air.wind, air.gusts);
@@ -216,6 +223,7 @@ export class WeatherModule implements VfxModule {
         ctx.weather.heat = air.heat;
         ctx.weather.parched = ground.parched;
         ctx.weather.gustAt = this.gustAt;
+        ctx.weather.comb = this.comb;
         ctx.weather.gale = getShare(LOOSENING_WIND, wind.strength);
         ctx.weather.soil = director.isShared ? this.soil : undefined;
         ctx.weather.falling = this.falling;
@@ -236,15 +244,14 @@ export class WeatherModule implements VfxModule {
         if (!scan) {
             return;
         }
-        const { field } = this.view;
-        const { ground } = this.ctx;
+        const { view, ctx: { ground } } = this;
         for (const [objects, [radius, strength]] of [
             [scan.vehicles, STIR.vehicle], [scan.infantry, STIR.soldier], [scan.aircraft, STIR.aircraft],
         ] as const) {
             for (const object of objects) {
                 const { x, y, z } = object.position.worldPosition;
                 if (object.isSpawned && !isPosing(object) && y - ground.groundY(x, z) < HIGH_FLIGHT) {
-                    field.stir(x, z, radius, strength);
+                    view.stir(x, z, radius, strength);
                 }
             }
         }

@@ -53,6 +53,9 @@ export class LoadingScreenHost {
         this.uiScene.add(uiObject);
         this.disposables.add(uiObject, () => this.uiScene.remove(uiObject), () => (this.screen = undefined));
     }
+    tell(note?: string): void {
+        this.screen?.applyOptions((options) => (options.note = note));
+    }
     /** Resolves when the picture can be seen, or after a while without it. */
     waitForPicture(): Promise<void> {
         return Promise.race([this.shown, new Promise<void>((resolve) => setTimeout(resolve, MOST_WAITING))]);

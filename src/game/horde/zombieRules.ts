@@ -22,24 +22,24 @@ Bombable=yes
 interface Dead {
     readonly name: string;
     /** Name of its text. */
-    readonly title: string;
+    readonly kind: string;
     /** Lines of the rules. */
     readonly rules: string;
     /** Whose picture and steps the classic view shows, which has none of the dead. */
     readonly image: string;
 }
 const walker = (name: string, image: string, strength = 90): Dead => ({
-    name, title: 'ZWALK', image, rules: `Strength=${strength}\nArmor=none\nSpeed=3\nSight=6\nPrimary=ZBite\nCost=60\nPoints=5\nThreatPosed=8`,
+    name, kind: 'ZWALK', image, rules: `Strength=${strength}\nArmor=none\nSpeed=3\nSight=6\nPrimary=ZBite\nCost=60\nPoints=5\nThreatPosed=8\nDieSound=CivAllDie`,
 });
 const DEAD: readonly Dead[] = [
     walker('ZCIVA', 'CIVA'), walker('ZCIVB', 'CIVB'), walker('ZCIVC', 'CIVC'), walker('ZCIVD', 'CIV2'),
-    { ...walker('ZSOLA', 'GI', 140), title: 'ZSOLDIER' }, { ...walker('ZSOLB', 'CONS', 140), title: 'ZSOLDIER' },
-    { name: 'ZRUN', title: 'ZRUN', image: 'CIVC', rules: 'Strength=70\nArmor=none\nSpeed=6\nSight=8\nPrimary=ZBite\nCost=90\nPoints=8\nThreatPosed=12' },
-    { name: 'ZDOG', title: 'ZDOG', image: 'DOG', rules: 'Strength=60\nArmor=none\nSpeed=8\nSight=9\nPrimary=ZBite\nNotHuman=yes\nCost=80\nPoints=8\nThreatPosed=12' },
-    { name: 'ZSPIT', title: 'ZSPIT', image: 'CIVB', rules: 'Strength=110\nArmor=none\nSpeed=3\nSight=8\nPrimary=ZSpit\nCost=130\nPoints=12\nThreatPosed=16' },
-    { name: 'ZBURST', title: 'ZBURST', image: 'CIVA', rules: 'Strength=160\nArmor=none\nSpeed=3\nSight=6\nPrimary=ZBite\nExplodes=yes\nDeathWeapon=ZGas\nCost=130\nPoints=12\nThreatPosed=16' },
-    { name: 'ZBRUTE', title: 'ZBRUTE', image: 'FLAKT', rules: 'Strength=900\nArmor=plate\nSpeed=3\nSight=7\nPrimary=ZSmash\nCrushable=no\nCost=500\nPoints=50\nThreatPosed=30' },
-    { name: 'ZBOSS', title: 'ZBOSS', image: 'SHK', rules: 'Strength=4500\nArmor=plate\nSpeed=2\nSight=9\nPrimary=ZCrush\nCrushable=no\nCost=2500\nPoints=300\nThreatPosed=60' },
+    { ...walker('ZSOLA', 'GI', 140), kind: 'ZSOLDIER' }, { ...walker('ZSOLB', 'CONS', 140), kind: 'ZSOLDIER' },
+    { name: 'ZRUN', kind: 'ZRUN', image: 'CIVC', rules: 'Strength=70\nArmor=none\nSpeed=6\nSight=8\nPrimary=ZBite\nCost=90\nPoints=8\nThreatPosed=12\nDieSound=CivThinDie' },
+    { name: 'ZDOG', kind: 'ZDOG', image: 'DOG', rules: 'Strength=60\nArmor=none\nSpeed=8\nSight=9\nPrimary=ZFang\nNotHuman=yes\nCost=80\nPoints=8\nThreatPosed=12\nDieSound=DogDie' },
+    { name: 'ZSPIT', kind: 'ZSPIT', image: 'CIVB', rules: 'Strength=110\nArmor=none\nSpeed=3\nSight=8\nPrimary=ZSpit\nCost=130\nPoints=12\nThreatPosed=16\nDieSound=CivSovDie' },
+    { name: 'ZBURST', kind: 'ZBURST', image: 'CIVA', rules: 'Strength=160\nArmor=none\nSpeed=5\nSight=7\nPrimary=ZBite\nCost=130\nPoints=12\nThreatPosed=16\nDieSound=CivFatDie' },
+    { name: 'ZBRUTE', kind: 'ZBRUTE', image: 'FLAKT', rules: 'Strength=900\nArmor=plate\nSpeed=3\nSight=7\nPrimary=ZSmash\nCrushable=no\nCost=500\nPoints=50\nThreatPosed=30\nDieSound=BearDie' },
+    { name: 'ZBOSS', kind: 'ZBOSS', image: 'SHK', rules: 'Strength=4500\nArmor=plate\nSpeed=2\nSight=9\nPrimary=ZCrush\nCrushable=no\nCost=2500\nPoints=300\nThreatPosed=60\nDieSound=SquidDie' },
 ];
 /** Bites hurt people, and thin sheet metal somewhat; fists and claws of the big ones go through armour and walls. */
 const WEAPONS = `
@@ -51,7 +51,17 @@ CellRangefinding=yes
 Projectile=ZClaw
 Speed=100
 Warhead=ZBiteWH
+[ZFang]
+Damage=22
+ROF=22
+Range=1.5
+CellRangefinding=yes
+Projectile=ZClaw
+Speed=100
+Warhead=ZBiteWH
+Report=DogAttack
 [ZSmash]
+Report=BearAttack
 Damage=75
 ROF=35
 Range=1.6
@@ -60,6 +70,7 @@ Projectile=ZClaw
 Speed=100
 Warhead=ZSmashWH
 [ZCrush]
+Report=BearAttack
 Damage=170
 ROF=40
 Range=2
@@ -74,13 +85,6 @@ Range=5.5
 Projectile=ZSlime
 Speed=20
 Warhead=ZSpitWH
-[ZGas]
-Damage=70
-ROF=1
-Range=2
-Projectile=Invisible
-Speed=100
-Warhead=ZGasWH
 [ZClaw]
 Inviso=yes
 Image=none
@@ -119,11 +123,19 @@ CellSpread=2.5
 PercentAtMax=.35
 AffectsAllies=no
 ProneDamage=120%
+[ZAcidWH]
+Verses=100%,100%,90%,100%,80%,60%,50%,35%,25%,100%,100%
+InfDeath=1
+ProneDamage=100%
+[ZFumeWH]
+Verses=100%,90%,80%,0%,0%,0%,0%,0%,0%,0%,0%
+InfDeath=1
+ProneDamage=100%
 `;
 /** Numbers in the list of all people of the rules that nobody else uses. */
 const FIRST_NUMBER = 9001;
 /** What the rules of a match against the dead have in addition. */
 export function createZombieRules(): IniFile {
-    return new IniFile(`[InfantryTypes]\n${DEAD.map(({ name }, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n[Warheads]\n${['ZBiteWH', 'ZSmashWH', 'ZCrushWH', 'ZSpitWH', 'ZGasWH'].map((name, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n`
-        + `${DEAD.map(({ name, title, image, rules }) => `[${name}]\nUIName=Name:${title}\nName=${name}\nImage=${image}${COMMON}${rules}`).join('\n')}\n${WEAPONS}`);
+    return new IniFile(`[InfantryTypes]\n${DEAD.map(({ name }, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n[Warheads]\n${['ZBiteWH', 'ZSmashWH', 'ZCrushWH', 'ZSpitWH', 'ZGasWH', 'ZAcidWH', 'ZFumeWH'].map((name, i) => `${FIRST_NUMBER + i}=${name}`).join('\n')}\n`
+        + `${DEAD.map(({ name, kind, image, rules }) => `[${name}]\nUIName=Name:${kind}\nName=${name}\nImage=${image}${COMMON}${rules}`).join('\n')}\n${WEAPONS}`);
 }

@@ -1,4 +1,5 @@
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
+import type { AirSource } from "../air/AirSource";
 import { Film, type Floater } from "../core/OpenWater";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { UnitProfiles } from "../traffic/UnitProfile";
@@ -11,6 +12,7 @@ import { Hulls } from "./Hulls";
 import { SeaAnimals } from "./SeaAnimals";
 import { SeaFlow, type Way } from "./SeaFlow";
 import { SeaFx } from "./SeaFx";
+import { SeaSpray } from "./SeaSpray";
 import { OilFires } from "./OilFires";
 import { defineSeaArt } from "./seaSprites";
 import { SlickLayer } from "./SlickLayer";
@@ -43,6 +45,9 @@ const BANK_REACH = 150;
 const LEAK_SHARE = 0.6;
 const LEAK_PORTIONS = 5;
 const LEAK_SECONDS = 1.8;
+/** Seconds between two looks for rotors that chase away gulls and fish, and world units per second of their wind on the water from which on they do. */
+const ALARM_SECONDS = 0.6;
+const ALARMING = 330;
 /** What lies on open water after a fight: blood, oil, and everything that swims. */
 export class SeaModule implements VfxModule {
     readonly name = "sea";
@@ -57,10 +62,12 @@ export class SeaModule implements VfxModule {
     private fires!: OilFires;
     private gulls!: Gulls;
     private fish!: Fish;
+    private spray!: SeaSpray;
     private world?: VfxWorld;
     private leaks: Leak[] = [];
     private place: Way = { x: 0, z: 0 };
     private groundVersion = 0;
+    private alarm = 0;
     init(ctx: VfxContext): void {
         this.ctx = ctx;
         const { slicks, flotsam, fires } = LIMITS[ctx.quality.tier];
@@ -77,6 +84,7 @@ export class SeaModule implements VfxModule {
         this.animals = new SeaAnimals(ctx, fx);
         this.gulls = new Gulls(ctx, this.flow);
         this.fish = new Fish(ctx, this.coast, this.flow, this.flotsam, fx);
+        this.spray = new SeaSpray(ctx, this.coast);
         ctx.water.install({
             spill: (film, x, z, amount, vx, vz) => this.spill(film, x, z, amount, vx, vz),
             ignite: (x, z, size, seconds) => this.fires.ignite(x, z, size, seconds),
@@ -121,8 +129,14 @@ export class SeaModule implements VfxModule {
             this.flotsam.update(dt);
             this.animals.update(dt);
             this.fires.update(dt);
+            this.alarm -= dt;
+            if (this.alarm <= 0) {
+                this.alarm = ALARM_SECONDS;
+                this.ctx.air.forEachWash(this.chase);
+            }
             this.gulls.update(dt);
             this.fish.update(dt);
+            this.spray.update(dt);
         }
         this.flotsam.draw();
         this.animals.draw();
@@ -150,6 +164,12 @@ export class SeaModule implements VfxModule {
         this.fish?.dispose();
         this.layer?.dispose();
     }
+    private readonly chase = ({ x, z, rush }: Readonly<AirSource>): void => {
+        if (rush > ALARMING) {
+            this.gulls.frighten(x, z, 0);
+            this.fish.frighten(x, z, 0);
+        }
+    };
     private get gore(): boolean {
         return this.ctx.source.settings.gore.value;
     }

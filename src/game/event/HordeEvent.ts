@@ -1,3 +1,4 @@
+import type { KindName } from '../horde/kinds';
 import type { Tile } from '../map/TileCollection';
 import { EventType } from './EventType';
 export enum HordeNews {
@@ -19,6 +20,7 @@ export class HordeEvent {
      * @param places Where they come from
      * @param unit Who has risen
      * @param isBitten It was a soldier a moment ago
+     * @param kinds Who is in the wave that comes out of the ground
      */
-    constructor(readonly news: HordeNews, readonly wave: number, readonly places: readonly Tile[] = [], readonly unit?: any, readonly isBitten = false) { }
+    constructor(readonly news: HordeNews, readonly wave: number, readonly places: readonly Tile[] = [], readonly unit?: any, readonly isBitten = false, readonly kinds: readonly KindName[] = []) { }
 }

@@ -19,6 +19,9 @@ export const RAMPS = {
 export type RampName = keyof typeof RAMPS;
 /** Water with earth in it. */
 const MURKY = [0x17130e, 0x231c15, 0x32281e, 0x43372a, 0x5a4a39, 0x776550, 0xa39079, 0xe4d8c3];
+const OLD_BLOOD = [0x0a0304, 0x15060a, 0x24080c, 0x380d10];
+/** The gas of rotten bodies. */
+const ROTTEN_GAS = [0x0f1a08, 0x21400f, 0x3b6b16, 0x5b921d, 0x7fb52a, 0xa6d84c];
 /** Water with a lot of blood in it. */
 const BLOODY = [0x1c0505, 0x2f0908, 0x440e0b, 0x5a140f, 0x701d16, 0x872b21, 0xa24538, 0xc27464];
 /** Position of every ramp colour in the master palette, e.g. `INK.steel[2]`. */
@@ -74,6 +77,9 @@ export class VfxPalette {
         this.addRamp("burn", [smoke[0], smoke[1], fire[0], fire[1], fire[2], fire[3], fire[5], fire[6]], Family.Fire);
         this.addRamp("ember", [fire[0], fire[1], fire[1], fire[2], fire[2], fire[3], fire[4], fire[4]], Family.Fire);
         this.addRamp("blood", red.slice(0, 4), Family.Blood);
+        // Of those who have been dead for a while: nearly black.
+        this.addRamp("old-blood", OLD_BLOOD, Family.Blood);
+        this.addRamp("rotten-gas", ROTTEN_GAS);
         this.addRamp("water", [blue[1], blue[2], blue[3], blue[4], blue[5], snow[3], snow[4]], Family.Water);
         this.addRamp("murky", MURKY, Family.Water);
         this.addRamp("bloody", BLOODY, Family.Water);

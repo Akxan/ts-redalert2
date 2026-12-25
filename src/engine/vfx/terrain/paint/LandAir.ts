@@ -258,7 +258,13 @@ vec2 rushAt(vec2 p) {
         vec2 outward = way / max(far, 1.0);
         if (rush.w < 0.0) {
             // The front of a blast throws everything outwards, behind it the air is sucked back a little.
-            sum -= outward * frontPush(far, rush.z, uRushForces[i].w) * rush.w;
+            float push = frontPush(far, rush.z, uRushForces[i].w);
+            sum -= outward * push * rush.w;
+            if (push > 0.02) {
+                // It tears a thin sheet of dust along, much further than it can throw up clouds.
+                float torn = textureLod(uNoise, vec2(atan(way.y, way.x) * 0.95492966, far / 1100.0), 0.0).b;
+                rushVeil = max(rushVeil, sqrt(-rush.w) * push * smoothstep(0.2, 0.75, torn + 0.45 * push - 0.1));
+            }
             continue;
         }
         if (rush.z < 0.0) {

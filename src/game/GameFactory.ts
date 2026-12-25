@@ -126,6 +126,7 @@ export class GameFactory {
             game.addPlayer(horde);
             game.hordeTrait = new HordeTrait(horde, zombies, gameOpts.gameSpeed);
             game.traits.add(game.hordeTrait);
+            horde.horde = game.hordeTrait;
         }
         game.addPlayer(playerFactory.createNeutral(rules, "@@NEUTRAL@@"));
         return game;

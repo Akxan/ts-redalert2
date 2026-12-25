@@ -27,6 +27,10 @@ export class SoundBank {
         }
         return buffer;
     }
+    /** It can be heard at once. */
+    has(file: string): boolean {
+        return this.buffers.has(file);
+    }
     /** It is still heard, so others have to go first. */
     touch(file: string): AudioBuffer | undefined {
         const buffer = this.buffers.get(file);

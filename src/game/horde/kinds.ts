@@ -16,12 +16,12 @@ export const WALKERS = ['ZCIVA', 'ZCIVB', 'ZCIVC', 'ZCIVD'] as const, SOLDIERS =
 export const RUNNER = 'ZRUN', DOG = 'ZDOG', SPITTER = 'ZSPIT', BURSTER = 'ZBURST', BRUTE = 'ZBRUTE', BOSS = 'ZBOSS';
 export const KINDS: readonly Kind[] = [
     { names: WALKERS, price: 1, from: 1, share: 10, growth: 0, most: 1 },
-    { names: SOLDIERS, price: 1.4, from: 2, share: 3, growth: 0.4, most: 0.5 },
-    { names: [DOG], price: 1.5, from: 2, share: 2, growth: 0.1, most: 0.25 },
-    { names: [RUNNER], price: 1.8, from: 3, share: 2, growth: 0.45, most: 0.4 },
-    { names: [SPITTER], price: 2.5, from: 4, share: 1.2, growth: 0.25, most: 0.25 },
-    { names: [BURSTER], price: 2.5, from: 5, share: 1.2, growth: 0.25, most: 0.25 },
-    { names: [BRUTE], price: 9, from: 6, share: 1.5, growth: 0.3, most: 0.35 },
+    { names: SOLDIERS, price: 1.8, from: 2, share: 3, growth: 0.4, most: 0.5 },
+    { names: [DOG], price: 1.8, from: 2, share: 2, growth: 0.1, most: 0.25 },
+    { names: [RUNNER], price: 2.2, from: 3, share: 2, growth: 0.45, most: 0.4 },
+    { names: [SPITTER], price: 3.2, from: 4, share: 1.2, growth: 0.25, most: 0.25 },
+    { names: [BURSTER], price: 3.5, from: 5, share: 1.2, growth: 0.25, most: 0.25 },
+    { names: [BRUTE], price: 11, from: 6, share: 1.5, growth: 0.3, most: 0.35 },
 ];
 /** One more boss in every fifth wave. */
 export const BOSS_EVERY = 5;
@@ -29,3 +29,9 @@ export const ALL_KINDS: readonly string[] = [...KINDS.flatMap(({ names }) => nam
 const DEAD = new Set(ALL_KINDS);
 /** Is it one of the dead? @param name Of the rules */
 export const isDead = (name: string): boolean => DEAD.has(name);
+/** The eight kinds that people tell apart, by the names of their texts. */
+export const KIND_NAMES = ['ZWALK', 'ZSOLDIER', 'ZDOG', 'ZRUN', 'ZSPIT', 'ZBURST', 'ZBRUTE', 'ZBOSS'] as const;
+export type KindName = typeof KIND_NAMES[number];
+export function getKindName(name: string): KindName {
+    return (WALKERS as readonly string[]).includes(name) ? 'ZWALK' : (SOLDIERS as readonly string[]).includes(name) ? 'ZSOLDIER' : name as KindName;
+}

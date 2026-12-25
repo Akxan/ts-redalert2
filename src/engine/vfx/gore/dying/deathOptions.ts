@@ -1,4 +1,5 @@
 import { SequenceType } from "@/game/art/SequenceType";
+import { BURSTER } from "@/game/horde/kinds";
 import { Place } from "../deathPlan";
 import { armFalls, burntThrough, cutThrough, fallsApart, headFalls, legsCut, vaporised } from "./deaths/beamed";
 import {
@@ -24,6 +25,7 @@ import {
     burstsGreen, kneelsAsBones, melts, meltsCrawling, meltsKneeling, meltsLying, walksToBones, wilts,
 } from "./deaths/melted";
 import { catchesFire, curlsUp, jolted, shocked, staggersBlind, turnsToAsh } from "./deaths/shocked";
+import { burstsOpen, comesDownHard, dragsOn, fallsLikeTree, shedsArm, shedsHead } from "./deaths/rotten";
 import {
     crawlsAway, crumples, diesProne, dropsLikeSack, fallsAsEver, fallsLikeBoard, holdsWound, knockedBack, lastShot, runsOn, shaken,
     sinksToKnees, spunAround, staggersBack,
@@ -202,8 +204,52 @@ const MACHINES: Partial<Record<Harm, readonly Option[]>> = {
 const BREAKDOWNS: readonly Option[] = [
     { death: shutsDown, weight: 1 }, { death: collapses, weight: 1 }, { death: losesParts, weight: 1 }, { death: blowsUp, weight: 0.6 },
 ];
+/** The dead who walk again feel nothing: they hold no wounds and do not run away, but whatever is rotten comes off. */
+const ROTTEN_SHOT: readonly Option[] = [
+    { death: shedsArm, weight: 1.3, needsBlood: true, fits: isStanding }, { death: shedsHead, weight: 1.3, needsBlood: true, fits: isStanding },
+    { death: dragsOn, weight: 1.2, needsBlood: true, fits: isStanding }, { death: knockedBack, weight: 0.9, fits: isStanding }, { death: spunAround, weight: 0.8, fits: isStanding },
+    { death: crumples, weight: 0.9, fits: isStanding }, { death: fallsLikeBoard, weight: 1, fits: isStanding }, { death: dropsLikeSack, weight: 0.8, fits: isStanding },
+    { death: diesProne, weight: 1, fits: isProne },
+];
+const ROTTEN: Partial<Record<Harm, readonly Option[]>> = {
+    [Harm.Unknown]: ROTTEN_SHOT, [Harm.Bullet]: ROTTEN_SHOT, [Harm.Volley]: [{ death: shaken, weight: 2.4, fits: isStanding }, ...ROTTEN_SHOT],
+    [Harm.Sniper]: [{ death: shedsHead, weight: 4, needsBlood: true, fits: isStanding }, ...ROTTEN_SHOT],
+    [Harm.Blast]: [
+        { death: tornApart, weight: 2.6, needsBlood: true, fits: between(UNKNOWN_FORCE, MOST) }, { death: cutInTwo, weight: 1.8, needsBlood: true, fits: between(0.34, MOST) },
+        { death: hurledBurning, weight: 1.6, fits: all(isFiery, between(FAR, MOST)) }, { death: losesLegs, weight: 1.4, needsBlood: true, fits: between(FAR, 0.9) },
+        { death: losesArm, weight: 1.2, needsBlood: true, fits: between(0, 0.7) }, { death: losesLeg, weight: 1.2, needsBlood: true, fits: between(0, 0.7) },
+        { death: losesHead, weight: 1, needsBlood: true, fits: between(0.2, 0.9) }, { death: hurledAway, weight: 1.2, fits: between(FAR, MOST) },
+        { death: pushedOver, weight: 1, fits: between(0, EDGE) },
+    ],
+    // They burn without a sound and go on until nothing holds them any more.
+    [Harm.Fire]: [{ death: standsBurning, weight: 1.4 }, { death: fallsBurning, weight: 1.2 }, { death: crawlsBurning, weight: 1.2 }, { death: circlesBurning, weight: 0.6 }],
+    [Harm.Teeth]: ROTTEN_SHOT, [Harm.Mind]: [{ death: headBursts, weight: 2, needsBlood: true }, { death: goesOut, weight: 1 }],
+    [Harm.Gas]: [{ death: crumples, weight: 1 }, { death: fallsLikeBoard, weight: 1 }],
+};
+/** Who lies there for a while only stays whole. */
+const RESTLESS: readonly Option[] = [
+    { death: crumples, weight: 1 }, { death: fallsLikeBoard, weight: 1 }, { death: dropsLikeSack, weight: 1 }, { death: knockedBack, weight: 0.8, fits: isStanding },
+];
+/** Nothing throws those who weigh as much as three men. */
+const HEAVY: readonly Option[] = [{ death: comesDownHard, weight: 1.4 }, { death: fallsLikeTree, weight: 1 }];
+const HEAVY_BURNT: readonly Option[] = [{ death: standsBurning, weight: 1 }, { death: fallsBurning, weight: 1 }];
+const BURSTING: readonly Option[] = [{ death: burstsOpen, weight: 1, needsBlood: true }, { death: crumples, weight: 0.001 }];
+function findRottenOptions({ harm, look: { risen, heft }, casualty: { isRestless } }: Victim): readonly Option[] | undefined {
+    if (!risen) {
+        return undefined;
+    }
+    if (risen === BURSTER) {
+        return BURSTING;
+    }
+    if (heft) {
+        // What is worse than shots treats everybody alike.
+        return harm === Harm.Fire ? HEAVY_BURNT : ROTTEN[harm] ? HEAVY : HUMANS[harm];
+    }
+    return isRestless?.() ? RESTLESS : ROTTEN[harm];
+}
 /** Everything that can happen to somebody in his place. */
-export function findOptions({ harm, casualty: { circumstances, chute } }: Victim): readonly Option[] {
+export function findOptions(victim: Victim): readonly Option[] {
+    const { harm, casualty: { circumstances, chute } } = victim;
     const { machine, human, place, crashed } = circumstances;
     if (place === Place.Air) {
         return human ? FROM_ABOVE : [{ death: beastDrops, weight: 1 }];
@@ -217,5 +263,5 @@ export function findOptions({ harm, casualty: { circumstances, chute } }: Victim
     if (!human) {
         return BEASTS[harm] ?? BEAST_SHOT;
     }
-    return chute ? LANDED : HUMANS[harm];
+    return findRottenOptions(victim) ?? (chute ? LANDED : HUMANS[harm]);
 }

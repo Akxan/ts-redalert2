@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { Renderer } from '../../engine/gfx/Renderer';
 import { GraphicsHealth } from '../../engine/gfx/recovery/GraphicsHealth';
 import { setCue, setPreparation, setSpare } from '../../engine/gfx/rehearsal/cues';
+import { isBroken, type Program } from '../../engine/gfx/rehearsal/programOf';
 import { Rehearsal } from '../../engine/gfx/rehearsal/Rehearsal';
 import { castStandIns, drawWith } from '../../engine/gfx/rehearsal/standIns';
 
@@ -77,9 +78,10 @@ test('stand-ins are small and seen while something is drawn, and leave no trace'
 });
 
 function createCard() {
-    const fences: { isDone: boolean }[] = [], programs: { isReady(): boolean }[] = [], compiled: number[] = [];
+    const fences: { isDone: boolean }[] = [], programs: { isReady(): boolean; program?: string }[] = [], compiled: number[] = [], waited: string[] = [], extensions = { has: () => true };
     const gl = {
-        SIGNALED: 1, SYNC_STATUS: 2, SYNC_GPU_COMMANDS_COMPLETE: 3,
+        SIGNALED: 1, SYNC_STATUS: 2, SYNC_GPU_COMMANDS_COMPLETE: 3, LINK_STATUS: 4,
+        getProgramParameter: (program: string) => waited.push(program),
         fenceSync: () => {
             fences.push({ isDone: true });
             return fences.at(-1);
@@ -89,12 +91,12 @@ function createCard() {
     };
     const calls: string[] = [];
     const renderer = {
-        info: { programs, render: { frame: 0 }, reset() { } }, properties: { get: () => ({}) }, getContext: () => gl,
+        info: { programs, render: { frame: 0 }, reset() { } }, properties: { get: () => ({}) }, getContext: () => gl, extensions,
         compile: (group: THREE.Object3D) => compiled.push(group.children.length),
         clear: () => calls.push('clear'), clearDepth() { }, setViewport() { }, resetState: () => calls.push('reset'), setRenderTarget() { },
         render: (scene: THREE.Object3D) => calls.push(`draw ${scene.children.length}`),
     };
-    return { fences, programs, compiled, calls, renderer: renderer as unknown as THREE.WebGLRenderer };
+    return { fences, programs, compiled, waited, extensions, calls, renderer: renderer as unknown as THREE.WebGLRenderer };
 }
 
 test('asks for all shaders, waits for them and for the card, then draws everything once', () => {
@@ -107,16 +109,18 @@ test('asks for all shaders, waits for them and for the card, then draws everythi
     scene.add(...things);
     const rehearsal = new Rehearsal(renderer, {
         scenes: [scene], camera: new THREE.Camera(), update: () => calls.push('update'),
-        requestShaders: () => {
+        listShaders: () => [() => {
             calls.push('request');
             programs.push(slow, { isReady: () => true });
-        },
+        }],
         draw: () => calls.push(`draw ${scene.children.length}`),
     });
-    assert.equal(rehearsal.advance(), 0.25);
-    assert.equal(rehearsal.advance(), 0.25);
+    // Six things and one more request, of which two shaders are not there yet, then one.
+    assert.equal(rehearsal.advance(), 0.5 * 5 / 7);
+    assert.equal(rehearsal.advance(), 0.5 * 6 / 7);
+    assert.equal(rehearsal.advance(), 0.5 * 6 / 7);
     assert.deepEqual(calls, ['update', 'prepare', 'update', 'request']);
-    assert.deepEqual(compiled, [6]);
+    assert.deepEqual(compiled, [1, 1, 1, 1, 1, 1]);
     slow.isReady = () => true;
     rehearsal.advance();
     rehearsal.advance();
@@ -125,12 +129,70 @@ test('asks for all shaders, waits for them and for the card, then draws everythi
     rehearsal.advance();
     assert.deepEqual(calls, []);
     fences.at(-1)!.isDone = true;
-    const shares = Array.from({ length: 5 }, () => rehearsal.advance());
-    // The whole picture, then with four and with the last two of them.
-    assert.deepEqual(calls, ['draw 6', 'draw 10', 'draw 8']);
+    const shares = Array.from({ length: 7 }, () => rehearsal.advance());
+    // The passes alone, then one, two and the last three of the things, then the whole picture.
+    assert.deepEqual(calls, ['draw 0', 'draw 1', 'draw 2', 'draw 3', 'draw 6']);
     assert.deepEqual(shares.slice(-2), [1, 1]);
     assert.ok(shares.every((share, i) => !i || share >= shares[i - 1]));
     assert.deepEqual(scene.children, things);
+});
+
+test('only some shaders are built at the same time, and a frame passes in between', () => {
+    const { programs, renderer } = createCard(), built = Array.from({ length: 40 }, () => ({ isDone: false }));
+    const stage = { scenes: [], camera: new THREE.Camera(), update() { }, draw() { }, listShaders: () => built.map((shader) => () => void programs.push({ isReady: () => shader.isDone })) };
+    const rehearsal = new Rehearsal(renderer, stage);
+    let last = rehearsal.advance(), most = programs.length;
+    assert.ok(most >= 2 && most <= 8);
+    for (let i = 0; rehearsal.isBuilding; i++) {
+        assert.ok(i < 60);
+        const next = built.find(({ isDone }) => !isDone);
+        next && (next.isDone = true);
+        const share = rehearsal.advance();
+        assert.ok(share >= last && built.slice(0, programs.length).filter(({ isDone }) => !isDone).length <= most);
+        last = share;
+    }
+    assert.equal(programs.length, 40);
+    assert.ok(built.every(({ isDone }) => isDone));
+});
+
+test('a driver that cannot be asked is waited for, one shader after the other, and a frame passes after each slow one', () => {
+    const { programs, waited, extensions, renderer } = createCard(), { now } = performance;
+    let time = 0;
+    extensions.has = () => false;
+    performance.now = () => time;
+    try {
+        const listShaders = () => ['a', 'b', 'c'].map((program, i) => () => {
+            time += i * 100;
+            programs.push({ isReady: () => true, program });
+        });
+        const rehearsal = new Rehearsal(renderer, { scenes: [], camera: new THREE.Camera(), update() { }, draw() { }, listShaders });
+        rehearsal.advance();
+        assert.deepEqual(waited, ['a', 'b']);
+        rehearsal.advance();
+        assert.deepEqual(waited, ['a', 'b', 'c']);
+    }
+    finally {
+        performance.now = now;
+    }
+});
+
+test('the driver is asked for its messages only when a shader is broken, and only once', () => {
+    const asked: string[] = [], told: unknown[][] = [], original = console.error;
+    const gl = {
+        LINK_STATUS: 4, isContextLost: () => false, getProgramParameter: (program: string) => program !== 'bad',
+        getProgramInfoLog: (program: string) => asked.push(program) && 'no link', getShaderInfoLog: (shader: string) => asked.push(shader) && 'line 7',
+    };
+    const renderer = { getContext: () => gl } as unknown as THREE.WebGLRenderer;
+    const [good, bad] = ['good', 'bad'].map((program) => ({ name: program, program, vertexShader: 'v', fragmentShader: 'f', isReady: () => true }) as unknown as Program);
+    console.error = (...args) => told.push(args);
+    try {
+        assert.deepEqual([good, bad, bad, good].map((program) => isBroken(renderer, program)), [false, true, true, false]);
+    }
+    finally {
+        console.error = original;
+    }
+    assert.deepEqual(asked, ['bad', 'v', 'f']);
+    assert.deepEqual(told, [['THREE.WebGLProgram: Shader Error in bad:', 'no link', 'line 7', 'line 7']]);
 });
 
 let hidden = false;
@@ -158,7 +220,7 @@ test('a scene is rehearsed behind what is on the canvas', async () => {
         assert.equal(calls.at(-1), 'clear');
     }
     await done;
-    assert.deepEqual(calls.filter((call) => call !== 'clear'), ['draw 1', 'draw 2']);
+    assert.deepEqual(calls.filter((call) => call !== 'clear'), ['draw 0', 'draw 1', 'draw 1']);
     assert.equal(shares.at(-1), 1);
     renderer.render();
     assert.equal(calls.at(-1), 'clear');

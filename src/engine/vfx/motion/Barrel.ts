@@ -26,11 +26,14 @@ export class Barrel {
     get isLevel(): boolean {
         return this.lift === 0;
     }
+    /** False while its crew turns the wheel. */
+    isSteady = true;
     /** @param lean Radians that the hull leans down towards the muzzle */
     level(lean: number, dt: number): void {
         const goal = Math.min(HIGHEST, Math.max(LOWEST, lean - Math.min(SLACK, Math.max(-SLACK, lean))));
         const way = SPEED * dt;
-        this.lift += Math.min(way, Math.max(-way, goal - this.lift));
+        this.isSteady = Math.abs(goal - this.lift) <= way;
+        this.lift = this.isSteady ? goal : this.lift + Math.sign(goal - this.lift) * way;
     }
     /**
      * @param angle Direction on the hull in radians, to the left

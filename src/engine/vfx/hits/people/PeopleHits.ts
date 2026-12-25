@@ -1,5 +1,6 @@
 import type { Figure } from "@/engine/view3d/model/Figure";
 import { SequenceType } from "@/game/art/SequenceType";
+import { isDead } from "@/game/horde/kinds";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { FRAME } from "../../gore/doll/Skeleton";
@@ -151,7 +152,8 @@ export class PeopleHits {
      */
     frighten(target: HitTarget, state: TargetState, dx: number, dz: number, closeness: number, isBlast: boolean): void {
         const { surfaces, timeline, ctx: { random } } = this.tools;
-        if (!surfaces.getFigure(target)) {
+        // The dead know no fear.
+        if (!surfaces.getFigure(target) || isDead(target.name ?? "")) {
             return;
         }
         timeline.after(random.next() * SLOW_WITS, () => {
@@ -181,7 +183,7 @@ export class PeopleHits {
      */
     evade(target: HitTarget, state: TargetState, dx: number, dz: number, escape: Escape): void {
         const { surfaces, ctx: { random } } = this.tools, figure = surfaces.getFigure(target) as Figure | undefined;
-        if (!figure || !this.canAct(target, state)) {
+        if (!figure || !this.canAct(target, state) || isDead(target.name ?? "")) {
             return;
         }
         const person = this.open(target, figure), { body, build } = person, isUrgent = escape !== Escape.Step;
@@ -228,7 +230,7 @@ export class PeopleHits {
                 body.weapon.take();
             }
         }
-        if (!body.act && !body.isTumbling && this.canAct(target, state)) {
+        if (!body.act && !body.isTumbling && this.canAct(target, state) && !isDead(target.name ?? "")) {
             this.suffer(person, state, mode, isBusy);
         }
         body.update(dt, mode);

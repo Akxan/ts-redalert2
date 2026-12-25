@@ -9,14 +9,15 @@ import { findPersonScale } from '@/engine/view3d/things/proportions';
 import type { Remains } from '@/engine/view3d/things/Remains';
 import type { Movement } from '@/engine/vfx/hits/body/movement';
 import { getModel, hasPeople } from '../vfx/dollFixture';
+import { FINISHED } from './finishedPacks';
 import { createWardrobe } from './skinFixture';
 
 const DT = 1 / 30;
 /** A soldier on level ground who looks to -x and stands at ease. */
-const enter = (name = 'GI') => {
+const enter = (name = 'GI', unitName = '') => {
     const wardrobe = createWardrobe({ has: () => true, get: getModel });
     const unit = {
-        id: 4, stance: StanceType.None, zone: ZoneType.Ground, healthTrait: { health: 100 }, warpedOutTrait: { isActive: () => false },
+        name: unitName, id: 4, stance: StanceType.None, zone: ZoneType.Ground, healthTrait: { health: 100 }, warpedOutTrait: { isActive: () => false },
         direction: 90, isDestroyed: false, owner: { color: { asHex: () => 0xff0000 } },
     };
     const posWrap = new THREE.Object3D(), poseObj = new THREE.Object3D(), animation = { getCurrentFrame: () => 0, getState: () => AnimationState.RUNNING, props: {} };
@@ -105,5 +106,21 @@ describe.skipIf(!hasPeople)('a soldier of the 3D view', () => {
         expect(drawn.modelStride).toBeCloseTo(0.75);
         pass(0.5);
         expect(drawn.modelStride).toBeUndefined();
+    });
+
+    test.skipIf(!FINISHED.some(({ name }) => name === 'ZBRUTE'))('is one of the dead with a model of his own, whoever lends him his pictures', () => {
+        const living = enter('GI', 'E1'), dead = enter('GI', 'ZBRUTE');
+        living.pass(0.1);
+        dead.pass(0.1);
+        expect(living.skin.model!.model.def).toBe(getModel('GI').def);
+        expect(dead.skin.model!.model.def).toBe(getModel('ZBRUTE').def);
+        // He digs himself out: below the ground at first, at his full height in the end.
+        const height = (share: number) => {
+            dead.pass(0.1, { movement: { clip: 'Rise', share } });
+            return dead.find('head').y;
+        };
+        const deep = height(0.02);
+        expect(deep).toBeLessThan(40);
+        expect(height(0.98)).toBeGreaterThan(deep + 60);
     });
 });

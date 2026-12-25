@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { AnimationState } from '@/engine/Animation';
 import { SequenceType } from '@/game/art/SequenceType';
 import { DeathType } from '@/game/gameobject/common/DeathType';
+import { isDead } from '@/game/horde/kinds';
 import { InfDeathType } from '@/game/gameobject/infantry/InfDeathType';
 import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
@@ -77,6 +78,8 @@ export class PersonSkin extends FigureSkin {
     private health = 100;
     private rest = 0;
     private isReleased = false;
+    /** Somebody else is about to show how he dies. */
+    private isTaken = false;
     /** What hits do to him on top of his movements. */
     private layer?: Movement['layer'];
     /** World units per second. */
@@ -91,6 +94,9 @@ export class PersonSkin extends FigureSkin {
     }
     /** Somebody else shows how he dies, with the figure that he has. Undefined if nobody sees him or a picture shows him. */
     release(): Body | undefined {
+        this.isTaken = true;
+        this.wake();
+        this.isTaken = false;
         const { figure, cover, wardrobe, unit, angle = 0 } = this;
         if (!figure?.isVisible) {
             return undefined;
@@ -115,8 +121,10 @@ export class PersonSkin extends FigureSkin {
         return (this.drawn.disguise?.owner ?? this.unit.owner).color.asHex();
     }
     protected findName(): string | undefined {
-        const name = this.drawn.objectArt.imageName.toUpperCase();
-        return !this.isReleased && this.wardrobe.has(name) ? name : undefined;
+        const { drawn: { objectArt }, unit, wardrobe } = this;
+        // The dead who walk again have models of their own. Their pictures are borrowed from the living.
+        const name = isDead(unit.name) && wardrobe.has(unit.name) ? unit.name : objectArt.imageName.toUpperCase();
+        return !this.isReleased && wardrobe.has(name) ? name : undefined;
     }
     protected showPicture(isShown: boolean): void {
         const { poseObj, blobShadow } = this.drawn;
@@ -127,6 +135,11 @@ export class PersonSkin extends FigureSkin {
             shadow.scale.setScalar(isShown ? 1 : 0);
             shadow.updateMatrix();
         }
+    }
+    /** Whoever an effect moves is looked after at once. */
+    protected override canWait(figure: Figure): boolean {
+        const { unit, drawn } = this;
+        return !drawn.movement && !unit.isDestroyed && this.isFar(figure, drawn);
     }
     protected dress(figure: Figure, moment: Moment): void {
         const { unit, drawn } = this, { dt } = moment, movement: Movement | undefined = drawn.movement;
@@ -175,7 +188,7 @@ export class PersonSkin extends FigureSkin {
         if (movement?.roll) {
             roll(figure, movement.roll);
         }
-        if (unit.isDestroyed) {
+        if (unit.isDestroyed && !this.isTaken) {
             this.fall(figure);
         }
         else if (movement?.clip) {
@@ -186,7 +199,7 @@ export class PersonSkin extends FigureSkin {
         }
         this.player.step(dt, this.tread(walked, beside, dt) / scale);
         drawn.modelStride = this.player.stride;
-        if (figure.isInView || figure.slot < 0) {
+        if (figure.isInView || figure.slot < 0 || this.isWanted) {
             const { pose, model: { def } } = figure;
             pose.reset();
             this.player.apply(figure);
@@ -197,6 +210,7 @@ export class PersonSkin extends FigureSkin {
                 pose.animate({ time: moment.time, way: 0 });
             }
             pose.compute();
+            drawn.airBody?.drape?.(figure);
             layer?.finish(figure);
         }
         const charge = figure.isInView ? chargeOf(unit) : 0;
@@ -237,12 +251,13 @@ export class PersonSkin extends FigureSkin {
         }
         figure.face(this.angle);
     }
-    /** His knees give way where he slips. */
-    private kneel({ pose, model }: Figure): void {
-        const { duck } = this.drawn, down = duck > 0 ? model.clip('Down') : undefined;
+    /** His knees give way where he slips, and moving air bends all of him. */
+    private kneel(figure: Figure): void {
+        const { duck, airBody } = this.drawn, { pose, model } = figure, down = duck > 0 ? model.clip('Down') : undefined;
         if (down) {
             pose.mix(down.frames[Math.floor(down.frames.length * KNEELING)], Math.min(1, duck / KNEEL_DEPTH));
         }
+        airBody?.bend(figure);
     }
     private act(figure: Figure): void {
         const { currentSequenceParams, animRunner } = this.drawn;

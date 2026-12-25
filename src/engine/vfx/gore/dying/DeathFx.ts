@@ -13,6 +13,7 @@ import type { Fragments, Push } from "../Fragments";
 import type { GoreSprites } from "../goreSprites";
 import type { SoldierArt } from "../SoldierArt";
 import type { Stains } from "../Stains";
+import { fallHard } from "../../horde/stomp";
 import { isSnowy, thud } from "../thud";
 import { BodyFx } from "./BodyFx";
 import { Harm } from "./harm";
@@ -33,6 +34,8 @@ const LOW = 0.18;
 const SIDE = 26;
 /** Height of somebody with a figure compared to his picture, which is as tall as a door. */
 const REAL_HEIGHT = 0.78;
+/** World units of a man, for those who are taller. */
+const GROWN = 100;
 /** What still happens on a body that lies there. */
 export interface Embers {
     /** Seconds. */
@@ -105,14 +108,14 @@ export class DeathFx {
     /** @param amount 1 = what a body loses */
     bleed(victim: Victim, amount: number, seconds: number, delay: number = 0): void {
         if (this.bleeds(victim)) {
-            this.parts.bleeding.open(victim.x, victim.y, victim.z, amount, victim.detail < 0.5 ? 0 : seconds, delay);
+            this.parts.bleeding.open(victim.x, victim.y, victim.z, amount, victim.detail < 0.5 ? 0 : seconds, delay, !!victim.look.risen);
         }
     }
     /** A drop on the ground below him. */
     drip(victim: Victim, size: number): void {
         if (this.bleeds(victim)) {
             const { x, y, z } = victim;
-            this.parts.stains.drop(x, this.ctx.ground.floorY(x, z, y), z, size);
+            this.parts.stains.drop(x, this.ctx.ground.floorY(x, z, y), z, size, !!victim.look.risen);
         }
     }
     /** Tears off limbs that he has lost from now on. */
@@ -144,7 +147,7 @@ export class DeathFx {
         const parts = this.pickParts(victim, limbs);
         victim.doll?.lose(limbs);
         [-1, 1].forEach((side, i) => {
-            const push: Push = { x: x - wayZ * side * SIDE, y, z: z + wayX * side * SIDE, dirX: -wayZ * side, dirZ: wayX * side };
+            const push: Push = { x: x - wayZ * side * SIDE, y, z: z + wayX * side * SIDE, dirX: -wayZ * side, dirZ: wayX * side, look };
             fragments.tearOff(push, art.limbs(look), parts.filter((_, index) => (index & 1) === i), { force, lift: LOW, worn: victim.doll?.model });
             fragments.spray(push, 14, 13 * detail, force);
             fragments.scatter(push, 20, 4 * detail, force * 0.8);
@@ -202,7 +205,7 @@ export class DeathFx {
     releaseChute(victim: Victim): void {
         const { casualty: { chute, canopy }, x, y, z } = victim;
         if (chute) {
-            this.parts.chutes.release(x, y, z, canopy, !!victim.canopy);
+            this.parts.chutes.release(x, y, z, canopy, !!victim.canopy, victim.cloth);
         }
         victim.canopy = undefined;
     }
@@ -223,6 +226,7 @@ export class DeathFx {
         const { ctx } = this;
         const { x, y, z } = victim;
         thud(ctx, x, y, z, strength);
+        fallHard(ctx, victim, strength);
         if (this.bleeds(victim) && isSnowy(ctx, x, z)) {
             // Warm blood in the cold.
             ctx.kit.burst(getSmokes(ctx).strand, 2, x, y + 10, z, 30, 60, 1, ctx.palette.row("steam"));
@@ -298,5 +302,5 @@ export class DeathFx {
     }
 }
 function rise({ doll }: Victim): number {
-    return doll ? REAL_HEIGHT : 1;
+    return doll ? REAL_HEIGHT * Math.max(1, doll.model.model.def.bounds[4] / GROWN) : 1;
 }

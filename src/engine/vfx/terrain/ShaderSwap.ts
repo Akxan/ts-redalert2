@@ -1,11 +1,6 @@
 import * as THREE from "three";
+import { isBroken, programOf } from "@/engine/gfx/rehearsal/programOf";
 export type Defines = Record<string, number>;
-/** What three.js knows about a shader that it has compiled. */
-interface Program {
-    isReady(): boolean;
-    /** Filled when the shader is drawn for the first time. */
-    diagnostics?: { runnable: boolean };
-}
 const camera = new THREE.Camera();
 /**
  * A material whose shader changes while the match goes on. An old machine compiles for seconds, so a new shader waits
@@ -46,7 +41,7 @@ export class ShaderSwap {
             renderer.compile(new THREE.Mesh(undefined, next), camera);
             this.isCompiling = true;
         }
-        if (renderer && !getProgram(renderer, next)?.isReady()) {
+        if (renderer && !programOf(renderer, next)?.isReady()) {
             return false;
         }
         this.current.dispose();
@@ -56,7 +51,8 @@ export class ShaderSwap {
     }
     /** Whether the graphics driver does not take the shader in use. */
     isRefused(renderer: THREE.WebGLRenderer): boolean {
-        return getProgram(renderer, this.current)?.diagnostics?.runnable === false;
+        const program = programOf(renderer, this.current);
+        return !!program?.isReady() && isBroken(renderer, program);
     }
     /** After a lost GL context nothing of the work in the background is left. */
     invalidate(): void {
@@ -69,7 +65,4 @@ export class ShaderSwap {
 }
 function isSame(material: THREE.RawShaderMaterial, defines: Defines): boolean {
     return Object.entries(defines).every(([name, value]) => material.defines![name] === value);
-}
-function getProgram(renderer: THREE.WebGLRenderer, material: THREE.Material): Program | undefined {
-    return (renderer.properties.get(material) as { currentProgram?: Program }).currentProgram;
 }

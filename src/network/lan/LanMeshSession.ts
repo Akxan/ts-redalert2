@@ -7,7 +7,8 @@ import {
     cleanDescription, cleanPeer, decodeLanQrPacket, encodeLanQrPacket, type LanInvitePacket, type LanJoinResponsePacket,
     type LanPeerIdentity,
 } from './LanQrPayload';
-import { findAddressProblem, type AddressProblem } from './SdpCandidateDiagnostics';
+import { createRoomCode } from './roomCode';
+import { findAddressProblem, nameAddress, type AddressProblem } from './SdpCandidateDiagnostics';
 
 type Envelope =
     /** The first message on a new line, and again when the name changes. */
@@ -116,7 +117,7 @@ export class LanMeshSession {
     }
 
     ensureLocalRoom(): LanMeshSnapshot {
-        this.roomId ??= createUuid().slice(0, 6).toUpperCase();
+        this.roomId ??= createRoomCode();
         this.dispatchSnapshot();
         return this.getSnapshot();
     }
@@ -161,8 +162,10 @@ export class LanMeshSession {
         }
     }
 
-    async importPayload(text: string): Promise<void> {
+    /** @param address Of the other computer, if somebody knows it: browsers do not write it into their description */
+    async importPayload(text: string, address?: string): Promise<void> {
         const packet = decodeLanQrPacket(text);
+        packet.description.sdp = nameAddress(packet.description.sdp ?? '', address);
         if (packet.kind === 'invite') {
             await this.acceptInvite(packet);
         }

@@ -11,6 +11,7 @@ import { LIGHT_SHADER } from '../light/lightShader';
 import { Sun, SUN_DIRECTION } from '../light/Sun';
 import { BLUR_SHADER, BRIGHT_SHADER, LAY_SHADER, PRESENT_SHADER } from './finishShader';
 import { FullScreen } from './FullScreen';
+import { getScreenRate } from '@/engine/gfx/ScreenRate';
 import { Sharpness, type PixelSizes } from './Sharpness';
 import { beginTarget, forget, Targets } from './Targets';
 import { createViewUniforms, type ViewUniforms } from './ViewUniforms';
@@ -34,12 +35,24 @@ export interface PictureSource {
     /** The card has forgotten pictures, and they are not all there yet. */
     readonly isRefreshing?: boolean;
 }
+/** Air that bends what is seen through it, see `AirLens`. */
+export interface Lens {
+    /** Meshes that write by how much, right, left, up and down in a lane each. */
+    readonly scene: THREE.Scene;
+    /** The air is clear everywhere: nothing is drawn. */
+    readonly isEmpty: boolean;
+    /** Art pixels per pixel of its picture. */
+    readonly grain: number;
+    /** Art pixels by which a full lane moves the picture. */
+    readonly reach: number;
+}
 /** Share of the size that the player allows for the shadow map. It covers only what is seen, so that this is enough. */
 const SHADOW_SHARE = 0.75;
 /** Bytes of pictures that the graphics card gets per frame while a match is running. A larger one has a frame for itself. */
 const BYTES_PER_FRAME = 4e6;
 /** Of a texel, with its smaller sizes. */
 const TEXEL_BYTES = 2 * 4 / 3;
+const clearColor = new THREE.Color();
 /** Moves the picture on the canvas so little that no edge of an art pixel runs through a pixel of the canvas: they would differ in size. */
 function alignShift(shift: number, pixel: number, artPixels: number, canvasPixels: number): number {
     const overhang = (artPixels * pixel - canvasPixels) / 2;
@@ -66,6 +79,7 @@ export class ViewPipeline implements ScenePipeline {
     readonly sun = new Sun();
     readonly area = new ViewArea();
     readonly scenes: readonly THREE.Scene[];
+    lens?: Lens;
     private readonly targets = new Targets();
     private readonly camera = new THREE.OrthographicCamera();
     private readonly landCamera = new THREE.OrthographicCamera();
@@ -79,7 +93,7 @@ export class ViewPipeline implements ScenePipeline {
     private readonly blur: FullScreen;
     private readonly present: FullScreen;
     private tier: QualityTier = EffectsQuality.Medium;
-    private readonly sharpness = new Sharpness();
+    private readonly sharpness = new Sharpness(getScreenRate());
     private readonly recorder = getFlightRecorder();
     private pixels?: PixelSizes;
     private bloom = 0;
@@ -125,7 +139,7 @@ export class ViewPipeline implements ScenePipeline {
         this.blur = new FullScreen(BLUR_SHADER, { uPicture: texture(), uStep: { value: new THREE.Vector2() } });
         this.present = new FullScreen(PRESENT_SHADER, {
             ...this.surfaceUniforms, uShroud: texture(), uShroudSize: { value: new THREE.Vector2(1, 1) }, uPicture: texture(), uGlow: texture(), uArea: { value: new THREE.Vector4() }, uPixel: { value: 1 }, uBloom: { value: 0 },
-            uShift: { value: this.shift },
+            uShift: { value: this.shift }, uLens: texture(), uBend: { value: 0 },
         });
     }
     /** False as long as the battlefield waits for its pictures. */
@@ -164,7 +178,7 @@ export class ViewPipeline implements ScenePipeline {
     }
     render(renderer: THREE.WebGLRenderer, viewport: Readonly<Area>, pixelScale: number, gpuTime?: number): void {
         const { targets, land, solids, sun, view } = this;
-        this.requestShaders(renderer);
+        this.listShaders(renderer).forEach((request) => request());
         this.uploadPictures(renderer);
         if (this.isEmpty) {
             return;
@@ -194,21 +208,25 @@ export class ViewPipeline implements ScenePipeline {
         if (this.bloom) {
             this.spreadGlow(renderer);
         }
+        this.bendAir(renderer);
         this.recorder.enter('show');
         this.show(renderer, viewport, pixel);
     }
     /**
-     * Asks for all shaders before the first one is needed, so that the card builds them side by side. Each at its first use,
+     * What asks for all shaders before the first one is needed, so that the card builds them side by side. Each at its first use,
      * one after the other, they take twice as long. A card that has given up once is not burdened with that.
      */
-    requestShaders(renderer: THREE.WebGLRenderer): void {
+    listShaders(renderer: THREE.WebGLRenderer): (() => void)[] {
         if (!this.hasNewShaders || this.isCareful) {
-            return;
+            return [];
         }
         this.hasNewShaders = false;
-        this.sun.requestShaders(renderer, this.land, this.solids);
-        this.scenes.forEach((scene) => renderer.compile(scene, this.camera));
-        [this.lay, this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].forEach((pass) => pass.requestShader(renderer));
+        const scenes = this.lens ? [...this.scenes, this.lens.scene] : this.scenes;
+        return [
+            ...this.sun.listShaders(renderer, this.land, this.solids),
+            ...scenes.map((scene) => () => void renderer.compile(scene, this.camera)),
+            ...[this.lay, this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].map((pass) => () => pass.requestShader(renderer)),
+        ];
     }
     /**
      * All of them behind the loading screen, later a few per frame so that nobody notices. A card that has given up once
@@ -354,6 +372,22 @@ export class ViewPipeline implements ScenePipeline {
             this.blur.uniforms.uStep.value.set(x, y);
             this.blur.render(renderer, to);
         }
+    }
+    /** Leaves in a small picture by how much hot and pressed air bends what is seen. Costs nothing where the air is clear. */
+    private bendAir(renderer: THREE.WebGLRenderer): void {
+        const { lens, present: { uniforms: { uLens, uBend } } } = this;
+        uBend.value = 0;
+        if (!lens || lens.isEmpty) {
+            return;
+        }
+        const target = this.targets.getLens(lens.grain), alpha = renderer.getClearAlpha();
+        renderer.getClearColor(clearColor);
+        renderer.setClearColor(0, 0);
+        beginTarget(renderer, target);
+        renderer.setClearColor(clearColor, alpha);
+        renderer.render(lens.scene, this.camera);
+        uLens.value = target.texture;
+        uBend.value = lens.reach;
     }
     private show(renderer: THREE.WebGLRenderer, { x, y, width, height }: Readonly<Area>, pixel: number): void {
         const { uniforms } = this.present;

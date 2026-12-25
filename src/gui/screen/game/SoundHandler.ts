@@ -164,6 +164,10 @@ export class SoundHandler {
             return;
         }
         if (!player.resigned) {
+            if (player.isHorde) {
+                // The page and the messages of the waves tell about the victory.
+                return;
+            }
             const playerName = player.isAi
                 ? this.strings.get(aiUiNames.get(player.aiDifficulty) || 'GUI:AIDummy')
                 : player.name;

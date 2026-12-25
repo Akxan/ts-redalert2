@@ -8,6 +8,10 @@ export class HitFlash {
     private pause = 0;
     /** @param show Lights the drawn unit up, 0 takes it back */
     constructor(private readonly show: (amount: number) => void) { }
+    /** Whether it lights up or waits until it may do so again. */
+    get isBusy(): boolean {
+        return this.pause > 0;
+    }
     start(heavy: boolean): void {
         if (this.pause <= 0) {
             this.left = SECONDS;

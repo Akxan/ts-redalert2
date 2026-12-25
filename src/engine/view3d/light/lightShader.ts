@@ -55,6 +55,11 @@ void main() {
         return;
     }
     vec4 surface = texelFetch(uColor, at, 0);
+    if (surface == vec4(0.0, 0.0, 0.0, 1.0)) {
+        // Never seen by the player, see the curtain of the ground.
+        outPicture = vec4(VOID, 1.0);
+        return;
+    }
     vec4 shape = texelFetch(uShape, at, 0);
     float seams = floor(surface.a * 255.0 + 0.5);
     seams = seams < 10.0 ? seams : 0.0;

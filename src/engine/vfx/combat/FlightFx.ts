@@ -221,6 +221,7 @@ export class FlightFx {
         const floor = Math.max(ground.floorY(at.x, at.z, at.y), Math.min(at.y, ground.roofY(at.x, at.z)));
         const row = this.matter.getDustRow(at.x, at.z, ground.surfaceAt(at.x, at.z, at.y));
         kit.flash(at.x, floor, at.z, strong ? 700 : 380, "fire", strong ? 1.6 : 0.6, 1);
+        ctx.signals.launch.emit({ x: at.x, y: floor, z: at.z, strength: strong ? 1 : 0.4 });
         particles.spawn(types.ring, at.x, floor + 4, at.z, 0, 0, 0, strong ? 2 : 1, row);
         for (let i = ctx.amount(strong ? 46 : 18); i > 0; i--) {
             const angle = random.next() * Math.PI * 2;

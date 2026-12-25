@@ -1,6 +1,9 @@
 import { AirModule } from "./air/AirModule";
+import { DustModule } from "./air/dust/DustModule";
 import { BreachModule } from "./breach/BreachModule";
 import { ChronoModule } from "./chrono/ChronoModule";
+import { HazeModule } from "./air/HazeModule";
+import { WetAirModule } from "./air/wet/WetAirModule";
 import { CombatModule } from "./combat/CombatModule";
 import type { VfxModule, VfxSettings } from "./core/VfxContext";
 import { VfxSystem, type MatchView } from "./core/VfxSystem";
@@ -10,8 +13,11 @@ import { EnergyModule } from "./energy/EnergyModule";
 import { ConductionModule } from "./energy/conduction/ConductionModule";
 import { ExposureModule } from "./exposure/ExposureModule";
 import { FireModule } from "./fire/FireModule";
+import { FloraModule } from "./flora/FloraModule";
+import { GarrisonModule } from "./garrison/GarrisonModule";
 import { GoreModule } from "./gore/GoreModule";
 import { HitsModule } from "./hits/HitsModule";
+import { HordeModule } from "./horde/HordeModule";
 import { HitSurfaces } from "./hits/HitSurfaces";
 import { IronModule } from "./iron/IronModule";
 import { LifeModule } from "./life/LifeModule";
@@ -23,6 +29,7 @@ import { RadiationModule } from "./radiation/RadiationModule";
 import { RegrowthModule } from "./regrowth/RegrowthModule";
 import { ScreenModule } from "./screen/ScreenModule";
 import { SeaModule } from "./sea/SeaModule";
+import { SnowModule } from "./snow/SnowModule";
 import { VfxSoundModule } from "./sound/VfxSoundModule";
 import { StormModule } from "./storm/StormModule";
 import { TerrainModule } from "./terrain/TerrainModule";
@@ -34,6 +41,8 @@ import { WreckModule } from "./wreck/WreckModule";
 function createModules(): VfxModule[] {
     const surfaces = new HitSurfaces();
     const motion = new MotionModule();
+    const outdoors = new OutdoorsModule(), traffic = new TrafficModule();
+    const radiation = new RadiationModule();
     return [
         new AirModule(),
         new TerrainModule(),
@@ -46,10 +55,11 @@ function createModules(): VfxModule[] {
         new IronModule(),
         new GoreModule(),
         new SeaModule(),
-        new TrafficModule(),
+        traffic,
+        new WetAirModule(),
         new OreModule(),
         new EnergyModule(),
-        new RadiationModule(),
+        radiation,
         new ChronoModule(),
         new StormModule(),
         motion,
@@ -58,10 +68,18 @@ function createModules(): VfxModule[] {
         new ExposureModule(),
         new DropModule(),
         new GripModule(),
+        // After all others that move people: whoever comes out of the ground does nothing else.
+        new HordeModule(radiation),
         new LifeModule(),
-        new OutdoorsModule(),
+        // After everything that moves people: whoever comes out of a house is not where the match has him.
+        new GarrisonModule(traffic),
+        outdoors,
         new RegrowthModule(),
+        new FloraModule(),
+        new SnowModule(outdoors),
         new WarModule(),
+        new DustModule(),
+        new HazeModule(),
         new VfxSoundModule(),
         new ScreenModule(),
     ];

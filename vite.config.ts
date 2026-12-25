@@ -10,6 +10,7 @@ import { earlyFiles } from './build/earlyFiles';
 import { leftOut } from './build/leftOut';
 import { packFiles } from './build/packFiles';
 import { programParts } from './build/programParts';
+import { roomDesk } from './build/roomDesk';
 import { version } from './src/version';
 const devPort = 4000;
 const manualHttpsConfig = fs.existsSync('./certs/server.key') && fs.existsSync('./certs/server.crt')
@@ -44,6 +45,7 @@ export default defineConfig({
         // Texts of the original game, only for the tests.
         leftOut(['ini.mix']),
         compressedCopies(),
+        roomDesk(),
     ],
     server: {
         host: '0.0.0.0',

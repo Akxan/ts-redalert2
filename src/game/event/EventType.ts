@@ -67,5 +67,6 @@ export enum EventType {
     TimerExpire = 64,
     TerrainBreach = 65,
     RockDamage = 66,
-    Horde = 67
+    Horde = 68,
+    HordeSignal = 69
 }

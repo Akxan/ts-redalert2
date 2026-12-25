@@ -1,9 +1,9 @@
 import { GLOW_INDEX, RAMP_START, type RampName } from "@/engine/view3d/model/MasterPalette";
-import { createNoise, lumpyOutline, type IndexedCanvas } from "../../core/IndexedCanvas";
+import { bayer, createNoise, lumpyOutline, type IndexedCanvas } from "../../core/IndexedCanvas";
 import type { VfxRandom } from "../../core/VfxRandom";
 import type { Fabric } from "../../wreck/sprites/rubbleSprites";
-/** What a mark is in: the hull of a vehicle, a wall or somebody. */
-export type Stuff = "hull" | Fabric | "flesh";
+/** What a mark is in: thick armour or a thin sheet of a vehicle, what walls are made of, glass, cloth and rubber, or somebody. */
+export type Stuff = "hull" | "thin" | Fabric | "brick" | "plaster" | "tile" | "earth" | "glass" | "cloth" | "rubber" | "flesh";
 /** How hot it still is. */
 export enum Stage {
     Cold = 0,
@@ -21,22 +21,33 @@ const [steel, gun, soot, stone, timber, wood, rust, red, orange, glass] =
     (["steel", "gun", "asphalt", "stone", "timber", "wood", "brick", "red", "orange", "glass"] as const).map(ramp);
 const { fire, flame, hot, tesla } = GLOW_INDEX;
 /** What shows where a surface is broken, and what holds it together. */
-interface Material {
+export interface Material {
     readonly light: number;
     readonly middle: number;
     readonly dark: number;
     readonly bar: number;
 }
 const STEEL: Material = { light: steel[6], middle: steel[3], dark: gun[1], bar: steel[2] };
-const MATERIALS: Record<Stuff, Material> = {
+const [brick, cream, sand, glassy, cloth] = (["brick", "cream", "sand", "glass", "cloth"] as const).map(ramp);
+export const MATERIALS: Record<Stuff, Material> = {
     hull: STEEL,
+    thin: STEEL,
     steel: STEEL,
+    brick: { light: brick[6], middle: brick[4], dark: brick[1], bar: timber[1] },
+    // Below the plaster there are bricks.
+    plaster: { light: cream[6], middle: brick[4], dark: brick[2], bar: timber[2] },
+    // Below the tiles there are battens and the dark of the loft.
+    tile: { light: timber[4], middle: timber[2], dark: gun[1], bar: timber[3] },
+    earth: { light: sand[6], middle: sand[4], dark: sand[1], bar: sand[2] },
+    glass: { light: glassy[7], middle: glassy[5], dark: gun[0], bar: glassy[6] },
+    cloth: { light: cloth[6], middle: cloth[3], dark: gun[0], bar: cloth[2] },
+    rubber: { light: soot[4], middle: soot[2], dark: gun[0], bar: soot[3] },
     concrete: { light: stone[6], middle: stone[4], dark: stone[1], bar: rust[3] },
     wood: { light: timber[6], middle: timber[3], dark: wood[1], bar: timber[1] },
     flesh: { light: red[3], middle: red[2], dark: red[0], bar: red[1] },
 };
 /** Where a pixel is, seen from the middle of a mark: how far as a share of its reach, and its direction. */
-type Measure = (x: number, y: number) => number;
+export type Measure = (x: number, y: number) => number;
 /** Distances from a point, 1 on an uneven outline around it. @param isBlock Walls break along their courses */
 export function around(centerX: number, centerY: number, reachX: number, reachY: number, outline: (angle: number) => number, isBlock = false): Measure {
     return (x, y) => {
@@ -45,19 +56,25 @@ export function around(centerX: number, centerY: number, reachX: number, reachY:
         return distance / outline(Math.atan2(down, across));
     };
 }
-/** Flames and smoke have gone up here: black in the middle, ragged streaks at its edge. */
+/** 0 to 1 per texel. A regular pattern would turn into stripes on surfaces that are seen from the side. */
+const powder = (x: number, y: number) => {
+    const mixed = Math.imul(x * 374761393 + y * 668265263, 1274126177);
+    return (bayer(x, y) + ((mixed ^ (mixed >>> 15)) >>> 0) / 4294967296 * 1.2) / 2.2;
+};
+/** Flames and smoke have gone up here: black in the middle, thinner and thinner powder at its edge. */
 export function blacken(canvas: IndexedCanvas, random: VfxRandom, centerX: number, footY: number, reachX: number, rise: number, strength = 1): void {
-    const lumps = createNoise(random), streaks = createNoise(random), sink = rise * 0.3;
+    const lumps = createNoise(random), streaks = createNoise(random), sink = rise * 0.3, fine = 40 / canvas.width;
     canvas.paint((x, y) => {
         const up = footY - y - 0.5, across = (x + 0.5 - centerX) / (reachX * (up > 0 ? 1 - (up / rise) * 0.35 : 1));
         const distance = Math.hypot(across, up > 0 ? up / rise : up / sink);
-        const ragged = lumps(x * 0.23, y * 0.17) * 0.6 + streaks(x * 0.6, y * 0.09) * 0.4;
-        const thick = (1.02 - distance + (ragged - 0.5) * 0.9) * strength;
-        return thick > 0.62 ? soot[0] : thick > 0.4 ? soot[1] : thick > 0.27 ? soot[2] : thick > 0.2 && lumps(x * 0.9, y * 0.9) > 0.45 ? soot[3] : 0;
+        const ragged = lumps(x * 0.23 * fine, y * 0.17 * fine) * 0.6 + streaks(x * 0.6 * fine, y * 0.09 * fine) * 0.4;
+        const thick = (1.02 - distance + (ragged - 0.5) * 0.8) * strength;
+        // What lies below shows through where there is less of it.
+        return powder(x, y) > (thick - 0.04) * 1.75 ? 0 : thick > 0.68 ? soot[0] : thick > 0.42 ? soot[1] : thick > 0.24 ? soot[2] : soot[3];
     });
 }
 /** Lines that lead away from an edge and fork. */
-function crack(canvas: IndexedCanvas, random: VfxRandom, x: number, y: number, angle: number, length: number, dark: number, light: number): void {
+export function crack(canvas: IndexedCanvas, random: VfxRandom, x: number, y: number, angle: number, length: number, dark: number, light: number): void {
     for (let left = length; left > 0;) {
         const step = Math.min(left, random.range(2, 4)), nextX = x + Math.cos(angle) * step, nextY = y + Math.sin(angle) * step;
         canvas.line(x + 1, y + 1, nextX + 1, nextY + 1, light);
@@ -71,7 +88,7 @@ function crack(canvas: IndexedCanvas, random: VfxRandom, x: number, y: number, a
         left -= step;
     }
 }
-function crackAround(canvas: IndexedCanvas, random: VfxRandom, reachX: number, reachY: number, count: number, length: number, { dark, light }: Material): void {
+export function crackAround(canvas: IndexedCanvas, random: VfxRandom, reachX: number, reachY: number, count: number, length: number, { dark, light }: Material): void {
     const start = random.next() * Math.PI * 2;
     for (let i = 0; i < count; i++) {
         const angle = start + ((i + random.spread(0.3)) / count) * Math.PI * 2;
@@ -143,18 +160,22 @@ function paintScorch(canvas: IndexedCanvas, { random }: Look): void {
 }
 /** Branches that electricity has burnt in. They are lit as long as it runs. */
 function paintArc(canvas: IndexedCanvas, { random, stage }: Look): void {
-    const middle = canvas.width / 2, count = random.int(4, 6);
+    const middle = canvas.width / 2, count = random.int(4, 6), unit = canvas.width / 36, isThick = unit > 2;
     const [core, tip, edge] = stage === Stage.Hot ? [hot, tesla, glass[5]] : stage === Stage.Warm ? [tesla, glass[5], soot[1]] : [soot[0], soot[1], soot[2]];
     for (let i = 0; i < count; i++) {
         let angle = (i / count) * Math.PI * 2 + random.spread(0.5), x = middle, y = middle;
         const steps = random.int(4, 6);
         for (let step = 0; step < steps; step++) {
-            const nextX = x + Math.cos(angle) * 3.2, nextY = y + Math.sin(angle) * 3.2;
+            const nextX = x + Math.cos(angle) * 3.2 * unit, nextY = y + Math.sin(angle) * 3.2 * unit, own = step < steps / 2 ? core : tip;
             canvas.line(x + 1, y + 1, nextX + 1, nextY + 1, edge);
-            canvas.line(x, y, nextX, nextY, step < steps / 2 ? core : tip);
+            if (isThick && step < steps - 1) {
+                canvas.line(x - 1, y, nextX - 1, nextY, step < steps / 2 ? tip : edge);
+                canvas.line(x, y + 1, nextX, nextY + 1, own);
+            }
+            canvas.line(x, y, nextX, nextY, own);
             if (random.chance(0.35)) {
                 const aside = angle + random.sign() * random.range(0.7, 1.2);
-                canvas.line(nextX, nextY, nextX + Math.cos(aside) * 4, nextY + Math.sin(aside) * 4, tip);
+                canvas.line(nextX, nextY, nextX + Math.cos(aside) * 4 * unit, nextY + Math.sin(aside) * 4 * unit, tip);
             }
             x = nextX;
             y = nextY;
@@ -178,7 +199,7 @@ function paintDent(canvas: IndexedCanvas, { stuff, random }: Look): void {
         if (!isHull) {
             return down < -0.45 ? material.dark : down > 0.5 ? material.light : material.middle;
         }
-        return down < -0.2 && distance > 0.45 ? gun[down < -0.6 ? 0 : 1] : down > 0.35 && distance > 0.62 ? steel[noise(x * 0.4, y * 0.4) > 0.5 ? 7 : 5]
+        return down < -0.2 && distance > 0.45 ? gun[down < -0.6 ? 1 : 2] : down > 0.35 && distance > 0.62 ? steel[noise(x * 0.4, y * 0.4) > 0.6 ? 6 : 4]
             : noise(x * 0.35, y * 0.35) > 0.62 ? gun[3] : 0;
     });
 }
@@ -190,25 +211,25 @@ function paintCrack(canvas: IndexedCanvas, { stuff, random }: Look): void {
 }
 /** The path of a beam, with drops that have run down from it. */
 function paintMelt(canvas: IndexedCanvas, { random, stage }: Look): void {
-    const { width, height } = canvas, row = height * 0.28, reach = width * 0.44;
+    const { width, height } = canvas, row = height * 0.28, reach = width * 0.44, unit = Math.max(1, width / 39), thickness = (texels: number) => Math.round(texels * unit);
     const [core, middle, edge] = stage === Stage.Hot ? [hot, flame, fire] : stage === Stage.Warm ? [flame, fire, orange[2]] : [gun[0], soot[0], steel[3]];
-    const wave = random.range(0.25, 0.45), tilt = random.spread(0.12);
+    const wave = random.range(0.25, 0.45) / unit, tilt = random.spread(0.12);
     const rowAt = (x: number) => row + (x - width / 2) * tilt + Math.sin(x * wave) * 1.2;
     const draw = (color: number, thick: number, share: number) => {
         for (let x = Math.floor(width / 2 - reach * share); x <= width / 2 + reach * share; x++) {
             canvas.rect(x, Math.round(rowAt(x) - thick / 2), 1, thick, color);
         }
     };
-    draw(soot[1], 7, 1);
-    draw(edge, 5, 0.92);
+    draw(soot[1], thickness(6), 1);
+    draw(edge, thickness(5), 0.92);
     for (let n = random.int(3, 6); n > 0; n--) {
-        const x = Math.round(width / 2 + random.spread(reach * 0.75)), top = Math.round(rowAt(x)), length = random.int(4, Math.floor(height * 0.6));
-        canvas.rect(x, top, 2, length, edge);
-        canvas.rect(x, top, 1, length, middle);
-        canvas.rect(x, top + length - 1, 2, 2, core);
+        const x = Math.round(width / 2 + random.spread(reach * 0.75)), top = Math.round(rowAt(x)), length = random.int(4, Math.floor(height * 0.6)), wide = thickness(1.6);
+        canvas.rect(x, top, wide + 1, length, edge);
+        canvas.rect(x, top, wide, length, middle);
+        canvas.rect(x, top + length - 1, wide + 1, wide + 1, core);
     }
-    draw(middle, 3, 0.86);
-    draw(core, 1, 0.8);
+    draw(middle, thickness(3), 0.86);
+    draw(core, thickness(1.2), 0.8);
 }
 /** Shot through: torn metal, or a breach in a wall whose thickness shows. */
 function paintHole(canvas: IndexedCanvas, look: Look): void {
@@ -238,9 +259,10 @@ function pierce(canvas: IndexedCanvas, { random, stage }: Look, reach: number): 
             return stage === Stage.Hot ? distance < 0.5 ? hot : distance < 0.8 ? flame : fire : stage === Stage.Warm && down > -0.2 ? distance < 0.6 ? fire : red[3] : gun[down > 0.5 ? 1 : 0];
         }
         if (distance > 1.42 * torn(angle)) {
-            return 0;
+            // Bare metal where the paint has burst off.
+            return distance < 1.9 * torn(angle) && bayer(x, y) < 0.5 ? steel[3] : 0;
         }
-        return stage === Stage.Hot && distance < 1.25 ? orange[4] : down > 0.4 ? steel[7] : down > -0.2 ? steel[4] : steel[2];
+        return stage === Stage.Hot && distance < 1.25 ? orange[4] : distance < 1.2 && down > 0.3 ? steel[7] : down > 0 ? steel[5] : down > -0.4 ? steel[3] : gun[2];
     });
 }
 function strip(canvas: IndexedCanvas, { random, stage }: Look): void {
@@ -261,10 +283,11 @@ function strip(canvas: IndexedCanvas, { random, stage }: Look): void {
         canvas.rect(Math.round(width / 2 + random.spread(halfX * 0.9)), Math.round(height / 2 - halfY - 1 + (random.chance(0.5) ? 0 : halfY * 2)), 2, 2, steel[5]);
     }
 }
-function breach(canvas: IndexedCanvas, { stuff, random, stage }: Look, reachX: number, reachY: number, bars: number): void {
+/** @param settle Lets the edge follow the courses of a wall */
+export function breach(canvas: IndexedCanvas, { stuff, random, stage }: Look, reachX: number, reachY: number, bars: number, settle = (measure: Measure): Measure => measure): void {
     const { width, height } = canvas, material = MATERIALS[stuff], { light, middle, dark, bar } = material, thick = Math.max(2, Math.round(reachX * 0.2));
     crackAround(canvas, random, reachX, reachY, random.int(3, 5), reachX * 0.7, material);
-    const measure = around(width / 2, height / 2, reachX, reachY, lumpyOutline(random, 0.13, 6), true), noise = createNoise(random);
+    const measure = settle(around(width / 2, height / 2, reachX, reachY, lumpyOutline(random, 0.13, 6), true)), noise = createNoise(random);
     const inside = (x: number, y: number) => measure(x, y) <= 1;
     const slab = Math.round(height / 2 + random.spread(reachY * 0.4));
     canvas.paint((x, y) => {

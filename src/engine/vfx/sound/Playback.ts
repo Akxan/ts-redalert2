@@ -21,6 +21,8 @@ export interface PlaybackOptions {
     panSeconds?: number;
     /** Hertz above which it gets dull. */
     tone?: number;
+    /** Seconds in which it comes up, for a start in the middle of a recording. */
+    rise?: number;
 }
 /** One sound that is playing. */
 export class Playback {
@@ -32,7 +34,7 @@ export class Playback {
     private volume: number;
     private pan: number;
     private rate: number;
-    constructor(private output: AudioNode, { buffer, offset, seconds, loop, volume, pan, rate, delay = 0, panTo, panSeconds, tone }: PlaybackOptions) {
+    constructor(private output: AudioNode, { buffer, offset, seconds, loop, volume, pan, rate, delay = 0, panTo, panSeconds, tone, rise }: PlaybackOptions) {
         const { context } = output;
         const source = (this.source = context.createBufferSource());
         const gain = (this.gain = context.createGain());
@@ -59,6 +61,10 @@ export class Playback {
         }
         else {
             source.start(start, offset, seconds);
+        }
+        if (rise) {
+            gain.gain.setValueAtTime(0, start);
+            gain.gain.linearRampToValueAtTime(volume, start + rise);
         }
         if (panTo !== undefined && seconds) {
             panner.pan.setValueAtTime(pan, start);

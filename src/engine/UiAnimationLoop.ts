@@ -1,4 +1,5 @@
 import { Renderer } from './gfx/Renderer';
+import { getScreenRate } from './gfx/ScreenRate';
 import { getGraphicsHealth } from './gfx/recovery/GraphicsHealth';
 import { recordUiPerformanceFrame } from '@/performance/PerformanceRuntime';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
@@ -20,6 +21,7 @@ export class UiAnimationLoop {
     private doFrame = (timestamp: number): void => {
         if (this.isStarted && !this.paused) {
             recordUiPerformanceFrame(timestamp);
+            getScreenRate().addFrame(timestamp, false);
             const frameStart = performance.now();
             const stats = this.renderer.getStats();
             if (stats) {

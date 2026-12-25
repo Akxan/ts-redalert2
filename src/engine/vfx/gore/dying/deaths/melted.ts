@@ -29,7 +29,7 @@ function* lightUp(victim: Victim, fx: DeathFx): Death {
     }
 }
 /** His skin lights up and goes out again, faster and faster. */
-function* sicken(victim: Victim, fx: DeathFx, times: number): Death {
+export function* sicken(victim: Victim, fx: DeathFx, times: number): Death {
     const { random, casualty: { attacker } } = victim;
     const pace = random.range(0.75, 1.3);
     const from = random.int(0, 1);

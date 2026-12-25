@@ -1,10 +1,14 @@
 import { PACE } from "@/engine/view3d/things/proportions";
+import { dust as air } from "../air/dust/Dust";
 import { Surface } from "../core/GroundModel";
 import { RAZING_POWER } from "../core/GroundZeros";
 import type { VfxContext } from "../core/VfxContext";
 import type { Blast } from "../core/VfxSignals";
 import { getCraterDepth, getCraterRadius, getScorchRadius } from "./blastClass";
 import type { CombatTypes } from "./CombatTypes";
+import { AT_REST, getBite, getGraze, type Arrival } from "./ground/arrival";
+import type { GroundHits } from "./ground/GroundHits";
+import { isSlab } from "./ground/groundStuff";
 import type { Crowd } from "./Crowd";
 import type { GroundFire } from "./GroundFire";
 import { isHard, type GroundMatter } from "./GroundMatter";
@@ -15,15 +19,19 @@ import type { Timeline } from "./Timeline";
 /** An explosion of which the sender knows what was hit. */
 export interface HitBlast extends Blast {
     material?: HitMaterial;
+    /** What came in, and from where. */
+    arrival?: Arrival;
 }
 enum Place {
     Ground = 0,
     Lake = 1,
     /** Rain water in a crater: too shallow to protect the ground below. */
     Pool = 2,
+    /** On the deck of a bridge or on a yard, only in the 3D view. */
+    Slab = 3,
     /** On a roof or a bridge: there is no soil to throw up. */
-    Structure = 3,
-    Air = 4
+    Structure = 4,
+    Air = 5
 }
 /** Higher above the ground than this it is an air burst. */
 const AIR_HEIGHT = 115;
@@ -32,13 +40,14 @@ const TAU = Math.PI * 2;
 export class BlastFx {
     private slope = { x: 0, y: 0 };
     constructor(private ctx: VfxContext, private types: CombatTypes, private timeline: Timeline, private smoke: SmokeSources,
-        private crowd: Crowd, private groundFire: GroundFire, private nuke: NukeFx, private matter: GroundMatter) { }
+        private crowd: Crowd, private groundFire: GroundFire, private nuke: NukeFx, private matter: GroundMatter, private hits: GroundHits) { }
     /** @param visible False for a place nobody sees: only the ground changes then */
     explode(blast: HitBlast, visible: boolean): void {
         const { x, y, z, power, kind, material } = blast;
         const place = this.findPlace(x, y, z, material);
         const armored = material === HitMaterial.Metal && power < 0.8;
         const share = visible ? this.crowd.enter(x, z, power) : 0;
+        const site = visible && !armored && place <= Place.Slab && this.isThrown(blast) ? this.hits.inspect(x, y, z) : undefined;
         if (visible) {
             this.show(blast, share, place, armored);
         }
@@ -50,9 +59,26 @@ export class BlastFx {
         else if (place === Place.Ground || place === Place.Pool) {
             this.markGround(blast, armored);
         }
+        if (visible && blast.kind === "electric" && (place === Place.Ground || place === Place.Slab)) {
+            this.hits.scald(x, y, z, power, true);
+        }
+        if (site) {
+            const { radius, depth } = this.getHole(blast);
+            this.hits.blast(site, place === Place.Ground || place === Place.Pool ? radius : 0, depth, power, blast.arrival, share);
+        }
         if (visible) {
             this.smolder(blast, share, place, armored);
         }
+    }
+    /** Whether the ground flies as grains of its own, not as pictures. */
+    private isThrown({ kind }: HitBlast): boolean {
+        return this.hits.isShown && kind === "shell";
+    }
+    /** What goes in steeply is deep, what comes in flat ploughs along. */
+    private getHole({ power, kind, arrival = AT_REST }: HitBlast): { radius: number; depth: number } {
+        const { wide, deep } = kind === "shell" ? getBite(arrival, power) : { wide: 1, deep: 1 };
+        const radius = getCraterRadius(power, kind) * wide;
+        return { radius, depth: getCraterDepth(radius) * deep };
     }
     private show(blast: HitBlast, share: number, place: Place, armored: boolean): void {
         const { x, y, z, power, kind } = blast;
@@ -81,6 +107,9 @@ export class BlastFx {
     private findPlace(x: number, y: number, z: number, material?: HitMaterial): Place {
         const { ground } = this.ctx;
         const floor = ground.floorY(x, z, y);
+        if (this.hits.isShown && (!material || material === HitMaterial.Stone) && isSlab(this.ctx, x, y, z)) {
+            return Place.Slab;
+        }
         if (material === HitMaterial.Stone || material === HitMaterial.Wood) {
             return Place.Structure;
         }
@@ -96,11 +125,12 @@ export class BlastFx {
         }
         return this.matter.isFlooded(x, z, floor) ? Place.Pool : Place.Ground;
     }
-    private markGround({ x, z, power, kind }: Blast, armored: boolean): void {
+    private markGround(blast: HitBlast, armored: boolean): void {
         const { terrain } = this.ctx;
-        const crater = armored ? 0 : getCraterRadius(power, kind);
-        if (crater) {
-            terrain.dig(x, z, crater, getCraterDepth(crater));
+        const { x, z, power, kind, arrival = AT_REST } = blast;
+        const { radius, depth } = this.getHole(blast);
+        if (radius && !armored) {
+            terrain.dig(x, z, radius, depth, false, { dx: arrival.dx, dz: arrival.dz, graze: getGraze(arrival) });
         }
         const scorch = getScorchRadius(power, kind);
         if (scorch) {
@@ -109,8 +139,10 @@ export class BlastFx {
         }
     }
     /** Shells, bombs, vehicles and buildings. */
-    private burst({ x, y, z, power, kind }: HitBlast, share: number, place: Place, armored: boolean): void {
+    private burst(blast: HitBlast, share: number, place: Place, armored: boolean): void {
         const { ctx, types } = this;
+        const { x, y, z, power, kind, arrival = AT_REST } = blast;
+        const isThrown = this.isThrown(blast);
         const { kit, random, particles } = ctx;
         const force = Math.sqrt(power);
         const building = kind === "building";
@@ -127,14 +159,14 @@ export class BlastFx {
             const speed = random.range(160, 560) * (0.6 + force * 0.4);
             particles.spawn(types.comet, x, y + 16, z, Math.cos(angle) * speed, random.range(420, 900) * (0.62 + force * 0.32), Math.sin(angle) * speed);
         }
-        if (wet && !armored) {
+        if (wet && !armored && !isThrown) {
             this.throwWater(x, z, y, power, share);
         }
-        if (building || place === Place.Structure) {
+        if (building || place === Place.Structure || (place === Place.Slab && !isThrown)) {
             this.throwRubble(x, y, z, power, share);
         }
-        else if ((place === Place.Ground || place === Place.Pool) && !armored) {
-            this.throwSoil(x, z, y, wet ? power * 0.6 : power, share);
+        else if ((place === Place.Ground || place === Place.Pool || place === Place.Slab) && !armored) {
+            isThrown ? this.throwDust(x, z, y, power, share, arrival) : this.throwSoil(x, z, y, wet ? power * 0.6 : power, share);
         }
         if (place === Place.Ground && !armored && power > 0.5) {
             this.rollDust(x, z, power, share);
@@ -214,6 +246,20 @@ export class BlastFx {
             }
         }
     }
+    /** The finest of the ground hangs in the air between the grains, and is blown the way the shot came in. */
+    private throwDust(x: number, z: number, height: number, power: number, share: number, arrival: Arrival): void {
+        const { random, particles, ground, terrain } = this.ctx;
+        const surface = isSlab(this.ctx, x, height, z) ? Surface.Hard : terrain.kindAt(x, z) ?? ground.surfaceAt(x, z, height);
+        const row = this.matter.getDustRow(x, z, surface);
+        const force = Math.sqrt(power), graze = getGraze(arrival);
+        for (let i = this.ctx.amount((2 + 4.5 * force) * share * this.matter.getDustShare(x, z, surface)); i > 0; i--) {
+            const angle = random.next() * TAU, out = random.range(10, 90) * force, away = 34 * force * random.next();
+            const rise = random.range(60, 420) * force, along = graze * random.range(0.2, 0.8) * rise;
+            this.timeline.after(random.next() * 0.08, () =>
+                particles.spawn(this.types.rollingDust, x + Math.cos(angle) * away, height + 6, z + Math.sin(angle) * away,
+                    Math.cos(angle) * out + arrival.dx * along, rise, Math.sin(angle) * out + arrival.dz * along, power > 1.4 && random.chance(0.5) ? 2 : 1, row, 1 + 0.5 * force));
+        }
+    }
     private throwWater(x: number, z: number, height: number, power: number, share: number): void {
         const { ctx, types, timeline } = this;
         const { random, particles, ground, kit, signals } = ctx;
@@ -271,6 +317,10 @@ export class BlastFx {
         const surface = ground.surfaceAt(x, z, y);
         const dust = this.matter.getDustRow(x, z, surface);
         const dry = this.matter.getDustShare(x, z, surface);
+        if (air.isShown && dry > 0.3) {
+            // There the front itself takes the dust of the ground along, see `DustLifter`.
+            return;
+        }
         if (share > 0.4) {
             // On wet ground it drives spray instead of dust.
             particles.spawn(types.ring, x, y + 2, z, 0, 0, 0, power > 1.8 ? 2 : 1,
@@ -306,7 +356,7 @@ export class BlastFx {
         const force = Math.sqrt(kind === "fire" ? power * 1.3 : power);
         const steaming = place === Place.Pool || weather.rain > 0.15;
         this.smoke.add({
-            type: steaming ? kit.steam : this.types.plume, x, y: (place === Place.Structure ? y : ground.floorY(x, z, y)) + 4, z,
+            type: steaming ? kit.steam : this.types.plume, x, y: (place === Place.Structure || place === Place.Slab ? y : ground.floorY(x, z, y)) + 4, z,
             seconds: 1.6 + 2.4 * force, perSecond: (5 + 5 * force) * share, radius: 22 * force, rise: 300 + 110 * force,
         });
     }

@@ -12,6 +12,7 @@ import { quaternionFromVec3 } from "@/game/math/geometry";
 import { PaletteType } from "@/engine/type/PaletteType";
 import { faceViewer, turnDirection } from "@/engine/gfx/facing";
 import * as THREE from "three";
+import { createOwnerPalettes } from "./ownerPalettes";
 /** World units until a shot from the drawn muzzle is on its path in the match, and before the target where it leaves this path again. */
 const MERGE_WAY = 400;
 export class Projectile {
@@ -85,7 +86,7 @@ export class Projectile {
             }
         }
         if (this.gameObject.rules.firersPalette && this.objectArt.remapable) {
-            this.paletteRemaps = [...this.rules.colors.values()].map((color: any) => this.palette.clone().remap(color));
+            this.paletteRemaps = createOwnerPalettes(this.rules.colors, this.palette, this.gameObject.fromPlayer?.color);
         }
         else {
             this.paletteRemaps = [this.palette];

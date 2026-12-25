@@ -92,3 +92,14 @@ function describeLayout({ geometry, isInstancedMesh }: Drawable): string {
     });
     return `${isInstancedMesh ? 'many ' : ''}${geometry.index ? geometry.index.array.constructor.name : ''} ${parts.join(' ')}`;
 }
+/** The same while nothing else stands in the scenes but the light, so that a first look at a few of them stays a short one. */
+export function drawAlone(standIns: readonly StandIn[], scenes: readonly THREE.Object3D[], draw: () => void): void {
+    const all = scenes.map(({ children }) => children);
+    try {
+        scenes.forEach((scene) => (scene.children = scene.children.filter((child) => (child as THREE.Light).isLight)));
+        drawWith(standIns, draw);
+    }
+    finally {
+        scenes.forEach((scene, i) => (scene.children = all[i]));
+    }
+}

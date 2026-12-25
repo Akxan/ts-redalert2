@@ -112,7 +112,7 @@ export class GoreModule implements VfxModule {
         const fx = new DeathFx(ctx, { aftermath, art, bleeding, chutes, corpses, fragments, sprites, stains, trail });
         this.dying = new Dying(ctx, fx, new FigureArt(ctx.sprites, art));
         this.blasts = new RecentBlasts(ctx);
-        this.crews = new VehicleCrews(ctx, { art, bleeding: this.bleeding, corpses: this.corpses, fragments: this.fragments, stains: this.stains });
+        this.crews = new VehicleCrews(ctx, { art, bleeding, corpses, dying: this.dying, fragments, stains });
         this.passers = new Passers(ctx);
         const spray = new WoundSpray(ctx, this.fragments, this.stains, this.smears);
         ctx.signals.wound.on((wound) => {
@@ -124,6 +124,7 @@ export class GoreModule implements VfxModule {
             this.corpses.blast(blast);
             this.dying.blast(blast);
         });
+        ctx.signals.wake.on(({ x, z, isRisen }) => this.corpses.wake(x, z, isRisen));
         ctx.zeros.onClear.on(({ x, z, radius, isHidden }) => this.corpses.sweep(x, z, radius, isHidden));
         ctx.source.settings.gore.onChange.subscribe(this.handleSwitch);
     }
@@ -237,6 +238,7 @@ export class GoreModule implements VfxModule {
     dispose(): void {
         this.ctx.source.settings.gore.onChange.unsubscribe(this.handleSwitch);
         this.crews.dispose();
+        this.chutes.clear();
         this.stains.dispose();
         this.smears.dispose();
         this.corpses.dispose();

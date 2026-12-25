@@ -80,6 +80,9 @@ export class ObjectArt {
     public removeOccupy: Vector2[] = [];
     public rotates: boolean = false;
     public toOverlay?: string;
+    private foundationText?: string;
+    private foundationWidth = 1;
+    private foundationHeight = 1;
     static getDefaultPalette(objectType: ObjectType): PaletteType {
         switch (objectType) {
             case ObjectType.Building:
@@ -407,11 +410,14 @@ export class ObjectArt {
     }
     get foundation(): Foundation {
         const foundationStr = this.art.getString("Foundation", "1x1")!;
-        const [widthStr, heightStr] = foundationStr.split("x");
-        return {
-            width: parseInt(widthStr, 10),
-            height: parseInt(heightStr, 10)
-        };
+        // The rules read this for every building several times a tick: the text is only taken apart when it is another one
+        if (foundationStr !== this.foundationText) {
+            const [widthStr, heightStr] = foundationStr.split("x");
+            this.foundationWidth = parseInt(widthStr, 10);
+            this.foundationHeight = parseInt(heightStr, 10);
+            this.foundationText = foundationStr;
+        }
+        return { width: this.foundationWidth, height: this.foundationHeight };
     }
     get foundationCenter(): Vector2 {
         return new Vector2(Math.floor(this.foundation.width / 2 - 0.5), Math.floor(this.foundation.height / 2 - 0.5));

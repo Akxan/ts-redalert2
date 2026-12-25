@@ -1,19 +1,27 @@
 import * as THREE from 'three';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
+import { blownWater } from '@/engine/vfx/air/wet/BlownWater';
+import { squall } from '@/engine/vfx/air/wet/Squall';
+import { tremors } from '@/engine/vfx/air/wet/Tremors';
 import { rockMap } from '@/engine/vfx/breach/RockMap';
 import { landAir } from '@/engine/vfx/terrain/paint/LandAir';
 import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
 import { landCovers } from '@/engine/vfx/terrain/paint/LandCovers';
 import { landScars } from '@/engine/vfx/terrain/paint/LandScars';
+import { snowLand } from '@/engine/vfx/snow/SnowLand';
 import type { TerrainModule } from '@/engine/vfx/terrain/TerrainModule';
 import { type ShoreBox } from '@/engine/vfx/terrain/water/ShoreField';
 import { EffectsQuality, type QualityProfile } from '@/performance/quality/VisualQuality';
 import type { ViewArea } from '../camera/ViewArea';
 import { createSolidMesh, SolidMaterial } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
-import { createLandGeometry, createWallGeometry, createWaterGeometry, moveLand, type LandGeometry } from './groundMesh';
+import { CURTAIN_FRAGMENT_SHADER, CURTAIN_MARGIN, CURTAIN_VERTEX_SHADER } from './curtainShader';
+import { coverLand, createLandGeometry, createWallGeometry, createWaterGeometry, moveLand, type LandGeometry } from './groundMesh';
 import { LAND_FRAGMENT_SHADER, LAND_VERTEX_SHADER, WALL_FRAGMENT_SHADER, WALL_VERTEX_SHADER } from './landShader';
+import { MeadowEddies } from './MeadowEddies';
+import { MeadowMemory } from './MeadowMemory';
+import { MeadowWind } from './MeadowWind';
 import type { LiveOreField } from './ore/LiveOreField';
 import { LotPicture } from './ore/LotPicture';
 import { PressField } from './PressField';
@@ -37,6 +45,8 @@ interface Piece {
     readonly dug: THREE.Mesh;
     readonly walls: THREE.Mesh;
     tops: LandGeometry;
+    /** Takes the place of the land below the shroud. */
+    readonly curtain: THREE.Mesh;
     readonly left: number;
     readonly top: number;
     /** Cells that have moved and their neighbours, whose shade depends on them. */
@@ -67,10 +77,15 @@ export class Ground3D {
     readonly press = new PressField();
     /** All walls of rock within the map. They also know the lines along which the land ends there. */
     readonly rocks: RockFaces;
+    /** Gusts that run over the grass, and what rotors and explosions leave behind in it. */
+    readonly breeze = new MeadowWind();
+    private readonly memory = new MeadowMemory(this.press);
+    private readonly eddies: MeadowEddies;
     /** Tiles in reach of a crater are drawn with a shader of their own, so that all others are spared its work. They share the shadow. */
     private readonly land: SolidMaterial;
     private readonly dugLand: SolidMaterial;
     private readonly wall: SolidMaterial;
+    private readonly curtain = new SolidMaterial({ vertex: CURTAIN_VERTEX_SHADER, fragment: CURTAIN_FRAGMENT_SHADER, uniforms: {} });
     private readonly water?: SolidMaterial;
     private readonly geometries = new Set<THREE.BufferGeometry>();
     private readonly pieces: Piece[] = [];
@@ -79,6 +94,8 @@ export class Ground3D {
     /** The ground has another shape and is not on its way there. */
     private hasNews = false;
     private leaveShore?: () => void;
+    /** How far each cell is from the next one that the player has seen, see `ShroudPicture`. */
+    private unseen?: Uint8Array;
     /** The shader for dug land has been drawn with. */
     private isDugReady = false;
     readonly lots: LotPicture;
@@ -94,10 +111,13 @@ export class Ground3D {
         terrain.isDrawnIn3D = true;
         landAir.clear();
         landAir.isUsed = true;
+        blownWater.picture = this.press;
+        squall.uniforms.uLandNoise.value = picture.uniforms.uNoise.value;
         this.group.matrixAutoUpdate = false;
         const layer = terrain.water.layer;
         const { uTime, uPixel3, uView, uReach, uNearer, uClimate } = view;
         this.lots = new LotPicture(ground, ore);
+        this.eddies = new MeadowEddies(ground);
         const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate, ...landPoison.uniforms };
         const frosty = ground.isSnowy && { BED_FROST: '' };
         const createLand = (pits: number) => new SolidMaterial({
@@ -105,6 +125,8 @@ export class Ground3D {
             uniforms: {
                 ...picture.uniforms, ...shore?.uniforms, ...own,
                 uLots: { value: this.lots.texture }, uPress: { value: this.press.texture }, ...landAir.uniforms, ...landCovers.uniforms, ...landScars.uniforms, ...rockMap.uniforms,
+                ...this.breeze.uniforms, ...this.eddies.uniforms, ...snowLand.uniforms,
+                ...blownWater.uniforms, uSquall: squall.uniforms.uSquall, uSquallWay: squall.uniforms.uSquallWay, ...tremors.uniforms,
             },
         });
         this.land = createLand(0);
@@ -130,12 +152,18 @@ export class Ground3D {
                     picture.noteUpload();
                     this.isDugReady = true;
                 };
-                this.pieces.push({ land, dug, walls, tops, left, top, moving: new Set(), hasOldEdges: false });
+                const curtain = createSolidMesh(tops.covered, this.curtain, false);
+                curtain.renderOrder = -1;
+                curtain.visible = false;
+                this.geometries.add(tops.covered);
+                this.group.add(curtain);
+                this.pieces.push({ land, dug, walls, curtain, tops, left, top, moving: new Set(), hasOldEdges: false });
             }
         }
         if (layer && shore) {
             this.water = new SolidMaterial({
-                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER, uniforms: { ...layer.uniforms, ...own, ...shore.uniforms, ...landAir.uniforms },
+                vertex: WATER_VERTEX_SHADER, fragment: WATER_FRAGMENT_SHADER,
+                uniforms: { ...layer.uniforms, ...own, ...shore.uniforms, ...landAir.uniforms, ...snowLand.uniforms, uLandWind: picture.uniforms.uWind, uWindWay: picture.uniforms.uWindWay },
                 defines: { WATER_DETAIL: 1, WATER_RAIN: '', WATER_SOFT: '', ...(shore.isRiver && { WATER_STREAM: '' }), ...(ground.isSnowy && { WATER_ICE: 1 }), ...frosty },
             });
             const createSea = (left: number, top: number, tiles: ReadonlySet<number>) =>
@@ -193,9 +221,25 @@ export class Ground3D {
         landAir.update(dt, focus.x, focus.z);
         this.shore?.update(area, dt);
         this.sites.update(dt);
+        this.memory.update(dt, this.breeze.funnel);
+        this.eddies.update(focus);
         for (const { dug, left, top } of this.pieces) {
             // Drawn once without any crater, or the graphics card would build the shader when the first shell hits.
             dug.visible = !this.isDugReady || this.terrain.picture.hasPits(left, top, CHUNK);
+        }
+    }
+    /** The player has seen more of the map, or less. @param unseen Stays the same field for good */
+    cover(unseen: Uint8Array): void {
+        this.unseen = unseen;
+        this.pieces.forEach((piece) => this.coverPiece(piece));
+    }
+    private coverPiece({ tops, land, curtain }: Piece): void {
+        const { unseen } = this;
+        if (unseen) {
+            coverLand(tops, (index) => unseen[index] > CURTAIN_MARGIN);
+            curtain.visible = tops.hidden.size > 0;
+            curtain.geometry.boundingSphere = land.geometry.boundingSphere;
+            curtain.frustumCulled = true;
         }
     }
     /** Only what has changed since would be sent otherwise. */
@@ -214,10 +258,13 @@ export class Ground3D {
         this.terrain.isDrawnIn3D = false;
         landAir.isUsed = false;
         landAir.clear();
+        blownWater.clear();
+        blownWater.picture = undefined;
+        squall.clear();
         landCovers.clear();
         this.group.clear();
         this.geometries.forEach((geometry) => geometry.dispose());
-        [this.land, this.dugLand, this.wall, this.water].forEach((material) => material?.dispose());
+        [this.land, this.dugLand, this.wall, this.curtain, this.water].forEach((material) => material?.dispose());
     }
     private readonly handleReshape = (cells: readonly number[]): void => {
         this.rocks.handleReshape(cells);
@@ -274,7 +321,11 @@ export class Ground3D {
         this.geometries.delete(old);
         old.dispose();
         this.geometries.add(land.geometry = dug.geometry = tops.geometry);
+        this.geometries.delete(piece.tops.covered);
+        piece.tops.covered.dispose();
+        this.geometries.add(piece.curtain.geometry = tops.covered);
         piece.tops = tops;
+        this.coverPiece(piece);
         piece.hasOldEdges = false;
     }
     /** Gives pieces their new walls, a few in each frame: a wall that rises has no height as long as nothing moves. */

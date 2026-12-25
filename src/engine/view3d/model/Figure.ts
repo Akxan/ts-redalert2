@@ -3,6 +3,7 @@ import type { PlacedModel } from '@/engine/vfx/core/ModelPlaces';
 import type { Phase } from '../phase/Phase';
 import type { IronShell } from './IronShell';
 import type { LoadedModel } from './ModelLibrary';
+import { addLean } from './cloth/addLean';
 import { Pose } from './Pose';
 /** While something is built: how far the blocks of each part have come, twelve numbers per part (see `SITE_VERTEX`). */
 export interface FigureWork {
@@ -23,6 +24,7 @@ export class Figure implements PlacedModel {
     team: number;
     /** All 0..1, and `rust` too. */
     soot = 0;
+    /** 1 is as high as the wheels of a truck, see MOST_MUD. */
     mud = 0;
     /** More soot on one side: how much, 0..1, and the way along the ground to where the fire was, `Math.atan2(z, x)`. */
     seared = 0;
@@ -66,6 +68,8 @@ export class Figure implements PlacedModel {
     gems = 0;
     /** World units from its middle to its end where that is less than its model tells, as for a limb of a person. */
     reach?: number;
+    /** How the wind bends it, see `swayShader` for plants (the last number is above 0) and `Streamers` for flags, aerials and cables (below 0). */
+    sway?: THREE.Vector4;
     /** What lies on it like paint, such as the marks of hits: models whose vertices belong to the parts of this one. */
     coats?: readonly LoadedModel[];
     /** Covers it as long as it is set. */
@@ -128,7 +132,10 @@ export class Figure implements PlacedModel {
         }
         const place = number % point.at.length;
         this.pose.locate(point.parts?.[place] ?? point.part, point.at[place], target);
-        return target.multiplyScalar(this.scale).applyQuaternion(this.turn).add(this.place);
+        const height = target.y * this.scale;
+        target.multiplyScalar(this.scale).applyQuaternion(this.turn).add(this.place);
+        addLean(this, height, target);
+        return target;
     }
     /** The same for any place on one of its parts. @param at Seen from the joint of the part, in the units of the model */
     locateOn(part: string, at: readonly number[], target: THREE.Vector3): THREE.Vector3 | undefined {

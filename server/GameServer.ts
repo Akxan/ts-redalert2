@@ -10,6 +10,7 @@ import { DownloadPacer } from './DownloadPacer';
 import { Lobby } from './Lobby';
 import type { Log } from './Log';
 import { RequestBrake } from './RequestBrake';
+import { DESK_PATH, RoomDesk } from './RoomDesk';
 import type { Settings } from './Settings';
 import { StaticFiles } from './StaticFiles';
 import { visitorOf } from './visitorOf';
@@ -35,6 +36,7 @@ const LINE_LIMITS: ConnectionLimits = {
 export class GameServer {
     private readonly brake = new RequestBrake();
     private readonly requestCounts = new AddressCounts();
+    private readonly desk = new RoomDesk();
     private readonly lineCounts = new AddressCounts();
     private readonly lines = new Set<WebSocketConnection>();
     private readonly startedAt = Date.now();
@@ -115,6 +117,9 @@ export class GameServer {
         else if (request.url === SOCKET_PATH) {
             this.answerSearch(request, response);
         }
+        else if (request.url === DESK_PATH) {
+            this.answerDesk(request, response);
+        }
         else {
             this.files.handle(request, response);
         }
@@ -128,6 +133,18 @@ export class GameServer {
             ...(isAllowed && headers.origin && { 'Access-Control-Allow-Origin': headers.origin }),
         });
         response.end(isAllowed ? JSON.stringify({ protocol: PROTOCOL_VERSION }) : undefined);
+    }
+
+    /** Rooms without a server: only their computers find each other here. */
+    private answerDesk(request: IncomingMessage, response: ServerResponse): void {
+        const { headers: { origin, host } } = request;
+        if (isAllowedOrigin(origin, host, this.settings.allowedOrigins)) {
+            this.desk.handle(request, response, this.addressOf(request));
+        }
+        else {
+            response.writeHead(403).end();
+            request.resume();
+        }
     }
 
     private reportHealth(response: ServerResponse): void {

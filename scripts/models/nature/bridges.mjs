@@ -25,14 +25,17 @@ function lay(m, k, draw) {
     m.pop();
 }
 const inHole = (k, x, y, grow = 1) => k.holes.some(([a, b, r]) => ((x - a) / (r * grow)) ** 2 + ((y - b) / (r * grow * 1.15)) ** 2 < 1);
+// Broken concrete: large corners and small ones, 0.5 to 1.5.
+const jag = (k, y, n) => { const at = (w, s) => { const i = Math.floor(y / w + n * 7.3), f = y / w + n * 7.3 - i; return hash(i, s + n, k.seed) * (1 - f) + hash(i + 1, s + n, k.seed) * f; }; return 0.5 + at(8, 11) * 0.72 + at(2.6, 29) * 0.28; };
 // What is left of the deck in the strip across the road between y0 and y1: [[from, to], ...]
 function left(k, i, y0, y1) {
-    const y = (y0 + y1) / 2, q = (n) => hash(i, n, k.seed), a = k.tornLo ? 3 - q(1) * 12 : -HALF, b = k.tornHi ? -3 + q(2) * 12 : HALF, cuts = k.holes.map(([x, c, r]) => { const d = 1 - ((y - c) / (r * 1.15)) ** 2; return d > 0 ? [x - r * Math.sqrt(d) * (0.8 + q(3) * 0.4), x + r * Math.sqrt(d) * (0.8 + q(4) * 0.4)] : null; }).filter(Boolean).sort((p, n) => p[0] - n[0]);
+    const y = (y0 + y1) / 2, a = k.tornLo ? 9 - jag(k, y, 3) * 12 : -HALF, b = k.tornHi ? -9 + jag(k, y, 4) * 12 : HALF, cuts = k.holes.map(([x, c, r]) => { const d = 1 - ((y - c) / (r * 1.15)) ** 2; return d > 0 ? [x - r * Math.sqrt(d) * jag(k, y, 1), x + r * Math.sqrt(d) * jag(k, y, 2)] : null; }).filter(Boolean).sort((p, n) => p[0] - n[0]);
     let list = [[a, b]];
     for (const [p, n] of cuts) list = list.flatMap(([c, d]) => [[c, Math.min(d, p)], [Math.max(c, n), d]].filter(([e, f]) => f - e > 1));
     return list;
 }
-const strips = (k, n = 15) => (k.hurt || k.tornLo || k.tornHi ? Array.from({ length: n }, (_, i) => [-SIDE + (2 * SIDE * i) / n, -SIDE + (2 * SIDE * (i + 1)) / n, i]) : [[-SIDE, SIDE, 0]]).map(([a, b, i]) => [a, b, left(k, i, a, b), i]);
+// Many narrow strips where it is torn: the edge of a hole must not look like steps.
+const strips = (k, n = k.holes.length ? 57 : 38) => (k.hurt || k.tornLo || k.tornHi ? Array.from({ length: n }, (_, i) => [-SIDE + (2 * SIDE * i) / n, -SIDE + (2 * SIDE * (i + 1)) / n, i]) : [[-SIDE, SIDE, 0]]).map(([a, b, i]) => [a, b, left(k, i, a, b), i]);
 // Reaches from the sound end to the tear, for kerbs, rails and beams.
 const span = (k, slack = 0) => [k.tornLo ? 3 - slack : -HALF, k.tornHi ? -3 + slack : HALF];
 
@@ -87,7 +90,7 @@ export function roadBridge(m, v, { high = 0 } = {}) {
         const road = asphalt(k, place), thick = high ? 5 : 4.4, [a, b] = span(k);
         for (const [y0, y1, list] of strips(k)) for (const [p, q] of list) {
             m.box(p, y0, -thick, q, y1, 0.3, list.length > 1 || k.hurt ? BROKEN : UNDER, { top: road, bottom: UNDER });
-            m.detail(() => { for (const [e, w] of [[p, -1], [q, 1]]) if (Math.abs(e) < HALF - 0.5) for (let i = 0; i < 2; i++) { const y = y0 + 1.6 + i * 3.6, l = 2 + hash(e * 9, i, k.seed) * 3.4; m.rod([e - w, y, -2.2], [e + w * l, y + hash(e * 7, i, 2) - 0.5, -2.4 - hash(e * 5, i, 3) * l * 0.7], 0.32, REBAR, { n: 4 }); } });
+            m.detail(() => { for (const [e, w] of [[p, -1], [q, 1]]) if (Math.abs(e) < HALF - 0.5) if (hash(y0 * 3, e, k.seed) < 0.4) for (let i = 0; i < 1; i++) { const y = (y0 + y1) / 2, l = 2 + hash(e * 9, i, k.seed) * 3.4; m.rod([e - w, y, -2.2], [e + w * l, y + hash(e * 7, i, 2) - 0.5, -2.4 - hash(e * 5, i, 3) * l * 0.7], 0.32, REBAR, { n: 4 }); } });
         }
         for (const s of [-1, 1]) {
             const pieces = k.holes.some(([, y, r]) => Math.abs(y - s * 52) < r + 4) ? [[a, -9], [9, b]] : [[a, b]];

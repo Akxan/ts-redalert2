@@ -41,10 +41,13 @@ Ripple findRipple(vec2 cell, float pace, int salt) {
 void ruffle(float gust, bool isLake) {
     gust = clamp(gust + (textureLod(uNoise, tile / 6.0, 0.0).r - 0.5) * 0.4, 0.0, 1.0);
     if (uSolid > 0.5) {
-        // Lakes have waves and crests of their own in the 3D view. Over a puddle run fine ones, side by side.
+        // Lakes answer to gusts by themselves in the 3D view, see WATER_AIR. Over a puddle run fine waves, side by side.
+        if (isLake) {
+            discard;
+        }
         vec2 at = vec2(tile.x - tile.y, (tile.x + tile.y) * 0.5) * 30.0 - uTravel * uAlong;
         float bent = textureLod(uNoise, tile * 1.7, 0.0).g + textureLod(uNoise, tile * 0.6 + 0.4, 0.0).r;
-        float wave = isLake ? 0.0 : 0.5 + 0.5 * sin(dot(at, uAlong) * 2.1 + bent * 11.0);
+        float wave = 0.5 + 0.5 * sin(dot(at, uAlong) * 2.1 + bent * 11.0);
         lay(mix(vec3(0.03, 0.08, 0.13), vec3(0.62, 0.79, 0.86), wave * wave * wave) * vLight, gust * (0.2 + 0.2 * wave));
         return;
     }

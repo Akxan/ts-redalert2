@@ -8,6 +8,8 @@ export class ViewArea {
     /** World units from the middle to the edges. */
     halfWidth = 0;
     halfHeight = 0;
+    /** Is everything around a place below the shroud? */
+    isDark?: (x: number, z: number, reach: number) => boolean;
     private x = 0;
     private y = 0;
     /** @param camera Its matrix has to be up to date */

@@ -15,7 +15,8 @@ const FOLLOW = 1.5;
 /** Depth of a puddle in which drops ring. */
 const PUDDLE = 2;
 const DEEP_SNOW = 0.3;
-const SHARES = ["water", "beach", "puddles", "hard", "roofs", "trees", "snow", "light"] as const;
+const SHARES = ["water", "beach", "puddles", "hard", "roofs", "trees", "snow", "grass", "sand", "cliffs", "light"] as const;
+const CLIFFS: ReadonlySet<TerrainType> = new Set([TerrainType.Rock1, TerrainType.Rock2, TerrainType.Cliff]);
 type Shares = Record<(typeof SHARES)[number], number>;
 /** Knows what lies in the view, as shares of it from 0 to 1. A few random places per frame tell enough. */
 export class Surroundings implements Shares {
@@ -28,9 +29,14 @@ export class Surroundings implements Shares {
     roofs = 0;
     trees = 0;
     snow = 0;
+    /** Meadows and sand without snow on them. */
+    grass = 0;
+    sand = 0;
+    /** Walls of rock that throw a bang back. */
+    cliffs = 0;
     /** Average light of the map, 1 = a bright day. */
     light = 1;
-    private found: Shares = { water: 0, beach: 0, puddles: 0, hard: 0, roofs: 0, trees: 0, snow: 0, light: 0 };
+    private found: Shares = { water: 0, beach: 0, puddles: 0, hard: 0, roofs: 0, trees: 0, snow: 0, grass: 0, sand: 0, cliffs: 0, light: 0 };
     private pending = 0;
     private isNew = true;
     constructor(private ctx: VfxContext, private listener: Listener) { }
@@ -75,8 +81,12 @@ export class Surroundings implements Shares {
         found.puddles += Number(terrain.waterAt(x, z) > PUDDLE);
         const surface = ground.surfaceAt(x, z);
         found.hard += Number(surface === Surface.Hard || surface === Surface.Rock);
-        found.roofs += Number(ground.hasRoof(x, z));
-        found.snow += Number(ground.isSnowy || terrain.snowAt(x, z) > DEEP_SNOW);
+        const isRoof = ground.hasRoof(x, z), isSnow = ground.isSnowy || terrain.snowAt(x, z) > DEEP_SNOW, isOpen = !isRoof && !isSnow;
+        found.roofs += Number(isRoof);
+        found.snow += Number(isSnow);
+        found.grass += Number(isOpen && surface === Surface.Grass);
+        found.sand += Number(isOpen && surface === Surface.Sand);
+        found.cliffs += Number(CLIFFS.has(tile.terrainType));
         found.trees += Number(map.tileOccupation.getObjectsOnTile(tile).some(isTree));
         return true;
     }

@@ -1,4 +1,5 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import { Fanning } from "../../air/Fanning";
 import { approachLight, FIRE_SHINE, waver } from "../../core/fireLight";
 import type { VfxContext } from "../../core/VfxContext";
 import { WET_DEPTH } from "../pieces/DebrisTypes";
@@ -14,6 +15,11 @@ const NEIGHBOUR = 360;
 const SAME_FIRE = 3;
 /** World units above the ground up to which the ground carries a fire, and not a bridge. */
 const HIGH = 80;
+/** How many more sparks a storm blows out of a fire, and how many fly when it catches again behind the front of an explosion. */
+const SPARKS = 5;
+const CAUGHT = 14;
+/** Tongues of fire per second that it tears off a burning tank. */
+const TONGUES = 16;
 /** Share of the time in which only embers and thin smoke are left. */
 const SMOULDER_SHARE = 0.35;
 export interface FireOptions {
@@ -31,6 +37,8 @@ export interface FireOptions {
 }
 interface Fire extends FireOptions {
     age: number;
+    /** What the wind and explosions do to it. */
+    fan: Fanning;
     /** Not below the ruin of a building. */
     isOpen: boolean;
     /** What it gives to the ground around it, 1 = a lamp. */
@@ -59,7 +67,7 @@ export class GroundFires {
             this.fires.shift();
         }
         this.calmNeighbours(options);
-        this.fires.push({ ...options, age: 0, isOpen: !this.isBuiltOver(options), light: 0, seed: this.ctx.random.next() * 9 });
+        this.fires.push({ ...options, age: 0, fan: new Fanning(), isOpen: !this.isBuiltOver(options), light: 0, seed: this.ctx.random.next() * 9 });
         if (!this.isFlooded(options)) {
             const { x, y, z, seconds, size, isOily } = options;
             this.ctx.signals.fire.emit({ x, y, z, seconds: seconds * (1 - SMOULDER_SHARE), size, isOily });
@@ -70,7 +78,7 @@ export class GroundFires {
         this.fires = this.fires.filter((fire) => Math.hypot(fire.x - x, fire.z - z) > radius);
     }
     update(dt: number): void {
-        const { weather, view, kit, ground } = this.ctx;
+        const { weather, view, kit, ground, random } = this.ctx;
         this.time += dt;
         let lit = 0;
         for (let i = this.fires.length - 1; i >= 0; i--) {
@@ -89,7 +97,14 @@ export class GroundFires {
             if (!view.contains(fire.x, fire.y, fire.z, 90)) {
                 continue;
             }
-            const strength = getStrength(fire);
+            const { x, y, z, size, fan } = fire, burning = getStrength(fire);
+            if (!fan.update(dt, x, y, z, size * burning, random)) {
+                // Blown out: only smoke is left.
+                kit.burst(kit.smoke, this.ctx.amount(3 * size), x, y + 20, z, 60, 90);
+                this.fires.splice(i, 1);
+                continue;
+            }
+            const strength = burning * fan.flames;
             this.burn(fire, strength, dt);
             // The youngest ones give light. The others go dark slowly, and not at the moment when something explodes beside them.
             const isLit = strength > 0 && lit++ < MAX_LIT;
@@ -122,11 +137,17 @@ export class GroundFires {
         for (let n = ctx.amount(11 * size * strength * dt); n > 0; n--) {
             particles.spawn(kit.flame, x + spot(), y + 12, z + spot(), wind.x * 0.12, 26, wind.z * 0.12, 1, -1, 0.5 + 0.5 * strength);
         }
+        const { roar, isCatching, windX, windZ } = fire.fan;
+        // A storm tears tongues of fire off, they burn on over the ground for a moment.
+        for (let n = ctx.amount(TONGUES * roar * size * strength * dt); n > 0; n--) {
+            const pace = random.range(0.35, 0.75);
+            particles.spawn(kit.flame, x + spot() + windX * 0.05, y + random.range(8, 40), z + spot() + windZ * 0.05, windX * pace, random.range(0, 40), windZ * pace, random.range(0.5, 0.9), -1, 0.4);
+        }
         const smoke = fire.isOily ? kit.blackSmoke : kit.smoke;
         for (let n = ctx.amount((1.5 + 5 * strength) * size * dt); n > 0; n--) {
             particles.spawn(smoke, x + spot() * 0.6, y + 70 + 90 * strength, z + spot() * 0.6, 0, 120 + 60 * strength, 0, 1, -1, 0.8 + 0.6 * strength);
         }
-        for (let n = ctx.amount(4 * strength * (1 - wet) * dt); n > 0; n--) {
+        for (let n = ctx.amount((4 * dt * (1 + SPARKS * roar) + (isCatching ? CAUGHT : 0) * size) * strength * (1 - wet)); n > 0; n--) {
             particles.spawn(kit.ember, x + spot(), y + 40, z + spot(), random.spread(50), random.range(90, 260), random.spread(50));
         }
         for (let n = ctx.amount((wet * 5 + weather.snowfall * 2) * size * (0.3 + strength) * dt); n > 0; n--) {

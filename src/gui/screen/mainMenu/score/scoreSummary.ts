@@ -1,3 +1,4 @@
+import type { HordeTrait } from "@/game/horde/HordeTrait";
 import { GameSpeed } from "@/game/GameSpeed";
 import { WolGameReport, WolGameReportPlayer, WolGameReportResult } from "@/network/WolGameReport";
 export interface ScorePlayer {
@@ -10,6 +11,8 @@ export interface ScorePlayer {
     };
     readonly score: number;
     readonly isAi?: boolean;
+    /** The dead. */
+    readonly horde?: Pick<HordeTrait, "tally" | "opts">;
     readonly aiDifficulty?: number;
     readonly isObserver?: boolean;
     readonly defeated?: boolean;
@@ -61,6 +64,8 @@ export interface ScoreSummary {
     readonly rows: readonly ScoreRow[];
     /** The largest value of each column. */
     readonly best: readonly number[];
+    /** What there is to tell about the waves of the dead. */
+    readonly horde?: ScorePlayer["horde"];
 }
 /** A paused match crawls at almost zero speed, and leaving it from the menu keeps it that way. */
 const PAUSED = 0.01;
@@ -100,10 +105,10 @@ function estimateSeconds(game: ScoreGame, isRecording: boolean): number {
  * @param playedSeconds as they were counted during the match, otherwise they are worked out from its speed
  */
 export function summarizeScore(game: ScoreGame, localPlayer: ScorePlayer | undefined, report?: WolGameReport, playedSeconds?: number): ScoreSummary {
-    const players = game.getNonNeutralPlayers()
+    const everybody = game.getNonNeutralPlayers()
         .filter(player => !player.isObserver || player.defeated)
         .sort((a, b) => b.score - a.score);
-    const winners = findWinners(game, players);
+    const winners = findWinners(game, everybody), players = everybody.filter(({ horde }) => !horde);
     const reportOf = (player: ScorePlayer) => report?.players.find(other => other.name.toLowerCase() === player.name.toLowerCase());
     const values = players.map(player => [player.score, player.getUnitsKilled(), player.getUnitsLost()]);
     const ownReport = localPlayer && reportOf(localPlayer), countries = game.rules?.getMultiplayerCountries();
@@ -119,6 +124,7 @@ export function summarizeScore(game: ScoreGame, localPlayer: ScorePlayer | undef
             winner: winners.includes(player),
             report: reportOf(player),
         })),
+        horde: everybody.find(({ horde }) => horde)?.horde,
         best: [0, 1, 2].map(column => Math.max(0, ...values.map(row => row[column]))),
     };
 }

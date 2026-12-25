@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Figure } from '@/engine/view3d/model/Figure';
 import type { AnimDef, ModelDef } from '@/engine/view3d/model/ModelPack';
+import { getMudOnHouse } from '@/engine/view3d/model/mud';
 import type { Lamps } from '@/engine/view3d/light/Lamps';
 import { ClipPlayer } from '@/engine/view3d/things/ClipPlayer';
 import { findAircraftScale, findPersonScale, findTreeScale, findVehicleScale } from '@/engine/view3d/things/proportions';
@@ -151,7 +152,7 @@ export class Stand {
         const wear = this.isCompanion ? 0 : 1;
         figure.rust = settings.rust * wear;
         figure.soot = settings.soot * wear;
-        figure.mud = settings.mud * wear * (machine || this.isBody ? 1 : 0.5);
+        figure.mud = def.kind === 'building' ? getMudOnHouse(model, settings.mud * wear) : settings.mud * wear * (machine || this.isBody ? 1 : 0.5);
         figure.built = def.kind === 'building' ? moment.built : 1;
         const isGoing = !this.isCompanion && moment.way > 0 && (machine || !!player);
         const turn = isGoing ? moment.way / course.radius : 0;

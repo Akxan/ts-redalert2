@@ -30,6 +30,8 @@ export class Drive {
     leanZ = 0;
     /** Shaking of the engine, world units up or down. */
     tremble = 0;
+    /** It stands, and its engine has gone off. */
+    isResting = false;
     /** Speed the crew has got used to. */
     private habitX = 0;
     private habitZ = 0;
@@ -69,9 +71,11 @@ export class Drive {
             this.leanX = across * cos - along * sin + speedX * flight;
             this.leanZ = -across * sin - along * cos + speedZ * flight;
         }
-        if (medium === Medium.Ground && stage.detailed) {
+        const hasEngine = medium === Medium.Ground && stage.detailed;
+        if (hasEngine) {
             this.shake(stage, speed, traction?.effort ?? 0);
         }
+        this.isResting = speed === 0 && this.habitX === 0 && this.habitZ === 0 && !(hasEngine && this.engine > 0);
     }
     reset(): void {
         this.habitX = this.habitZ = this.engine = this.tremble = 0;

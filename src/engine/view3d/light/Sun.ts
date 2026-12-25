@@ -91,10 +91,10 @@ export class Sun {
         this.matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5 - BIAS / camera.far, 0, 0, 0, 1)
             .multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
     }
-    /** The graphics card builds the shaders for the shadows of all scenes while other things go on. */
-    requestShaders(renderer: THREE.WebGLRenderer, ...scenes: THREE.Scene[]): void {
+    /** @returns What asks for the shaders for the shadows of all scenes, one after the other */
+    listShaders(renderer: THREE.WebGLRenderer, ...scenes: THREE.Scene[]): (() => void)[] {
         if (!this.target) {
-            return;
+            return [];
         }
         const shadows = new Set<THREE.Material>();
         scenes.forEach((scene) => scene.traverse(({ castShadow, userData: { solid } }) => {
@@ -102,7 +102,7 @@ export class Sun {
                 shadows.add((solid as SolidMaterial).shadow);
             }
         }));
-        renderer.compile(new THREE.Mesh(undefined, [...shadows]), this.camera);
+        return [...shadows].map((shadow) => () => void renderer.compile(new THREE.Mesh(undefined, shadow), this.camera));
     }
     /** Draws the shadows of everything solid. */
     render(renderer: THREE.WebGLRenderer, ...scenes: THREE.Scene[]): void {

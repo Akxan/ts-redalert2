@@ -7,6 +7,7 @@ import { MusicType } from '../../../../engine/sound/Music';
 import type { OnlineLobby } from '@/gui/screen/mainMenu/online/OnlineLobby';
 import { HomeMenu, type HomeEntry } from '@/gui/shell/HomeMenu';
 import { homeView } from '@/gui/shell/homeView';
+import type { SkirmishParams } from '../lobby/SkirmishScreen';
 import type { HomeNotes } from './HomeNotes';
 export interface HomeParams {
     /** After the first click day breaks slowly, coming from another page the camera only moves over. */
@@ -92,6 +93,15 @@ export class HomeScreen implements Screen {
                 place: notes.battlefield(),
                 note: notes.skirmish(),
                 onChoose: () => this.controller?.goToScreen(MainMenuScreenType.Skirmish),
+            },
+            {
+                id: 'zombies',
+                label: strings.get('TS:HomeZombies'),
+                about: strings.get('TS:HomeZombiesDesc'),
+                // Near Pittsburgh they got up for the first time.
+                place: { lon: -79.9, lat: 40.8 },
+                note: notes.zombies(),
+                onChoose: () => this.controller?.goToScreen(MainMenuScreenType.Skirmish, { zombies: true } satisfies SkirmishParams),
             },
             ...(onlineLobby?.isReachable ? [{
                     id: 'online',

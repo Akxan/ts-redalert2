@@ -1,4 +1,4 @@
-import { BotContext, GameApi, GameObjectData, MapApi, PathNode, PlayerData, Size, SpeedType, Vector2 } from "../../game-api";
+import { BotContext, GameApi, PlayerData, Tile, Vector2 } from "../../game-api";
 import { calculateConnectedSectorIds, SectorCache } from "./map/sector";
 import { GlobalThreat } from "./threat/threat";
 import { calculateGlobalThreat } from "./threat/threatCalculator";
@@ -78,7 +78,7 @@ const EXPANSION_MIN_CLEAR_SPACE_TILES = 9; // minimum "clear space" required to 
 
 type QTUnit = Circle<number>;
 
-const rebuildQuadtree = (quadtree: Quadtree<QTUnit>, units: GameObjectData[]) => {
+const rebuildQuadtree = (quadtree: Quadtree<QTUnit>, units: { id: number; tile: Tile }[]) => {
     quadtree.clear();
     units.forEach((unit) => {
         quadtree.insert(new Circle<number>({ x: unit.tile.rx, y: unit.tile.ry, r: 1, data: unit.id }));
@@ -210,12 +210,7 @@ export class MatchAwarenessImpl implements MatchAwareness {
         // Build the quadtree, if this is too slow we should consider doing this periodically.
         const hostileUnitIds = game.getVisibleUnits(playerData.name, "enemy");
         try {
-            const hostileUnits = hostileUnitIds
-                .map((id) => game.getGameObjectData(id))
-                .filter(
-                    (gameObjectData: GameObjectData | undefined): gameObjectData is GameObjectData =>
-                        gameObjectData !== undefined,
-                );
+            const hostileUnits = hostileUnitIds.map((id) => game.peekObject(id)).filter((unit) => unit !== undefined);
 
             rebuildQuadtree(this.hostileQuadTree, hostileUnits);
         } catch (err) {
@@ -271,7 +266,7 @@ export class MatchAwarenessImpl implements MatchAwareness {
             // don't expand somewhere near where we can already build
             const ownBuildingVectors = game
                 .getVisibleUnits(playerData.name, "self", (r) => r.baseNormal)
-                .map((id) => game.getGameObjectData(id)).filter((o): o is GameObjectData => !!o)
+                .map((id) => game.peekObject(id)).filter((o) => !!o)
                 .map((r) => new Vector2(r.tile.rx, r.tile.ry));
             const rawCandidates = this.buildSpaceCache.findSpace(EXPANSION_MIN_CLEAR_SPACE_TILES);
             this.expansionCandidates = rawCandidates.filter((candidate) => {

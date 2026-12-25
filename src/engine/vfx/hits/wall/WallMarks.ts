@@ -1,8 +1,7 @@
 import type { Wind } from "../../core/ParticlePool";
 import type { SpriteRef } from "../../core/SpriteBank";
 import type { Fabric } from "../../wreck/sprites/rubbleSprites";
-import { getGlow, isFlat, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
-import type { Struck } from "../HitSurfaces";
+import { getGlow, isFlat, isLoose, MarkKind, type HitMark, type SurfacePoint, type TargetState } from "../HitState";
 import type { MarkLayer } from "../MarkLayer";
 import { Face, getFace, type WallModel } from "./WallModel";
 import { getMarkImage, type WallSprites } from "./wallSprites";
@@ -12,8 +11,6 @@ const CENTER = { side: 1, above: 1, below: 1 };
 /** Pixels towards the viewer, so that a wall never hides what is on it, and what stands or hangs in front of it. */
 const NEARER = 3;
 const IN_FRONT = 6;
-/** World units that something hangs in front of the wall of a model. */
-const OFF_WALL = 5;
 /** Pictures per second of cloth in still air, and more of them with every unit of wind. */
 const FLUTTER = 5;
 const FLUTTER_PER_WIND = 0.05;
@@ -44,19 +41,13 @@ export class WallMarks {
                 const sprite = this.sprites.marks[mark.kind][fabric];
                 this.add(sprite, getMarkImage(sprite, getFace(mark), mark.seed, getGlow(mark, now) > HOT), spot, light, NEARER);
             }
-            else {
+            else if (isLoose(mark)) {
                 this.drawLoose(mark, spot, now, light);
             }
         }
         const face = repair && getFace(repair.place);
         if (repair && face !== Face.Roof) {
             this.add(this.sprites.scaffold, face === Face.Left ? 0 : 1, this.getSpot(repair.place, model), light, IN_FRONT);
-        }
-    }
-    /** What hangs on the wall of a model. Everything that lies flat on it is painted there. */
-    hang(mark: HitMark, { x, y, z, outX, outY, outZ }: Struck, now: number, light: number): void {
-        if (mark.kind !== MarkKind.Leak) {
-            this.drawLoose(mark, { x: x + outX * OFF_WALL, y: y + outY * OFF_WALL, z: z + outZ * OFF_WALL }, now, light);
         }
     }
     private drawLoose({ kind, seed }: HitMark, spot: Place, now: number, light: number): void {

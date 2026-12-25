@@ -6,6 +6,7 @@ import type { MapPhotograph } from '@/gui/screen/mainMenu/room/MapPhotos';
 import type { Strings } from '@/gui/screen/mainMenu/room/Strings';
 import { Field, List, ListRow, MapPhoto, PixelTitle, Plate, useScale, type Available } from '@/gui/shell/parts';
 import type { WorldMap } from '@/gui/shell/world';
+import { showRoomCode } from '@/network/lan/roomCode';
 import { MAX_NAME_LENGTH } from '@/network/online/gameOptions';
 export interface Door extends Available {
     id: string;
@@ -23,7 +24,7 @@ export interface LanDoorsProps {
     doors: readonly Door[];
     world: WorldMap;
 }
-/** Own name, below it the three ways into a room as large entries on the bare map. A golden line leads from them to the mark on the map. */
+/** Own name, below it the two ways into a room as large entries on the bare map. A golden line leads from them to the mark on the map. */
 export const LanDoors: React.FC<LanDoorsProps> = ({ strings, name, onRename, doors, world }) => {
     const [typed, setTyped] = useState(name), [chosen, setChosen] = useState(doors[0].id), words = useRef<HTMLElement>(null), { px } = useScale();
     useLayoutEffect(() => setTyped(name), [name]);
@@ -82,10 +83,10 @@ export const RecentPlays: React.FC<RecentPlaysProps> = ({ strings, records, chos
         </List>
       </Plate>)
     : (<Plate className="shell-pad" title={strings.get('TS:LanNoRecent')}>
-        <ol className="room-steps">{['TS:LanStepCreate', 'TS:LanStepScan', 'TS:LanStepReply'].map((key) => <li key={key}><span>{strings.get(key)}</span></li>)}</ol>
+        <ol className="room-steps">{['TS:LanStepCreate', 'TS:LanStepTell', 'TS:LanStepJoin'].map((key) => <li key={key}><span>{strings.get(key)}</span></li>)}</ol>
       </Plate>);
 /** Everything else about a match, for the foot. */
 function describeRecent(strings: Strings, { modeLabel, role, roomId, mapOfficial, memberNames, memberCount }: LanRecentPlayRecord): string {
-    return [modeLabel, strings.get(role === 'host' ? 'TS:LanHost' : 'TS:LanMember'), strings.get('TS:LanRoom', roomId), strings.get(mapOfficial ? 'TS:LanOfficialMap' : 'TS:LanCustomMap'),
+    return [modeLabel, strings.get(role === 'host' ? 'TS:LanHost' : 'TS:LanMember'), strings.get('TS:LanRoom', showRoomCode(roomId)), strings.get(mapOfficial ? 'TS:LanOfficialMap' : 'TS:LanCustomMap'),
         memberNames.join(strings.get('TS:ListSeparator')), strings.get('TS:LanPlayers', memberCount)].filter(Boolean).join(' · ');
 }
