@@ -497,12 +497,20 @@ export class ParticlePool {
             vz[i] += z * share;
         }
     }
-    draw(solid: SpriteBatch, glow: SpriteBatch, lights: SpriteBatch): void {
-        const { x, y, z, vx, vy, vz, age, life, view, light, ground, look, spot } = this, { isSolid } = viewFrame;
+    /** @param ahead Seconds since the last `update`, in which everything has gone straight on */
+    draw(solid: SpriteBatch, glow: SpriteBatch, lights: SpriteBatch, ahead = 0): void {
+        const { vx, vy, vz, airX, airY, airZ, wind, age, life, view, light, ground, look, spot } = this, { isSolid } = viewFrame;
         for (let i = 0; i < this.count; i++) {
             const type = this.types[i];
             const size = this.size[i];
-            if (!view.contains(x[i], y[i], z[i], 32 * size + 16)) {
+            let x = this.x[i], y = this.y[i], z = this.z[i];
+            if (ahead) {
+                const way = ahead * type.pace, carried = type.wind > 0 ? type.wind : 0;
+                x += (vx[i] + (carried && (wind.x + airX[i]) * carried)) * way;
+                y += (vy[i] + airY[i] * carried) * way;
+                z += (vz[i] + (carried && (wind.z + airZ[i]) * carried)) * way;
+            }
+            if (!view.contains(x, y, z, 32 * size + 16)) {
                 continue;
             }
             const progress = age[i] / life[i];
@@ -517,8 +525,8 @@ export class ParticlePool {
                 next += isLoop ? (whole + 1) % frames : Math.min(whole + 1, frames - 1);
             }
             const height = sprite.h[image] * size;
-            const below = ground.depthBelow(x[i], y[i], z[i]);
-            if (ground.isBehindBank(x[i], z[i], below, height * PIXEL_RISE)) {
+            const below = ground.depthBelow(x, y, z);
+            if (ground.isBehindBank(x, z, below, height * PIXEL_RISE)) {
                 continue;
             }
             const palettes = type.palettes;
@@ -531,15 +539,15 @@ export class ParticlePool {
             const right = isPointed ? view.toScreenX(wayX, wayZ) : 0, down = isPointed ? view.toScreenY(wayX, wayY, wayZ) : 0;
             const turn = isPointed ? Math.atan2(down, right) : Math.round(this.turn[i] * TURN_STEPS) / TURN_STEPS;
             const coverage = sampleKeys(type.coverage, progress);
-            const tint = type.lit ? light.tintAt(x[i], z[i]) : NEUTRAL_TINT;
+            const tint = type.lit ? light.tintAt(x, z) : NEUTRAL_TINT;
             const nearer = type.nearer + height * 0.5 + below * NEARER_PER_DEPTH;
             const family = isSolid && this.colors ? this.colors.familyOf(palette) : Family.None;
             const shine = isSolid ? type.getShine(family) : NOTHING, kind = shine !== NOTHING ? shine : type.getKind(family);
             spot.image = image;
             spot.palette = palette;
-            spot.x = x[i];
-            spot.y = y[i];
-            spot.z = z[i];
+            spot.x = x;
+            spot.y = y;
+            spot.z = z;
             spot.size = size;
             spot.rotation = turn;
             spot.coverage = coverage;
@@ -565,7 +573,7 @@ export class ParticlePool {
                 const batch = shine === NOTHING ? solid : glow;
                 if (kind === CloudKind.Flame && shine === NOTHING) {
                     // Its foot stays where it is, the air has the rest.
-                    const pose = flameWind.lean(x[i], y[i], z[i], sprite.lift * size * PIXEL_RISE, look.seed);
+                    const pose = flameWind.lean(x, y, z, sprite.lift * size * PIXEL_RISE, look.seed);
                     look.length = pose.length;
                     spot.x += pose.x;
                     spot.y += pose.y;
@@ -586,8 +594,8 @@ export class ParticlePool {
                 spot.flags = SpriteFlag.None;
                 for (let part = 0; part < FINER; part++) {
                     const way = apart * (0.35 + 0.65 * ((part * 0.618 + this.clock[i] * 7) % 1)), before = across;
-                    spot.x = x[i] + across * way;
-                    spot.z = z[i] + along * way;
+                    spot.x = x + across * way;
+                    spot.z = z + along * way;
                     spot.rotation = turn + part;
                     batch.addSpot(sprite, spot);
                     across = before * STEP_COS - along * STEP_SIN;

@@ -131,24 +131,18 @@ export class GameLoader {
         await letPageDraw();
         const isMobile = /iPhone|Android|CrOS|Windows Phone|webOS/i.test(navigator.userAgent) || isIpad();
         if (!isMobile) {
-            console.time('Load sounds');
             await this.prepareSounds(cancellationToken, (percent) => loadingScreenApi.onLoadProgress(45 + (percent / 100) * 15));
-            console.timeEnd('Load sounds');
         }
         loadingScreenApi.onLoadProgress(60);
         await letPageDraw();
         if (!isMobile) {
             const images = Engine.getImages();
             const imageFinder = new ImageFinder(images as any, theater);
-            console.time('Load textures');
             await this.prepareTextures(game.rules, game.art, mapFile, imageFinder, cancellationToken, (percent) => loadingScreenApi.onLoadProgress(60 + (percent / 100) * 10));
-            console.timeEnd('Load textures');
         }
         loadingScreenApi.onLoadProgress(70);
         await letPageDraw();
-        console.time('Load voxels');
         await this.prepareVxlGeometries(game.rules, game.art, game.map, Engine.getVoxels(), cancellationToken, (percent) => loadingScreenApi.onLoadProgress(70 + (percent / 100) * 20));
-        console.timeEnd('Load voxels');
         await letPageDraw();
         await this.waitForModels(models, () => loadingScreenApi.onLoadProgress(90 + modelShare * 4), cancellationToken);
         cancellationToken?.throwIfCancelled();

@@ -20,10 +20,6 @@ export function toRGBNum(red: number, green: number, blue: number) {
     return red << 16 | green << 8 | blue;
 }
 
-export function fromRGBNum(num: number) {
-    return [num >> 16 & 0xFF, num >> 8 & 0xFF, num & 0xFF];
-}
-
 export interface IncrementalGridCache<T> {
     getSize(): Size;
     getCell(x: number, y: number): IncrementalGridCell<T> | null;

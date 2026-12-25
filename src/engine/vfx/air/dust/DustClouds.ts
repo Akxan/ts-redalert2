@@ -129,6 +129,10 @@ export class DustClouds {
     /** Radius with which it was thrown up. */
     private readonly first: Float32Array;
     private readonly grain: Uint8Array;
+    /** The air around it when it was asked for the last time. */
+    private readonly airX: Float32Array;
+    private readonly airY: Float32Array;
+    private readonly airZ: Float32Array;
     private readonly lists: (Float32Array | Uint32Array | Uint8Array)[];
     private time = 0;
     private beat = 0;
@@ -144,7 +148,8 @@ export class DustClouds {
             this.x = list(), this.y = list(), this.z = list(), this.vx = list(), this.vy = list(), this.vz = list(),
             this.size = list(), this.tall = list(), this.long = list(), this.wayX = list(), this.wayZ = list(), this.amount = list(),
             this.roll = list(), this.spin = list(), this.seed = list(), this.age = list(), this.floor = list(), this.lift = list(),
-            this.light = list(), this.dark = list(), this.first = list(), this.unrest = list(), this.color = new Uint32Array(capacity), this.grain = new Uint8Array(capacity),
+            this.light = list(), this.dark = list(), this.first = list(), this.unrest = list(),
+            this.airX = list(), this.airY = list(), this.airZ = list(), this.color = new Uint32Array(capacity), this.grain = new Uint8Array(capacity),
         ];
     }
     setLimit(limit: number): void {
@@ -207,7 +212,7 @@ export class DustClouds {
         if (!this.count || dt <= 0) {
             return;
         }
-        const { x, y, z, vx, vy, vz, size, tall, long, amount, roll, spin, seed, age, floor, lift, first, unrest, grain } = this;
+        const { x, y, z, vx, vy, vz, size, tall, long, amount, roll, spin, seed, age, floor, lift, first, unrest, grain, airX, airY, airZ } = this;
         const { ground, air, weather } = this.world, time = this.time += dt, { whirl } = weather;
         this.followWhirl(whirl, dt);
         this.beat = (this.beat + 1) % TURNS;
@@ -215,7 +220,18 @@ export class DustClouds {
         for (let i = 0; i < this.count;) {
             const nature = NATURES[grain[i] as Grain], radius = size[i];
             age[i] += dt;
-            air.at(x[i], y[i], z[i], flow);
+            // A cloud is slow to follow, so half of them ask in this frame and the other half in the next one.
+            if ((i + this.beat) & 1 && age[i] > dt * 1.5) {
+                flow.x = airX[i];
+                flow.y = airY[i];
+                flow.z = airZ[i];
+            }
+            else {
+                air.at(x[i], y[i], z[i], flow);
+                airX[i] = flow.x;
+                airY[i] = flow.y;
+                airZ[i] = flow.z;
+            }
             const high = y[i] - floor[i], spread = whirl ? this.goWith(whirl, x[i], z[i], high) : 0;
             const fast = Math.sqrt(flow.x * flow.x + flow.z * flow.z);
             if ((i + this.beat) % TURNS === 0) {

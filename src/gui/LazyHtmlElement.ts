@@ -39,9 +39,6 @@ export class LazyHtmlElement {
             }
         }
     }
-    removeAll(): void {
-        this.remove(...this.children);
-    }
     render(): void {
         if (!this.element) {
             throw new Error('An HTML element must be passed in the constructor or using the setter.');

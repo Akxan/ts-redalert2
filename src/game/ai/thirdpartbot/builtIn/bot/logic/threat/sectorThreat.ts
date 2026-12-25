@@ -1,4 +1,4 @@
-import { Box2, GameApi, GameMath, MapApi, PlayerData, Vector2 } from "../../../game-api";
+import { Box2, GameApi, MapApi, PlayerData, Vector2 } from "../../../game-api";
 import { Sector, SectorAndDist } from "../map/sectorUtils";
 
 export function calculateSectorThreat(startX: number, startY: number, sectorSize: number, gameApi: GameApi, playerData: PlayerData) {

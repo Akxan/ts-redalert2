@@ -1,4 +1,4 @@
-import { GameApi, GameMath, MapApi, PlayerData, Size, Tile, UnitData, Vector2 } from "../../../game-api";
+import { GameApi, GameMath, MapApi, PlayerData, Tile, UnitData, Vector2 } from "../../../game-api";
 
 export function calculateAreaVisibility(
     mapApi: MapApi,
@@ -60,6 +60,3 @@ export function getDistanceBetweenUnits(unit1: UnitData, unit2: UnitData): numbe
     return new Vector2(unit1.tile.rx, unit1.tile.ry).distanceTo(new Vector2(unit2.tile.rx, unit2.tile.ry));
 }
 
-export function getDistanceBetween(unit: UnitData, point: Vector2): number {
-    return getDistanceBetweenPoints(new Vector2(unit.tile.rx, unit.tile.ry), point);
-}

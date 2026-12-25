@@ -1,7 +1,7 @@
 import { Order } from "./Order";
 import { OrderType } from "./OrderType";
 import { PointerType } from "@/engine/type/PointerType";
-import { Building, BuildStatus } from "@/game/gameobject/Building";
+import { BuildStatus } from "@/game/gameobject/Building";
 import { ReturnOreTask } from "@/game/gameobject/task/harvester/ReturnOreTask";
 import { OrderFeedbackType } from "./OrderFeedbackType";
 import { MoveToDockTask } from "@/game/gameobject/task/MoveToDockTask";

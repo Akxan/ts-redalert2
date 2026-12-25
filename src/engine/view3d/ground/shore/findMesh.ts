@@ -13,12 +13,20 @@ interface Shape {
     corners: number[];
     normals: number[];
     faces: number[];
+    /** Large faces over some of the corners: nobody sees in a shadow of a few pixels how round a stone is. */
+    shadow: number[];
+}
+/** First index and number of indices of what is drawn, and of what throws the shadow. */
+export interface FindRanges {
+    seen: [first: number, count: number];
+    shadow: [first: number, count: number];
 }
 /** Twelve corners of an icosahedron, each side divided once: round enough for something as large as a stone. */
 function createStone(salt: number): Shape {
     const ball = new THREE.IcosahedronGeometry(1, 1).getAttribute('position'), corners: number[] = [], faces: number[] = [], known = new Map<string, number>();
+    const keyOf = (from: THREE.BufferAttribute | THREE.InterleavedBufferAttribute, i: number): string => [from.getX(i), from.getY(i), from.getZ(i)].map((v) => (v + 0).toFixed(2).replace('-0.00', '0.00')).join();
     for (let i = 0; i < ball.count; i++) {
-        const x = ball.getX(i), y = ball.getY(i), z = ball.getZ(i), key = [x, y, z].map((v) => v.toFixed(2)).join();
+        const x = ball.getX(i), y = ball.getY(i), z = ball.getZ(i), key = keyOf(ball, i);
         let at = known.get(key);
         if (at === undefined) {
             known.set(key, at = corners.length / 3);
@@ -28,9 +36,10 @@ function createStone(salt: number): Shape {
         }
         faces.push(at);
     }
-    return withNormals(corners, faces);
+    const rough = new THREE.IcosahedronGeometry(1, 0).getAttribute('position');
+    return { ...withNormals(corners, faces), shadow: Array.from({ length: rough.count }, (_, i) => known.get(keyOf(rough, i))!) };
 }
-function withNormals(corners: number[], faces: number[]): Shape {
+function withNormals(corners: number[], faces: number[]): Omit<Shape, 'shadow'> {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners, 3));
     geometry.setIndex(faces);
@@ -45,6 +54,7 @@ class FindBuilder {
     readonly looks: number[] = [];
     readonly parts: number[] = [];
     readonly indices: number[] = [];
+    readonly shadows: number[] = [];
     corner(root: readonly number[], look: readonly number[], x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, v: number): void {
         this.positions.push(x, y, z);
         this.normals.push(nx, ny, nz);
@@ -65,7 +75,8 @@ class FindBuilder {
         set('aRoot', this.roots, 4);
         set('aLook', this.looks, 4);
         set('aPart', this.parts, 2);
-        geometry.setIndex(this.indices);
+        geometry.setIndex([...this.indices, ...this.shadows]);
+        geometry.userData.ranges = { seen: [0, this.indices.length], shadow: [this.indices.length, this.shadows.length] } satisfies FindRanges;
         return geometry;
     }
 }
@@ -75,18 +86,20 @@ export function createFindGeometry(finds: readonly number[], chosen: readonly nu
     stones ??= Array.from({ length: STONES }, (_, i) => createStone(i + 1));
     const builder = new FindBuilder();
     for (const number of chosen) {
-        const [x, y, z, size, turn, kind, one, two] = finds.slice(number * FIND_VALUES, (number + 1) * FIND_VALUES), first = builder.next;
+        const [x, y, z, size, turn, kind, one, two] = finds.slice(number * FIND_VALUES, (number + 1) * FIND_VALUES), first = builder.next, start = builder.indices.length;
         const root = [x, y, z, size], look = [kind, one, two, 1 + (number * 67) % 251], cos = Math.cos(turn), sin = Math.sin(turn);
         const put = (px: number, py: number, pz: number, nx: number, ny: number, nz: number, u: number, v: number) =>
             builder.corner(root, look, x + px * cos + pz * sin, y + py, z - px * sin + pz * cos, nx * cos + nz * sin, ny, -nx * sin + nz * cos, u, v);
         if (kind === Find.Stone) {
-            const { corners, normals, faces } = stones[Math.floor(one * STONES) % STONES];
+            const { corners, normals, faces, shadow } = stones[Math.floor(one * STONES) % STONES];
             for (let i = 0; i < corners.length; i += 3) {
                 put(corners[i] * size, corners[i + 1] * size, corners[i + 2] * size, normals[i], normals[i + 1], normals[i + 2], corners[i], corners[i + 2]);
             }
             faces.forEach((face) => builder.indices.push(first + face));
+            shadow.forEach((face) => builder.shadows.push(first + face));
+            continue;
         }
-        else if (kind === Find.Wood) {
+        if (kind === Find.Wood) {
             trunk(builder, put, size, one, two);
         }
         else if (kind === Find.Floe) {
@@ -96,6 +109,9 @@ export function createFindGeometry(finds: readonly number[], chosen: readonly nu
             const up = kind === Find.Flower ? 3.2 : 0.9;
             [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([u, v]) => put(u * size, up, v * size, 0, 1, 0, u, v));
             builder.indices.push(first, first + 2, first + 1, first, first + 3, first + 2);
+        }
+        for (let i = start; i < builder.indices.length; i++) {
+            builder.shadows.push(builder.indices[i]);
         }
     }
     return builder.build();

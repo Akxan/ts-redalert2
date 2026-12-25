@@ -68,7 +68,7 @@ export class Wardrobe {
      * @param ground The map below them, whose rock can break
      */
     constructor(readonly figures: FigureField, readonly library: ModelLibrary, readonly lamps: Lamps,
-        readonly terrain: Pick<TerrainSurface, 'reliefAt' | 'waterAt' | 'mudAt'>, readonly press: Pick<PressField, 'press' | 'pressAlong' | 'roll'>, readonly rotors?: Rotors,
+        readonly terrain: Pick<TerrainSurface, 'reliefAt' | 'waterAt' | 'mudAt'>, readonly press: Pick<PressField, 'press' | 'pressAlong' | 'roll' | 'moves'>, readonly rotors?: Rotors,
         readonly traction?: ReadonlyMap<number, Traction>, readonly ground?: GroundModel) { }
     /**
      * Lets the weather gather on a thing.

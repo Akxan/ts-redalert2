@@ -1,4 +1,4 @@
-import { Building, BuildStatus } from "@/game/gameobject/Building";
+import { BuildStatus } from "@/game/gameobject/Building";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { TaskGroup } from "@/game/gameobject/task/system/TaskGroup";
 import { WaitMinutesTask } from "@/game/gameobject/task/system/WaitMinutesTask";

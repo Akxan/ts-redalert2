@@ -49,7 +49,4 @@ export class TileOcclusion {
         i.delete(t);
         e.occluded = 0 < i.size;
     }
-    isTileOccluded(e: any) {
-        return 0 < this.tileOcclusion[e.rx][e.ry].size;
-    }
 }

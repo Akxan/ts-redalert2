@@ -1,7 +1,7 @@
 # REAL.md: the second pass of all models
 
 Read this whole file, then `scripts/models/README.md` (tools), then the sources you take over. Where this file and the README
-differ, this file wins. `$S` = /private/tmp/claude-501/s/340308472179/scratchpad.
+differ, this file wins.
 
 ## 1. What the player asked for
 
@@ -9,15 +9,14 @@ He plays the game in the 3D view, starts at zoom 2 on a 2x screen and zooms in t
 refined when enlarged; sizes of people, vehicles and buildings must match reality; all details must be lifelike, obey gravity and the
 laws of physics; every detail of every building refined; weather must act on all of them; soldiers who enter a building must be seen
 going in, with firing holes; at the default size everything must already look sharp and fine. The style stays "realistic 3D painted with
-an 8-bit palette": real forms and proportions, calm colour areas from the ramps, crisp light. Reference for the mood:
-`$S/style/reference2.png`, `$S/style/reference4.png`.
+an 8-bit palette": real forms and proportions, calm colour areas from the ramps, crisp light.
 
 **The measure: at zoom 4 a model has to look like a museum model in 1:16 of a real machine or house that an engineer would accept.**
 At zoom 1 the player must still recognise at a glance which unit of the game it is: keep what is typical of each one (two guns and rocket
 pods of the Apocalypse, crystal of the prism tank, coils of the tesla tank, flat roof and flag of the barracks ...), but build it so that
 it could work.
 
-What is wrong with the first pass (`$S/quick/shots/cmp-a2.png`): hull too short, turret and gun too large, machine gun as thick as an arm,
+What is wrong with the first pass: hull too short, turret and gun too large, machine gun as thick as an arm,
 bolts like fists, drums with eight sides, large plates without anything on them, boxes stuck into each other, doors and storeys of houses
 too small or too large for the people. The old advice "exaggerate, chunky shapes, nothing thinner than one unit" is void.
 
@@ -175,8 +174,7 @@ overloaded, take away what does not help. Compare with what you know of the real
 
 ## 9. Working rules
 
-Work only in the workspace you were given. Prefix heavy commands with `nice`, `--jobs 2`, at most one preview at a time. Never `npx`, no downloads.
-Commit after every model (`git add -f scripts/models/... && git -c user.name=a -c user.email=a@a commit -q -m ...`); built files
-(`public/res/models`) are not in git. Shared tools (`lib/*`) belong to their owner; if you need something there, write it into your own file first and name
-it in your report. No names or marks of real companies, no real emblems of states or armies except simple stars, no text of others.
+The shared tools (`lib/*`) serve many models: what only one of them needs stays in its own file. Look at a model with one preview at a time, `nice` in
+front of it.
+No names or marks of real companies, no real emblems of states or armies except simple stars, no text of others.
 The same source must always give the same bytes (only the seeded noise of lib/noise.mjs).

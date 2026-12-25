@@ -1,5 +1,5 @@
 import { ConstructionWorker } from "./ConstructionWorker";
-import { GameOpts, isHumanPlayerInfo } from "./gameopts/GameOpts";
+import { isHumanPlayerInfo } from "./gameopts/GameOpts";
 import { ObjectType } from "../engine/type/ObjectType";
 import { EventDispatcher } from "../util/event";
 import { OreSpread } from "./map/OreSpread";
@@ -919,13 +919,14 @@ export class Game {
         return this.rules.mpDialogSettings.mustAlly && !this.rules.mpDialogSettings.allyChangeAllowed;
     }
     redistributeAllPlayerAssets(player: any): boolean {
-        if (player.isObserver) {
+        // Who resigned and then drops out has given everything away already.
+        if (player.isObserver || player.resigned || player.dropped) {
             return false;
         }
         if (!this.isAssetRedistributionEnabled()) {
             return false;
         }
-        const allies = this.alliances.getAllies(player).filter((p: any) => !p.isAi && !p.defeated);
+        const allies = this.alliances.getAllies(player).filter((p: any) => !p.isAi && !p.defeated && !p.resigned && !p.dropped);
         if (allies.length > 0) {
             const topAlly = [...allies].sort((a: any, b: any) => b.score - a.score)[0];
             for (const obj of player.getOwnedObjects(true)) {

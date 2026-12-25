@@ -85,9 +85,14 @@ export class ExposureModule implements VfxModule {
         this.outdoors = outdoors;
         this.getDrawn = getDrawn;
     }
+    later({ dt }: VfxFrame): void {
+        this.things.update(dt);
+    }
+    between(share: number): void {
+        this.things.show(share);
+    }
     update(frame: VfxFrame): void {
         const { outdoors, elements, kit, covers } = this;
-        this.things.update(frame.dt);
         if (!outdoors || !MAX_UNITS[this.ctx.quality.tier]) {
             return;
         }
@@ -133,6 +138,7 @@ export class ExposureModule implements VfxModule {
     }
     dispose(): void {
         this.clear();
+        senses.end();
         this.things?.dispose();
         this.outdoors = undefined;
         this.kit?.dispose();

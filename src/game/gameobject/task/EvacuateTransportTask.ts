@@ -178,7 +178,6 @@ export class EvacuateTransportTask extends Task {
     }
     private findValidEvacTarget(transport: Transport, unit: Unit): EvacTarget | undefined {
         const map = this.game.map;
-        const moveHelper = new MovePositionHelper(map as any);
         const bridge = transport.onBridge
             ? map.tileOccupation.getBridgeOnTile(transport.tile)
             : undefined;

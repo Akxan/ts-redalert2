@@ -216,9 +216,6 @@ export class Blowfish {
             }
         }
     }
-    encrypt(data: Uint32Array): Uint32Array {
-        return this.runCipher(data, this._encrypt.bind(this));
-    }
     decrypt(data: Uint32Array): Uint32Array {
         return this.runCipher(data, this._decrypt.bind(this));
     }

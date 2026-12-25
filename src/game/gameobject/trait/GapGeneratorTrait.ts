@@ -1,5 +1,5 @@
 import { GameSpeed } from '@/game/GameSpeed';
-import { MapShroud, ShroudFlag } from '@/game/map/MapShroud';
+import { ShroudFlag } from '@/game/map/MapShroud';
 import { Box2 } from '@/game/math/Box2';
 import { Vector2 } from '@/game/math/Vector2';
 import { TechnoRules } from '@/game/rules/TechnoRules';

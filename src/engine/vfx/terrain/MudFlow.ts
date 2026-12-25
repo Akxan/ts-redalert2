@@ -49,8 +49,8 @@ export function getOoze(mud: number, surface: number, dt: number): number {
 }
 /** What a step of a page does to its churned and soft ground. */
 export class MudFlow {
-    private page!: TerrainPage;
-    private turf!: TurfMap;
+    private page?: TerrainPage;
+    private turf?: TurfMap;
     private climateMud = 0;
     private lastMud = 0;
     private wetting = 0;
@@ -71,6 +71,14 @@ export class MudFlow {
         this.thaw = frozen || snowfall ? 0 : dt / SLUSH_SECONDS;
         this.crustWash = Math.exp(-dt * (rain / CRUST_WASH_SECONDS + (mud < DAMP ? 1 / CRUST_SECONDS : 0)));
         this.flow = frozen ? 0 : dt * SLUMP;
+    }
+    /** Whether nothing sinks that nobody has churned, however little grows there. */
+    get isFirm(): boolean {
+        return !this.flow || this.climateMud * SOFTENING <= SOFT;
+    }
+    /** It serves the ground of all matches, and would keep the last one in the memory. */
+    end(): void {
+        this.page = this.turf = undefined;
     }
     /**
      * Soaks, dries and moves the mud of one cell.

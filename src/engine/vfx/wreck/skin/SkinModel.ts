@@ -118,7 +118,7 @@ function addRims(list: VertexList, mesh: SkinMesh, edges: readonly number[], glo
 }
 /** Closes the places where something massive broke. Their edges run around them in a circle. */
 function closeFaces(list: VertexList, mesh: SkinMesh, edges: readonly number[], glows: readonly number[]): void {
-    const { corners, points } = mesh;
+    const { corners } = mesh;
     const leaving = new Map<number, number[]>();
     edges.forEach((edge, i) => {
         const others = leaving.get(corners[edge]);

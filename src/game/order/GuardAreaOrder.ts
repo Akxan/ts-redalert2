@@ -4,7 +4,7 @@ import { PointerType } from "@/engine/type/PointerType";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { OrderFeedbackType } from "./OrderFeedbackType";
-import { MoveTrait, MoveResult } from "@/game/gameobject/trait/MoveTrait";
+import { MoveResult } from "@/game/gameobject/trait/MoveTrait";
 import { GatherOreTask } from "@/game/gameobject/task/harvester/GatherOreTask";
 import { ReturnOreTask } from "@/game/gameobject/task/harvester/ReturnOreTask";
 export class GuardAreaOrder extends Order {

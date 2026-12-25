@@ -94,7 +94,7 @@ const WRITTEN = [
     { file: /App\.tsx/, text: /返回正常模式/, stays: 'only on the page for developers (?test=glsl)' },
     { file: /CsfFile/, text: /[開开]场?/, stays: 'tells the two Chinese scripts apart' },
     // They travel as names, so each computer makes its own up in its own language.
-    { file: /LanQrPayload|LanMeshSession|OnlineLobby/, text: /^Commander/, key: 'TS:PlayerNameOf' },
+    { file: /lanPackets|LanMeshSession|OnlineLobby/, text: /^Commander/, key: 'TS:PlayerNameOf' },
     { file: /SkirmishScreen/, text: /^Player 1$/, key: 'TS:PlayerNameLocal' },
     { file: /BotUploader/, text: /^Only \.zip/, key: 'GUI:BotUpload:NotZip' },
     { file: /BotUploader/, text: /^File too large/, key: 'GUI:BotUpload:TooLarge' },

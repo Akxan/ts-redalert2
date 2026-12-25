@@ -1,4 +1,4 @@
-type Asked = Pick<WebGL2RenderingContext, 'getParameter' | 'pixelStorei' | 'UNPACK_ROW_LENGTH' | 'UNPACK_SKIP_PIXELS' | 'UNPACK_SKIP_ROWS'>;
+type Asked = Pick<WebGL2RenderingContext, 'getParameter' | 'pixelStorei' | 'UNPACK_ROW_LENGTH' | 'UNPACK_SKIP_PIXELS' | 'UNPACK_SKIP_ROWS' | 'UNPACK_IMAGE_HEIGHT' | 'UNPACK_SKIP_IMAGES'>;
 const remembered = new WeakMap<object, Map<number, number | boolean>>();
 /**
  * Three.js asks how pixels are read from memory before it sends a part of a texture. The browser hands the question on to its graphics process
@@ -19,7 +19,7 @@ export function rememberUnpackState(gl: Asked): void {
             store(name, value);
         };
     }
-    for (const name of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS]) {
+    for (const name of [gl.UNPACK_ROW_LENGTH, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_IMAGES]) {
         known.set(name, 0);
     }
 }

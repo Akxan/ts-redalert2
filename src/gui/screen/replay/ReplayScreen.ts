@@ -3,6 +3,8 @@ import { Engine } from '@/engine/Engine';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
+import { Stillness, type PictureRest } from '@/engine/gfx/PictureRest';
+import { createRest } from '@/gui/screen/game/pace/createRest';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
 import { WorldInteractionFactory } from '@/gui/screen/game/worldInteraction/WorldInteractionFactory';
@@ -34,6 +36,7 @@ import { MainMenuScreenType, ScreenType } from '@/gui/screen/ScreenType';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import type { ScoreScreenParams } from '@/gui/screen/mainMenu/score/ScoreScreen';
 import { LoadingScreenApiFactory, LoadingScreenType } from '@/gui/screen/game/loadingScreen/LoadingScreenApiFactory';
+import { forgetMatch } from '@/gui/screen/game/debugReferences';
 import { PictureLossCare } from '@/gui/screen/game/PictureLossCare';
 import { MapFile } from '@/data/MapFile';
 import { MapDigest } from '@/engine/MapDigest';
@@ -73,6 +76,7 @@ interface Renderer {
     removeScene(scene: any): void;
     addScene(scene: any): void;
     rehearse(scene: any, onProgress: (share: number, isBuilding: boolean) => void): Promise<void>;
+    readonly isRehearsing: boolean;
     stopRehearsal(): void;
 }
 interface UiScene {
@@ -374,7 +378,8 @@ export class ReplayScreen extends RootScreen {
         this.hud = hud;
         hud.setMinimap(this.minimap!);
         this.worldView?.handleViewportChange(this.viewport.value);
-        if (this.worldView) {
+        // Before the match has begun `initUi` does the same for it, and every button would count twice.
+        if (this.playerUi) {
             this.uiScene.add(hud);
             this.menu?.handleHudChange(hud);
             this.playerUi?.handleHudChange(hud);
@@ -406,6 +411,7 @@ export class ReplayScreen extends RootScreen {
             skipFrames: true,
             skipBudgetMillis: 8,
             waitsForPicture: true,
+            rest: this.createRest(game),
             onError: this.config.devMode ? undefined : (error: any, isCritical?: boolean) => this.handleError(error, explainCrash(this.strings, isCritical, game.gameOpts), isCritical)
         });
         this.uiAnimationLoop.stop();
@@ -446,6 +452,18 @@ export class ReplayScreen extends RootScreen {
         });
         this.playerUi.init(this.hud!);
         this.disposables.add(this.playerUi, () => (this.playerUi = undefined));
+    }
+    /** A recording that is paused stands still, and one that runs behind a menu is hardly seen. */
+    private createRest(game: { speed: { value: number } }): PictureRest {
+        const rest = createRest(() => this.activeWorldScene, () => {
+            if (this.renderer.isRehearsing || this.activeWorldScene?.pipeline?.isReady === false) {
+                return Stillness.None;
+            }
+            const isPaused = game.speed.value === Number.EPSILON;
+            return this.menu?.getCurrentScreen() ? isPaused ? Stillness.Covered : Stillness.Dimmed : isPaused ? Stillness.Paused : Stillness.None;
+        });
+        this.disposables.add(rest);
+        return rest;
     }
     private initGameMenuEvents(menu: GameMenuType): void {
         menu.onOpen.subscribe(() => {
@@ -526,6 +544,7 @@ export class ReplayScreen extends RootScreen {
         this.gameTurnMgr?.dispose();
         this.gameTurnMgr = undefined;
         this.disposables.dispose();
+        forgetMatch();
     }
     /** The same way as after a match: a word over the battle, then what everybody has reached. */
     private async onReplayEnd(game: Game): Promise<void> {

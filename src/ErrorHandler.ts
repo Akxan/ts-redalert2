@@ -3,27 +3,26 @@ interface StringsApi {
     get(key: string): string;
 }
 export class ErrorHandler {
-    private messageBoxApi: Pick<MessageBoxApi, 'show'>;
+    private messageBoxApi: Pick<MessageBoxApi, 'show' | 'current'>;
     private strings: StringsApi;
-    private isErrorState: boolean = false;
-    constructor(messageBoxApi: Pick<MessageBoxApi, 'show'>, strings: StringsApi) {
+    /** The box with the last error. It may also go because its page does. */
+    private box?: number;
+    constructor(messageBoxApi: Pick<MessageBoxApi, 'show' | 'current'>, strings: StringsApi) {
         this.messageBoxApi = messageBoxApi;
         this.strings = strings;
     }
     handle(error: any, message: string, callback?: () => void): void {
-        if (!this.isErrorState) {
+        // What goes wrong because of an error that the player still reads about is of no interest.
+        if (this.box === undefined || this.box !== this.messageBoxApi.current) {
             if (callback) {
-                this.messageBoxApi.show(message, this.strings.get("GUI:Ok"), () => {
-                    this.isErrorState = false;
-                    callback();
-                }, { kind: 'error' });
+                this.messageBoxApi.show(message, this.strings.get("GUI:Ok"), callback, { kind: 'error' });
             }
             else {
                 // Nothing goes on here any more. Esc is pressed too easily to begin anew with it.
                 this.messageBoxApi.show(message, this.strings.get('TS:ReloadPage'), () => window.location.reload(), { kind: 'error', onClose: () => undefined });
             }
+            this.box = this.messageBoxApi.current;
         }
         console.error("Handled error:", error);
-        this.isErrorState = true;
     }
 }

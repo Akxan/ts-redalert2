@@ -16,7 +16,6 @@ export class MainMenuController extends Controller {
         super();
         this.mainMenu = mainMenu;
         this.music = music;
-        console.log('[MainMenuController] Initialized');
     }
     /** The map behind all pages. */
     get world(): WorldMap {
@@ -43,6 +42,14 @@ export class MainMenuController extends Controller {
         finally {
             this.isClearing = false;
             this.mainMenu.passPages?.(false);
+        }
+    }
+    /** For good. The pages below the last one listen to things that last longer than the menu, so each of them is left as well. */
+    async leaveAllScreens(): Promise<void> {
+        this.mainMenu.passPages?.(true);
+        this.isClearing = true;
+        while (this.currentScreen || this.hasPreviousScreen) {
+            await this.leaveCurrentScreen();
         }
     }
     goToScreen(screenType: MainMenuScreenType, params?: any): void {
@@ -79,7 +86,6 @@ export class MainMenuController extends Controller {
         }
     }
     rerenderCurrentScreen(): void {
-        console.log('[MainMenuController] Rerendering current screen');
         const currentScreen = this.getCurrentScreen();
         const currentScreenType = this.getCurrentScreenType();
         if (currentScreen && currentScreenType !== undefined) {
@@ -98,7 +104,6 @@ export class MainMenuController extends Controller {
         }
     }
     destroy(): void {
-        console.log('[MainMenuController] Destroying');
         super.destroy();
     }
 }

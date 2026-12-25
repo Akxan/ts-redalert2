@@ -6,7 +6,7 @@ import { MoveInWeaponRangeTask } from "@/game/gameobject/task/move/MoveInWeaponR
 import { FacingUtil } from "@/game/gameobject/unit/FacingUtil";
 import { TurnTask } from "@/game/gameobject/task/TurnTask";
 import { WaitTicksTask } from "@/game/gameobject/task/system/WaitTicksTask";
-import { AttackState, AttackTrait } from "@/game/gameobject/trait/AttackTrait";
+import { AttackState } from "@/game/gameobject/trait/AttackTrait";
 import { GameObject } from "@/game/gameobject/GameObject";
 import { LosHelper } from "@/game/gameobject/unit/LosHelper";
 import { MoveResult } from "@/game/gameobject/trait/MoveTrait";

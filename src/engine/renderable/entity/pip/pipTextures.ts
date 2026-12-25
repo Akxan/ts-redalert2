@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { CanvasUtils } from "@/engine/gfx/CanvasUtils";
 import type { PixelIcon } from "@/engine/gfx/pixel/PixelIcons";
 import { drawPixelIcon, drawPixelText, fillNotched, HUD_FONT, strokeNotched } from "@/engine/gfx/pixel/PixelPainter";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";

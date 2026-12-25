@@ -15,6 +15,7 @@ import { SpeedType } from '@/game/type/SpeedType';
 import { EffectsQuality } from '@/performance/quality/VisualQuality';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { createSea, createShip, SEA, TILE } from './seaFixture';
+import { FAST, Stillness, WARM } from './stillness';
 
 const SECONDS_OF_A_WRECK = 48;
 
@@ -149,6 +150,18 @@ describe('Hulls taken over from the match', () => {
     });
 });
 describe('Ships that go down', () => {
+    test('a hull never stands still in a picture of a fast screen', () => {
+        const { sink, run, deaths } = createHarbour(), seen = new Stillness();
+        run(WARM, undefined, FAST);
+        sink(createShip(12, 20));
+        run(6, () => deaths.ships.forEach(({ hulks }: any) => hulks.forEach((hulk: any) => {
+            const [middle, bow, mast] = [[0, 0, 0], [200, 0, 0], [0, 80, 0]].map(([x, y, z]) => hulk.toWorld(x, y, z).toArray());
+            seen.note(hulk, [...middle, ...bow, ...mast]);
+        })), FAST);
+        const { moved, still } = seen.count();
+        expect(moved).toBeGreaterThan(5 * FAST);
+        expect(still).toBe(0);
+    });
     test('the match stops to draw a ship, and in the end nothing is left of the hull', () => {
         const { sink, run, deaths, hulls, hasFailed } = createHarbour();
         const ship = createShip(12, 20);

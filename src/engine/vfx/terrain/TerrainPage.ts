@@ -85,8 +85,10 @@ export class TerrainPage {
     flowing = true;
     /** Only soot, dried blood and bare earth are left, which take many minutes to go. */
     isCalm = false;
-    /** Earth slides or waves run: the picture has to keep up. */
+    /** Earth slides: the picture has to keep up. */
     moving = false;
+    /** Waves have run over the water in it since the last upload. They are in one layer of the picture only. */
+    rippled = false;
     /** Has a crater. Such pages are kept longer. */
     dug = false;
     /** Water stands in a hole of it, and match seconds when the turf has been told so the last time. */
@@ -142,6 +144,31 @@ export function getTileBit(column: number, row: number): number {
     const tx = Math.floor((column - 1) / TILE_CELLS);
     const ty = Math.floor((row - 1) / TILE_CELLS);
     return tx < 0 || ty < 0 || tx >= PAGE_TILES || ty >= PAGE_TILES ? 0 : 1 << (tx + ty * PAGE_TILES);
+}
+/** Bits of all tiles that are not further away from a cell than some others, at least one. */
+export function getTileBits(column: number, row: number, reach: number): number {
+    const left = Math.max(0, Math.floor((column - 1 - reach) / TILE_CELLS)), right = Math.min(PAGE_TILES - 1, Math.floor((column - 1 + reach) / TILE_CELLS));
+    const top = Math.max(0, Math.floor((row - 1 - reach) / TILE_CELLS)), bottom = Math.min(PAGE_TILES - 1, Math.floor((row - 1 + reach) / TILE_CELLS));
+    const line = (2 << right) - (1 << left);
+    let bits = 0;
+    for (let ty = top; ty <= bottom; ty++) {
+        bits |= line << (ty * PAGE_TILES);
+    }
+    return bits;
+}
+/** The tiles of a page that lie beside the marked ones of the next page on a side of it: what is high there is seen in them too. */
+export function getTilesBeside(bits: number, { dx, dz }: Pick<Side, "dx" | "dz">): number {
+    bits = dx > 0 ? (bits & 0x1111) << 3 : dx < 0 ? (bits & 0x8888) >> 3 : bits;
+    return dz > 0 ? (bits & 0xf) << 12 : dz < 0 ? bits >> 12 & 0xf : bits;
+}
+/** Columns and rows of the tiles of a page in which any bit is set, four bits each: as much as fits into one channel of a texture. */
+export function getTileLines(bits: number): number {
+    const columns = (bits | bits >> 4 | bits >> 8 | bits >> 12) & 15;
+    let rows = 0;
+    for (let ty = 0; ty < PAGE_TILES; ty++) {
+        rows |= (bits >> (ty * PAGE_TILES) & 15 ? 1 : 0) << ty;
+    }
+    return columns | rows << 4;
 }
 /** One side or corner of a page: its border cells and, `shift` further, the cells of the neighbour they repeat. */
 export interface Side {

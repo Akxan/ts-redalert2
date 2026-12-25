@@ -17,6 +17,8 @@ export class BotManager {
     private actionLogger: any;
     private bots: Map<any, any>;
     private disposables: CompositeDisposable;
+    /** Computer players whose first failure has been reported. */
+    private readonly failed = new Set<string>();
     private gameApi?: GameApi;
 
     static factory(actionFactory: any, botFactory: any, botDebugIndex: any, actionLogger: any): BotManager {
@@ -81,14 +83,27 @@ export class BotManager {
 
     update(gameState: any): void {
         for (const action of this.actionQueue.dequeueAll()) {
-            (action as any).process();
-            const actionLog = action.print();
-            if (actionLog) {
-                this.actionLogger?.debug(`(${action.player.name})@${gameState.currentTick}: ${actionLog}`);
-            }
+            this.attempt(action.player.name, () => {
+                (action as any).process();
+                const actionLog = action.print();
+                if (actionLog) {
+                    this.actionLogger?.debug(`(${action.player.name})@${gameState.currentTick}: ${actionLog}`);
+                }
+            });
         }
         for (const bot of this.bots.values()) {
-            bot.onGameTick(this.gameApi);
+            this.attempt(bot.name, () => bot.onGameTick(this.gameApi));
+        }
+    }
+
+    /** What fails here fails on every computer of the match in the same way: it is left out, and the match goes on. */
+    private attempt(name: string, step: () => void): void {
+        try {
+            step();
+        }
+        catch (error) {
+            this.failed.has(name) || console.error(`Computer player "${name}" could not go on`, error);
+            this.failed.add(name);
         }
     }
 

@@ -84,12 +84,6 @@ export class ShpBuilder {
         this.shpSize = { width: shpFile.width, height: shpFile.height };
         this.setFrame(0);
     }
-    setUiAnchorCompensation(enabled) {
-        if (this.mesh) {
-            throw new Error("UI anchor compensation can only be set before calling build()");
-        }
-        this.uiAnchorCompensation = enabled;
-    }
     /** For what stands in the open and does not move. */
     setSnowHold(snowHold: SnowHold) {
         if (this.mesh) {

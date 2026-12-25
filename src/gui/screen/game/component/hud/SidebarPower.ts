@@ -295,4 +295,3 @@ export class SidebarPower extends HudPart<SidebarPowerProps> {
         this.warning.dispose();
     }
 }
-export default SidebarPower;

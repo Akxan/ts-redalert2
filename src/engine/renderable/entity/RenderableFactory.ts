@@ -26,10 +26,6 @@ import { ShipWakeTrailPlugin } from "@/engine/renderable/entity/plugin/ShipWakeT
 import { ObjectCloakPlugin } from "@/engine/renderable/entity/plugin/ObjectCloakPlugin";
 import { Debris } from "@/engine/renderable/entity/Debris";
 import { ShpAggregator } from "@/engine/renderable/builder/ShpAggregator";
-interface Position {
-    x: number;
-    y: number;
-}
 interface GameEntity {
     art: {
         paletteType: string;

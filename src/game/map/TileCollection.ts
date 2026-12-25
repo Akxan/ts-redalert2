@@ -284,9 +284,6 @@ export class TileCollection {
     getMapSize(): Size {
         return this.rSize;
     }
-    getDisplaySize(): Size {
-        return this.dSize;
-    }
     getInRectangle(rectangle: Rectangle, size?: Size): Tile[] {
         let startX: number;
         let startY: number;

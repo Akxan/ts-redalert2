@@ -1,6 +1,6 @@
 import { Vector4 } from "three";
 import { FRONT_SHADER } from "../../air/front";
-import { getGroundShare, getOutflow, getWashEnd, OUTFLOW_SHADER, WAVE_LENGTH, WAVE_RATE } from "../../air/rotor";
+import { getGroundShare, OUTFLOW_SHADER, WAVE_LENGTH, WAVE_RATE } from "../../air/rotor";
 /** The shader looks at this many rushes at most, the strongest ones close to the middle of the view. */
 export const MOST_RUSHES = 8;
 /** More of them are not even kept. */
@@ -87,12 +87,6 @@ interface Field {
 export function getGroundForce(height: number, radius = USUAL_BLADES): number {
     return getGroundShare(height, radius);
 }
-/** World units on the ground up to which a rotor is felt. */
-export function getWashReach(radius: number, _height = 0): number {
-    return getWashEnd(radius);
-}
-/** Speed of the air on the ground, 1 = where it is strongest. The shader computes the same. @param share Of the reach */
-export const getRing = getOutflow;
 /**
  * The air over the ground as the shaders of land and water see it: what rotors press down and what runs away from there, and the rings
  * that explosions send out. `AirField` says in every frame which ones there are, and it also answers all questions about them.
@@ -203,10 +197,6 @@ export class LandAir {
                 visit(x + lagX, z + lagZ, reach, Math.min(1, rush / STORM));
             }
         });
-    }
-    /** Calls back for every rotor that turns, with the share of its force that it has right now. */
-    forEachBlower(visit: (blower: Readonly<Blower>, power: number, source: object) => void): void {
-        this.field?.forEachWash((wash) => visit(wash, wash.strength, wash.key ?? wash));
     }
     clear(): void {
         this.magnets.clear();

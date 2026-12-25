@@ -3,7 +3,7 @@ import type { ShadowQuality } from '@/engine/renderable/entity/unit/ShadowQualit
 import type { BoxedVar } from '@/util/BoxedVar';
 import { applyDeviceDefaults } from './deviceDefaults';
 import { pickDeviceTier, probeDevice, type DeviceFacts } from './DeviceProbe';
-import { getVisualQuality, type QualityManager } from './QualityManager';
+import { getVisualQuality, type PaceSettings, type QualityManager } from './QualityManager';
 import { EffectsQuality, type QualityTier } from './VisualQuality';
 /** What Auto learned about this machine, so that the next start does not stutter first. */
 export const LEARNED_QUALITY_KEY = '_r_quality_auto';
@@ -13,7 +13,7 @@ export interface VisualQualitySetup {
         effects: BoxedVar<EffectsQuality>;
         models: BoxedVar<ModelQuality>;
         shadows: BoxedVar<ShadowQuality>;
-    };
+    } & Partial<PaceSettings>;
     storage: {
         getItem(key: string): string | undefined;
         setItem(key: string, value: string): unknown;
@@ -47,6 +47,10 @@ export function setupVisualQuality({ rootElement, graphics, storage, hasSavedOpt
     const learned = readLearned(storage.getItem(LEARNED_QUALITY_KEY), facts.gpu);
     quality.setDeviceTier(learned?.tier ?? deviceTier, learned?.failedTries);
     quality.bind(graphics.effects);
+    const { frameLimit, performanceFirst } = graphics;
+    if (frameLimit && performanceFirst) {
+        quality.bindPace({ frameLimit, performanceFirst });
+    }
     const calmQuery = typeof window === 'undefined' ? undefined : window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const mirror = () => {
         const profile = quality.profile.value;
@@ -55,7 +59,7 @@ export function setupVisualQuality({ rootElement, graphics, storage, hasSavedOpt
     };
     const handleProfileChange = () => {
         mirror();
-        if (quality.isAuto && !quality.isCareful) {
+        if (quality.isAuto && !quality.isCareful && !quality.isSwift) {
             storage.setItem(LEARNED_QUALITY_KEY, [quality.profile.value.tier, quality.failedTries, facts.gpu].join('|'));
         }
     };

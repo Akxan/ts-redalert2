@@ -127,6 +127,7 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate, turf: 
         }
     }
     mudFlow.begin(page, dt, climate, turf);
+    const { isFirm } = mudFlow;
     let lively = false, fading = false;
     let usedLeft = PAGE + 1;
     let usedRight = 0;
@@ -154,6 +155,12 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate, turf: 
                 usedTop = Math.min(usedTop, row);
                 usedBottom = Math.max(usedBottom, row);
             }
+            continue;
+        }
+        if (relief[i] === 0 && cover[i] === 1 && soil[i] === 0 && soot[i] === 0 && stain[i] === 0 && water[i] === 0 && fill[i] === 0 && blood[i] === 0 &&
+            mire[i] === 0 && crust[i] === 0 && oil[i] === 0 && redSnow[i] === 0 && buried[i] === 0 &&
+            (isFirm || (relief[i + 1] === 0 && relief[i - 1] === 0 && relief[i + STRIDE] === 0 && relief[i - STRIDE] === 0))) {
+            // About half of the box around what has happened is ground like this, on which none of the lines below does anything.
             continue;
         }
         const cold = bed[i] === Bed.Snowy ? 1 : snow;
@@ -285,6 +292,7 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate, turf: 
             usedBottom = Math.max(usedBottom, row);
         }
     }
+    mudFlow.end();
     page.lively = lively || fading;
     page.isCalm = !lively && !rain;
     page.left = usedLeft;

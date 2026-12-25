@@ -22,10 +22,6 @@ export class SecureProgressTrait {
         return !!this.securingPlayer && this.timer.isActive();
     }
 
-    getSecuringPlayer(): any {
-        return this.securingPlayer;
-    }
-
     getProgress(): number {
         return this.isActive()
             ? clamp(1 - this.timer.getTicksLeft() / this.timer.getInitialTicks(), 0, 1)

@@ -94,14 +94,6 @@ export class BuiltInBot extends Bot {
             return;
         }
 
-        // Periodic heartbeat log
-        if (game.getCurrentTick() % 300 === 0) {
-            const myPlayer = game.getPlayerData(this.name);
-            const conYards = game.getVisibleUnits(this.name, 'self', (r) => r.constructionYard);
-            const allUnits = game.getVisibleUnits(this.name, 'self');
-            console.log(`[BuiltInBot] "${this.name}" tick=${game.getCurrentTick()} credits=${myPlayer.credits} units=${allUnits.length} conyards=${conYards.length}`);
-        }
-
         let threatCache = this.matchAwareness.getThreatCache();
 
         if ((game.getCurrentTick() / NATURAL_TICK_RATE) % DEBUG_STATE_UPDATE_INTERVAL_SECONDS === 0) {

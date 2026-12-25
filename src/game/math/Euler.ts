@@ -1,7 +1,5 @@
 import * as THREE from 'three';
 import { GameMath } from './GameMath';
-import { Quaternion } from './Quaternion';
-import { Vector3 } from './Vector3';
 import { clamp } from '../../util/math';
 export class Euler extends THREE.Euler {
     constructor(...args: any[]) {
@@ -93,16 +91,5 @@ export class Euler extends THREE.Euler {
             this._onChangeCallback();
         }
         return this;
-    }
-    reorder(newOrder: THREE.EulerOrder): this {
-        const quaternion = new Quaternion();
-        quaternion.setFromEuler(this);
-        return this.setFromQuaternion(quaternion, newOrder) as this;
-    }
-    toVector3(optionalTarget?: THREE.Vector3): THREE.Vector3 {
-        if (optionalTarget) {
-            return optionalTarget.set(this.x, this.y, this.z);
-        }
-        return new Vector3(this.x, this.y, this.z);
     }
 }

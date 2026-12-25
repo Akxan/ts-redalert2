@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { ErrorHandler } from '@/ErrorHandler';
 import { MessageBoxApi } from '@/gui/component/MessageBoxApi';
 import { ToastApi } from '@/gui/component/ToastApi';
 import type { NoticeMessage, QuestionProps } from '@/gui/shell/parts';
@@ -6,6 +7,9 @@ import type { NoticeMessage, QuestionProps } from '@/gui/shell/parts';
 class FakeBox {
     asked?: QuestionProps;
     shown = 0;
+    get current(): number | undefined {
+        return this.asked && this.shown;
+    }
     show(props: QuestionProps): void {
         this.asked = props;
         this.shown++;
@@ -85,6 +89,25 @@ describe('messages and questions of the game', () => {
         box.asked!.onClose!();
         expect([box.asked!.title, closed]).toEqual(['TS:DialogError', ['esc']]);
     });
+});
+test('only the first of several faults is told, but a later one is never kept back because the page with the first has gone', () => {
+    const { api, box } = createApi(), errors = spyOn(console, 'error').mockImplementation(() => { }), handler = new ErrorHandler(api, { get: (key: string) => key }), answers: string[] = [];
+    const fail = (name: string) => handler.handle(new Error(name), name, () => void answers.push(name));
+    fail('first');
+    fail('second');
+    expect(box.shown).toBe(1);
+    box.press('GUI:Ok');
+    fail('third');
+    expect([answers, box.shown]).toEqual([['first'], 2]);
+    api.destroy();
+    fail('fourth');
+    expect(box.shown).toBe(3);
+    api.show('Something else', 'OK');
+    fail('fifth');
+    expect(box.shown).toBe(5);
+    box.press('GUI:Ok');
+    expect(answers).toEqual(['first', 'fifth']);
+    errors.mockRestore();
 });
 describe('short messages', () => {
     const real = globalThis.setTimeout;

@@ -19,21 +19,9 @@ interface FetchAndParseOptions {
     type: 'text' | 'binary' | 'json';
 }
 export class HttpRequest {
-    async fetchText(url: string, cancellationToken?: CancellationToken, options?: FetchOptions): Promise<string> {
-        return await this.fetchAndParse({ url, type: "text" }, cancellationToken, options) as string;
-    }
     async fetchBinary(url: string, cancellationToken?: CancellationToken, options?: FetchOptions): Promise<ArrayBuffer> {
         const result = await this.fetchAndParse({ url, type: "binary" }, cancellationToken, options);
         return result as ArrayBuffer;
-    }
-    async fetchJson(url: string, cancellationToken?: CancellationToken, options?: FetchOptions): Promise<any> {
-        return await this.fetchAndParse({ url, type: "json" }, cancellationToken, options);
-    }
-    async fetchHtml(url: string, cancellationToken?: CancellationToken, options?: FetchOptions): Promise<string> {
-        return await this.fetchAndParse({ url, type: "text" }, cancellationToken, {
-            ...options,
-            allowHtmlMimeType: true,
-        }) as string;
     }
     private async fetchAndParse(request: FetchAndParseOptions, cancellationToken?: CancellationToken, options?: FetchOptions): Promise<ArrayBuffer | string | any> {
         const rawData = await this.fetchRaw(request.url, cancellationToken, options);

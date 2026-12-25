@@ -3,7 +3,6 @@ import { IniFile } from "@/data/IniFile";
 import { TheaterType } from "@/engine/TheaterType";
 import * as stringUtil from "@/util/string";
 import { Format5 } from "@/data/encoding/Format5";
-import { RgbBitmap } from "@/data/Bitmap";
 import { TagsReader } from "@/data/map/tag/TagsReader";
 import { TriggerReader } from "@/data/map/trigger/TriggerReader";
 import { DataStream } from "@/data/DataStream";
@@ -384,13 +383,6 @@ export class MapFile extends IniFile {
             smudge.rx = Number(values[1]);
             smudge.ry = Number(values[2]);
             this.smudges.push(smudge);
-        }
-    }
-    decodePreviewImage() {
-        let e = this.getSection("Preview"), t = this.getSection("PreviewPack");
-        if (e && t) {
-            var [, , i, r] = e.getArray("Size").map((e) => Number(e)), s = stringUtil.base64StringToUint8Array(t.getConcatenatedValues()), bitmap = new RgbBitmap(i, r);
-            return Format5.decodeInto(s, bitmap.data), bitmap;
         }
     }
     private normalizeIniEntryValue(value: string | string[]): string {

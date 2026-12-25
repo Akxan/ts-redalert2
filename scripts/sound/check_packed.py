@@ -2,7 +2,7 @@
 
 python3 check_packed.py [<workspace>] [--only word,word] [--json out.json] [--quiet]
 
-For every file of the four lists: it is there, decodes without a complaint, is as long as the list says, has a sound in every take
+For every file of the lists: it is there, decodes without a complaint, is as long as the list says, has a sound in every take
 and silence between them, is as loud as the list says (within 0.5 dB), is not clipped, and a loop runs from its end into its
 start without a joint. Last comes the VERSION of each list, which is a hash over the bytes of all its files: if that fits, every
 file is the one that the list was made with. Ends with an error if anything is wrong.
@@ -22,7 +22,7 @@ from pack_env import LEAD, PAUSE, RATE, ROUND_MARGIN, loudness
 # Title, list, folder that the app puts in front of the names of the files.
 LISTS = [('surroundings', 'src/engine/vfx/sound/recordings.ts', ''), ('storms', 'src/engine/vfx/sound/stormRecordings.ts', ''),
          ('electricity in water', 'src/engine/vfx/sound/voltRecordings.ts', ''),
-         ('menu', 'src/gui/screen/mainMenu/backdrop/sound/recordings.ts', ''), ('interface', 'src/engine/sound/uiRecordings.ts', 'ui/')]
+         ('interface', 'src/engine/sound/uiRecordings.ts', 'ui/')]
 # A frame of an MP3 lasts 0.026 seconds.
 FRAME = 1152 / RATE
 MOST_OFF = 0.5

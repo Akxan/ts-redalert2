@@ -1,20 +1,9 @@
-import {
-    ActionsApi,
-    AttackState,
-    BotContext,
-    GameApi,
-    GameMath,
-    MovementZone,
-    PlayerData,
-    UnitData,
-    Vector2,
-} from "../../../../../game-api";
-import { MatchAwareness } from "../../../awareness";
+import { GameMath, MovementZone, UnitData, Vector2 } from "../../../../../game-api";
 import { getAttackWeight, manageAttackMicro, manageMoveMicro } from "./common";
 import { DebugLogger, isOwnedByNeutral, maxBy, minBy } from "../../../common/utils";
 import { ActionBatcher, BatchableAction } from "../../actionBatcher";
 import { Squad } from "./squad";
-import { Mission, MissionAction, grabCombatants, noop } from "../../mission";
+import { Mission, MissionAction, noop } from "../../mission";
 import { MissionContext } from "../../../common/context";
 
 const TARGET_UPDATE_INTERVAL_TICKS = 10;

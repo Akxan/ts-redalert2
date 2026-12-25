@@ -1,4 +1,0 @@
-export class ChatApi {
-    constructor() {
-    }
-}

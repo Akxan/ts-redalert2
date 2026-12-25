@@ -11,7 +11,7 @@ const player = {};
 /** What the pointer finds on the battlefield, and all units of its kind on the screen. */
 let hover: any, sameOnScreen: any[], selection: any[];
 let changeSelection: () => void, clickMinimap: (button?: number, way?: number, isTouch?: boolean) => void;
-const keyListeners = new Map<string, (event: object) => void>();
+const keyListeners = new Map<string, (event: object) => void>(), windowListeners = new Map<string, (event: object) => void>();
 /** @param held The keys that are down after that */
 const press = (type: "keydown" | "keyup", held: object): void => keyListeners.get(type)!({ key: "Shift", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...held });
 let calls: string[], interaction: WorldInteraction, send: (type: string, x: number, button?: number, time?: number, keys?: object) => void, showFrame: () => void;
@@ -50,7 +50,7 @@ beforeEach(() => {
     const renderer = { onFrame: { subscribe: (listener: any) => void frames.push(listener) } };
     const viewport = { x: 0, y: 0, width: 800, height: 600 };
     interaction = new WorldInteraction({ viewport, add: anything }, { getPosition: () => ({ x: 0, y: 0 }), setPointerType: anything }, pointerEvents, anything, mapScrollHandler, mapHoverHandler, anything,
-        anything, unitSelectionHandler, defaultActionHandler, anything, anything, anything, minimapHandler, anything, { addEventListener: (type: string, listener: any) => keyListeners.set(type, listener) } as any, renderer, anything, rightClickMove, rightClickScroll, undefined, viewTurn, anything);
+        anything, unitSelectionHandler, defaultActionHandler, anything, anything, anything, minimapHandler, anything, { addEventListener: (type: string, listener: any) => keyListeners.set(type, listener), defaultView: { addEventListener: (type: string, listener: any) => windowListeners.set(type, listener) } } as any, renderer, anything, rightClickMove, rightClickScroll, undefined, viewTurn, anything);
     interaction.init();
     interaction.isCovered = ({ x }) => x < 200;
     send = (type, x, button = 0, timeStamp = 0, keys = {}) => listeners.get(type)!({ pointer: { x, y: 300 }, button, timeStamp, ...keys });
@@ -102,6 +102,16 @@ describe("a hand that is not quite still", () => {
         expect(drag(376)).toEqual(["orders.execute"]);
         expect(drag(425)).toEqual([]);
         expect(drag(700)).toEqual([]);
+    });
+    test("a button that is released while another window has the focus does not stay pressed", () => {
+        send("mousedown", 300);
+        windowListeners.get("blur")!({});
+        calls = [];
+        send("mousemove", 700);
+        showFrame();
+        send("mousedown", 700);
+        send("mouseup", 700);
+        expect(calls.filter((call) => /Box|execute/.test(call))).toEqual(["orders.execute"]);
     });
     test("the right button moves the view, but a short press is a click", () => {
         rightClickMove.value = rightClickScroll.value = true;

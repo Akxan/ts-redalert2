@@ -60,7 +60,7 @@ export class RoomDoor {
             }
             await this.mesh.importPayload(invitation, address);
             signal.throwIfAborted();
-            const { activeQrPayloadKind: kind, activeQrPayloadText: text } = this.mesh.getSnapshot();
+            const { activeCodeKind: kind, activeCodeText: text } = this.mesh.getSnapshot();
             if (kind !== 'join-response') {
                 throw new LanError('no-answer');
             }
@@ -123,7 +123,7 @@ export class RoomDoor {
                         const guest = waiting.shift()!;
                         await this.mesh.createRoomInvite();
                         signal.throwIfAborted();
-                        const { activeQrPayloadKind: kind, activeQrPayloadText: invitation } = this.mesh.getSnapshot();
+                        const { activeCodeKind: kind, activeCodeText: invitation } = this.mesh.getSnapshot();
                         if (kind === 'invite') {
                             current = { guest, since: Date.now() };
                             // Who has gone in the meantime does not keep the next one waiting.

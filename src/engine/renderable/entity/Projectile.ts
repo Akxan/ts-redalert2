@@ -1,6 +1,6 @@
 import { WithPosition } from "@/engine/renderable/WithPosition";
 import { ShpRenderable } from "@/engine/renderable/ShpRenderable";
-import { Projectile as GameProjectile, ProjectileState } from "@/game/gameobject/Projectile";
+import { ProjectileState } from "@/game/gameobject/Projectile";
 import { WeaponType } from "@/game/WeaponType";
 import { BlobShadow } from "@/engine/renderable/entity/unit/BlobShadow";
 import { NukeLightingFx } from "@/engine/gfx/lighting/NukeLightingFx";

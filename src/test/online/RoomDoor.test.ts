@@ -17,7 +17,7 @@ class Mesh {
     private code?: { kind: 'invite' | 'join-response'; text: string };
     constructor(readonly name: string, private readonly others: Map<string, Mesh>) { others.set(name, this); }
     getSnapshot(): any {
-        return { activeQrPayloadKind: this.code?.kind, activeQrPayloadText: this.code?.text ?? '', directPeerCount: this.lines };
+        return { activeCodeKind: this.code?.kind, activeCodeText: this.code?.text ?? '', directPeerCount: this.lines };
     }
     async createRoomInvite(): Promise<void> {
         this.code = { kind: 'invite', text: `invite ${this.name} ${++this.invitations}` };
@@ -133,6 +133,18 @@ describe('door of a room', () => {
             expect((await desk.ask(GUEST, bad)).status).toBe(400);
         }
         expect(desk.roomCount).toBe(1);
+    });
+    test('one visitor alone cannot take all rooms', async () => {
+        const desk = new RoomDesk(), signs = '23456789ABCDEFGH', codeOf = (i: number) => `XXXXX${signs[i >> 8]}${signs[i >> 4 & 15]}${signs[i & 15]}`;
+        const open = (address: string, i: number) => desk.ask(address, { do: 'open', code: codeOf(i), key: 'greedy-key' });
+        let opened = 0;
+        while (opened < 2500 && (await open('203.0.113.1', opened)).status === 200) {
+            opened++;
+        }
+        expect(opened).toBeLessThan(100);
+        expect((await desk.ask('203.0.113.2', { do: 'open', code: CODE, key: 'another-key' })).status).toBe(200);
+        // Who has rooms already still keeps them.
+        expect((await open('203.0.113.1', 0)).status).toBe(200);
     });
     test('a room whose host is gone is forgotten', async () => {
         let now = 0;

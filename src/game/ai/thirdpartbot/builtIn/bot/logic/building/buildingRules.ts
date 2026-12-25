@@ -48,10 +48,6 @@ export function numBuildingsOwnedOfType(game: GameApi, playerData: PlayerData, t
     return game.getVisibleUnits(playerData.name, "self", (r) => r == technoRules).length;
 }
 
-export function numBuildingsOwnedOfName(game: GameApi, playerData: PlayerData, name: string): number {
-    return game.getVisibleUnits(playerData.name, "self", (r) => r.name === name).length;
-}
-
 export function getAdjacencyTiles(
     game: GameApi,
     playerData: PlayerData,

@@ -62,3 +62,12 @@
 #ra2web-root .options-used s { flex: 1; height: calc(var(--px) * 3); background: var(--line2); }
 #ra2web-root .options-used s.unknown { visibility: hidden; }
 #ra2web-root .options-used i { display: block; min-width: calc(var(--px) * 2); height: 100%; background: var(--amber); }
+/* ------------------------------------------------------------------ report */
+#ra2web-root .options-report-line { display: grid; grid-template-columns: minmax(6rem, 30%) minmax(0, 1fr); gap: 0 1rem; padding: .42rem 0; border-top: var(--px) solid var(--line2); line-height: 1.5; }
+#ra2web-root .options-report-line b { color: var(--dim); font-weight: 400; }
+#ra2web-root .options-report-line span { color: var(--bright); overflow-wrap: anywhere; }
+#ra2web-root .options-report-why { padding-top: .8rem; color: var(--amber2); line-height: 1.55; }
+#ra2web-root .options-report-why.good { color: var(--bright); }
+#ra2web-root .options-report-note { padding-top: .9rem; color: var(--dim); line-height: 1.55; }
+#ra2web-root .options-report .options-pair { flex-wrap: wrap; }
+#ra2web-root .options-report-rows .th-table { font-variant-numeric: tabular-nums; }

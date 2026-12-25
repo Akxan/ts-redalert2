@@ -40,11 +40,6 @@ export class PlayoutClock {
 
     constructor(private readonly timing: TurnTiming) { }
 
-    /** Time between the closing of a turn at the authority and its execution here, except the way itself. */
-    get reserveMillis(): number {
-        return this.delays.length ? this.delay - Math.min(...this.delays) : 0;
-    }
-
     /** Ticks the simulation is behind the newest turn that arrived. */
     getBacklog(executedTicks: number): number {
         return this.newest ? (this.newest.turn + 1) * this.timing.ticksPerTurn - executedTicks : 0;

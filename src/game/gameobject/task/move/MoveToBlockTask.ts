@@ -1,4 +1,4 @@
-import { MoveTrait, MoveResult } from "@/game/gameobject/trait/MoveTrait";
+import { MoveResult } from "@/game/gameobject/trait/MoveTrait";
 import { Task } from "@/game/gameobject/task/system/Task";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 export class MoveToBlockTask extends Task {

@@ -14,9 +14,7 @@ function App() {
             return;
         }
         appInitialized.current = true;
-        console.log('App.tsx: useEffect - Initializing Application');
         const handleSplashScreenUpdate: SplashScreenUpdateCallback = (props) => {
-            console.log('App.tsx: SplashScreen update callback received', props);
             if (props === null) {
                 setSplashScreenProps(null);
             }
@@ -29,11 +27,9 @@ function App() {
         };
         const startApp = async () => {
             if (document.getElementById('ra2web-root')) {
-                console.log('App.tsx: #ra2web-root found, calling app.main()');
                 try {
                     const app = appRef.current ??= new Application(handleSplashScreenUpdate);
                     await app.main();
-                    console.log('App.tsx: app.main() completed.');
                 }
                 catch (error) {
                     console.error("Error running Application.main():", error);
@@ -58,7 +54,6 @@ function App() {
             document.addEventListener('DOMContentLoaded', startApp);
         }
         return () => {
-            console.log('App.tsx: useEffect cleanup');
             setSplashScreenProps(null);
         };
     }, []);

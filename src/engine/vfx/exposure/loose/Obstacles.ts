@@ -57,6 +57,8 @@ export class Obstacles {
     private readonly profiles: UnitProfiles;
     private readonly hulls: Hull[] = [];
     private readonly blocks: HeavyBlock[] = [];
+    /** Place and radius of each block in a row, because every thing looks at every one of them. */
+    private around = new Float64Array(256);
     private count = 0;
     private world?: VfxWorld;
     constructor(private readonly ctx: VfxContext) {
@@ -83,6 +85,16 @@ export class Obstacles {
         let count = 0;
         this.blocks.length = 0;
         this.ctx.bodies.heavies.forEach((heavy) => heavy.each?.(this.addBlock));
+        if (this.around.length < this.blocks.length * 4) {
+            this.around = new Float64Array(this.blocks.length * 8);
+        }
+        this.blocks.forEach(({ x, y, z, radius }, i) => {
+            const { around } = this, at = i * 4;
+            around[at] = x;
+            around[at + 1] = y;
+            around[at + 2] = z;
+            around[at + 3] = radius;
+        });
         for (const units of world ? [world.scan.vehicles, world.scan.aircraft] as Unit[][] : []) {
             for (const unit of units) {
                 const profile = unit.isSpawned ? this.profiles.get(unit) : undefined;
@@ -134,8 +146,12 @@ export class Obstacles {
             const isAhead = ahead > aside, way = (isAhead ? along : across) < 0 ? -1 : 1, nx = isAhead ? dirX * way : -dirZ * way, nz = isAhead ? dirZ * way : dirX * way;
             planes[count++].set(nx, 0, nz, x - nx * most, y, z - nz * most, GRIP, BOUNCE, 0, vx, vz);
         }
+        const { around } = this;
         for (let i = 0; i < this.blocks.length && count < planes.length; i++) {
-            count = this.rest(thing, this.blocks[i], planes, count);
+            const dx = x - around[i * 4], dy = y - around[i * 4 + 1], dz = z - around[i * 4 + 2], reach = around[i * 4 + 3] + radius;
+            if (dx * dx + dy * dy + dz * dz <= reach * reach) {
+                count = this.rest(thing, this.blocks[i], planes, count);
+            }
         }
         const column = Math.floor(x / TILE), row = Math.floor(z / TILE), nextColumn = x - column * TILE < TILE / 2 ? -1 : 1, nextRow = z - row * TILE < TILE / 2 ? -1 : 1;
         for (let i = 0; i < 4 && count < planes.length; i++) {
@@ -153,11 +169,8 @@ export class Obstacles {
         this.blocks.push(block);
     };
     /** The side of a wreck that it is closest to, however that one lies. */
-    private rest({ place: { x, y, z }, radius }: Drifter, { x: atX, y: atY, z: atZ, radius: far, rotation: r, support }: HeavyBlock, planes: readonly Plane[], count: number): number {
-        const dx = x - atX, dy = y - atY, dz = z - atZ, reach = far + radius;
-        if (dx * dx + dy * dy + dz * dz > reach * reach) {
-            return count;
-        }
+    private rest({ place: { x, y, z }, radius }: Drifter, { x: atX, y: atY, z: atZ, rotation: r, support }: HeavyBlock, planes: readonly Plane[], count: number): number {
+        const dx = x - atX, dy = y - atY, dz = z - atZ;
         const box = measureBox(support), ownX = r[0] * dx + r[3] * dy + r[6] * dz - box.x, ownY = r[1] * dx + r[4] * dy + r[7] * dz - box.y, ownZ = r[2] * dx + r[5] * dy + r[8] * dz - box.z;
         const outX = Math.abs(ownX) - box.halfX, outY = Math.abs(ownY) - box.halfY, outZ = Math.abs(ownZ) - box.halfZ, most = Math.max(outX, outY, outZ);
         // What lies in the middle of it was part of it or has got below it, and stays there.

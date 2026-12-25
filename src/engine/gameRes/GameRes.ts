@@ -58,8 +58,7 @@ export class GameRes {
     private splashScreen: any;
     private appConfig: Config;
     private appResPath: string;
-    private sentry?: any;
-    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, splashScreen: any, appConfig: Config, appResPath: string, sentry?: any) {
+    constructor(appVersion: string, modName: string | undefined, fsAccessLib: FsAccessLibrary, localPrefs: LocalPrefs, strings: Strings, splashScreen: any, appConfig: Config, appResPath: string) {
         this.appVersion = appVersion;
         this.modName = modName;
         this.fsAccessLib = fsAccessLib;
@@ -68,7 +67,6 @@ export class GameRes {
         this.splashScreen = splashScreen;
         this.appConfig = appConfig;
         this.appResPath = appResPath;
-        this.sentry = sentry;
     }
     async init(persistedConfig: GameResConfig | undefined, onFatalError: FatalErrorCallback, onImportError: ImportErrorCallback): Promise<InitResult> {
         let resourcesLoadedSuccessfully = false;
@@ -108,9 +106,6 @@ export class GameRes {
         }
         catch (e: any) {
             console.warn("Storage migration to native failed", e);
-            const error = new Error("Failed to migrate files to native file system");
-            (error as any).cause = e;
-            this.sentry?.captureException(error);
             migrationDone = false;
         }
         finally {
@@ -131,19 +126,11 @@ export class GameRes {
         let currentConfig = persistedConfig;
         if (!currentConfig && rfs) {
             const rootDir = rfs.getRootDirectory();
-            console.log('[GameRes] Checking for existing game files. RFS rootDir:', rootDir);
             if (rootDir && await this.lookForGameFiles(rootDir)) {
-                console.log('[GameRes] Found game files in local storage, creating config');
                 currentConfig = new GameResConfig("");
                 currentConfig.source = GameResSource.Local;
                 configRequiresSave = true;
             }
-            else {
-                console.log('[GameRes] No game files found in local storage');
-            }
-        }
-        else {
-            console.log('[GameRes] Skipping game file check. currentConfig:', currentConfig, 'rfs:', rfs);
         }
         let modRfsDir: RealFileSystemDir | undefined;
         if (rfs) {
@@ -190,7 +177,6 @@ export class GameRes {
         this.splashScreen = importScreen.over(this.splashScreen);
         let archiveUrlFallback = this.appConfig.gameResArchiveUrl;
         while (!resourcesLoadedSuccessfully) {
-            console.log('[GameRes] Resources not loaded successfully, prompting user for game files');
             this.splashScreen.setLoadingText("");
             this.splashScreen.setBackgroundImage("");
             if (createdBlobUrl) {
@@ -198,7 +184,6 @@ export class GameRes {
                 createdBlobUrl = undefined;
             }
             const userSelection = await importScreen.ask(archiveUrlFallback, !!this.appConfig.gameresBaseUrl && !this.modName);
-            console.log('[GameRes] User selection from prompt:', userSelection);
             currentConfig = new GameResConfig(this.appConfig.gameresBaseUrl ?? "");
             configRequiresSave = true;
             let selectedSource: GameResSource;
@@ -235,7 +220,7 @@ export class GameRes {
                     const rootDir = rfs.getRootDirectory();
                     if (!rootDir)
                         throw new Error("RFS root directory not available for import");
-                    await new GameResImporter(this.appConfig, this.strings, this.sentry).import(userSelection, rootDir, (text, image) => {
+                    await new GameResImporter(this.appConfig, this.strings).import(userSelection, rootDir, (text, image) => {
                         updateSplashScreen(text, image);
                         if (text)
                             console.info(text);
@@ -310,10 +295,8 @@ export class GameRes {
     }
     private async lookForGameFiles(rfsDir: RealFileSystemDir): Promise<boolean> {
         const entries = await rfsDir.listEntries();
-        console.log('[GameRes.lookForGameFiles] Entries in directory:', entries);
         const requiredFiles = ["language.mix", "multi.mix", "ra2.mix"];
         const hasAllFiles = requiredFiles.every((fileName) => entries.includes(fileName));
-        console.log('[GameRes.lookForGameFiles] Required files:', requiredFiles, 'Has all files:', hasAllFiles);
         return hasAllFiles;
     }
     private async migrateStorageToNative(nativeFsHandle: FileSystemDirectoryHandle, onProgress: LoadProgressCallback): Promise<boolean> {

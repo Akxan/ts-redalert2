@@ -3,7 +3,6 @@ import { TriggerCondition } from "@/game/trigger/TriggerCondition";
 export class DestroyedUnitsCondition extends TriggerCondition {
     private count: number = 0;
     private threshold: number;
-    private houseId: number;
     constructor(event: any, context: any) {
         super(event, context);
         this.threshold = Number(event.params[1]);
@@ -16,7 +15,7 @@ export class DestroyedUnitsCondition extends TriggerCondition {
         for (const event of eventList) {
             if (event.type === EventType.ObjectDestroy) {
                 const target = event.target;
-                if (target.isUnit() && target.owner.country?.id === this.houseId) {
+                if (target.isUnit() && target.owner === this.player) {
                     this.count++;
                 }
             }

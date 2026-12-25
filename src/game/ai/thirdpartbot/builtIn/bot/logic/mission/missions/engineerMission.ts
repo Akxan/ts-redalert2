@@ -1,12 +1,5 @@
 import { GameApi, GameObjectData, OrderType, SideType, SpeedType, UnitData } from "../../../../game-api";
-import {
-    Mission,
-    MissionAction,
-    disbandMission,
-    noop,
-    requestUnits,
-    requestUnitsWithSamePriority,
-} from "../mission";
+import { Mission, MissionAction, disbandMission, noop, requestUnitsWithSamePriority } from "../mission";
 import { MissionController } from "../missionController";
 import { DebugLogger, toPathNode, toVector2 } from "../../common/utils";
 import { computeAdjacentRect, getAdjacentTiles } from "../../common/tileUtils";

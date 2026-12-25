@@ -20,10 +20,6 @@ interface SectionTailer {
     endingSpanOffset: number;
     dataSpanOffset: number;
 }
-interface PlainVxlFile {
-    sections: any[];
-    voxelCount: number;
-}
 export class VxlFile {
     public filename?: string;
     public sections: Section[] = [];
@@ -151,17 +147,6 @@ export class VxlFile {
             stream.readUint8();
         }
         return voxels;
-    }
-    fromPlain(plainObject: PlainVxlFile): VxlFile {
-        this.sections = plainObject.sections.map(sectionData => new Section().fromPlain(sectionData));
-        this.voxelCount = plainObject.voxelCount;
-        return this;
-    }
-    toPlain(): PlainVxlFile {
-        return {
-            sections: this.sections.map(section => section.toPlain()),
-            voxelCount: this.voxelCount
-        };
     }
     getSection(index: number): Section | undefined {
         return this.sections[index];

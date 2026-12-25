@@ -1,4 +1,3 @@
-import { DataStream } from './DataStream';
 import { VirtualFile } from './vfs/VirtualFile';
 const strwChars = Array.from("STRW");
 const CSF_LABEL_HAS_VALUE_MAGIC = new Uint32Array(new Uint8Array(strwChars.map((e: string) => e.charCodeAt(0)).reverse()).buffer)[0];
@@ -54,14 +53,12 @@ export class CsfFile {
             console.error("[CsfFile] VirtualFile does not have a valid stream.");
             return;
         }
-        console.log(`[CsfFile] Parsing CSF file: ${file.filename}`);
         stream.readInt32();
         stream.readInt32();
         const numLabels = stream.readInt32();
         stream.readInt32();
         stream.readInt32();
         this.language = stream.readInt32() as CsfLanguage;
-        console.log(`[CsfFile] Header parsed. Stream position: ${stream.position}, Declared labels: ${numLabels}, Declared lang ID: ${this.language}`);
         for (let i = 0; i < numLabels; i++) {
             if (stream.position + 4 > stream.byteLength) {
                 console.error(`[CsfFile] Entry ${i}/${numLabels}: Not enough data for LBL magic. Stopping.`);
@@ -146,7 +143,6 @@ export class CsfFile {
         if (this.language === CsfLanguage.Unknown || this.language === 0) {
             this.autoDetectLocale();
         }
-        console.log(`[CsfFile] Finished parsing ${file.filename}. Loaded ${Object.keys(this.data).length} labels. Detected/Set language: ${CsfLanguage[this.language]} (${this.getIsoLocale() || 'N/A'})`);
     }
     private autoDetectLocale(): void {
         const introTheme = this.data["THEME:INTRO"];

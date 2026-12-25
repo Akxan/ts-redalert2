@@ -15,11 +15,15 @@ export interface SolidShader {
     uniforms: Record<string, THREE.IUniform>;
     defines?: Record<string, unknown>;
     side?: THREE.Side;
+    /** Is there anything made of it that has no holes? */
+    canBeClosed?: boolean;
 }
 /** Material of a solid thing: one half draws its surface, the other one its shadow. */
 export class SolidMaterial {
     readonly surface: THREE.RawShaderMaterial;
     readonly shadow: THREE.RawShaderMaterial;
+    /** The shadow of what has no holes: only its corners count, the graphics card has nothing to work out per pixel. */
+    readonly closed?: THREE.RawShaderMaterial;
     constructor(shader: SolidShader) {
         const vertexShader = `${PRELUDE}uniform mat4 projectionMatrix;\nuniform mat4 viewMatrix;\n${shader.vertex}`;
         const { uniforms, side = THREE.FrontSide } = shader;
@@ -31,10 +35,16 @@ export class SolidMaterial {
             glslVersion: THREE.GLSL3, vertexShader, fragmentShader: `${PRELUDE}\nout vec4 outColor;\n${shader.fragment}`,
             uniforms, side, defines: { ...shader.defines, SHADOW: '' }, blending: THREE.NoBlending, colorWrite: false,
         });
+        if (shader.canBeClosed) {
+            this.closed = new THREE.RawShaderMaterial({
+                glslVersion: THREE.GLSL3, vertexShader, fragmentShader: `${PRELUDE}void main() { }`,
+                uniforms, side, defines: { ...shader.defines, SHADOW: '', CLOSED: '' }, blending: THREE.NoBlending, colorWrite: false,
+            });
+        }
     }
     /** Changes a define of the shaders. They are compiled again if it is a new value. */
     define(name: string, value: unknown): void {
-        for (const material of [this.surface, this.shadow]) {
+        for (const material of [this.surface, this.shadow, ...this.closed ? [this.closed] : []]) {
             if (material.defines![name] !== value) {
                 material.defines![name] = value;
                 material.needsUpdate = true;
@@ -44,10 +54,14 @@ export class SolidMaterial {
     /** Tells three.js to look at the uniforms again. Only needed when one material draws several meshes. */
     touch(): void {
         this.surface.uniformsNeedUpdate = this.shadow.uniformsNeedUpdate = true;
+        if (this.closed) {
+            this.closed.uniformsNeedUpdate = true;
+        }
     }
     dispose(): void {
         this.surface.dispose();
         this.shadow.dispose();
+        this.closed?.dispose();
     }
 }
 /**
@@ -58,7 +72,7 @@ export function skipMeasuring<T extends THREE.BufferGeometry>(geometry: T): T {
     geometry.boundingSphere ??= new THREE.Sphere();
     return geometry;
 }
-/** A mesh made of a solid material. The pipeline swaps the two halves. */
+/** A mesh made of a solid material. The pipeline swaps the two halves. While `userData.isClosed` is set nothing of it has a hole. */
 export function createSolidMesh(geometry: THREE.BufferGeometry, material: SolidMaterial, castsShadow = true): THREE.Mesh {
     skipMeasuring(geometry);
     const mesh = new THREE.Mesh(geometry, material.surface);

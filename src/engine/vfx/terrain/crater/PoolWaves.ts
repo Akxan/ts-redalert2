@@ -138,8 +138,7 @@ export class PoolWaves {
         patch.store(grid, (page) => page.swell, swell);
         patch.store(grid, (page) => page.surge, surge);
         patch.forPages(grid, (page) => {
-            page.moving = moves;
-            page.dirty = true;
+            page.rippled = true;
         });
         return moves;
     }
@@ -147,7 +146,7 @@ export class PoolWaves {
         pool.forRows(this.grid, (page, from, count) => {
             page.swell.fill(0, from, from + count);
             page.surge.fill(0, from, from + count);
-            page.dirty = true;
+            page.rippled = true;
         });
     }
 }

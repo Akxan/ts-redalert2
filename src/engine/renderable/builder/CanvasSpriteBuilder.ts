@@ -132,12 +132,6 @@ export class CanvasSpriteBuilder {
     setExtraLight(extraLight: any): void {
         throw new Error("Not implemented");
     }
-    setFrustumCulled(frustumCulled: boolean): void {
-        this.frustumCulled = frustumCulled;
-        if (this.mesh) {
-            this.mesh.frustumCulled = frustumCulled;
-        }
-    }
     build(): THREE.Mesh {
         if (this.mesh) {
             return this.mesh;

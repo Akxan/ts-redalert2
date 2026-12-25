@@ -24,7 +24,7 @@ export class ViewFrame {
     /** The solid things of the 3D view, as `ViewPipeline.surfaceUniforms`: `uDepth` and, in `uEye.w`, what a depth of 1 is. */
     surfaces?: Readonly<Record<string, THREE.IUniform>>;
     /** Where effects put solid and transparent things of their own, and what the shaders of the 3D view share. Undefined in the classic view. */
-    stage?: Pick<ViewPipeline, "solids" | "water" | "late" | "uniforms" | "lightState" | "prepareShaders">;
+    stage?: Pick<ViewPipeline, "solids" | "water" | "late" | "veils" | "uniforms" | "lightState" | "prepareShaders">;
     /** For shaders, all share these. */
     readonly uniforms = {
         /** Pixels per tile: to the right along x and z, down along x and z. */

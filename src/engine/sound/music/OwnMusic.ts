@@ -68,7 +68,8 @@ export class OwnMusic {
             console.warn("There is no music of our own", error);
         }
     }
-    private async start(piece: MusicPiece | undefined, use: MusicUse, wish: number): Promise<void> {
+    /** @param failed How many pieces before this one could not be played */
+    private async start(piece: MusicPiece | undefined, use: MusicUse, wish: number, failed = 0): Promise<void> {
         this.current = piece;
         if (!piece) {
             this.deck.stop();
@@ -80,11 +81,16 @@ export class OwnMusic {
         }
         await this.options.untilAudible();
         if (wish === this.wish) {
-            await this.deck.play(piece, !isBattle && !ONCE.has(use), () => {
+            const canPlay = await this.deck.play(piece, !isBattle && !ONCE.has(use), () => {
                 if (!ONCE.has(use)) {
                     void this.start(this.choose(use), use, wish);
                 }
             });
+            // One missing file must not end the music of a whole battle.
+            if (!canPlay && isBattle && wish === this.wish && failed < this.pieces.length) {
+                this.repeatedName = undefined;
+                await this.start(this.choose(use), use, wish, failed + 1);
+            }
         }
     }
     private choose(use: MusicUse): MusicPiece | undefined {

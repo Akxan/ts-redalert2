@@ -79,6 +79,8 @@ export class SidebarCard extends HudPart<SidebarCardProps> {
     private justCreated: boolean = true;
     private lastItemCount: number = 0;
     private pagingOffset: number = 0;
+    /** How far each list was scrolled when the player left it. */
+    private readonly leftAt = new Map<any, number>();
     private lastActiveTab?: any;
     private tabShownAt?: number;
     private revealedRows: number = Infinity;
@@ -204,12 +206,18 @@ export class SidebarCard extends HudPart<SidebarCardProps> {
             }
             this.justCreated = false;
             const itemCount = activeTab.items.length;
-            if (tabChanged || this.lastItemCount !== itemCount) {
-                if (this.lastItemCount > itemCount) {
+            if (tabChanged && this.lastActiveTab) {
+                // A list must not open in the middle because the one before was scrolled.
+                this.leftAt.set(this.lastActiveTab, this.pagingOffset);
+                this.pagingOffset = this.leftAt.get(activeTab) ?? 0;
+                if (this.pagingOffset > itemCount - slots + 1) {
                     this.pagingOffset = 0;
                 }
-                this.lastItemCount = itemCount;
             }
+            else if (this.lastItemCount > itemCount) {
+                this.pagingOffset = 0;
+            }
+            this.lastItemCount = itemCount;
             this.lastActiveTab = activeTab;
             activeTab.needsUpdate = false;
             this.updateSlots(activeTab.items, slots);

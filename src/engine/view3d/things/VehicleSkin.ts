@@ -41,6 +41,10 @@ const WARMING = 14;
 const COOLING = 70;
 /** Seconds that cars of the map have stood there before the match began. */
 const PARKED = 2200;
+/** What moves by less than this many world units and radians stands. Then it presses the grass only in every so many-th frame. */
+const STILL = 0.5;
+const STILL_ANGLE = 0.004;
+const PRESS_FRAMES = 12;
 /** World units per second below which nothing makes steps, and seconds until legs that stopped come to rest. */
 const STANDING = 8;
 const RESTING_SECONDS = 0.12;
@@ -63,6 +67,8 @@ export class VehicleSkin extends FigureSkin {
     private readonly scorch: Scorch;
     private readonly cover: Cover;
     private readonly grime = new Grime();
+    /** Where it has pressed the grass, and the frames since then. */
+    private readonly pressed = { x: NaN, z: NaN, angle: 0, moves: 0, frames: 0 };
     /** Of its engine, 0..1. */
     private heat = 0;
     private readonly up = new THREE.Vector3(0, 1, 0);
@@ -209,13 +215,27 @@ export class VehicleSkin extends FigureSkin {
             figure.place.y -= WATER_DROP;
         }
         else if (unit.zone === ZoneType.Ground && !unit.onBridge) {
-            this.wardrobe.press.roll(figure, angle);
+            this.press(figure, angle);
             figure.place.y += this.wardrobe.sinkAt?.(figure.place.x, figure.place.z, unit.rules.locomotor === LocomotorType.Hover) ?? 0;
         }
         this.drive(figure, angle, moment.dt);
         this.weather(moment.dt);
         this.cover.apply(figure);
         this.move(figure, degrees, moment, rotors);
+    }
+    /** The grass below it. It rises so slowly that whoever stands need not press it in every frame. */
+    private press(figure: Figure, angle: number): void {
+        const { pressed, wardrobe: { press } } = this, { moves } = press, { place: { x, z } } = figure;
+        const isThere = pressed.moves === moves && Math.abs(x - pressed.x) + Math.abs(z - pressed.z) < STILL && Math.abs(angle - pressed.angle) < STILL_ANGLE;
+        if (isThere && ++pressed.frames < PRESS_FRAMES) {
+            return;
+        }
+        pressed.x = x;
+        pressed.z = z;
+        pressed.angle = angle;
+        pressed.moves = moves;
+        pressed.frames = 0;
+        press.roll(figure, angle);
     }
     /** The picture of the tree gives way to a model as soon as there is one. */
     private poseAsTree(isShown: boolean, moment: Moment): void {

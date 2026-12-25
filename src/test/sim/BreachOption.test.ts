@@ -90,10 +90,10 @@ describe('option of breakable terrain', () => {
             return replay.gameOpts;
         };
         const recorded = record({ ...options(true), burningTrees: true });
-        expect(recorded).toContain('RULES burningTrees,breakableTerrain,weatherFires\n');
+        expect(recorded).toContain('RULES burningTrees,breakableTerrain,weatherFires,damagedPower,fallingBridges\n');
         expect(read(recorded)).toMatchObject({ burningTrees: true, breakableTerrain: true });
         expect(read(recorded.replace(',breakableTerrain', ''))).toMatchObject({ burningTrees: true, breakableTerrain: false });
-        expect(record(options(false))).not.toContain('RULES');
+        expect(record(options(false))).not.toContain('breakableTerrain');
         expect(read(record(options())).breakableTerrain).toBe(false);
     });
 });

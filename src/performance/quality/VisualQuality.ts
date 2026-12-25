@@ -23,6 +23,15 @@ export enum ViewMode {
     /** The pictures of the original from their one side. */
     Classic = 1
 }
+/** How many pictures per second a match shows at most. Fewer of them save power and keep the machine cool. */
+export enum FrameLimit {
+    /** As many as the screen shows, up to about 120, and 30 where a machine is too slow for a steady 60. */
+    Auto = 0,
+    Fps30 = 1,
+    Fps60 = 2,
+    Fps120 = 3,
+    None = 4
+}
 /** A concrete quality level, never Auto. */
 export type QualityTier = Exclude<EffectsQuality, EffectsQuality.Auto>;
 export interface QualityProfile {

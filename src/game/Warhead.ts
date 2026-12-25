@@ -222,6 +222,7 @@ interface CombatDamageRules {
 }
 interface GameOptions {
     destroyableBridges: boolean;
+    firmBridges?: boolean;
 }
 interface MapRadiationTrait {
     createRadSite(position: Position, level: number, radius: number): void;
@@ -316,7 +317,7 @@ export class Warhead {
                 else if (bridgeType === OverlayBridgeType.Concrete) {
                     armorType = ArmorType.Concrete;
                 }
-                damage *= damage > 0 ? BRIDGE_DAMAGE : 1;
+                damage *= damage > 0 && !gameWorld.gameOpts.firmBridges ? BRIDGE_DAMAGE : 1;
             }
             if (!(isWeatherStorm && target.isOverlay() && (target.isBridge() || target.rules.wall))) {
                 damage *= this.rules.verses.get(armorType);

@@ -193,9 +193,6 @@ export class Windows {
         }
     }
     private banner = { isSoviet: false, share: 0 };
-    get bannerShare(): number {
-        return this.banner.share;
-    }
     /** @param window Its number @returns The same object every time */
     locate(window: number, house: Readonly<Point>): Spot {
         const { spot, plan } = this, { x, y, z, nx, nz, width, height, depth } = plan.windows[window];

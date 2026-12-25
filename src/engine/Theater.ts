@@ -3,7 +3,6 @@ import { PaletteType } from './type/PaletteType';
 import type { TheaterType, TheaterSettings } from './TheaterType';
 import type { Palette } from '../data/Palette';
 import type { LazyResourceCollection } from './LazyResourceCollection';
-import type { TmpFile } from '../data/TmpFile';
 import type { IniFile } from '../data/IniFile';
 import type { FileSystem } from '../data/vfs/FileSystem';
 export class Theater {

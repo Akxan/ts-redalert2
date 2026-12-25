@@ -6,12 +6,13 @@ interface Family {
     owner: Name;
     uses: Record<string, Name>;
 }
-const NEAR: Name = ['近处', 'Near'], MIDDLE: Name = ['中距离', 'Medium Distance'], FAR: Name = ['远处', 'Far Away'];
+// Rolldown 1.0.0-rc.10 panics when a file of the build has Chinese signs right behind its imports: some Latin ones have to come first.
+const AWAY = { near: ['近处', 'Near'], middle: ['中距离', 'Medium Distance'], far: ['远处', 'Far Away'] } satisfies Record<string, Name>;
 const EARTH: Name = ['泥土地', 'On Earth'], ROAD: Name = ['路面', 'On the Road'], SNOW: Name = ['雪地', 'In Snow'], MUD: Name = ['泥泞', 'In Mud'], WATER: Name = ['水里', 'Through Water'];
-/** All recordings that the match and the menu add to the sounds of the game. */
+/** All recordings that the match and the panels add to the sounds of the game. */
 export const FAMILIES: readonly Family[] = [
     { group: 'nature', owner: ['雨', 'Rain'], uses: { rainSoft: ['小雨', 'Light Rain'], rainSteady: ['中雨', 'Steady Rain'], rainStorm: ['暴雨', 'Downpour'], rainPuddles: ['打在水洼上', 'On Puddles'], rainRoof: ['打在屋顶上', 'On Roofs'], dripping: ['雨后滴水', 'Dripping After the Rain'], iceRain: ['冻雨', 'Freezing Rain'] } },
-    { group: 'nature', owner: ['雷', 'Thunder'], uses: { thunderNear: NEAR, thunderMid: MIDDLE, thunderFar: FAR } },
+    { group: 'nature', owner: ['雷', 'Thunder'], uses: { thunderNear: AWAY.near, thunderMid: AWAY.middle, thunderFar: AWAY.far } },
     {
         group: 'nature', owner: ['风', 'Wind'],
         uses: {
@@ -20,7 +21,7 @@ export const FAMILIES: readonly Family[] = [
         },
     },
     { group: 'nature', owner: ['大风中的物件', 'Things in the Gale'], uses: { clothFlap: ['布匹拍打', 'Flapping Cloth'], sheetRattle: ['铁皮抖动', 'Rattling Sheet Metal'], shutterBang: ['百叶窗撞击', 'Banging Shutter'], tinTick: ['铁皮轻响', 'Ticking Tin'], leafSwirl: ['落叶翻飞', 'Swirling Leaves'] } },
-    { group: 'nature', owner: ['龙卷风', 'Tornado'], uses: { whirlFar: FAR, whirlRoar: ['咆哮', 'Roar'], whirlDebris: ['卷起的碎片', 'Whirling Debris'] } },
+    { group: 'nature', owner: ['龙卷风', 'Tornado'], uses: { whirlFar: AWAY.far, whirlRoar: ['咆哮', 'Roar'], whirlDebris: ['卷起的碎片', 'Whirling Debris'] } },
     {
         group: 'nature', owner: ['冰雹', 'Hail'],
         uses: {
@@ -55,22 +56,7 @@ export const FAMILIES: readonly Family[] = [
     },
     { group: 'vehicles', owner: ['机器人脚步', 'Footsteps of Robots'], uses: { mechHard: ['硬地', 'Hard Ground'], mechSoft: ['软地', 'Soft Ground'], mechWater: ['水里', 'Water'], mechSnow: ['雪地', 'Snow'] } },
     { group: 'vehicles', owner: ['气垫船和船身', 'Hovercraft and Hulls'], uses: { hoverWater: ['气垫船在水面', 'Hovercraft on Water'], hoverGround: ['气垫船在陆地', 'Hovercraft on Land'], hullWater: ['船身破浪', 'Hull in the Waves'] } },
-    {
-        group: 'vehicles', owner: ['主菜单的机器', 'Machines of the Main Menu'],
-        uses: {
-            tankIdles: ['坦克怠速', 'Tank Idles'], tankDrives: ['坦克行驶', 'Tank Drives'], tankDrivesToo: ['另一辆坦克', 'Another Tank'], truckDrives: ['卡车行驶', 'Truck Drives'], gunship: ['直升机', 'Helicopter'], gunshipFalls: ['直升机坠落', 'Helicopter Falls'],
-            propellers: ['螺旋桨飞机', 'Propeller Plane'], jet: ['喷气机飞过', 'Jet Passes'], airship: ['飞艇', 'Airship'], searchlight: ['探照灯', 'Searchlight'],
-        },
-    },
     { group: 'weapons', owner: ['弹壳和装填', 'Cartridges and Loading'], uses: { magazineClick: ['换弹匣', 'Magazine Change'], breechClack: ['炮闩闭合', 'Breech Closes'], brassOnStone: ['弹壳落在石头上', 'Cartridge on Stone'], brassOnSoil: ['弹壳落在泥土上', 'Cartridge on Soil'] } },
-    {
-        group: 'weapons', owner: ['主菜单的武器', 'Weapons of the Main Menu'],
-        uses: {
-            rifle: ['步枪', 'Rifle'], rifleFar: ['远处步枪', 'Distant Rifle'], machineGun: ['机枪', 'Machine Gun'], tankGunNear: ['坦克炮（近）', 'Tank Gun (Near)'], tankGunMid: ['坦克炮（中）', 'Tank Gun (Farther Off)'], howitzerNear: ['榴弹炮', 'Howitzer'],
-            gunFar: ['远处炮声', 'Distant Guns'], flakGun: ['高射炮', 'Flak Gun'], rocket: ['火箭', 'Rocket'], rocketSalvo: ['火箭齐射', 'Rocket Salvo'], coilCharge: ['磁暴线圈充能', 'Tesla Coil Charges'], coilStrike: ['磁暴线圈放电', 'Tesla Coil Strikes'],
-            beamCharge: ['光棱塔充能', 'Prism Tower Charges'], beamStrike: ['光棱塔射击', 'Prism Tower Fires'], incoming: ['炮弹来袭', 'Incoming Shell'], ricochet: ['跳弹', 'Ricochet'],
-        },
-    },
     { group: 'blasts', owner: ['倒塌', 'Collapse'], uses: { rumble: ['建筑倒塌', 'Building'], rumbleHuge: ['大楼倒塌', 'Large Building'], gravelSpill: ['碎石滚落', 'Spilling Gravel'] } },
     {
         group: 'blasts', owner: ['碎片落地', 'Falling Debris'],
@@ -80,13 +66,6 @@ export const FAMILIES: readonly Family[] = [
         },
     },
     { group: 'blasts', owner: ['碰到残骸', 'Bumping into Debris'], uses: { kickStone: ['踢到石块', 'Kicked Stone'], kickMetal: ['踢到金属', 'Kicked Metal'], kickWood: ['踢到木头', 'Kicked Wood'], scrapeStone: ['刮过石块', 'Scraping Stone'], scrapeMetal: ['刮过金属', 'Scraping Metal'] } },
-    {
-        group: 'blasts', owner: ['主菜单的爆炸', 'Explosions of the Main Menu'],
-        uses: {
-            blastNear: ['大爆炸（近）', 'Large (Near)'], blastMid: ['大爆炸（中）', 'Large (Farther Off)'], blastFar: ['大爆炸（远）', 'Large (Far Away)'], burstNear: ['小爆炸（近）', 'Small (Near)'], burstMid: ['小爆炸（中）', 'Small (Farther Off)'],
-            flakBurst: ['高射炮弹炸开', 'Flak Burst'], wreckNear: ['战车殉爆', 'Vehicle Blows Up'], rubble: ['瓦砾散落', 'Falling Rubble'], front: ['远方前线', 'Distant Front'],
-        },
-    },
     {
         group: 'interface', owner: ['菜单和面板', 'Menus and Panels'],
         uses: {

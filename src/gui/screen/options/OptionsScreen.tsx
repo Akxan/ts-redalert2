@@ -16,7 +16,7 @@ export interface OptionsParams {
     /** The weather of this match is not his to choose: others are in it, or it is a recording. */
     isWeatherGiven?: boolean;
 }
-/** All options on one page with five parts. What is changed works at once and is kept at once. */
+/** All options on one page with six parts. What is changed works at once and is kept at once. */
 export class OptionsScreen {
     title: string;
     private controller?: PageController;

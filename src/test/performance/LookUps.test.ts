@@ -27,7 +27,7 @@ describe('looking for files', () => {
 
     test('a remembered hash of a name is the calculated one', () => {
         for (const name of ['rules.ini', 'RULES.INI', 'gapowr.shp', 'a', 'abcd', 'isotemp.mix']) {
-            const calculated = (MixEntry as any).calculateHash(name, false);
+            const calculated = (MixEntry as any).calculateHash(name);
             expect([MixEntry.hashFilename(name), MixEntry.hashFilename(name)]).toEqual([calculated, calculated]);
         }
         expect(MixEntry.hashFilename('rules.ini')).toBe(MixEntry.hashFilename('RULES.INI'));

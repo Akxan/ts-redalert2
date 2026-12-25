@@ -1,5 +1,6 @@
 import { LAND_TONES } from '../../terrain/paint/landTones';
 import { StoneFace } from './splitStone';
+import { KEPT_LAND } from '@/engine/view3d/pipeline/LandPicture';
 /** The ramps that stones need, dark to light, in the colours of the land and its cliffs. */
 const RAMPS = { ROCKY: LAND_TONES.ROCK, STONY: LAND_TONES.STONE, EARTHY: LAND_TONES.EARTH, GRASSY: LAND_TONES.GRASS_SUN, MOSSY: LAND_TONES.MOSS, ASPHALT: LAND_TONES.PAVING, SNOWY: LAND_TONES.SNOW };
 /** What the skin of a thing that is no stone is made of. */
@@ -240,8 +241,12 @@ Piece gravelAt(vec2 p, float share, float patchy) {
 #endif
     return piece;
 }
+${KEPT_LAND}
 void main() {
 #ifndef SHADOW
+    if (isKept()) {
+        discard;
+    }
     vec2 p = vPoint.xz;
     float rough = lumps(p / 19.0), thick = vLie.x, patchy = lumps(p / 88.0 + 5.0);
     float share = clamp(thick / 14.0, 0.0, 1.0);

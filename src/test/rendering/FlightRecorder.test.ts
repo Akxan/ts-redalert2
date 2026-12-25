@@ -54,3 +54,11 @@ test('asks a card that does not answer nothing more, and lives without a card', 
     expect(fences.length).toBeLessThanOrEqual(60);
     recorder.watch({} as WebGL2RenderingContext);
 });
+test('forgets what a match has told as soon as it is over, but not what the next one tells', () => {
+    const recorder = new FlightRecorder(() => 0), read = () => JSON.parse(recorder.report('lost')).facts;
+    const forgetFirst = recorder.describe('view', () => ({ zoom: 1 })), forgetSecond = recorder.describe('view', () => ({ zoom: 2 }));
+    forgetFirst();
+    expect(read()).toEqual({ view: { zoom: 2 } });
+    forgetSecond();
+    expect(read()).toEqual({});
+});

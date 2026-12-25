@@ -5,6 +5,12 @@ const HIDDEN = /^garrison$/;
 /** Share of the construction in which one piece comes up. */
 const SHORTEST_RISE = 0.18;
 const LONGEST_RISE = 0.4;
+/** How a model is at rest, the same for all of its figures: no turns, and which parts one sees. */
+interface Rest {
+    readonly turns: Float32Array;
+    readonly shown: Uint8Array;
+}
+const rests = new WeakMap<ModelDef, Rest>();
 /** What moves the parts of a figure on their own. */
 export interface PoseClock {
     /** Seconds since the beginning of the match. */
@@ -30,6 +36,7 @@ export class Pose {
     /** Height of every part as a share of its real one. */
     private readonly heights: Float32Array;
     private readonly shown: Uint8Array;
+    private readonly rest: Rest;
     private readonly anims: [string, AnimDef][];
     private kept?: { turns: Float32Array; shifts: Float32Array };
     private ownBearing?: { turns: Float32Array; shift: Float32Array };
@@ -41,23 +48,16 @@ export class Pose {
         this.shifts = new Float32Array(this.count * 3);
         this.heights = new Float32Array(this.count);
         this.shown = new Uint8Array(this.count);
+        this.rest = this.findRest();
         this.reset();
         this.compute();
     }
     /** Everything at rest and visible, apart from what is hidden until it is needed. Of parts that show one after the other only the first one. */
     reset(): void {
-        this.turns.fill(0);
+        this.turns.set(this.rest.turns);
+        this.shown.set(this.rest.shown);
         this.shifts.fill(0);
         this.heights.fill(1);
-        for (let i = 0; i < this.count; i++) {
-            this.turns[i * 4 + 3] = 1;
-            this.show(i, !HIDDEN.test(this.def.parts[i].name));
-        }
-        for (const [, anim] of this.anims) {
-            if (anim.kind === 'frames' || anim.kind === 'tread') {
-                this.showOne(anim.parts, 0);
-            }
-        }
     }
     /** Turns of all parts and the shift of the first one, for whoever wants to change them between a movement and `compute()`. */
     get bearing(): { readonly turns: Float32Array; readonly shift: Float32Array } {
@@ -285,18 +285,44 @@ export class Pose {
                 for (let i = 0; i < parts.length; i++) {
                     const move = moves[i];
                     this.shift(parts[i], move[0] * share, move[1] * share, move[2] * share);
-                    this.turn(parts[i], 0, 0, -1, move[3] * share);
+                    // Most of the links lie or hang straight.
+                    if (move[3]) {
+                        this.turn(parts[i], 0, 0, -1, move[3] * share);
+                    }
                 }
                 break;
             }
             case 'wheel': {
                 const driven = name.endsWith('L') ? wayLeft : name.endsWith('R') ? wayRight : way;
-                for (const part of anim.parts) {
-                    this.turn(part, 0, 0, -1, (driven / anim.radius) % FULL_TURN);
+                const half = (driven / anim.radius) % FULL_TURN / 2, sin = Math.sin(half), cos = Math.cos(half), { parts } = anim, { turns } = this;
+                for (let i = 0; i < parts.length; i++) {
+                    const at = parts[i] * 4;
+                    turns[at] = turns[at + 1] = 0;
+                    turns[at + 2] = -sin;
+                    turns[at + 3] = cos;
                 }
                 break;
             }
         }
+    }
+    private findRest(): Rest {
+        const known = rests.get(this.def);
+        if (known) {
+            return known;
+        }
+        this.turns.fill(0);
+        for (let i = 0; i < this.count; i++) {
+            this.turns[i * 4 + 3] = 1;
+            this.show(i, !HIDDEN.test(this.def.parts[i].name));
+        }
+        for (const [, anim] of this.anims) {
+            if (anim.kind === 'frames' || anim.kind === 'tread') {
+                this.showOne(anim.parts, 0);
+            }
+        }
+        const rest = { turns: this.turns.slice(), shown: this.shown.slice() };
+        rests.set(this.def, rest);
+        return rest;
     }
     /** Turns a part from where it is already: a crane can have one movement for its work and another one for its rest. */
     private turnOn(part: number, axis: readonly [number, number, number], angle: number): void {

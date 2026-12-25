@@ -1,5 +1,4 @@
 import { LightingFx } from './LightingFx';
-import { MapLighting } from '@/data/map/MapLighting';
 import { Lighting } from '@/engine/Lighting';
 export class LightingDirector {
     private lighting: Lighting;

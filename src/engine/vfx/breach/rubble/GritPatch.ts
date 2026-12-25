@@ -73,9 +73,9 @@ export class GritPatch {
      * @param detail How finely it is painted, 0..2
      */
     constructor(private readonly ground: GroundModel, private readonly light: LightGrid, view: Record<string, THREE.IUniform>, detail: number) {
-        const { uPixel3, uNearer } = view;
+        const { uPixel3, uNearer, uKnown, uTurn } = view;
         this.material = new SolidMaterial({
-            vertex: GRIT_VERTEX_SHADER, fragment: GRIT_FRAGMENT_SHADER, uniforms: { uPixel3, uNearer, ...rockMap.uniforms, uCover: this.cover, uOld: this.old }, defines: { DETAIL: detail },
+            vertex: GRIT_VERTEX_SHADER, fragment: GRIT_FRAGMENT_SHADER, uniforms: { uPixel3, uNearer, uKnown, uTurn, ...rockMap.uniforms, uCover: this.cover, uOld: this.old }, defines: { DETAIL: detail },
         });
         // Its few centimetres throw no shadow that one would miss.
         this.mesh = createSolidMesh(new THREE.BufferGeometry(), this.material, false);

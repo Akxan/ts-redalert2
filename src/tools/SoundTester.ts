@@ -7,7 +7,6 @@ import { UI_SOUNDS, VERSION as UI_VERSION } from '@/engine/sound/uiRecordings';
 import { LOOPS, SINGLES, VERSION as MATCH_VERSION } from '@/engine/vfx/sound/recordings';
 import { downloadFrom } from '@/engine/vfx/sound/SoundBank';
 import { LOOPS as STORM_LOOPS, SINGLES as STORM_SINGLES, VERSION as STORM_VERSION } from '@/engine/vfx/sound/stormRecordings';
-import { LOOPS as MENU_LOOPS, SINGLES as MENU_SINGLES, VERSION as MENU_VERSION } from '@/gui/screen/mainMenu/backdrop/sound/recordings';
 import { nameOf, type Language } from '@/tools/models/modelNames';
 import { readLabels } from '@/tools/models/readLabels';
 import { listGameSounds, listMusic, listRecordings, readDialogs, type SoundEntry, type SoundFile } from '@/tools/sound/soundCatalog';
@@ -17,10 +16,10 @@ import { readWavInfo } from '@/tools/sound/wave';
 import { TestToolSupport, type TestToolRuntimeContext } from '@/tools/TestToolSupport';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 const MUSIC = '/res/music/';
-/** Our own recordings: those of the match, of its weather, of the main menu and of the keys. */
-const TABLES = { match: { ...LOOPS, ...SINGLES }, storm: { ...STORM_LOOPS, ...STORM_SINGLES }, menu: { ...MENU_LOOPS, ...MENU_SINGLES }, keys: UI_SOUNDS };
+/** Our own recordings: those of the match, of its weather and of the keys. */
+const TABLES = { match: { ...LOOPS, ...SINGLES }, storm: { ...STORM_LOOPS, ...STORM_SINGLES }, keys: UI_SOUNDS };
 const DOWNLOADS: Record<string, (file: string) => Promise<ArrayBuffer>> = {
-    match: downloadFrom('/res/sound/', MATCH_VERSION), storm: downloadFrom('/res/sound/', STORM_VERSION), menu: downloadFrom('/res/sound/', MENU_VERSION), keys: downloadFrom('/res/sound/ui/', UI_VERSION),
+    match: downloadFrom('/res/sound/', MATCH_VERSION), storm: downloadFrom('/res/sound/', STORM_VERSION), keys: downloadFrom('/res/sound/ui/', UI_VERSION),
 };
 /** Loudness in dB to which the recordings are brought, and how much louder one gets at most. */
 const LOUDNESS = -21, MOST_GAIN = 14;

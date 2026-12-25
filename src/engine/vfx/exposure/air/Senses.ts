@@ -96,6 +96,13 @@ export class Senses {
         airField.forEachOf(AirKind.Wake, this.notePasser);
         airField.forEachOf(AirKind.Jet, this.noteStart);
     }
+    /** The match is over: nothing of it is felt in the next one. */
+    end(): void {
+        this.elements = undefined;
+        this.isWindy = false;
+        this.drift = this.count = this.fires = this.passing = 0;
+        this.flash.age = FLASH_SECONDS;
+    }
     /** Whether the air there is so still that nobody would notice it. The quick question, for whoever sleeps. */
     isStill(x: number, z: number): boolean {
         return !this.isWindy && !!this.elements && this.flash.age >= FLASH_SECONDS && airField.isCalm(x, z);

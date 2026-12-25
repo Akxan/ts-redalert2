@@ -115,10 +115,10 @@ export class Ground3D {
         squall.uniforms.uLandNoise.value = picture.uniforms.uNoise.value;
         this.group.matrixAutoUpdate = false;
         const layer = terrain.water.layer;
-        const { uTime, uPixel3, uView, uReach, uNearer, uClimate } = view;
+        const { uTime, uPixel3, uView, uReach, uNearer, uClimate, uKnown, uTurn } = view;
         this.lots = new LotPicture(ground, ore);
         this.eddies = new MeadowEddies(ground);
-        const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate, ...landPoison.uniforms };
+        const own = { uTime, uPixel3, uView, uReach, uNearer, uClimate, uKnown, uTurn, ...landPoison.uniforms };
         const frosty = ground.isSnowy && { BED_FROST: '' };
         const createLand = (pits: number) => new SolidMaterial({
             vertex: LAND_VERTEX_SHADER, fragment: LAND_FRAGMENT_SHADER, defines: { DETAIL: 0, PITS: pits, FINE_MEADOW: '', ...(shore && { SHORE: '' }), ...frosty },
@@ -147,7 +147,10 @@ export class Ground3D {
                 const land = this.add(geometry, this.land), dug = this.add(geometry, this.dugLand, false);
                 const walls = this.add(createWallGeometry(ground, left, top, CHUNK, false), this.wall);
                 // The textures of the terrain may only be sent in parts once they have been drawn with.
-                land.onBeforeRender = () => picture.noteUpload(false);
+                land.onBeforeRender = (renderer) => {
+                    picture.noteUpload(false);
+                    this.press.send(renderer);
+                };
                 dug.onBeforeRender = () => {
                     picture.noteUpload();
                     this.isDugReady = true;

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { TheaterType } from '@/engine/TheaterType';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
 import { WeatherKind } from '@/engine/vfx/WeatherInfo';
-import { getOutlook, getPhaseSeconds, type Air } from '@/engine/vfx/weather/climate';
+import { getOutlook, type Air } from '@/engine/vfx/weather/climate';
 import { WeatherDirector } from '@/engine/vfx/weather/WeatherDirector';
 import { GroundWeather } from '@/game/weather/GroundWeather';
 import { MudClimate } from '@/game/weather/MudClimate';

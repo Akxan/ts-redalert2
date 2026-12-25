@@ -109,14 +109,14 @@ export class WeatherView {
         const { view, source } = ctx;
         const { shared, highest } = stage;
         this.field = stage.field;
-        this.mist = new Mist(ctx, stage.front.direction, Order.Fog);
+        this.mist = new Mist(ctx, stage.veil, stage.front.direction, Order.Fog);
         this.fogTones = source.theater === TheaterType.Snow ? SNOW : STEEL;
         this.banks = BANKS.map((bank) => new FogLayer(view, highest, { ...bank, tones: this.fogTones }, shared, Order.Fog));
         this.dust = new FogLayer(view, highest,
             { rise: [4, 90], tones: DUST, scale: [760, 2100], cover: 0.3, haze: 0 }, shared, Order.Fog);
-        this.sand = new DriftLayer(view, highest, { rise: 7, tones: [EARTH[1], EARTH[2], EARTH[3]], cover: [0.14, 0.17], softCover: [0.16, 0.24] }, shared, Order.Sheet);
+        this.sand = new DriftLayer(view, highest, { rise: 7, tones: [EARTH[1], EARTH[2], EARTH[3]], cover: [0.14, 0.17], softCover: [0.16, 0.24] }, shared, Order.Sheet, stage.veil);
         this.powder = new DriftLayer(view, highest,
-            { rise: 5, tones: [SNOW[1], SNOW[2], SNOW[3]], cover: [0.09, 0.46], loose: LOOSE_POWDER }, shared, Order.Pale);
+            { rise: 5, tones: [SNOW[1], SNOW[2], SNOW[3]], cover: [0.09, 0.46], loose: LOOSE_POWDER }, shared, Order.Pale, stage.paleVeil);
         this.rain = new RainLayer(view, highest, shared, Order.Rain);
         this.flakes = new MoteLayer(view, highest, { tones: SNOW, ceiling: 300, sway: 9, sizes: [1, 2, 4] }, shared, Order.Pale);
         this.grains = new MoteLayer(view, highest, { tones: EARTH, ceiling: 70, sway: 3, sizes: [1, 1, 2] }, shared, Order.Motes);

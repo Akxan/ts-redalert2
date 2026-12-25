@@ -338,12 +338,6 @@ export class UnitSelectionHandler {
         });
         this.selectHealthState = healthLevel;
     }
-    clearSelection(): void {
-        this.deselectAll();
-    }
-    getSelection(): any[] {
-        return this.getSelectedUnits();
-    }
     getHash(): number {
         return this.unitSelection.getHash();
     }

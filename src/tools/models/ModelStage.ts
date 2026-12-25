@@ -117,9 +117,6 @@ export class ModelStage {
     get canvas(): HTMLCanvasElement {
         return this.renderer.getCanvas();
     }
-    get currentZoom(): number {
-        return this.zoom;
-    }
     get models(): LoadedModel[] {
         return this.stands.map(({ figure }) => figure.model);
     }

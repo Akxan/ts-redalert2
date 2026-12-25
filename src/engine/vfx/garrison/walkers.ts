@@ -83,10 +83,6 @@ export class Entering extends Walker {
     get isOutside(): boolean {
         return !this.isGone && this.at < this.gate;
     }
-    /** Is he on his way through the door? */
-    get isInDoor(): boolean {
-        return this.at >= this.gate;
-    }
     /** @param end He waits there for whoever goes in before him */
     update(dt: number, end: number): void {
         const { body: { figure, cover, press }, player, ctx: { terrain } } = this, scale = findPersonScale(figure.model);

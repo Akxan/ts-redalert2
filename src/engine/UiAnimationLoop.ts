@@ -1,14 +1,19 @@
+import { FramePacer } from './gfx/FramePacer';
 import { Renderer } from './gfx/Renderer';
 import { getScreenRate } from './gfx/ScreenRate';
 import { getGraphicsHealth } from './gfx/recovery/GraphicsHealth';
 import { recordUiPerformanceFrame } from '@/performance/PerformanceRuntime';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
+/** Share of a gap between two frames from which the graphics card counts as its reason. */
+const BUSY_SHARE = 0.7;
 export class UiAnimationLoop {
     private renderer: Renderer;
     private isStarted: boolean = false;
     private paused: boolean = false;
     private rafId?: number;
     private backgroundIntervalId?: number;
+    private readonly pacer = new FramePacer();
+    private lastTimestamp?: number;
     private readonly frameTiming = { timestamp: 0, simulationMs: 0, visualMs: 0 };
     constructor(renderer: Renderer) {
         this.renderer = renderer;
@@ -20,8 +25,15 @@ export class UiAnimationLoop {
     };
     private doFrame = (timestamp: number): void => {
         if (this.isStarted && !this.paused) {
+            const gpuTime = this.renderer.getGpuTime(), gap = timestamp - (this.lastTimestamp ?? timestamp);
+            this.lastTimestamp = timestamp;
+            getScreenRate().addFrame(timestamp, gpuTime !== undefined && gpuTime > BUSY_SHARE * gap);
+            // Whoever waits for a match to load wants it to go as fast as it can.
+            if (!this.pacer.take(timestamp) && !this.renderer.isRehearsing) {
+                this.rafId = requestAnimationFrame(this.doFrame);
+                return;
+            }
             recordUiPerformanceFrame(timestamp);
-            getScreenRate().addFrame(timestamp, false);
             const frameStart = performance.now();
             const stats = this.renderer.getStats();
             if (stats) {

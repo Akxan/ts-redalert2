@@ -15,6 +15,7 @@ const EXPLAINED = [
     { file: /PlayerStatsCard/, text: /^uiName$/, words: names(...OBJECTS), why: 'UIName in the rules' },
     { file: /PlayerStatsCard/, text: /^key$/, words: names('country'), why: '"Name:" and the country' },
     { file: /SuperWeaponTimers/, text: /countdownTimer\.text/, words: names('trigger'), why: 'texts in the triggers of a map' },
+    { file: /SoundHandler/, text: /event\.label/, words: names('trigger'), why: 'texts in the triggers of a map' },
     { file: /MapManifest/, text: /this\.uiName/, words: names('map'), why: 'lists of maps' },
     { file: /LoadingScreen/, text: /countryUiNames/, words: (data) => [...names('country')(data), 'GUI:RandomEx', 'GUI:Observer'], why: 'countries in the rules' },
     { file: /SidebarTabs/, text: /Tip:Tab/, words: numbered('Tip:Tab', 4), why: 'number of a tab' },

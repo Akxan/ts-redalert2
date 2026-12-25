@@ -56,9 +56,6 @@ export class PageMemory {
     has(key: number): boolean {
         return this.pages.has(key);
     }
-    scarsOf(key: number): Uint8Array | undefined {
-        return this.pages.get(key)?.scars;
-    }
     /**
      * Keeps what lies on a page that is given up.
      * @param time Of the match in seconds

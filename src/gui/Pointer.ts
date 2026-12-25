@@ -75,9 +75,6 @@ export class Pointer {
     getPosition(): Position {
         return this.position;
     }
-    getPointerLock(): PointerLock {
-        return this.pointerLock;
-    }
     init(): void {
         this.listenForFirstCanvasClick();
         this.pointerLock.onChange.subscribe((isActive: boolean) => {

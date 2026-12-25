@@ -5,7 +5,6 @@ import { CompositeDisposable } from "@/util/disposable/CompositeDisposable";
 import { Variable } from "@/data/map/Variable";
 import { Trigger } from "@/data/map/trigger/Trigger";
 import { TriggerCondition } from "@/game/trigger/TriggerCondition";
-import { TriggerExecutor } from "@/game/trigger/TriggerExecutor";
 import { MapObject } from "@/data/map/MapObjects";
 interface TriggerInstance {
     trigger: Trigger;

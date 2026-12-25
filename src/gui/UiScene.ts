@@ -2,6 +2,13 @@ import * as THREE from 'three';
 import { UiObject } from './UiObject';
 import { HtmlContainer } from './HtmlContainer';
 import { MeshBatchManager } from '../engine/gfx/batch/MeshBatchManager';
+function showsAnything(object: THREE.Object3D): boolean {
+    if (!object.visible) {
+        return false;
+    }
+    const { isMesh, isSprite, isLine, isPoints, count } = object as Partial<THREE.InstancedMesh & THREE.Sprite & THREE.Line & THREE.Points>;
+    return !!(isMesh || isSprite || isLine || isPoints) && count !== 0 || object.children.some(showsAnything);
+}
 export class UiScene extends UiObject {
     private scene: THREE.Scene;
     private camera: THREE.Camera;
@@ -85,8 +92,9 @@ export class UiScene extends UiObject {
     } {
         return { x: 0, y: 0, width: this.viewport.width, height: this.viewport.height };
     }
-    getScene(): THREE.Scene {
-        return this.scene;
+    /** Nothing of it is to be seen on the canvas: the menus are pages of their own above it. */
+    isBlank(): boolean {
+        return !showsAnything(this.scene);
     }
     getCamera(): THREE.Camera {
         return this.camera;

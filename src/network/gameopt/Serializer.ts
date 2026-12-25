@@ -1,10 +1,9 @@
 import { DataStream } from '@/data/DataStream';
-import { SlotType, SlotInfo, PingInfo } from './SlotInfo';
-import { GameOpts, AiDifficulty, HumanPlayerInfo, AiPlayerInfo } from '@/game/gameopts/GameOpts';
+import { GameOpts, AiPlayerInfo } from '@/game/gameopts/GameOpts';
 import { MapNameLegacyEncoder } from './MapNameLegacyEncoder';
 import { FileNameEncoder } from './FileNameEncoder';
 import { Base64 } from '@/util/Base64';
-import { utf16ToBinaryString, binaryStringToUint8Array } from '@/util/string';
+import { utf16ToBinaryString } from '@/util/string';
 export class Serializer {
     static readonly MAX_ACTION_PAYLOAD_SIZE = 65536;
     serializeOptions(gameOpts: GameOpts, useLegacyMapName = false): string {
@@ -54,47 +53,6 @@ export class Serializer {
             : '0,-1,-1,-1,-1')
             .join(',');
     }
-    serializePingData(pings: PingInfo[]): string {
-        return pings.length + ',' + pings.map(ping => `${ping.playerName},${ping.ping}`).join(',');
-    }
-    serializeSlotData(slots: SlotInfo[]): string {
-        const slotStrings = slots.map(slot => {
-            if (slot.type === SlotType.Closed) {
-                return '@Closed@';
-            }
-            if (slot.type === SlotType.Open) {
-                return '@Open@';
-            }
-            if (slot.type === SlotType.OpenObserver) {
-                return '@OpenObserver@';
-            }
-            if (slot.type === SlotType.Ai) {
-                return '@EasyAI@';
-            }
-            else if (slot.type === SlotType.Player) {
-                return slot.name;
-            }
-            throw new Error(`Unexpected slot info with type ${SlotType[slot.type]}`);
-        });
-        return slotStrings.join(',') + ',';
-    }
-    serializeLoadInfo(loadInfo: Array<{
-        name: string;
-        status: number;
-        loadPercent: number;
-        ping: number;
-        lagAllowanceMillis: number;
-    }>): string {
-        return loadInfo
-            .map(info => [
-            info.name,
-            info.status,
-            info.loadPercent,
-            info.ping,
-            info.lagAllowanceMillis
-        ].join(','))
-            .join(',');
-    }
     serializePlayerActions(actions: Array<{
         id: number;
         params: Uint8Array;
@@ -131,8 +89,5 @@ export class Serializer {
                 stream.writeUint8Array(serializedActions);
             }
         }
-    }
-    serializeMapData(mapData: string): Uint8Array {
-        return binaryStringToUint8Array(mapData);
     }
 }

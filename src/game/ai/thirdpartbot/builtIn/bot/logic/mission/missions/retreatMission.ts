@@ -1,8 +1,6 @@
 import { DebugLogger } from "../../common/utils";
-import { ActionsApi, BotContext, GameApi, OrderType, PlayerData, Vector2 } from "../../../../game-api";
+import { OrderType, Vector2 } from "../../../../game-api";
 import { Mission, MissionAction, disbandMission, requestSpecificUnits } from "../mission";
-import { ActionBatcher } from "../actionBatcher";
-import { MatchAwareness } from "../../awareness";
 import { MissionContext } from "../../common/context";
 
 export class RetreatMission extends Mission {

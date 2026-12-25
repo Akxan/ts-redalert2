@@ -38,21 +38,6 @@ interface WaypointPath {
     units: Set<Unit>;
     waypoints: Waypoint[];
 }
-interface PathNode {
-    tile: {
-        rx: number;
-        ry: number;
-        z: number;
-    };
-    onBridge?: {
-        tileElevation: number;
-    };
-}
-interface Target {
-    position: {
-        worldPosition: THREE.Vector3;
-    };
-}
 interface UnitSelection {
     getHash(): string;
     getSelectedUnits(): Unit[];

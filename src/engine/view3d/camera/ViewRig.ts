@@ -116,16 +116,6 @@ export class ViewRig {
         const x = cos * along + sin * towards, z = -sin * along + cos * towards;
         return { x: (x - z) * ACROSS, y: (x + z) * ACROSS / 2 };
     }
-    /** The other way round: how far a change of the pan moves the view across the screen. */
-    panToScreen(x: number, y: number): Point {
-        if (this.isClassic) {
-            return { x, y };
-        }
-        const turn = Coords.ISO_CAMERA_BETA + this.yaw;
-        const sin = Math.sin(turn), cos = Math.cos(turn);
-        const wayX = (2 * y + x) / (2 * ACROSS), wayZ = (2 * y - x) / (2 * ACROSS);
-        return { x: (cos * wayX - sin * wayZ) / PIXEL_IN_WORLD, y: (sin * wayX + cos * wayZ) * Math.sin(this.pitch) / PIXEL_IN_WORLD };
-    }
     private refresh(): void {
         const turn = Coords.ISO_CAMERA_BETA + this.yaw;
         const sin = Math.sin(turn), cos = Math.cos(turn), rise = Math.sin(this.pitch), run = Math.cos(this.pitch);

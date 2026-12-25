@@ -62,12 +62,6 @@ interface InitialMapObjects {
     smudges: any[];
     technos: any[];
 }
-interface QuadTreeOptions {
-    getKey: (item: Techno) => Vector2;
-    maxDepth: number;
-    splitThreshold: number;
-    joinThreshold: number;
-}
 export class GameMap {
     private mapFile: MapFile;
     public tiles: TileCollection;

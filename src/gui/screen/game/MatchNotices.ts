@@ -7,13 +7,14 @@ import { NoticeBox } from '@/gui/shell/parts';
 import { SLOW_LAG_MILLIS } from '@/network/online/MatchAuthority';
 import { PlayerState } from '@/network/online/matchMessages';
 import type { MatchSession } from '@/network/online/MatchSession';
+import type { SilenceReason } from '@/engine/sound/AudioSystem';
 import type { CatchUpState, NetworkTurnManager } from '@/network/online/NetworkTurnManager';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 
 interface MatchNoticesContext {
     strings: { get(key: string, ...args: any[]): string };
     messageList: MessageList;
-    audioSystem: { setMuted(muted: boolean): void };
+    audioSystem: { setMuted(muted: boolean, reason: SilenceReason): void };
 }
 
 /** Tells the player during a match why the battle stands still or runs slower, who is missing and who sides with whom. */
@@ -39,7 +40,7 @@ export class MatchNotices {
         this.watch(this.turnManager.onCatchUp, (state: CatchUpState | undefined) => {
             if (Boolean(state) !== Boolean(this.catchUp)) {
                 // Minutes of battle in a few seconds are nothing to listen to.
-                this.context.audioSystem.setMuted(state !== undefined);
+                this.context.audioSystem.setMuted(state !== undefined, 'catchUp');
             }
             this.catchUp = state;
             this.update();
@@ -55,7 +56,7 @@ export class MatchNotices {
 
     dispose(): void {
         if (this.catchUp) {
-            this.context.audioSystem.setMuted(false);
+            this.context.audioSystem.setMuted(false, 'catchUp');
         }
         this.disposables.dispose();
         this.box.show([]);

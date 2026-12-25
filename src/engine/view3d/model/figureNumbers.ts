@@ -3,6 +3,8 @@ import type { Figure } from './Figure';
 import { packSickness } from './sicknessShader';
 /** Numbers of a figure for the vertex shader: `aPlace`, `aTurn`, `aWear`, `aLook` and `aMore`, see `MODEL_VERTEX_SHADER`. */
 export const FIGURE_FLOATS = 20;
+/** Those of the figure that is written right now, rounded as in the list that they go to. */
+const row = new Float32Array(FIGURE_FLOATS);
 /** Steps of two values that share a number: small enough for the eye, and few enough that a slow change is no work in every frame. */
 const COARSE = 128;
 const FINE = 64;
@@ -37,11 +39,35 @@ export function packState(figure: Figure): number {
 export function writeFigure(values: Float32Array, at: number, figure: Figure, slot: number, hasLine: boolean, isPiece: boolean): boolean {
     signTurn(figure);
     const { place, turn } = figure;
-    let hasChanged = put(values, at, place.x, place.y, place.z, figure.scale);
-    hasChanged = put(values, at + 4, turn.x, turn.y, turn.z, turn.w) || hasChanged;
-    hasChanged = put(values, at + 8, figure.rust, packSoot(figure), figure.mud, packShares(figure.snow, figure.ice)) || hasChanged;
-    hasChanged = put(values, at + 12, figure.team, hasLine ? figure.id : 0, figure.flash, isPiece ? packShares(figure.heat, figure.eaten) : figure.built) || hasChanged;
-    return put(values, at + 16, figure.opacity, packState(figure), slot, packShares(figure.wet, figure.dust)) || hasChanged;
+    row[0] = place.x;
+    row[1] = place.y;
+    row[2] = place.z;
+    row[3] = figure.scale;
+    row[4] = turn.x;
+    row[5] = turn.y;
+    row[6] = turn.z;
+    row[7] = turn.w;
+    row[8] = figure.rust;
+    row[9] = packSoot(figure);
+    row[10] = figure.mud;
+    row[11] = packShares(figure.snow, figure.ice);
+    row[12] = figure.team;
+    row[13] = hasLine ? figure.id : 0;
+    row[14] = figure.flash;
+    row[15] = isPiece ? packShares(figure.heat, figure.eaten) : figure.built;
+    row[16] = figure.opacity;
+    row[17] = packState(figure);
+    row[18] = slot;
+    row[19] = packShares(figure.wet, figure.dust);
+    // One function call with four numbers after the other would put each of them on the heap, for thousands of figures in every frame.
+    let hasChanged = false;
+    for (let i = 0; i < FIGURE_FLOATS; i++) {
+        if (values[at + i] !== row[i]) {
+            values[at + i] = row[i];
+            hasChanged = true;
+        }
+    }
+    return hasChanged;
 }
 /** @returns Whether one of the four was different before */
 export function put(values: Float32Array, at: number, a: number, b: number, c: number, d: number): boolean {

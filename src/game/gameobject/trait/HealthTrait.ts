@@ -1,6 +1,7 @@
 import { clamp } from '@/util/math';
 import { NotifyDamage } from './interface/NotifyDamage';
 import { NotifyHealthChange } from './interface/NotifyHealthChange';
+import { NotifyHealthChange as NotifyWorldHealthChange } from '@/game/trait/interface/NotifyHealthChange';
 import { InflictDamageEvent } from '@/game/event/InflictDamageEvent';
 import { NotifyHeal } from './interface/NotifyHeal';
 import { HealthLevel } from '@/game/gameobject/unit/HealthLevel';
@@ -100,11 +101,14 @@ export class HealthTrait {
         this.setHitPoints(value);
         this.onUnsettled?.();
         if (oldHealth !== this.health) {
-            world.traits
-                .filter(NotifyHealthChange)
-                .forEach((trait) => {
-                trait[NotifyHealthChange.onChange](this.gameObject, world, oldHealth);
-            });
+            // The world has a notification of its own; asked with that of the objects nobody would hear it.
+            if (!world.gameOpts?.steadyPower) {
+                world.traits
+                    .filter(NotifyWorldHealthChange)
+                    .forEach((trait) => {
+                    trait[NotifyWorldHealthChange.onChange](this.gameObject, world, oldHealth);
+                });
+            }
             this.gameObject.traits
                 .filter(NotifyHealthChange)
                 .forEach((trait) => {

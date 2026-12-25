@@ -5,7 +5,7 @@ import { calculateGlobalThreat } from "./threat/threatCalculator";
 import { calculateAreaVisibility, getPointTowardsOtherPoint } from "./map/map";
 import { Circle, Quadtree } from "@timohausmann/quadtree-ts";
 import { ScoutingManager } from "./common/scout";
-import { getDiagonalMapBounds, IncrementalGridCache } from "./map/incrementalGridCache";
+import { getDiagonalMapBounds } from "./map/incrementalGridCache";
 import { calculateDiffuseSectorThreat, calculateMoney, calculateSectorThreat } from "./threat/sectorThreat";
 import { BuildSpaceCache } from "./map/buildSpaceCache";
 import { getSectorId } from "./map/sectorUtils";

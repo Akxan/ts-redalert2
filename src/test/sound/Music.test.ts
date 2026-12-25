@@ -28,11 +28,13 @@ class FakeDeck {
     repeats = false;
     current?: string;
     end?: () => void;
-    async play({ id }: MusicPiece, repeats: boolean, onEnded: () => void): Promise<void> {
+    missing: string[] = [];
+    async play({ id }: MusicPiece, repeats: boolean, onEnded: () => void): Promise<boolean> {
         this.played.push(id);
         this.current = id;
         this.repeats = repeats;
-        this.end = onEnded;
+        this.end = this.missing.includes(id) ? undefined : onEnded;
+        return !this.missing.includes(id);
     }
     stop(): void {
         this.current = undefined;
@@ -192,6 +194,20 @@ describe('music without the original files', () => {
         await flush();
         expect(deck.current).toBe('menu');
         expect(warnings).toHaveBeenCalledTimes(0);
+    });
+
+    test('goes on with the next battle piece when a file is missing, but not for ever when all are', async () => {
+        const { deck, music } = createMusic();
+        music.setShuffleMode(false);
+        deck.missing.push('one');
+        await music.play(MusicType.Normal);
+        await flush();
+        expect([deck.played, typeof deck.end]).toEqual([['one', 'two'], 'function']);
+        deck.missing.push('two', 'three');
+        deck.end!();
+        await flush();
+        expect(deck.end).toBeUndefined();
+        expect(deck.played.length).toBeLessThan(12);
     });
 
     test('says once that there is no music at all', async () => {

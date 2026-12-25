@@ -1,6 +1,5 @@
 import { type CancellationToken, CancellationTokenSource, OperationCanceledError } from '@puzzl/core/lib/async/cancellation';
 import { MapFile } from '@/data/MapFile';
-import { FileNotFoundError } from '@/data/vfs/FileNotFoundError';
 import { IOError } from '@/data/vfs/IOError';
 import { NameNotAllowedError } from '@/data/vfs/NameNotAllowedError';
 import { StorageQuotaError } from '@/data/vfs/StorageQuotaError';
@@ -43,9 +42,6 @@ interface MapDirectory {
 }
 interface FsAccessLib {
     showOpenFilePicker(options: any): Promise<any>;
-}
-interface Sentry {
-    captureException(error: Error): void;
 }
 export interface MapSelScreenParams {
     gameOpts: {
@@ -91,7 +87,7 @@ export class MapSelScreen extends MainMenuScreen {
     private params?: MapSelScreenParams;
     /** Ends with the visit. */
     private visit = new CancellationTokenSource();
-    constructor(private readonly strings: Strings, private readonly mapFileLoader: MapFileLoader, private readonly errorHandler: ErrorHandler, private readonly messageBoxApi: MessageBoxApi, private readonly localPrefs: LocalPrefs, private readonly mapList: MapList, private readonly gameModes: GameModes, private readonly mapDir: MapDirectory | undefined, private readonly fsAccessLib: FsAccessLib, private readonly sentry?: Sentry) {
+    constructor(private readonly strings: Strings, private readonly mapFileLoader: MapFileLoader, private readonly errorHandler: ErrorHandler, private readonly messageBoxApi: MessageBoxApi, private readonly localPrefs: LocalPrefs, private readonly mapList: MapList, private readonly gameModes: GameModes, private readonly mapDir: MapDirectory | undefined, private readonly fsAccessLib: FsAccessLib) {
         super();
         this.title = this.strings.get('GUI:ChooseMap');
     }
@@ -387,9 +383,6 @@ export class MapSelScreen extends MainMenuScreen {
         }
         else if (error instanceof NameNotAllowedError) {
             message += '\n\n' + strings.get('TS:FileNameError');
-        }
-        else if (!(error instanceof IOError || error instanceof FileNotFoundError)) {
-            this.sentry?.captureException(Object.assign(new Error('Map import failed ' + (error.message ?? error.name)), { cause: error }));
         }
         this.errorHandler.handle(error, message, () => undefined);
     }

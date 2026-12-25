@@ -52,30 +52,10 @@ export class RootController extends Controller {
             returnTo,
         });
     }
-    joinGame(gameId: string, timestamp: number, gservUrl: string, playerName?: string, tournament?: boolean, mapTransfer: boolean = false, returnTo?: any): void {
-        if (!this.serverRegions) {
-            throw new Error('Server regions must be loaded first');
-        }
-        this.goToScreen(ScreenType.Game, {
-            create: false,
-            gameId,
-            timestamp,
-            playerName,
-            tournament,
-            mapTransfer,
-            gservUrl,
-            returnTo,
-        });
-    }
     rerenderCurrentScreen(): void {
         const currentScreen = this.getCurrentScreen() as {
             onViewportChange?: () => void;
         } | undefined;
-        console.log('[RootController] Rerender current screen requested', {
-            hasCurrentScreen: Boolean(currentScreen),
-            screenType: this.getCurrentScreenType(),
-            hasViewportHandler: Boolean(currentScreen?.onViewportChange),
-        });
         currentScreen?.onViewportChange?.();
     }
 }

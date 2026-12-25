@@ -94,8 +94,9 @@ export class ReplayManager {
             const dataString = typeof replayData === "string"
                 ? replayData
                 : await replayData.text();
-            await this.storage.deleteReplayData(existingEntry);
+            // In this order: if it cannot be written, the old one is still there.
             await this.storage.saveReplayData(updatedEntry, dataString);
+            await this.storage.deleteReplayData(existingEntry);
             Object.assign(existingEntry, updatedEntry);
             await this.storage.saveManifest(manifest);
         }

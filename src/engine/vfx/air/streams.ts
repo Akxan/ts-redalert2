@@ -1,10 +1,12 @@
 import type { Flow } from "../terrain/paint/LandAir";
-import { TRAIL, TRAIL_SIZE, type AirSource } from "./AirSource";
+import { AirKind, TRAIL, TRAIL_SIZE, type AirSource } from "./AirSource";
 import { clamp, soft } from "./shapes";
 /** Radii of the nozzle up to which a free jet keeps its speed in the middle, from there on it gets slower with the distance (6.2 widths / distance). */
 const JET_CORE = 12.4;
 /** The speed across it follows a bell that gets wider by this share of its way: its edge lies 12 degrees outwards. */
 const JET_BELL = 0.107;
+/** Squares of its width up to which it is felt aside. */
+const JET_WIDTHS = 4.8;
 /** World units per second below which nobody feels it, and up to where it is looked at. */
 const JET_FAINT = 70;
 const JET_FAR = 3200;
@@ -51,12 +53,12 @@ export function blowJet(source: AirSource, x: number, y: number, z: number, flow
         return false;
     }
     const wide = radius * radius + (JET_BELL * along) ** 2, aside = Math.max(0, dx * dx + dy * dy + dz * dz - along * along) / wide;
-    if (aside >= 4.8) {
+    if (aside >= JET_WIDTHS) {
         return false;
     }
     const way = along / (JET_CORE * radius), share = along / reach;
     // The bell ends where it is hardly felt, without a step.
-    const speed = source.speed * source.strength * Math.exp(-aside) * (1 - (aside / 4.8) ** 2) * (1 - share * share) * clamp(1 + along / radius)
+    const speed = source.speed * source.strength * Math.exp(-aside) * (1 - (aside / JET_WIDTHS) ** 2) * (1 - share * share) * clamp(1 + along / radius)
         / Math.sqrt(Math.sqrt(1 + way * way * way * way));
     flow.x += dirX * speed;
     flow.y += dirY * speed;
@@ -117,13 +119,13 @@ export function blowTrail(source: AirSource, x: number, y: number, z: number, fl
     if (nearest >= reach * reach) {
         return false;
     }
-    const mix = (item: number) => trail[at + item] + (trail[next + item] - trail[at + item]) * part;
     const wayX = trail[at] - trail[next], wayY = trail[at + 1] - trail[next + 1], wayZ = trail[at + 2] - trail[next + 2];
     const way = Math.hypot(wayX, wayY, wayZ), took = Math.max(0.001, trail[next + 3] - trail[at + 3]);
     if (way < 0.5) {
         return false;
     }
-    const age = mix(3), high = y - mix(1), fade = 1 - age / seconds, end = 1 - nearest / (reach * reach);
+    // Written out: a function in here would put every number of the search above on the heap.
+    const age = trail[at + 3] + (trail[next + 3] - trail[at + 3]) * part, middleY = trail[at + 1] + (trail[next + 1] - trail[at + 1]) * part, high = y - middleY, fade = 1 - age / seconds, end = 1 - nearest / (reach * reach);
     if (fade <= 0) {
         return false;
     }
@@ -134,10 +136,11 @@ export function blowTrail(source: AirSource, x: number, y: number, z: number, fl
     flow.z += wayZ * drag;
     if (span) {
         const level = Math.hypot(wayX, wayZ) || 1, sideX = -wayZ / level, sideZ = wayX / level;
-        const aside = (x - mix(0)) * sideX + (z - mix(2)) * sideZ, floor = mix(4);
+        const middleX = trail[at] + (trail[next] - trail[at]) * part, middleZ = trail[at + 2] + (trail[next + 2] - trail[at + 2]) * part;
+        const aside = (x - middleX) * sideX + (z - middleZ) * sideZ, floor = trail[at + 4] + (trail[next + 4] - trail[at + 4]) * part;
         // They sink with the speed that each gives the other.
-        const sunk = (source.lift / (2 * Math.PI * span)) * age, room = Math.max(0, mix(1) - floor - 0.35 * span), drop = Math.min(sunk, room);
-        const half = span * (0.5 + RUN_APART * (1 - Math.exp((drop - sunk) / (RUN_APART * span)))), middle = mix(1) - drop, core = (VORTEX_CORE * span) ** 2 * (1 + 2 * age);
+        const sunk = (source.lift / (2 * Math.PI * span)) * age, room = Math.max(0, middleY - floor - 0.35 * span), drop = Math.min(sunk, room);
+        const half = span * (0.5 + RUN_APART * (1 - Math.exp((drop - sunk) / (RUN_APART * span)))), middle = middleY - drop, core = (VORTEX_CORE * span) ** 2 * (1 + 2 * age);
         const force = (source.lift / (2 * Math.PI)) * fade * end * soft(0, 0.12, age) * source.power;
         const above = y - middle, mirrored = y - 2 * floor + middle;
         let along = 0, up = 0;
@@ -152,6 +155,87 @@ export function blowTrail(source: AirSource, x: number, y: number, z: number, fl
         flow.z += sideZ * along;
     }
     return true;
+}
+/**
+ * Numbers per source in the list that `writeBounds` fills. Seen from above it lies around a line: where that begins, its way divided by the
+ * square of its length, its way, and the square of how far from it anything is felt. Then the lowest and the highest place.
+ */
+export const BOUNDS = 9;
+/** Sources are told anew in the middle of a frame, and nobody goes further than this in one. */
+const LEEWAY = 32;
+/**
+ * Writes down outside of which place nothing of a source is felt. Thousands of things ask in every frame, and most of what lies in the
+ * same neighbourhood does not reach them.
+ */
+export function writeBounds(source: AirSource, windX: number, windZ: number, bounds: Float64Array, index: number): void {
+    const { radius, reach } = source;
+    let { x, z, y: low, y: high } = source, far = Infinity, wayX = 0, wayZ = 0;
+    switch (source.kind) {
+        case AirKind.Wash:
+            far = reach + LEEWAY;
+            wayX = source.lagX;
+            wayZ = source.lagZ;
+            low = -Infinity;
+            high = Infinity;
+            break;
+        case AirKind.Blast:
+            far = reach + LEEWAY;
+            low -= far;
+            high += far;
+            break;
+        case AirKind.Jet: {
+            const rise = source.dirY * reach;
+            far = Math.sqrt(JET_WIDTHS * (radius * radius + (JET_BELL * reach) ** 2)) + radius + LEEWAY;
+            wayX = source.dirX * reach;
+            wayZ = source.dirZ * reach;
+            low += Math.min(0, rise) - far;
+            high += Math.max(0, rise) + far;
+            break;
+        }
+        case AirKind.Wake: {
+            const { trail, count } = source;
+            low = -Infinity;
+            high = Infinity;
+            if (trail && count) {
+                const last = (count - 1) * TRAIL_SIZE;
+                x = trail[last];
+                z = trail[last + 2];
+                wayX = trail[0] - x;
+                wayZ = trail[2] - z;
+                const length = wayX * wayX + wayZ * wayZ;
+                let aside = 0;
+                for (let i = TRAIL_SIZE; i < last; i += TRAIL_SIZE) {
+                    const dx = trail[i] - x, dz = trail[i + 2] - z, share = length > 0 ? clamp((dx * wayX + dz * wayZ) / length) : 0;
+                    aside = Math.max(aside, (dx - wayX * share) ** 2 + (dz - wayZ * share) ** 2);
+                }
+                far = Math.sqrt(aside) + getTrailReach(source) + LEEWAY;
+            }
+            break;
+        }
+        case AirKind.Heat: {
+            const top = HOT_TOP * radius, slow = (top / Math.max(80, 0.7 * source.speed)) * 0.7;
+            wayX = windX * slow;
+            wayZ = windZ * slow;
+            // The wind may change until somebody asks.
+            far = Math.max(reach, 2.2 * (0.8 * radius + HOT_SPREAD * top)) + 0.05 * Math.sqrt(wayX * wayX + wayZ * wayZ) + LEEWAY;
+            low -= radius + LEEWAY;
+            high += top + LEEWAY;
+            break;
+        }
+        default:
+            low = -Infinity;
+            high = Infinity;
+    }
+    const at = index * BOUNDS, length = wayX * wayX + wayZ * wayZ, share = length > 0 ? 1 / length : 0;
+    bounds[at] = x;
+    bounds[at + 1] = z;
+    bounds[at + 2] = wayX * share;
+    bounds[at + 3] = wayZ * share;
+    bounds[at + 4] = wayX;
+    bounds[at + 5] = wayZ;
+    bounds[at + 6] = far * far;
+    bounds[at + 7] = low;
+    bounds[at + 8] = high;
 }
 /** World units per second above a fire. @param power 1 = a whole house, the stem of a nuclear cloud has 5 */
 export const getHotRise = (power: number): number => HOT_RISE * Math.max(0, power) ** HOT_CURVE;

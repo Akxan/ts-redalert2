@@ -15,8 +15,9 @@ interface Mixer {
     };
     getVolume(channel: ChannelType): number;
     isMuted(channel: ChannelType): boolean;
-    setMuted(channel: ChannelType, muted: boolean): void;
 }
+/** What asks for silence for a while, apart from the player's own switch. */
+export type SilenceReason = "hidden" | "catchUp" | "picture";
 interface AudioFile {
     getData(): ArrayBuffer;
     asFile(): File;
@@ -31,6 +32,12 @@ interface MusicState {
     playing: boolean;
     onEnd?: () => void;
 }
+/** What there is to hold where nothing can be heard. Nobody who wants to be heard has to ask whether there is a loudspeaker. */
+function createSilentHandle(isLoop = false): InternalPlaybackHandle {
+    const handle = new InternalPlaybackHandle(isLoop);
+    handle.stop();
+    return handle;
+}
 export class AudioSystem {
     /** Whether sound can be heard. A browser allows that only after the first click, touch or key. */
     readonly isAwake = new BoxedVar(false);
@@ -42,13 +49,18 @@ export class AudioSystem {
     /** The last one that is no loop. It belongs to its moment, while loops go on until somebody stops them. */
     private lastSound?: { stop(): void };
     private musicState?: MusicState;
+    private musicUrl?: string;
+    private readonly silences = new Set<SilenceReason>();
     constructor(mixer: Mixer) {
         this.mixer = mixer;
     }
     private handleVolumeChange = (channel: ChannelType, mixer: Mixer): void => {
-        const volume = mixer.isMuted(channel) ? 0 : mixer.getVolume(channel);
-        this.getChannel(channel).gain.setTargetAtTime(volume, this.audioContext!.currentTime, VOLUME_GLIDE);
+        this.getChannel(channel).gain.setTargetAtTime(this.getGain(channel, mixer), this.audioContext!.currentTime, VOLUME_GLIDE);
     };
+    private getGain(channel: ChannelType, mixer: Mixer): number {
+        const isSilenced = channel === ChannelType.Master && this.silences.size > 0;
+        return isSilenced || mixer.isMuted(channel) ? 0 : mixer.getVolume(channel);
+    }
     isInitialized(): boolean {
         return !!this.audioContext;
     }
@@ -58,7 +70,14 @@ export class AudioSystem {
     initialize(): void {
         if (this.isInitialized())
             return;
-        this.audioContext = new AudioContext();
+        try {
+            this.audioContext = new AudioContext();
+        }
+        catch (error) {
+            // Without a device for sound the game goes on in silence.
+            console.warn("There is no sound on this device", error);
+            return;
+        }
         this.mixer.onVolumeChange.subscribe(this.handleVolumeChange);
         this.disposables.add(() => this.mixer.onVolumeChange.unsubscribe(this.handleVolumeChange));
         this.createChannels(this.audioContext, this.mixer);
@@ -85,7 +104,7 @@ export class AudioSystem {
             .filter((num) => !Number.isNaN(num));
         channelTypes.forEach((channelType) => {
             const gainNode = audioContext.createGain();
-            gainNode.gain.value = mixer.isMuted(channelType) ? 0 : mixer.getVolume(channelType);
+            gainNode.gain.value = this.getGain(channelType, mixer);
             this.channels.set(channelType, gainNode);
         });
         const masterChannel = this.getChannel(ChannelType.Master);
@@ -109,8 +128,17 @@ export class AudioSystem {
         }
         return this.channels.get(channelType)!;
     }
-    setMuted(muted: boolean): void {
-        this.mixer.setMuted(ChannelType.Master, muted);
+    /** Silence for a while. The player's own switch is the one of the mixer, nobody else may turn it back. */
+    setMuted(muted: boolean, reason: SilenceReason): void {
+        if (muted) {
+            this.silences.add(reason);
+        }
+        else {
+            this.silences.delete(reason);
+        }
+        if (this.audioContext) {
+            this.handleVolumeChange(ChannelType.Master, this.mixer);
+        }
     }
     /** Where sounds that are mixed elsewhere enter a channel. Undefined while there is no audio. */
     getInput(channelType: ChannelType): AudioNode | undefined {
@@ -119,7 +147,7 @@ export class AudioSystem {
     /** @param tone Hertz above which the air has swallowed it on its way */
     playWavFile(file: AudioFile, channel: ChannelType, volume: number = 1, pan: number = 0, delayMs: number = 0, rate: number = 1, loop: boolean = false, tone?: number): InternalPlaybackHandle {
         if (!this.isInitialized()) {
-            throw new Error("Can't play audio file because audio system is not initialized");
+            return createSilentHandle(loop);
         }
         const startTime = this.audioContext!.currentTime + delayMs / 1000;
         this.removeSuspendedSounds();
@@ -140,9 +168,9 @@ export class AudioSystem {
     playWavLoop(files: AudioFile[], channel: ChannelType, volume: number = 1, pan: number = 0, delayMs?: {
         min: number;
         max: number;
-    }, rate: number = 1, attack: boolean = false, decay: boolean = false, loops: number = Number.POSITIVE_INFINITY): AudioLoop {
+    }, rate: number = 1, attack: boolean = false, decay: boolean = false, loops: number = Number.POSITIVE_INFINITY): AudioLoop | InternalPlaybackHandle {
         if (!this.isInitialized()) {
-            throw new Error("Can't play audio sequence because audio system is not initialized");
+            return createSilentHandle(true);
         }
         const audioContext = this.audioContext!;
         this.removeSuspendedSounds();
@@ -164,9 +192,9 @@ export class AudioSystem {
         audioLoop.start(audioContext.currentTime);
         return audioLoop;
     }
-    playWavSequence(files: AudioFile[], channel: ChannelType, volume: number = 1, pan: number = 0, delayMs: number = 0, rate: number = 1): AudioSequence {
+    playWavSequence(files: AudioFile[], channel: ChannelType, volume: number = 1, pan: number = 0, delayMs: number = 0, rate: number = 1): AudioSequence | InternalPlaybackHandle {
         if (!this.isInitialized()) {
-            throw new Error("Can't play audio sequence because audio system is not initialized");
+            return createSilentHandle();
         }
         const audioContext = this.audioContext!;
         this.removeSuspendedSounds();
@@ -214,9 +242,6 @@ export class AudioSystem {
         this.audioBufferCache.set(file, buffer);
     }
     private playWavFileAtTime(file: AudioFile, channel: ChannelType, startTime: number, volume: number = 1, pan: number = 0, rate: number = 1, loop: boolean = false, tone?: number): InternalPlaybackHandle {
-        if (!this.isInitialized()) {
-            throw new Error("Can't play audio file because audio system is not initialized");
-        }
         const audioContext = this.audioContext!;
         const handle = new InternalPlaybackHandle(loop);
         const cachedBuffer = this.getCachedBuffer(file);
@@ -285,14 +310,11 @@ export class AudioSystem {
         }
         this.removeSuspendedSounds();
         this.stopMusic();
+        this.releaseMusic();
         const musicState = this.musicState ?? this.initMusicNode();
         const audioElement = musicState.source.mediaElement;
         audioElement.loop = repeat;
-        const objectUrl = URL.createObjectURL(file.asFile());
-        audioElement.src = objectUrl;
-        audioElement.onended = audioElement.onpause = () => {
-            URL.revokeObjectURL(objectUrl);
-        };
+        audioElement.src = this.musicUrl = URL.createObjectURL(file.asFile());
         if (onEnded) {
             musicState.onEnd = onEnded;
             audioElement.addEventListener("ended", musicState.onEnd, { once: true });
@@ -345,10 +367,18 @@ export class AudioSystem {
                 this.musicState.source.mediaElement.src = SILENT_MP3;
                 this.musicState.playing = false;
                 this.musicState.onEnd = undefined;
+                this.releaseMusic();
             }
             catch (error) {
                 console.error(error);
             }
+        }
+    }
+    /** The element drops its event for a pause when it gets another file: nothing that listens would ever let go of the file. */
+    private releaseMusic(): void {
+        if (this.musicUrl) {
+            URL.revokeObjectURL(this.musicUrl);
+            this.musicUrl = undefined;
         }
     }
 }

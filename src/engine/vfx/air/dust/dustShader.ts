@@ -1,3 +1,4 @@
+import { VEIL_INPUT } from "@/engine/view3d/pipeline/Veil";
 import { CLOUD_LIGHT } from "../scene";
 /** Numbers per cloud, as `DustLayer` writes them. */
 export const FLOATS = 20;
@@ -79,6 +80,7 @@ precision highp sampler3D;
 uniform sampler3D uBillows;
 uniform highp sampler2D uDepth;
 uniform vec4 uEye;
+${VEIL_INPUT}
 ${CLOUD_LIGHT}
 in vec3 vPlace;
 flat in vec3 vRay;
@@ -111,7 +113,7 @@ void main() {
     }
     root = sqrt(root);
     // Lengths along the line of sight in world units, towards the viewer.
-    float front = (root - b) / a, back = max((-root - b) / a, vDistance - texelFetch(uDepth, ivec2(gl_FragCoord.xy), 0).r * uEye.w);
+    float front = (root - b) / a, back = max((-root - b) / a, vDistance - texelFetch(uDepth, seenAt(), 0).r * uEye.w);
     if (back >= front) {
         discard;
     }

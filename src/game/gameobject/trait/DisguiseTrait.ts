@@ -1,11 +1,11 @@
 import { ObjectType } from "@/engine/type/ObjectType";
 import { ObjectDisguiseChangeEvent } from "@/game/event/ObjectDisguiseChangeEvent";
 import { SideType } from "@/game/SideType";
-import { AttackTrait, AttackState } from "@/game/gameobject/trait/AttackTrait";
+import { AttackState } from "@/game/gameobject/trait/AttackTrait";
 import { NotifyDamage } from "@/game/gameobject/trait/interface/NotifyDamage";
 import { NotifySpawn } from "@/game/gameobject/trait/interface/NotifySpawn";
 import { NotifyTick } from "@/game/gameobject/trait/interface/NotifyTick";
-import { MoveTrait, MoveState } from "@/game/gameobject/trait/MoveTrait";
+import { MoveState } from "@/game/gameobject/trait/MoveTrait";
 export class DisguiseTrait {
     private isActive: boolean;
     private cooldownTicks: number;

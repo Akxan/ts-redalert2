@@ -95,13 +95,6 @@ export class ObjectPosition {
     getTileOffset(): Vector2 {
         return this._tileOffset.clone();
     }
-    setTileOffset(offset: Vector2): void {
-        this._tileOffset.copy(offset);
-        if (this._tile) {
-            this.updateWorldPosition(this._tile, this._tileOffset);
-            this._onPositionChange.dispatch(this, { tileChanged: false });
-        }
-    }
     setCenterOffset(offset: Vector2): void {
         this._centerOffset.copy(offset);
         if (this._tile) {
@@ -118,16 +111,6 @@ export class ObjectPosition {
         return this._tile?.onBridgeLandType
             ? this.tileOccupation.getBridgeOnTile(this._tile)
             : undefined;
-    }
-    moveToTileCell(tile: Tile, subCell: number = 0): void {
-        if (!this._tile)
-            throw new Error("Tile is not set");
-        const tileChanged = tile !== this._tile;
-        this._tile = tile;
-        this._tileOffset = this.computeSubCellOffset(subCell);
-        this.desiredSubCell = subCell;
-        this.updateWorldPosition(tile, this._tileOffset);
-        this._onPositionChange.dispatch(this, { tileChanged });
     }
     moveToTileCoords(x: number, y: number, allowPlaceholder: boolean = false): void {
         const rx = Math.floor(x);

@@ -114,10 +114,6 @@ export class Player {
         }
         return ids;
     }
-    removeAllOwnedObjects(): void {
-        this.objectsByType.forEach(set => set.clear());
-        this.objectsById.clear();
-    }
     get buildings(): Set<PlayerOwnedObject> {
         return this.getOrCreateObjectsForType(ObjectType.Building);
     }

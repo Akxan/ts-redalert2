@@ -8,10 +8,6 @@ interface FileRecord {
     date: Date;
     headerOffsetBig: bigint;
 }
-interface ByteArrayData {
-    data: number | bigint | Uint8Array;
-    size?: number;
-}
 export class Zip {
     private zip64: boolean;
     private fileRecord: FileRecord[];

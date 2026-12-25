@@ -43,7 +43,7 @@ export class BridgeTrait {
             });
         }
         // The road is one slab from pier to pier: it falls with the pieces beside it, and whatever has holes already does not hold beside a gap.
-        for (const beside of [piece.prev, piece.next]) {
+        for (const beside of a.gameOpts?.firmBridges ? [] : [piece.prev, piece.next]) {
             if (beside && !beside.obj.isDestroyed && (!this.isDragged || beside.obj.healthTrait?.health <= CRACKED) &&
                 !(beside.obj.isLowBridge() && BridgeOverlayTypes.isLowBridgeHead(beside.obj.overlayId))) {
                 const trait = beside.obj.traits.get(BridgeTrait);

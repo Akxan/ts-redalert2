@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { VEIL_INPUT, type Veil } from "@/engine/view3d/pipeline/Veil";
 import { viewFrame } from "../../core/ViewFrame";
 import type { ViewWindow } from "../../core/ViewWindow";
 import { FIELD_SIZE } from "../FogField";
@@ -40,6 +41,8 @@ uniform float uAmount;
 uniform vec2 uCover;
 uniform vec4 uRun;
 uniform float uSpray;
+uniform highp sampler2D uDepth;
+${VEIL_INPUT}
 in vec2 vMap;
 in vec2 vTile;
 in float vGather;
@@ -68,6 +71,10 @@ vec2 groundAt(ivec2 tile) {
  * is soft and thin enough to see through, over the sea it is spray.
  */
 void driftSolid() {
+    // Whatever sticks out of it hides it, a veil has no depth of its own.
+    if (gl_FragCoord.z > texelFetch(uDepth, seenAt(), 0).r) {
+        discard;
+    }
     vec2 place = toPlaneOf(vMap, vTile);
     vec2 run = vec2(dot(place, uAxis.xy), dot(place, uAxis.zw));
     vec2 loose = vec2(1.0, 0.0);
@@ -160,7 +167,8 @@ export class DriftLayer extends BlanketLayer {
     private travelled = 0;
     private axisX = 1;
     private axisY = 0;
-    constructor(view: ViewWindow, highest: number, private style: DriftStyle, shared: Uniforms, renderOrder: number) {
+    /** @param veil What it is drawn into in the 3D view */
+    constructor(view: ViewWindow, highest: number, private style: DriftStyle, shared: Uniforms, renderOrder: number, veil: Veil) {
         super(view, highest, style.rise, {
             fragmentShader: FRAGMENT_SHADER,
             defines: {
@@ -177,6 +185,7 @@ export class DriftLayer extends BlanketLayer {
                 uSpray: { value: 0 },
             },
             renderOrder,
+            veil,
         });
     }
     /**

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { LEAVING_IN_VEIL, type Veil } from "@/engine/view3d/pipeline/Veil";
 import { PIXEL_IN_WORLD, PIXEL_RISE } from "../../core/SpriteBatch";
 import { viewFrame } from "../../core/ViewFrame";
 import { HEIGHT_RANGE } from "../TileMap";
@@ -136,6 +137,8 @@ export interface LayerOptions {
     blendSrc?: THREE.BlendingSrcFactor;
     blendDst?: THREE.BlendingDstFactor;
     depthTest?: boolean;
+    /** The 3D view draws it into this one instead. The shader gets `VEIL_INPUT` then, and `uDepth`. */
+    veil?: Veil;
 }
 /**
  * One draw call of the weather, the number of instances says how much of it there is.
@@ -147,6 +150,9 @@ export class WeatherLayer {
     protected readonly geometry = new THREE.InstancedBufferGeometry();
     protected readonly uniforms: Uniforms;
     private readonly material: THREE.RawShaderMaterial;
+    private readonly veil?: Veil;
+    /** Where it belongs in the classic view. */
+    private home?: THREE.Object3D;
     private ready = false;
     constructor(options: LayerOptions) {
         this.uniforms = {
@@ -155,7 +161,9 @@ export class WeatherLayer {
             uViewport: { value: new THREE.Vector2(1, 1) },
             uOrigin: { value: new THREE.Vector4() },
             uPixel: { value: 1 },
+            ...options.veil && { uVeil: options.veil.grid, uDepth: { value: null } },
         };
+        this.veil = options.veil;
         this.material = new THREE.RawShaderMaterial({
             glslVersion: THREE.GLSL3,
             vertexShader: PRECISION + options.vertexShader,
@@ -187,13 +195,31 @@ export class WeatherLayer {
     show(instances: number): void {
         this.geometry.instanceCount = Math.min(MAX_INSTANCES, instances);
         this.mesh.visible = instances > 0 || !this.ready;
+        if (this.veil && viewFrame.isSolid !== (this.mesh.parent === this.veil.scene)) {
+            this.moveTo(this.veil);
+        }
     }
     dispose(): void {
         this.geometry.dispose();
         this.material.dispose();
     }
+    /** Into the veil or back out of it, as the view wants it. */
+    private moveTo({ scene }: Veil): void {
+        const { mesh, material } = this;
+        if (viewFrame.isSolid) {
+            this.home = mesh.parent ?? undefined;
+            scene.add(mesh);
+        }
+        else {
+            this.home?.add(mesh);
+        }
+        material.blendDstAlpha = viewFrame.isSolid ? LEAVING_IN_VEIL.blendDstAlpha : THREE.OneFactor;
+    }
     private prepare(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
-        const { uViewport, uOrigin, uPixel } = this.uniforms;
+        const { uViewport, uOrigin, uPixel, uDepth } = this.uniforms;
+        if (uDepth && this.veil) {
+            uDepth.value = viewFrame.surfaces?.uDepth.value ?? null;
+        }
         renderer.getCurrentViewport(viewport);
         uViewport.value.set(viewport.z, viewport.w);
         uPixel.value = (viewport.z * camera.projectionMatrix.elements[0] * PIXEL_IN_WORLD) / 2;
