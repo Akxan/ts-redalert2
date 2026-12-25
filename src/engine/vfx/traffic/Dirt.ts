@@ -36,8 +36,8 @@ interface Coat {
     dampness: number;
     x: number;
     z: number;
-    /** Match seconds of the last look. */
-    seenAt: number;
+    /** Match seconds of the last look, if there was one. */
+    seenAt?: number;
 }
 const coats = new WeakMap<object, Coat>();
 /** Houses with mud on the foot of their walls. */
@@ -72,6 +72,11 @@ export function passDirt(from: object, to: object): void {
         coats.set(to, { ...coat });
     }
 }
+/** Somebody has just come out of the earth. */
+export function coverInDirt(unit: { readonly position: { readonly worldPosition: { readonly x: number; readonly z: number } } }, amount: number, dampness: number): void {
+    const { x, z } = unit.position.worldPosition;
+    coats.set(unit, { amount: Math.max(amount, dirtOf(unit)), dampness, x, z });
+}
 /**
  * Dirt on units. Looks at all of them by turns, also at those that nobody sees:
  * who comes into view has the mud of the way behind him on his tracks.
@@ -101,7 +106,7 @@ export class Dirt {
         if (!coat) {
             coats.set(unit, coat = { amount: 0, dampness: 0, x, z, seenAt: time });
         }
-        const seconds = time - coat.seenAt;
+        const seconds = time - (coat.seenAt ?? time);
         const moved = Math.hypot(x - coat.x, z - coat.z);
         const height = this.footing.heightOf(x, y, z);
         const isBlowing = height > 2 && height < DOWNWASH_HEIGHT && !!unit.isAircraft?.();

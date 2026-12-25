@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { Warhead } from '@/game/Warhead';
 import { OrderType } from '@/game/order/OrderType';
 import { hasGameFiles, startMatch, type HeadlessMatch } from './headlessMatch';
 /** A map with long low bridges of concrete. */
@@ -31,4 +32,17 @@ describe.skipIf(!hasGameFiles)('bridges under fire', () => {
         expect(listBridges(match).length).toBeLessThanOrEqual(before - 3);
         expect(game.currentTick).toBeGreaterThan(ticks);
     }, 60000);
+
+    test('in recordings from before, only what was hit takes damage, and as much as in the original game', async () => {
+        const [now, before] = await Promise.all([{}, { firmBridges: true }].map(async (options) => {
+            const match = await startMatch(MAP, options), { game } = match, middle = findMiddle(match), count = listBridges(match).length;
+            const damage = new Warhead(game.rules.getWarhead('HE')).computeDamage(100, middle, game as any);
+            game.destroyObject(middle);
+            return { damage, lost: count - listBridges(match).length };
+        }));
+        expect(now.damage).toBeGreaterThan(before.damage);
+        expect(before.damage).toBeGreaterThan(0);
+        expect(now.lost).toBeGreaterThan(before.lost);
+        expect(before.lost).toBeGreaterThan(0);
+    });
 });

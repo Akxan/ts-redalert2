@@ -278,6 +278,46 @@ describe.skipIf(!hasPeople)('the figures of the dead', () => {
         expect(stage.hasFailed()).toBe(false);
     });
 
+    test('are there with the first picture of the 3D view, also of those who were still falling', () => {
+        const stage = createStage(), { corpses, dying } = stage.module as any;
+        stage.view.close();
+        for (let i = 0; i < 4; i++) {
+            stage.kill(createSoldier(4 + i, 8));
+        }
+        stage.run(6);
+        const fallen = stage.corpses.length;
+        for (let i = 0; i < 4; i++) {
+            stage.kill(createSoldier(4 + i, 11));
+        }
+        stage.run(0.2);
+        const falling = dying.actors.length;
+        expect([fallen, falling > 0]).toEqual([4, true]);
+        const next = new FakeView(stage.ctx);
+        stage.run(0.05);
+        expect(corpses.layer.ground.count).toBe(0);
+        expect(dying.actors.every(({ victim }: any) => victim.doll)).toBe(true);
+        expect(stage.corpses.every(({ doll }) => doll)).toBe(true);
+        expect(next.figures.size).toBe(stage.corpses.length + dying.actors.length);
+        stage.run(4);
+        expect([stage.corpses.length, stage.hasFailed()]).toEqual([8, false]);
+    });
+
+    test('get their figures as soon as the models have come, not only with the first picture', () => {
+        const stage = createStage(), { corpses } = stage.module as any;
+        stage.view.close();
+        for (let i = 0; i < 3; i++) {
+            stage.kill(createSoldier(4 + i, 8));
+        }
+        stage.run(6);
+        const next = new FakeView(stage.ctx), make = next.makeBody.bind(next);
+        next.makeBody = () => undefined;
+        stage.run(2);
+        const before = stage.corpses.filter(({ doll }) => doll).length;
+        next.makeBody = make;
+        stage.run(0.6);
+        expect([before, stage.corpses.filter(({ doll }) => doll).length, corpses.layer.ground.count, corpses.rebuildIn]).toEqual([0, 3, 0, Infinity]);
+    });
+
     test('a body that goes wrong is taken away, and nothing else ends', () => {
         const stage = createStage();
         for (const rx of [5, 9]) {

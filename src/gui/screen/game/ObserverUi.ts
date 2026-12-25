@@ -5,7 +5,7 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { EventDispatcher } from '@/util/event';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
-import { controlLessons } from '@/gui/screen/game/ControlLessons';
+import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
 import { CombatantSidebarModel } from '@/gui/screen/game/component/hud/viewmodel/CombatantSidebarModel';
 import { SidebarCategory, SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { KeyCommandType } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommandType';
@@ -85,6 +85,7 @@ export class ObserverUi {
         this.queues = player?.production?.onQueueUpdate;
         this.queues?.subscribe(this.handleProductionQueueUpdate);
         if (player?.production) {
+            controlLessons.learn(Lesson.PlayerView);
             const model = this.sidebarModel = new CombatantSidebarModel(player, game);
             model.updateAvailableObjects(game.art);
             model.selectTab(old.activeTabId);

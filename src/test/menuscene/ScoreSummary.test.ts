@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { summarizeScore, type ScoreGame, type ScorePlayer } from '@/gui/screen/mainMenu/score/scoreSummary';
 import { type WolGameReport, WolGameReportResult } from '@/network/WolGameReport';
 
-function player(name: string, score: number, options: Partial<ScorePlayer> = {}, kills = 0, losses = 0): ScorePlayer {
-    return { name, score, color: '#ff0000', getUnitsKilled: () => kills, getUnitsLost: () => losses, ...options };
+function player(name: string, score: number, options: Partial<ScorePlayer> = {}, kills = 0, losses = 0, built = 0): ScorePlayer {
+    return { name, score, color: '#ff0000', getUnitsBuilt: () => built, getUnitsKilled: () => kills, getUnitsLost: () => losses, ...options };
 }
 
 function match(players: ScorePlayer[], options: Partial<ScoreGame> = {}, teams: ScorePlayer[][] = []): ScoreGame {
@@ -87,11 +87,11 @@ describe('table', () => {
     });
 
     test('knows the best value of every column', () => {
-        const me = player('Me', 50, {}, 10, 0);
-        const { rows, best } = summarizeScore(match([me, player('Foe', 100, {}, 5, 0)]), me);
-        expect(rows.map(row => row.values)).toEqual([[100, 5, 0], [50, 10, 0]]);
-        expect(best).toEqual([100, 10, 0]);
-        expect(summarizeScore(match([]), undefined).best).toEqual([0, 0, 0]);
+        const me = player('Me', 50, {}, 10, 0, 31);
+        const { rows, best } = summarizeScore(match([me, player('Foe', 100, {}, 5, 0, 12)]), me);
+        expect(rows.map(row => row.values)).toEqual([[100, 12, 5, 0], [50, 31, 10, 0]]);
+        expect(best).toEqual([100, 31, 10, 0]);
+        expect(summarizeScore(match([]), undefined).best).toEqual([0, 0, 0, 0]);
     });
 
     test('knows the names of the countries from the rules', () => {

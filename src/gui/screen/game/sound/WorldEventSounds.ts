@@ -7,6 +7,7 @@ import { getDeathAnim, getDeathSequence } from '@/game/gameobject/infantry/seque
 import { StanceType } from '@/game/gameobject/infantry/StanceType';
 import { UndeployIntoTask } from '@/game/gameobject/task/morph/UndeployIntoTask';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
+import { getHordeSound } from './hordeSounds';
 import { getRandomInt } from '@/util/math';
 /** Sounds of what happens on the map. They are heard where it happens, whoever it belongs to. */
 export class WorldEventSounds {
@@ -29,6 +30,9 @@ export class WorldEventSounds {
                 break;
             case EventType.UnitDeployUndeploy:
                 this.playAt(event.unit, event.unit.deployerTrait?.isDeployed() ? event.unit.rules.deploySound : event.unit.rules.undeploySound);
+                break;
+            case EventType.HordeSignal:
+                this.handleHorde(event);
                 break;
             case EventType.InflictDamage:
                 this.handleDamage(event);
@@ -114,6 +118,11 @@ export class WorldEventSounds {
         if (sound !== undefined) {
             this.worldSound.playEffect(sound, isLeaving ? object.position.worldPosition : object, object.owner);
         }
+    }
+    /** It is heard where it happens, the one who did it may be gone already. */
+    private handleHorde(event: any): void {
+        const sound = getHordeSound(event, this.worldSound), { tile } = event;
+        sound !== undefined && this.worldSound.playEffect(sound, this.getTilePosition({ rx: tile.rx + 0.5, ry: tile.ry + 0.5, z: tile.z }), this.game.hordeTrait?.owner);
     }
     private getTilePosition({ rx, ry, z }: any): any {
         return Coords.tile3dToWorld(rx, ry, z);

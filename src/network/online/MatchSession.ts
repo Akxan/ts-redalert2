@@ -19,6 +19,11 @@ export interface MatchChat {
     text: string;
 }
 
+export interface MatchTaunt {
+    from: number;
+    tauntNo: number;
+}
+
 export interface MatchSplit {
     turn: number;
     reports: { slot: number; checksum: Checksum }[];
@@ -36,6 +41,7 @@ export class MatchSession {
     readonly onLineChange = new EventDispatcher<this, boolean>();
     readonly onSplit = new EventDispatcher<this, MatchSplit>();
     readonly onChat = new EventDispatcher<this, MatchChat>();
+    readonly onTaunt = new EventDispatcher<this, MatchTaunt>();
     readonly onOver = new EventDispatcher<this, MatchOverReason>();
 
     private readonly arrived: (Turn | undefined)[] = [];
@@ -170,6 +176,13 @@ export class MatchSession {
         this.sendWhenAttached({ kind: 'chat', scope, slots: slots.reduce((mask, slot) => mask | (1 << slot), 0), text });
     }
 
+    /** Comes back like a line of the chat if it was passed on. */
+    sendTaunt(tauntNo: number): void {
+        if (this.descriptor.taunts) {
+            this.sendWhenAttached({ kind: 'taunt', tauntNo });
+        }
+    }
+
     /** Leaves for good; the seat is given up at once. */
     leave(): void {
         if (this._over === undefined && !this.disposed) {
@@ -202,10 +215,10 @@ export class MatchSession {
     };
 
     private readonly handleMessage = (bytes: Uint8Array): void => {
-        let message: AuthorityMessage;
+        let message: AuthorityMessage | undefined;
         try {
             message = decodeAuthorityMessage(bytes);
-            if (message.kind === 'turns' && message.firstTurn > this.receivedTurns) {
+            if (message?.kind === 'turns' && message.firstTurn > this.receivedTurns) {
                 throw new ProtocolError('Turns are missing in between');
             }
         }
@@ -214,7 +227,9 @@ export class MatchSession {
             this.link.reset();
             return;
         }
-        this.handle(message);
+        if (message) {
+            this.handle(message);
+        }
     };
 
     private handle(message: AuthorityMessage): void {
@@ -234,6 +249,9 @@ export class MatchSession {
                 break;
             case 'chat':
                 this.onChat.dispatch(this, message);
+                break;
+            case 'taunt':
+                this.onTaunt.dispatch(this, message);
                 break;
             case 'pong':
                 this._roundTripMillis = ((Math.floor(this.now()) >>> 0) - message.time) >>> 0;

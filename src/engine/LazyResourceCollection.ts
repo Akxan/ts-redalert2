@@ -32,6 +32,12 @@ export class LazyResourceCollection<T> {
         }
         return resource;
     }
+    /** Removes something that may come back. */
+    take(key: string): T | undefined {
+        const resource = this.resources.get(key);
+        this.resources.delete(key);
+        return resource;
+    }
     clear(key?: string): void {
         if (key) {
             this.resources.delete(key);

@@ -31,7 +31,7 @@ export enum HitSource {
 /** Bullets that hit harder than this come from a cannon. */
 const CANNON_DAMAGE = 25;
 /** Names of warheads that eat things away. */
-const CORROSIVE = /acid|toxi|corro/i;
+const CORROSIVE = /acid|toxi|corro|spitwh|fume/i;
 const SOURCES: Record<WeaponClass, HitSource> = {
     [WeaponClass.Rifle]: HitSource.Rifle,
     [WeaponClass.MachineGun]: HitSource.MachineGun,

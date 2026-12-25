@@ -1,4 +1,5 @@
 import type { AiDifficulty } from '@/game/gameopts/GameOpts';
+import type { ZombieOpts } from '@/game/horde/zombieOpts';
 import type { WeatherMode } from '@/game/weather/WeatherMode';
 import type { LobbyType, PlayerStatus, SlotAction, SlotOccupation, SlotType } from './lobby';
 interface Strings {
@@ -69,6 +70,8 @@ export interface LobbyFormModel {
     conduction: boolean;
     /** Undefined in a recording from before. */
     weather?: WeatherMode;
+    /** All together against the dead. */
+    zombies?: ZombieOpts;
     gameSpeed: number;
     credits: number;
     unitCount: number;
@@ -90,6 +93,8 @@ export interface LobbyFormModel {
     onToggleBreakableTerrain(isOn: boolean): void;
     onToggleConduction(isOn: boolean): void;
     onSelectWeather(weather: WeatherMode): void;
+    onToggleZombies(isOn: boolean): void;
+    onChangeZombies(value: ZombieOpts): void;
     onChangeGameSpeed(value: number): void;
     onChangeCredits(value: number): void;
     onChangeUnitCount(value: number): void;

@@ -289,3 +289,22 @@ test('without readable tile pictures the match goes on', () => {
     expect((system as unknown as { slots: { failed: boolean }[] }).slots.every((slot) => !slot.failed)).toBe(true);
     system.dispose();
 });
+
+test('the ground of matches that are over leaves the memory', async () => {
+    const grounds: { deref(): object | undefined }[] = [];
+    const play = () => {
+        const { grid, system, run } = createMatch();
+        grid.dig(at(12), at(12), 128, 40);
+        run(1);
+        grounds.push(new (globalThis as any).WeakRef((system as any).ground));
+        system.dispose();
+    };
+    for (let i = 0; i < 4; i++) {
+        play();
+    }
+    for (let i = 0; i < 5; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        Bun.gc(true);
+    }
+    expect(grounds.map((ground) => ground.deref() !== undefined)).toEqual([false, false, false, false]);
+});

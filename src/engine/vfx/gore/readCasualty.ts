@@ -1,11 +1,13 @@
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { InfDeathType } from "@/game/gameobject/infantry/InfDeathType";
+import { BOSS, BRUTE, isDead } from "@/game/horde/kinds";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import type { SequenceType } from "@/game/art/SequenceType";
 import type { GroundModel } from "../core/GroundModel";
 import type { VfxWorld } from "../core/VfxContext";
 import { findWhereabouts } from "../garrison/whereabouts";
+import { restless } from "../horde/restless";
 import type { Casualty } from "./Casualty";
 import type { ShooterData } from "../combat/weaponClass";
 import type { Vehicle } from "./CrushTrail";
@@ -89,7 +91,11 @@ const GEAR: Record<string, Gear> = {
     INIT: {},
     BRUTE: {},
     SLAV: {},
+    ZSOLA: { helmet: Helmet.Green },
+    ZSOLB: { helmet: Helmet.Fur },
 };
+/** Weight of the big ones among the dead, compared to a man. */
+const HEFT: Record<string, number> = { [BRUTE]: 3, [BOSS]: 7 };
 /** Bears and apes, which the rules count among the humans. */
 const WILD = ["POLARB", "JOSH"];
 const DEFAULT_OWNER = 0xa82d22;
@@ -106,7 +112,7 @@ export function findHelmet({ name, rules }: Pick<Soldier, "name" | "rules">): He
     return rules?.isHuman === false ? undefined : findGear(name, rules).helmet;
 }
 function findGear(name: string, rules: Soldier["rules"]): Gear {
-    return GEAR[name] ?? (rules?.primary && !rules.civilian ? USUAL_GEAR : {});
+    return GEAR[name] ?? (isDead(name) ? {} : rules?.primary && !rules.civilian ? USUAL_GEAR : {});
 }
 /** Copies what matters of a soldier of the match. Any lookup in the data of the game may fail. */
 export class CasualtyReader {
@@ -130,6 +136,7 @@ export class CasualtyReader {
         return {
             ...push, look, attacker, facing: getFacing(direction), height: push.y - this.findFloor(push), isMoving: !!isMoving, isProne: stance === StanceType.Prone,
             circumstances: { cause, way, place, human, machine: isMachine(soldier), crashed: !!soldier.isCrashing },
+            isRestless: () => restless.has(soldier),
             ...this.readGear(soldier, human),
             chute: stance === StanceType.Paradrop,
             canopy: shown && findChute(shown, look.owner),
@@ -167,9 +174,10 @@ export class CasualtyReader {
                 create: () => palette.clone().remap(color),
             };
             look = {
-                name: art?.imageName ?? name, animal: rules?.isHuman === false || WILD.includes(name), owner: hex, colors,
+                // The dead have models of their own, and only pictures of somebody else.
+                name: isDead(name) ? name : art?.imageName ?? name, animal: rules?.isHuman === false || WILD.includes(name), owner: hex, colors,
                 file: attempt<PictureFile>(() => imageFinder.findByObjectArt(art)),
-                sequences: art?.sequences ?? new Map(),
+                sequences: art?.sequences ?? new Map(), risen: isDead(name) ? name : undefined, heft: HEFT[name],
             };
             if (this.looks.size >= MAX_LOOKS) {
                 this.looks.clear();

@@ -13,11 +13,12 @@ This repository holds the engine and self-made material. It does **not provide t
 - **Breakable land**: cliffs and boulders break under fire until a passable slope is left; bridges crack and collapse. [Details](guides/breakable-land.md)
 - **Effects**: hit marks by material, wrecks, burning trees, oil on the water, electricity through water, plants and flags in the wind. [Details](guides/effects.md)
 - **Sound**: the original recordings always come first, self-made ones only fill gaps. 13 self-made pieces of music play for people without `theme.mix`. [Details](guides/sound.md)
+- **Zombie mode**: hold your base against wave after wave, alone, with computer allies or with friends. Eight kinds of zombies with abilities of their own, and whoever is bitten to death may rise as one of them. [Details](guides/zombies.md)
 - **Computer players in three levels**: beginner, medium and hard, without extra money, sight or speed. [Details](guides/computer-players.md)
 - **Playing together**: a room code of 8 signs connects computers of one home network directly; with a server of your own you invite people by link. [Details](guides/online.md)
 - **Three languages**: Simplified Chinese, English and Spanish. [Details](guides/interface.md)
 
-Not finished: *Yuri's Revenge* has basic support only and cannot be played as a whole; a zombie mode is being developed.
+Not finished: *Yuri's Revenge* has basic support only and cannot be played as a whole.
 
 ## Requirements
 

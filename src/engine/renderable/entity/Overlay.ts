@@ -13,7 +13,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { BoxIntersectObject3D } from "@/engine/renderable/entity/BoxIntersectObject3D";
 import { MathUtils as EngineMathUtils } from "@/engine/gfx/MathUtils";
-import { createShadowMaterial, MAGIC_OFFSET } from "@/engine/renderable/entity/map/MapSurface";
+import { MAGIC_OFFSET } from "@/engine/renderable/entity/map/MapSurface";
 import { wallTypes } from "@/game/map/wallTypes";
 import * as THREE from "three";
 interface GameObject {
@@ -332,19 +332,6 @@ export class Overlay {
             shpFile.addImage(imageFile.getImage(1));
         }
         return shpFile;
-    }
-    private createBridgeShadowSurface(): THREE.Mesh {
-        const foundation = this.gameObject.getFoundation();
-        const width = foundation.width * Coords.getWorldTileSize();
-        const height = foundation.height * Coords.getWorldTileSize();
-        const geometry = new THREE.PlaneGeometry(width, height);
-        geometry.applyMatrix4(new THREE.Matrix4()
-            .makeTranslation(width / 2, MAGIC_OFFSET, height / 2)
-            .multiply(new THREE.Matrix4().makeRotationX(-Math.PI / 2)));
-        const mesh = new THREE.Mesh(geometry, createShadowMaterial());
-        mesh.receiveShadow = true;
-        mesh.renderOrder = 5;
-        return mesh;
     }
     private createWireframe(foundation: {
         width: number;

@@ -27,6 +27,8 @@ const THINNING = 4.4;
 /** Radii that lumps of earth and streaks of dirt fly, and up to which everything is covered. */
 const LUMPS = 2.1;
 const STREAKS = 2.6;
+/** `stir` from which on the painters let splinters glow, see `embers`. */
+const COLD = 0.25;
 const COVERED = 1.1;
 const BLANKET = 0.7;
 /** Height of the dirt in the streaks. */
@@ -95,6 +97,12 @@ export class Digging {
                 this.heap(page, i, RIM * (1 - MUDDY_RIM * mud) * depth * gives * flight * clods * thick + Math.max(0, thrown - 0.2) * CRUMBS, origin);
             }
             this.stain(page, i, r, Math.min(1, Math.max(0, thrown)), rays(angle + 2), mud);
+        });
+    }
+    /** Leaves the earth as loose and damp as it is, but no splinters glow in it. */
+    cool(x: number, z: number, radius: number): void {
+        this.grid.stamp(x, z, radius * (STREAKS + 0.3), (page, i) => {
+            page.stir[i] = Math.min(page.stir[i], COLD);
         });
     }
     /** Lets a fresh crater look like one of a war long ago. */

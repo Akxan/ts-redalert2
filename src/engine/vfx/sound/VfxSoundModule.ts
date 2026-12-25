@@ -14,6 +14,7 @@ import { Fires } from "./Fires";
 import { Fallout } from "./Fallout";
 import { Gusts } from "./Gusts";
 import { HitSounds } from "./hits/HitSounds";
+import { HordeSound } from "./horde/HordeSound";
 import { Impacts } from "./Impacts";
 import { IronSound } from "./IronSound";
 import type { SingleName } from "./levels";
@@ -94,6 +95,7 @@ export class VfxSoundModule implements VfxModule {
     private conduction!: Conduction;
     private ore!: OreSound;
     private air!: AirSound;
+    private horde!: HordeSound;
     private lastUpdate = 0;
     private preloadDelay = PRELOAD_DELAY;
     private isOver = false;
@@ -126,6 +128,7 @@ export class VfxSoundModule implements VfxModule {
         this.conduction = new Conduction(tools);
         this.ore = new OreSound(tools);
         this.air = new AirSound(tools);
+        this.horde = new HordeSound(tools);
         this.onQualityChange(ctx.quality);
         this.listen();
         globalThis.document?.addEventListener("visibilitychange", this.handleVisibility);
@@ -136,6 +139,7 @@ export class VfxSoundModule implements VfxModule {
         this.rare.connect(world);
         this.conduction.connect(world);
         this.air.connect(world);
+        this.horde.connect(world);
         if (world.worldSound) {
             world.worldSound.throughAir = ({ x, z }: { x: number; z: number }) => this.air.getWay(x, z);
             world.onDispose(() => world.worldSound.throughAir = undefined);
@@ -156,6 +160,7 @@ export class VfxSoundModule implements VfxModule {
             voices.clear();
             this.conduction.clear();
             this.hits.clear();
+            this.horde.clear();
         }
         this.lastUpdate = now;
         const isPaused = dt === 0;
@@ -177,7 +182,8 @@ export class VfxSoundModule implements VfxModule {
         this.weather.update(realDt);
         this.rare.update(dt, realDt, this.hasWeather);
         this.air.update(dt, realDt, this.hasWeather);
-        if (this.air.isStartling) {
+        this.horde.update(dt, realDt);
+        if (this.air.isStartling || this.horde.isStartling) {
             this.nature.frighten(0);
         }
         this.steps.update(dt);
@@ -206,7 +212,7 @@ export class VfxSoundModule implements VfxModule {
         this.isOver = true;
         globalThis.document?.removeEventListener("visibilitychange", this.handleVisibility);
         this.tools?.voices.stop();
-        [this.weather, this.rare, this.rolling, this.ore, this.fires, this.fallout, this.nature, this.iron, this.energy, this.air].forEach((loops) => loops?.stop());
+        [this.weather, this.rare, this.rolling, this.ore, this.fires, this.fallout, this.nature, this.iron, this.energy, this.air, this.horde].forEach((loops) => loops?.stop());
         this.desk.dispose();
     }
     private listen(): void {

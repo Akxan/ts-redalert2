@@ -15,7 +15,7 @@ export class TextureRects {
     private hasChanged = false;
     constructor(private readonly texture: THREE.DataTexture) {
         const { data, width, height } = texture.image;
-        this.source = new THREE.DataTexture(data, width, height, texture.format, texture.type);
+        this.source = new THREE.DataTexture(data, width, height, texture.format as THREE.PixelFormat, texture.type);
         this.first = new Uint16Array(height).fill(width);
         this.last = new Int32Array(height).fill(-1);
         this.sendAll();

@@ -3,17 +3,21 @@ import type { Figure } from './Figure';
  * GLSL: what radiation does to whoever stands in it. Flesh dissolves in holes with a glowing edge, leaves turn brown and fall, skin
  * glows, and on a hull lies fallout that runs down its sides.
  * `sick` in both of them: 0..7 how much of the poison is on it, + 8 its flesh withers, or it is nothing but bones, or + 16 its leaves do,
- * or STILL: it never moves, and has as much of the poison on it as there is around it. More than that are bones without any flesh.
+ * or STILL: it never moves, and has as much of the poison on it as there is around it. More than that are bones without any flesh,
+ * up to TURNING: the bite of the dead spreads in him, how far says the byte of the rust.
  */
-const STILL = 24;
+const STILL = 24, TURNING = 31;
 /** `sick` of a figure as a share of 64: it travels to the shader behind the point of another number. */
-export function packSickness({ taint, isWithering, isPlant, isBone }: Figure): number {
+export function packSickness({ taint, isWithering, isPlant, isBone, isTurning }: Figure): number {
+    if (isTurning) {
+        return TURNING / 64;
+    }
     const share = Math.round(Math.min(1, taint) * 7);
-    return (taint < 0 ? STILL : isWithering && isBone ? STILL + Math.max(1, share) : share + (isWithering ? isPlant ? 16 : 8 : 0)) / 64;
+    return (taint < 0 ? STILL : isWithering && isBone ? STILL + Math.min(TURNING - STILL - 1, Math.max(1, share)) : share + (isWithering ? isPlant ? 16 : 8 : 0)) / 64;
 }
 /** For the picture and for the shadow. Expects `body(p)`. */
 export const WITHERING = `
-const uint STILL = ${STILL}u;
+const uint STILL = ${STILL}u, TURNING = ${TURNING}u;
 /** Kind of material of a colour, or what the part is made of. */
 int kindOf(int index, uint made) {
     return int((made & 7u) == 0u ? uint(texelFetch(uPalette, ivec2(index, 1), 0).b * 255.0 + 0.5) & 7u : made & 7u);
@@ -34,6 +38,21 @@ float remaining(vec3 p, uint sick, float share, int kind) {
 export const SICKNESS = `
 uniform sampler2D uPoison;
 uniform vec2 uPoisonScale;
+/** The bite of the dead: skin turns pale, veins turn black and grow, and dark blood soaks the clothes. @param share 0..1 */
+void turn(inout Weathered seen, bool isSkin, float share, vec3 own) {
+    float bright = dot(seen.color, vec3(0.3, 0.59, 0.11)), early = smoothstep(0.0, 0.45, share);
+    if (isSkin) {
+        float vein = smoothstep(0.05 + 0.11 * share, 0.01, abs(lumps(own / 7.0 + 2.0) - 0.5)), bruise = smoothstep(0.62, 0.9, lumps(own / 10.0 + 5.0) + 0.3 * share);
+        seen.color = mix(seen.color, vec3(0.62, 0.66, 0.55) * (0.3 + 1.0 * bright), 0.85 * early);
+        seen.color = mix(seen.color, vec3(0.27, 0.2, 0.28) * (0.6 + 0.6 * bright), 0.6 * bruise * share);
+        seen.color = mix(seen.color, vec3(0.07, 0.035, 0.08), 0.9 * vein * smoothstep(0.05, 0.6, share));
+        return;
+    }
+    // Whoever still stands keeps the colour of his side, only a body is soaked all over.
+    float edge = 0.84 - 0.36 * share - 0.04 * smoothstep(0.7, 1.0, share), soaked = smoothstep(edge, edge + 0.08, lumps(own / 10.0 + 11.0) * 0.7 + lumps(own / 3.6 + 3.0) * 0.45);
+    seen.color = mix(mix(seen.color, vec3(bright) * vec3(0.92, 0.95, 0.86), 0.6 * share), vec3(0.15, 0.035, 0.04) * (0.5 + 1.1 * bright), 0.88 * soaked);
+    seen.gloss = mix(seen.gloss, 0.5, soaked * (1.0 - share));
+}
 /** @param left see \`remaining\` */
 void sicken(inout Weathered seen, vec3 normal, int kind, uint sick, float share, float left, vec3 own) {
     float taint = float(sick & 7u) / 7.0, bright = dot(seen.color, vec3(0.3, 0.59, 0.11));

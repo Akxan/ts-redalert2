@@ -1,5 +1,6 @@
 import { DataStream } from '@/data/DataStream';
 import { GameOpts } from '@/game/gameopts/GameOpts';
+import { parseZombieOpts, writeZombieOpts } from '@/game/horde/zombieOpts';
 import { isWeatherMode } from '@/game/weather/WeatherMode';
 import { Parser } from '@/network/gameopt/Parser';
 import { Serializer } from '@/network/gameopt/Serializer';
@@ -29,8 +30,12 @@ const EXTRA_RULES_TAG = 'RULES';
 const EXTRA_RULES = ['burningTrees', 'breakableTerrain', 'conduction'] as const;
 /** Stands beside `burningTrees` since rain puts them out and wind carries the fire on. */
 const WEATHER_FIRES = 'weatherFires';
+/** Rules every match has by now. A recording from before does not name them and plays with the option for the old way. */
+const LATER_RULES = [['damagedPower', 'steadyPower'], ['fallingBridges', 'firmBridges']] as const;
 /** The weather that the match began with, by its number. Later picks are orders like all others. */
 const WEATHER_TAG = 'WEATHER';
+/** The match was one against the dead: level, waves, infection, seconds until the first wave. */
+const ZOMBIES_TAG = 'ZOMBIES';
 
 export interface ActionRecord {
     tick: number;
@@ -179,12 +184,16 @@ export class Replay {
         if ((this.gameOpts as GameOpts).burningTrees && !(this.gameOpts as GameOpts).calmFires) {
             extraRules.push(WEATHER_FIRES);
         }
+        extraRules.push(...LATER_RULES.filter(([, oldWay]) => !(this.gameOpts as GameOpts)[oldWay]).map(([rule]) => rule));
         if (extraRules.length) {
             trailer.push(`${EXTRA_RULES_TAG} ${extraRules.join(',')}`);
         }
-        const { weather } = this.gameOpts as GameOpts;
+        const { weather, zombies } = this.gameOpts as GameOpts;
         if (weather !== undefined) {
             trailer.push(`${WEATHER_TAG} ${weather}`);
+        }
+        if (zombies) {
+            trailer.push(`${ZOMBIES_TAG} ${writeZombieOpts(zombies)}`);
         }
         if (trailer.length) {
             lines.push('', ...trailer);
@@ -261,6 +270,7 @@ export class Replay {
                 restoreCustomBots(this.gameOpts, trailerLines);
                 restoreExtraRules(this.gameOpts, trailerLines);
                 restoreWeather(this.gameOpts, trailerLines);
+                restoreZombies(this.gameOpts, trailerLines);
                 foundEnd = true;
                 break;
             }
@@ -442,6 +452,18 @@ function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[]): void {
         gameOpts[rule] = recorded.includes(rule);
     }
     gameOpts.calmFires = gameOpts.burningTrees && !recorded.includes(WEATHER_FIRES);
+    for (const [rule, oldWay] of LATER_RULES) {
+        gameOpts[oldWay] = !recorded.includes(rule);
+    }
+}
+
+/** In recordings from before nobody rises. */
+function restoreZombies(gameOpts: GameOpts, trailerLines: string[]): void {
+    const entry = readTrailerEntries(trailerLines, ZOMBIES_TAG).join(','), zombies = entry ? parseZombieOpts(entry) : undefined;
+    if (entry && !zombies) {
+        throw new Error(`Invalid replay zombies "${entry}"`);
+    }
+    gameOpts.zombies = zombies;
 }
 
 /** Older recordings do not name one: every display makes its own, and no puddle is part of the rules. */

@@ -1,6 +1,6 @@
 import { InfDeathType } from "@/game/gameobject/infantry/InfDeathType";
 import type { BlastKind } from "../core/VfxSignals";
-import type { WarheadData } from "./weaponClass";
+import { isOfTheDead, type WarheadData } from "./weaponClass";
 export interface BlastClass {
     power: number;
     kind: BlastKind;
@@ -17,7 +17,7 @@ const NUKE_DAMAGE = 600;
  */
 export function classifyBlast(warhead: WarheadData, damage: number, flak: boolean = false): BlastClass | undefined {
     if (warhead.bullets || warhead.temporal || warhead.sonic || warhead.mindControl || warhead.psychicDamage ||
-        warhead.electricAssault || warhead.parasite || !(damage > 1)) {
+        warhead.electricAssault || warhead.parasite || isOfTheDead(warhead) || !(damage > 1)) {
         return undefined;
     }
     const anims = (warhead.animList ?? []).map((name) => name.toUpperCase());

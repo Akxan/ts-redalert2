@@ -8,6 +8,8 @@ import { ScrollSpeed } from './ScrollSpeed';
 const KEY_RATE = 30;
 export class MapScrollHandler {
     private isActive = false;
+    /** It also waits at the border of the map, for as long as somebody wants to go on. */
+    private isListening = false;
     private forceScrollCancelRequested = false;
     private panDirection?: THREE.Vector2;
     private pointerFrameNo = 0;
@@ -16,9 +18,13 @@ export class MapScrollHandler {
     private readonly wantedSpeed = new THREE.Vector2();
     constructor(private readonly renderer: Pick<Renderer, 'getSize'>, private readonly cameraPan: any, private readonly pointer: any, private readonly scrollRate: any, private readonly worldScene: any) { }
     private readonly onFrame = (time: number): void => {
-        if (!this.isActive) {
+        if (!this.isActive && !this.canGoOn()) {
+            if (!this.isWanted()) {
+                this.stopListening();
+            }
             return;
         }
+        this.isActive = true;
         const { speed, wantedSpeed, panDirection, forceScrollDirection } = this;
         wantedSpeed.set(0, 0);
         if (panDirection?.x || panDirection?.y) {
@@ -36,15 +42,38 @@ export class MapScrollHandler {
             this.cameraPan.setPan(nextPan);
         }
         this.isActive = isWanted ? !pointEquals(this.clampPan(wantedSpeed), nextPan) : hasMoved && !speed.isStill();
-        if (!this.isActive) {
-            speed.stop();
-            this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
-        }
         if (this.forceScrollCancelRequested) {
             this.forceScrollCancelRequested = false;
             this.forceScrollDirection = undefined;
         }
+        if (!this.isActive) {
+            speed.stop();
+            if (!this.isWanted()) {
+                this.stopListening();
+            }
+        }
     };
+    private isWanted(): boolean {
+        return !!this.forceScrollDirection || this.isScrolling();
+    }
+    /** The view has come away from the border in another way, by a key or the minimap. A mouse that has left the page does not want anything. */
+    private canGoOn(): boolean {
+        const way = this.forceScrollDirection ?? (this.pointer.isAway ? undefined : this.panDirection);
+        return !!way && !pointEquals(this.clampPan(way), this.cameraPan.getPan());
+    }
+    private start(): void {
+        this.isActive = true;
+        if (!this.isListening) {
+            this.isListening = true;
+            this.worldScene.onBeforeCameraUpdate.subscribe(this.onFrame);
+        }
+    }
+    private stopListening(): void {
+        if (this.isListening) {
+            this.isListening = false;
+            this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
+        }
+    }
     /** Where the view gets after a way in pixels of the screen. */
     private clampPan(way: { x: number; y: number }): { x: number; y: number } {
         const { x, y } = this.cameraPan.getPan();
@@ -63,10 +92,7 @@ export class MapScrollHandler {
     requestForceScroll(direction: THREE.Vector2): void {
         this.forceScrollDirection = direction.clone?.() ?? new THREE.Vector2(direction.x, direction.y);
         this.forceScrollCancelRequested = false;
-        if (!this.isActive) {
-            this.isActive = true;
-            this.worldScene.onBeforeCameraUpdate.subscribe(this.onFrame);
-        }
+        this.start();
     }
     cancelForceScroll(): void {
         if (this.isActive) {
@@ -102,17 +128,12 @@ export class MapScrollHandler {
         }
         this.panDirection = new THREE.Vector2(directionX, directionY);
         this.pointerFrameNo = ((THREE.MathUtils.radToDeg(this.panDirection.angle()) + 90) % 360) / 45;
-        if (!this.isActive) {
-            this.isActive = true;
-            this.worldScene.onBeforeCameraUpdate.subscribe(this.onFrame);
-        }
+        this.start();
     }
     cancel(): void {
-        if (this.isActive) {
-            this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
-            this.isActive = false;
-            this.speed.stop();
-        }
+        this.stopListening();
+        this.isActive = false;
+        this.speed.stop();
         this.forceScrollCancelRequested = false;
         this.forceScrollDirection = undefined;
     }

@@ -40,6 +40,8 @@ export class Figure implements PlacedModel {
     dust = 0;
     /** How much of the poison of radiation is on it, 0..1: skin glows, on a hull lies fallout. Below 0 as much as there is around whatever stands still. */
     taint = 0;
+    /** How far the bite of the dead has got in somebody, 0..1: pale skin, black veins, and at last he looks like one of them. */
+    infection = 0;
     /** Radiation eats its flesh, see `withered`, or the leaves of a plant. */
     isWithering = false;
     isPlant = false;
@@ -93,9 +95,13 @@ export class Figure implements PlacedModel {
     constructor(public model: LoadedModel, readonly id: number, team: number) {
         this.team = team;
     }
-    /** What withers does not rust: its share goes to the graphics card in the place of the rust, whoever counts that meanwhile. */
+    /** What withers does not rust: its share goes to the graphics card in the place of the rust, whoever counts that meanwhile. So does the share of a bite. */
     get rust(): number {
-        return this.isWithering ? this.eatenAway : this.rusted;
+        return this.isWithering ? this.eatenAway : this.isTurning ? this.infection : this.rusted;
+    }
+    /** He was bitten, and nothing worse covers that up. */
+    get isTurning(): boolean {
+        return this.infection > 0 && !this.isWithering && !(this.taint > 0);
     }
     set rust(share: number) {
         this.rusted = share;

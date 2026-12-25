@@ -4,8 +4,8 @@ import { SuperWeaponStatus } from '@/game/SuperWeapon';
 import { OrderType } from '@/game/order/OrderType';
 import { hasGameFiles, startMatch } from './headlessMatch';
 
-const start = async () => {
-    const match = await startMatch('mp03t4.map', {}, {}, {}), { game, spawn, step, reveal } = match;
+const start = async (options = {}) => {
+    const match = await startMatch('mp03t4.map', options, {}, {}), { game, spawn, step, reveal } = match;
     const plant = spawn('GAPOWR', 0, 60, 60), house = spawn('GAPILE', 0, 66, 60), radar = spawn('GAAIRC', 0, 60, 66);
     reveal(1);
     step(1);
@@ -23,6 +23,19 @@ describe.skipIf(!hasGameFiles)('the power of buildings', () => {
         expect(mine.power).toBe(Math.ceil(plant.rules.power * plant.healthTrait.health / 100));
         plant.healthTrait.healToFull(undefined, game);
         expect(mine.power).toBe(full);
+    });
+
+    test('stays as it is in recordings from before, also for buildings that time has erased', async () => {
+        const { game, step, plant, radar, mine, hold, release } = await start({ steadyPower: true }), { power, drain } = mine;
+        plant.healthTrait.inflictDamage(Math.floor(plant.healthTrait.getHitPoints() / 2), undefined, game);
+        hold(radar);
+        expect(radar.owner.radarTrait.isDisabled()).toBeFalse();
+        release();
+        hold(plant);
+        game.destroyObject(plant, undefined, true);
+        release();
+        step(3);
+        expect([mine.power, mine.drain]).toEqual([power, drain]);
     });
 
     test('grows when a damaged plant is captured and repaired', async () => {

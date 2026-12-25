@@ -165,7 +165,8 @@ export class PlanningMode {
             }
         }
     }
-    updateSelection(selection: any[]): any[] | undefined {
+    /** A path belongs to all of its units: with one of them the others are selected too, because they get the same orders. */
+    updateSelection(selection: any[]): void {
         this.updatePaths();
         const nextSelection = [...selection];
         const selectedPaths = new Set<any>();
@@ -180,8 +181,10 @@ export class PlanningMode {
         this.selectedPaths.length = 0;
         this.selectedPaths.push(...selectedPaths);
         this.selectedUnits = new Set(nextSelection);
-        if (this.selectedUnits.size !== selection.length) {
-            return [...this.selectedUnits];
+        for (const unit of this.selectedUnits) {
+            if (unit.isSpawned && !this.unitSelection.isSelected(unit)) {
+                this.unitSelection.addToSelection(unit);
+            }
         }
     }
     private handleInvalidCommand(message: string): void {

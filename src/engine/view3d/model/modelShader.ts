@@ -266,7 +266,7 @@ ${IRON_RUST}
 ${WEATHERING}
 ${SURFACE_DETAIL}
 ${STAINS}
-const int SURFACE_CAST = ${SURFACE_NUMBER.cast}, SURFACE_GRAIN = ${SURFACE_NUMBER.grain}, SURFACE_ROUGH = ${SURFACE_NUMBER.rough}, SURFACE_BRICK = ${SURFACE_NUMBER.brick}, SURFACE_CLOTH = ${SURFACE_NUMBER.cloth}, MORTAR = ${RAMP_START.stone};
+const int SURFACE_CAST = ${SURFACE_NUMBER.cast}, SURFACE_GRAIN = ${SURFACE_NUMBER.grain}, SURFACE_ROUGH = ${SURFACE_NUMBER.rough}, SURFACE_BRICK = ${SURFACE_NUMBER.brick}, SURFACE_CLOTH = ${SURFACE_NUMBER.cloth}, SURFACE_SKIN = ${SURFACE_NUMBER.skin}, MORTAR = ${RAMP_START.stone};
 #ifdef PIECE
 const int BREAK_METAL = ${RAMP_START.steel}, BREAK_STONE = ${RAMP_START.stone}, BREAK_WOOD = ${RAMP_START.timber}, FLESH = ${RAMP_START.red}, BONE = ${RAMP_START.cream};
 #endif
@@ -363,7 +363,7 @@ void main() {
     }
 #endif
     uint sick = bits >> 3;
-    float withered = sick > 7u && sick != STILL ? bytes(vMarks.x).x : 0.0, left = withered > 0.0 ? remaining(vPlace.xyz + float(vMarks.z >> 16 & 255u) * vec3(3.7, 0.0, 2.3), sick, withered, kindOf(index, vMarks.z)) : 1.0;
+    float withered = sick > 7u && sick != STILL && sick != TURNING ? bytes(vMarks.x).x : 0.0, left = withered > 0.0 ? remaining(vPlace.xyz + float(vMarks.z >> 16 & 255u) * vec3(3.7, 0.0, 2.3), sick, withered, kindOf(index, vMarks.z)) : 1.0;
     if (left < 0.0) {
         discard;
     }
@@ -433,6 +433,8 @@ void main() {
     more = texelFetch(uPalette, ivec2(index, 1), 0);
 #endif
     vec4 wear = bytes(vMarks.x);
+    float bitten = sick == TURNING ? wear.x : 0.0;
+    wear.x = sick == TURNING ? 0.0 : wear.x;
     wear.z *= ${MOST_MUD.toFixed(1)};
 #ifdef IRON
     if (isBall(index)) {
@@ -529,7 +531,10 @@ void main() {
         seen = Weathered(mix(seen.color, ember, smoothstep(0.12, 0.3, heat)), 0.0, max(seen.glow, heat), 0.0);
     }
 #endif
-    if (sick > 0u) {
+    if (sick == TURNING) {
+        turn(seen, fabric == SURFACE_SKIN, bitten, own);
+    }
+    else if (sick > 0u) {
         sicken(seen, normal, kind, sick, withered, left, own);
     }
 #ifdef PHASE

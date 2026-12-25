@@ -44,6 +44,21 @@ test('behind a menu only a few pictures come, and moving the pointer over the me
     expect(rest.isCalm).toBe(false);
 });
 
+test('a match with others that goes on behind a menu gets as many pictures as it has turns, and all of them again without the menu', () => {
+    const { state, rest, listeners, count } = setup();
+    state.stillness = Stillness.Dimmed;
+    count(1000);
+    expect(count(1000)).toBeWithin(13, 17);
+    expect(rest.isCalm).toBe(true);
+    listeners.get('pointermove')!({ buttons: 0 });
+    expect(count(500)).toBeLessThanOrEqual(8);
+    listeners.get('pointerdown')!({});
+    expect(count(400)).toBe(40);
+    state.stillness = Stillness.None;
+    expect(count(100)).toBe(10);
+    expect(rest.isCalm).toBe(false);
+});
+
 test('whoever looks around in a paused match sees every picture of it', () => {
     const { state, listeners, count } = setup();
     state.stillness = Stillness.Paused;

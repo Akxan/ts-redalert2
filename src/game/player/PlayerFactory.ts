@@ -1,5 +1,6 @@
 import { Player } from '@/game/Player';
 import { Country } from '@/game/Country';
+import { Color } from '@/util/Color';
 import { PowerTrait } from './trait/PowerTrait';
 import { RadarTrait } from './trait/RadarTrait';
 import { Production } from './production/Production';
@@ -28,6 +29,12 @@ export class PlayerFactory {
         player.traits.add(player.superWeaponsTrait);
         player.production = Production.factory(player, this.rules, this.gameOpts, this.allAvailableObjects);
         player.sharedDetectDisguiseTrait = new SharedDetectDisguiseTrait();
+        return player;
+    }
+    /** The dead are a player like all others for everything that has to do with enemies, weapons and victory. */
+    createHorde(id: string, country: any): Player {
+        const player = this.createCombatant(id, country, undefined, new Color(126, 158, 62), true, undefined);
+        player.isHorde = true;
         return player;
     }
     createObserver(id: any, rules: any): Player {

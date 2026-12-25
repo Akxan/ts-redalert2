@@ -30,6 +30,7 @@ export class Pointer {
     private userPermissionGranted: boolean = false;
     /** The mouse rests on the battlefield itself, not on a page above it. Only known while the browser moves the pointer. */
     private isOverCanvas = false;
+    private hasLeft = false;
     private lastTouch = -Infinity;
     private position: Position = { x: 0, y: 0 };
     private disposables: CompositeDisposable = new CompositeDisposable();
@@ -65,6 +66,7 @@ export class Pointer {
             const pointerPosition = this.canvasMetrics.toCanvasPosition(event.pageX, event.pageY);
             position.x = pointerPosition.x;
             position.y = pointerPosition.y;
+            this.hasLeft = false;
             // Browsers send mouse events after a touch as well.
             this.setOverCanvas(event.target === this.canvas && event.timeStamp - this.lastTouch > TOUCH_ECHO);
         }
@@ -74,6 +76,10 @@ export class Pointer {
     };
     getPosition(): Position {
         return this.position;
+    }
+    /** The mouse has left the page. Where it was last is not where it is. */
+    get isAway(): boolean {
+        return this.hasLeft && !this.pointerLock.isActive();
     }
     init(): void {
         this.listenForFirstCanvasClick();
@@ -100,6 +106,7 @@ export class Pointer {
         this.disposables.add(() => this.document.removeEventListener("mousemove", this.onMouseMove, true));
         const handleMouseOut = (event: MouseEvent): void => {
             if (!event.relatedTarget) {
+                this.hasLeft = true;
                 this.setOverCanvas(false);
             }
         };

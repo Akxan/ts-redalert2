@@ -43,6 +43,10 @@ export interface Look {
     readonly owner: number;
     /** For people who are not in the files of the game, like the crews of vehicles. */
     readonly drawn?: () => IndexedCanvas;
+    /** Name in the rules of one of the dead who walk again. */
+    readonly risen?: string;
+    /** Weight compared to a man, left out for 1. */
+    readonly heft?: number;
 }
 /** One image as the match shows it. */
 export interface ShownPicture {

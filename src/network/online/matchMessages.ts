@@ -7,6 +7,10 @@ export const MAX_ORDERS_PER_MESSAGE = 256;
 export const MAX_TURNS_PER_MESSAGE = 20000;
 export const MAX_MATCH_MESSAGE_BYTES = 64 * 1024;
 export const MAX_CHAT_BYTES = 800;
+/** Every country has this many taunts, numbered from 1. */
+const TAUNTS = 8;
+/** Nobody is heard more often than this. */
+export const TAUNT_GAP_MILLIS = 4000;
 /** Every computer reports its state before the orders of each turn whose number is a multiple of this. */
 export const TURNS_PER_CHECKSUM = 60;
 const MAX_CHECKSUM_PARTS = 16;
@@ -93,7 +97,9 @@ export type PlayerMessage =
     | { kind: 'chat'; scope: ChatScope; slots: number; text: string }
     /** Also tells what the one before took. */
     | { kind: 'ping'; time: number; delayMillis: number }
-    | { kind: 'leave' };
+    | { kind: 'leave' }
+    /** No order: it goes past the turns and only makes a sound. Only to a side that knows it, see MatchDescriptor. */
+    | { kind: 'taunt'; tauntNo: number };
 
 /** From the authority of the match to a player. */
 export type AuthorityMessage =
@@ -103,12 +109,14 @@ export type AuthorityMessage =
     | { kind: 'split'; turn: number; reports: { slot: number; checksum: Checksum }[] }
     | { kind: 'chat'; from: number; scope: ChatScope; text: string }
     | { kind: 'pong'; time: number }
-    | { kind: 'over'; reason: MatchOverReason };
+    | { kind: 'over'; reason: MatchOverReason }
+    | { kind: 'taunt'; from: number; tauntNo: number };
 
-const PLAYER_KINDS = ['attach', 'progress', 'loaded', 'orders', 'confirm', 'checksum', 'chat', 'ping', 'leave'] as const;
-const AUTHORITY_KINDS = ['attached', 'players', 'turns', 'split', 'chat', 'pong', 'over'] as const;
+const PLAYER_KINDS = ['attach', 'progress', 'loaded', 'orders', 'confirm', 'checksum', 'chat', 'ping', 'leave', 'taunt'] as const;
+const AUTHORITY_KINDS = ['attached', 'players', 'turns', 'split', 'chat', 'pong', 'over', 'taunt'] as const;
 /** Message numbers of the two directions do not overlap, so a mixed-up line is noticed at once. */
 const FIRST_AUTHORITY_KIND = 32;
+const AFTER_AUTHORITY_KINDS = 64;
 
 export function encodePlayerMessage(message: PlayerMessage): Uint8Array {
     const out = new ByteWriter().u8(PLAYER_KINDS.indexOf(message.kind) + 1);
@@ -138,13 +146,21 @@ export function encodePlayerMessage(message: PlayerMessage): Uint8Array {
         case 'ping':
             out.u32(message.time).varint(message.delayMillis);
             break;
+        case 'taunt':
+            out.u8(message.tauntNo);
+            break;
     }
     return out.finish();
 }
 
-export function decodePlayerMessage(bytes: Uint8Array): PlayerMessage {
+/** Nothing for a kind that only a newer version knows. */
+export function decodePlayerMessage(bytes: Uint8Array): PlayerMessage | undefined {
     const input = new ByteReader(bytes);
-    const message = readPlayerMessage(input, PLAYER_KINDS[input.u8() - 1]);
+    const number = input.u8();
+    if (number > PLAYER_KINDS.length && number < FIRST_AUTHORITY_KIND) {
+        return undefined;
+    }
+    const message = readPlayerMessage(input, PLAYER_KINDS[number - 1]);
     input.end();
     return message;
 }
@@ -172,6 +188,8 @@ function readPlayerMessage(input: ByteReader, kind: typeof PLAYER_KINDS[number] 
             return { kind, time: input.u32(), delayMillis: input.varint(MAX_DELAY_MILLIS) };
         case 'leave':
             return { kind };
+        case 'taunt':
+            return { kind, tauntNo: input.u8() };
         default:
             throw new ProtocolError('Unknown message of a player');
     }
@@ -205,13 +223,21 @@ export function encodeAuthorityMessage(message: AuthorityMessage): Uint8Array {
         case 'over':
             out.u8(message.reason);
             break;
+        case 'taunt':
+            out.u8(message.from).u8(message.tauntNo);
+            break;
     }
     return out.finish();
 }
 
-export function decodeAuthorityMessage(bytes: Uint8Array): AuthorityMessage {
+/** Nothing for a kind that only a newer version knows. */
+export function decodeAuthorityMessage(bytes: Uint8Array): AuthorityMessage | undefined {
     const input = new ByteReader(bytes);
-    const message = readAuthorityMessage(input, AUTHORITY_KINDS[input.u8() - FIRST_AUTHORITY_KIND]);
+    const number = input.u8();
+    if (number >= FIRST_AUTHORITY_KIND + AUTHORITY_KINDS.length && number < AFTER_AUTHORITY_KINDS) {
+        return undefined;
+    }
+    const message = readAuthorityMessage(input, AUTHORITY_KINDS[number - FIRST_AUTHORITY_KIND]);
     input.end();
     return message;
 }
@@ -238,9 +264,15 @@ function readAuthorityMessage(input: ByteReader, kind: typeof AUTHORITY_KINDS[nu
             return { kind, time: input.u32() };
         case 'over':
             return { kind, reason: input.u8() };
+        case 'taunt':
+            return { kind, from: readSlot(input), tauntNo: input.u8() };
         default:
             throw new ProtocolError('Unknown message of the authority');
     }
+}
+
+export function isTaunt(tauntNo: number): boolean {
+    return Number.isInteger(tauntNo) && tauntNo >= 1 && tauntNo <= TAUNTS;
 }
 
 export function encodeTurns(turns: readonly Turn[]): Uint8Array {

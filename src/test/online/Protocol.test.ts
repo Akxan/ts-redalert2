@@ -52,6 +52,7 @@ describe("messages of a match", () => {
         { kind: "chat", scope: ChatScope.Private, slots: 0b101, text: "嗨 there" },
         { kind: "ping", time: 0xfffffff0, delayMillis: 240 },
         { kind: "leave" },
+        { kind: "taunt", tauntNo: 8 },
     ];
     const quiet: Turn[] = Array.from({ length: 500 }, () => []);
     const fromAuthority: AuthorityMessage[] = [
@@ -62,6 +63,7 @@ describe("messages of a match", () => {
         { kind: "chat", from: 2, scope: ChatScope.All, text: "gg" },
         { kind: "pong", time: 42 },
         { kind: "over", reason: MatchOverReason.TooLate },
+        { kind: "taunt", from: 7, tauntNo: 1 },
     ];
 
     test("come back as they were sent, and quiet turns cost next to nothing", () => {
@@ -84,6 +86,13 @@ describe("messages of a match", () => {
         expect(() => decodePlayerMessage(encodeAuthorityMessage(fromAuthority[5]))).toThrow(ProtocolError);
         expect(() => decodeAuthorityMessage(encodePlayerMessage(fromPlayer[7]))).toThrow(ProtocolError);
         expect(() => decodePlayerMessage(bytes())).toThrow(ProtocolError);
+    });
+
+    test("a kind that only a newer version knows is no reason to part", () => {
+        expect([11, 20, 31].map((kind) => decodePlayerMessage(bytes(kind, 1, 2)))).toEqual([undefined, undefined, undefined]);
+        expect([40, 50, 63].map((kind) => decodeAuthorityMessage(bytes(kind, 1, 2)))).toEqual([undefined, undefined, undefined]);
+        expect(() => decodePlayerMessage(bytes(0))).toThrow(ProtocolError);
+        expect(() => decodeAuthorityMessage(bytes(64))).toThrow(ProtocolError);
     });
 
     test("no bytes, however wild, lead to anything but a clean refusal", () => {

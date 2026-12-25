@@ -52,7 +52,7 @@ export class MatchHost {
         if (slot < 0 || isGone(this.authority.getState(slot))) {
             return false;
         }
-        session.send({ type: 'match', match: { ...this.descriptor, localSlot: slot } });
+        session.send({ type: 'match', match: { ...this.descriptor, localSlot: slot, taunts: true } });
         this.authority.connect(slot, {
             send: (bytes) => session.sendBytes(bytes),
             get writable() {

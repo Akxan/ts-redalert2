@@ -22,6 +22,8 @@ const LARGE_DROP = 0.024;
 const SPLASH = 0.04;
 const TRACK = 0.022;
 const PRINT = 0.3;
+/** How much thick black there is in the blood of the dead who walk again, compared with the red. */
+const OLD = 0.42;
 /** World units: length of a splash and of a piece of a track, and between two spots of them. */
 const SPLASH_LENGTH = 105;
 const TRACK_LENGTH = 60;
@@ -35,6 +37,7 @@ interface Spray {
     dirZ: number;
     /** Seconds until it is on the ground. */
     wait: number;
+    isOld: boolean;
 }
 const MAX_SPRAYS = 24;
 interface Mark {
@@ -50,6 +53,8 @@ export class Stains {
     private pool: DecalPool;
     private budget = new Budget(0, 0);
     private blood: number;
+    /** Of the dead who walk again. */
+    private oldBlood: number;
     private marks: Mark[] = [];
     private sprays: Spray[] = [];
     private time = 0;
@@ -59,6 +64,7 @@ export class Stains {
         this.batch = new SpriteBatch(CAPACITY, ctx.sprites, ctx.palette, BatchMode.Solid, -0.6, { depthWrite: false });
         this.pool = new DecalPool(this.batch, ctx.light, ctx.ground);
         this.blood = ctx.palette.row("blood");
+        this.oldBlood = ctx.palette.row("old-blood");
         ctx.root.add(this.batch.mesh);
         this.applyQuality(ctx.quality);
     }
@@ -72,25 +78,25 @@ export class Stains {
         this.budget.resize(limit * 0.5, (limit * 0.5) / SECONDS);
     }
     /** Where a drop hit the ground. `size` 0 to 1. */
-    drop(x: number, y: number, z: number, size: number): void {
+    drop(x: number, y: number, z: number, size: number, isOld = false): void {
         const { random } = this.ctx;
         x += random.spread(14);
         z += random.spread(14);
-        if (this.isFlooded(x, y, z) || !this.budget.take() || this.soak(x, y, z, DROP + size * (LARGE_DROP - DROP))) {
+        if (this.isFlooded(x, y, z) || !this.budget.take() || this.soak(x, y, z, DROP + size * (LARGE_DROP - DROP), 0, 0, 0, isOld)) {
             return;
         }
         const { spot } = this.sprites;
         const image = Math.min(spot.variants - 1, Math.floor((size * 0.7 + random.next() * 0.3) * spot.variants));
         this.add({
-            sprite: spot, image, palette: this.blood, x, y: y + 1, z,
+            sprite: spot, image, palette: isOld ? this.oldBlood : this.blood, x, y: y + 1, z,
             flags: random.chance(0.5) ? SpriteFlag.FlipX : SpriteFlag.None,
             seconds: SECONDS * random.range(0.6, 1.2),
         });
     }
     /** What a spray in this direction leaves on the ground a moment later. */
-    splatter(x: number, y: number, z: number, dirX: number, dirZ: number, wait: number): void {
+    splatter(x: number, y: number, z: number, dirX: number, dirZ: number, wait: number, isOld = false): void {
         if (this.sprays.length < MAX_SPRAYS) {
-            this.sprays.push({ x, y, z, dirX, dirZ, wait });
+            this.sprays.push({ x, y, z, dirX, dirZ, wait, isOld });
         }
     }
     /** Piece of a red track, about 80 world units long. `dirX, dirZ` is a unit vector, `strength` 0 to 1. */
@@ -140,14 +146,14 @@ export class Stains {
         this.batch.dispose();
     }
     /** @returns False, because it is not in the air any more */
-    private spread({ x, y, z, dirX, dirZ }: Spray): boolean {
+    private spread({ x, y, z, dirX, dirZ, isOld }: Spray): boolean {
         const { ground, random } = this.ctx;
         const floor = ground.floorY(x, z, y);
         const { splatter } = this.sprites;
         if (Math.abs(floor - y) < STEP && !this.isFlooded(x, floor, z) && this.budget.take(2) &&
-            !this.soak(x, floor, z, SPLASH, dirX, dirZ, SPLASH_LENGTH)) {
+            !this.soak(x, floor, z, SPLASH, dirX, dirZ, SPLASH_LENGTH, isOld)) {
             this.add({
-                sprite: splatter, image: random.int(0, splatter.variants - 1), palette: this.blood, x, y: floor + 1, z,
+                sprite: splatter, image: random.int(0, splatter.variants - 1), palette: isOld ? this.oldBlood : this.blood, x, y: floor + 1, z,
                 rotation: getGroundAngle(dirX, dirZ), flags: SpriteFlag.Ground, seconds: SECONDS * random.range(0.8, 1.2),
             });
         }
@@ -158,14 +164,14 @@ export class Stains {
      * Marks that lie on top are for bridges, and for the pictures of the classic view.
      * @param length World units of a mark that is thinner towards its end
      */
-    private soak(x: number, y: number, z: number, amount: number, dirX = 0, dirZ = 0, length = 0): boolean {
+    private soak(x: number, y: number, z: number, amount: number, dirX = 0, dirZ = 0, length = 0, isOld = false): boolean {
         const { ground, models, random, source, terrain } = this.ctx;
         if (!models.isShown || y > ground.groundY(x, z) + RAISED) {
             return false;
         }
         for (let way = 0; way <= length && source.settings.gore.value; way += SPOTS) {
             const share = 1 - way / (length + SPOTS), stray = length ? 7 : 0;
-            terrain.spill(Fluid.Blood, x + dirX * way + random.spread(stray), z + dirZ * way + random.spread(stray), amount * share);
+            pourBlood(terrain, x + dirX * way + random.spread(stray), z + dirZ * way + random.spread(stray), amount * share, isOld);
         }
         return true;
     }
@@ -204,6 +210,13 @@ export class Stains {
     private isFlooded(x: number, y: number, z: number): boolean {
         const { ground } = this.ctx;
         return ground.isAwash(x, z, y) || ground.poolDepth(x, z, y) > 2;
+    }
+}
+/** Blood on the land. That of the dead is thick and nearly black: red with something of what makes the land dark and shiny. */
+export function pourBlood(terrain: VfxContext["terrain"], x: number, z: number, amount: number, isOld: boolean): void {
+    terrain.spill(Fluid.Blood, x, z, isOld ? amount * (1 - OLD / 2) : amount);
+    if (isOld) {
+        terrain.spill(Fluid.Oil, x, z, amount * OLD);
     }
 }
 /** Rotation of something that lies flat and points to a direction on the map. */

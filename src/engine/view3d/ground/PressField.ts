@@ -54,6 +54,8 @@ export class PressField {
     private row = 0;
     private rowsDue = 0;
     private sinceUpload = 0;
+    /** Counts how often it has come to cover other land, where nothing is pressed yet. */
+    moves = 0;
     constructor() {
         const texture = this.texture = new THREE.DataTexture(this.texels, SIZE, SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
         texture.minFilter = texture.magFilter = THREE.LinearFilter;
@@ -87,6 +89,7 @@ export class PressField {
         }
         this.left = left;
         this.top = top;
+        this.moves++;
     }
     /**
      * @param radius World units
@@ -186,11 +189,10 @@ export class PressField {
             this.pressAlong(x, z, angle, (bounds[3] - bounds[0]) / 2 * share * scale, Math.min(-bounds[2], bounds[5]) * share * scale, CUSHION);
             return;
         }
-        const { lanes } = chassis;
-        const inner = Math.min(...lanes.map(({ side, halfWidth }) => Math.abs(side) - halfWidth));
+        const { lanes, inner, rear: last, front: first } = chassis;
         if (inner > TEXEL / 2) {
-            const rear = Math.min(...lanes.map((lane) => lane.rear)), front = Math.max(...lanes.map((lane) => lane.front)), middle = (rear + front) / 2 * scale;
-            this.pressAlong(x + aheadX * middle, z + aheadZ * middle, angle, (front - rear) / 2 * scale, inner * scale, BELLY, true);
+            const middle = (last + first) / 2 * scale;
+            this.pressAlong(x + aheadX * middle, z + aheadZ * middle, angle, (first - last) / 2 * scale, inner * scale, BELLY, true);
         }
         for (const { side, rear, front, halfWidth } of lanes) {
             const along = (rear + front) / 2 * scale, aside = side * scale;

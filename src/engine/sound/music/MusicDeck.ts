@@ -13,7 +13,8 @@ export class MusicDeck {
     private running?: Running;
     /** Counts the wishes, only the last one is fulfilled. */
     private wish = 0;
-    private broken = new Set<string>();
+    /** Whose failure was told already. */
+    private told = new Set<string>();
     /**
      * @param getInput Where the music goes. Undefined while there is no audio.
      * @param read Loads the MP3 file of a piece
@@ -22,9 +23,10 @@ export class MusicDeck {
     /**
      * Without a file it only gets silent.
      * @param repeats Whether the piece goes on and on, if it has a part for that
+     * @param onFailed It has begun, but cannot go on
      * @returns Whether the piece can be played
      */
-    async play(piece: MusicPiece, repeats: boolean, onEnded: () => void): Promise<boolean> {
+    async play(piece: MusicPiece, repeats: boolean, onEnded: () => void, onFailed?: () => void): Promise<boolean> {
         const wish = ++this.wish;
         const frames = await this.load(piece.id);
         if (wish !== this.wish) {
@@ -41,7 +43,12 @@ export class MusicDeck {
         const stream = new PieceStream(frames, fader.node, {
             loop: repeats ? piece.loop : null,
             onEnded: () => wish === this.wish && onEnded(),
-            onError: (error) => this.report(piece.id, error),
+            onError: (error) => {
+                this.report(piece.id, error);
+                if (wish === this.wish) {
+                    onFailed?.();
+                }
+            },
         });
         this.running = { stream, fader };
         stream.start();
@@ -52,9 +59,6 @@ export class MusicDeck {
         this.fadeOut();
     }
     private async load(id: string): Promise<Mp3Frames | undefined> {
-        if (this.broken.has(id)) {
-            return undefined;
-        }
         try {
             return new Mp3Frames(new Uint8Array(await this.read(id)));
         }
@@ -63,8 +67,10 @@ export class MusicDeck {
         }
     }
     private report(id: string, error: unknown): void {
-        this.broken.add(id);
-        console.warn(`The music "${id}" stays silent, it could not be played`, error);
+        if (!this.told.has(id)) {
+            this.told.add(id);
+            console.warn(`The music "${id}" is silent, it could not be played`, error);
+        }
     }
     private fadeOut(): void {
         const { running } = this;

@@ -292,6 +292,7 @@ export function stepPage(page: TerrainPage, dt: number, climate: Climate, turf: 
             usedBottom = Math.max(usedBottom, row);
         }
     }
+    mudFlow.end();
     page.lively = lively || fading;
     page.isCalm = !lively && !rain;
     page.left = usedLeft;

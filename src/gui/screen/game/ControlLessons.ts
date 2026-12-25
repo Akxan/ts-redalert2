@@ -26,7 +26,9 @@ export enum Lesson {
     /** With Shift an order waits until the others are done. */
     Queue = 11,
     /** Ctrl and a click fire at rocks and cliffs until they break. */
-    Breach = 12
+    Breach = 12,
+    /** Whoever only watches sees what one player sees with a number key, and everything again with the same key. */
+    PlayerView = 13
 }
 /** Lessons that belong together. */
 export interface LessonPage {

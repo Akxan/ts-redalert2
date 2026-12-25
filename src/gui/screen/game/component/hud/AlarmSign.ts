@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { UiObject } from "@/gui/UiObject";
 import type { Point, Rect } from "@/gui/screen/game/alarm/alarmPlaces";
 import type { Fight } from "@/gui/screen/game/alarm/FightWatch";
+import type { Crowd } from "@/gui/screen/game/alarm/WaveWatch";
 import { HitArea } from "@/gui/screen/game/component/hud/HitArea";
 import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 import { Gesture, HintPainter } from "@/gui/screen/game/component/hud/hints/HintPainter";
@@ -39,6 +40,12 @@ export interface AlarmText {
     key?: string;
     action: string;
 }
+/** Red for an attack, amber for somebody who is on his way. */
+export type SignTone = "attack" | "warning";
+const TONES = {
+    attack: { frame: red[3], light: red[3], dark: red[1], arrow: [red[4], red[3], amber[3]] },
+    warning: { frame: amber[2], light: amber[2], dark: amber[0], arrow: [amber[3], amber[2], amber[4]] },
+} as const;
 interface Movement {
     /** Upper left corner of the tile. */
     place: Point;
@@ -86,7 +93,7 @@ export class AlarmSign {
     private paintedText = "";
     private paintedAngle?: number;
     private isClosing = false;
-    constructor(readonly fight: Fight) {
+    constructor(readonly cause: Fight | Crowd, private readonly tone: SignTone = "attack") {
         this.parts = {
             text: new UiObject(this.text.mesh),
             arrow: new UiObject(this.arrow.mesh),
@@ -97,8 +104,10 @@ export class AlarmSign {
             part.setZIndex(i);
             this.object.add(part);
         });
-        paintAlarm(this.glow.ctx, ALARM_TILE);
-        this.glow.commit();
+        if (tone === "attack") {
+            paintAlarm(this.glow.ctx, ALARM_TILE);
+            this.glow.commit();
+        }
     }
     get isGone(): boolean {
         return this.isClosing && this.openness === 0;
@@ -123,8 +132,8 @@ export class AlarmSign {
         shadeFoot(ctx, innerWidth, innerHeight);
         ctx.restore();
         strokeNotched(ctx, 0, 0, width, height, 1, ink[0]);
-        strokeNotched(ctx, 1, 1, width - 2, height - 2, 1, red[3]);
-        paintHealth(ctx, ALARM_TILE, health);
+        strokeNotched(ctx, 1, 1, width - 2, height - 2, 1, TONES[this.tone].frame);
+        this.tone === "attack" && paintHealth(ctx, ALARM_TILE, health);
         this.picture.commit();
     }
     paintText({ title, key, action }: AlarmText): void {
@@ -151,12 +160,12 @@ export class AlarmSign {
         this.text.commit();
     }
     private paintPanel(width: number): void {
-        const { ctx } = this.text, scale = getOutputScale(), sheet = document.createElement("canvas");
+        const { ctx } = this.text, { light, dark } = TONES[this.tone], scale = getOutputScale(), sheet = document.createElement("canvas");
         sheet.width = width * scale;
         sheet.height = TEXT_HEIGHT * scale;
         const back = sheet.getContext("2d")!;
         back.scale(scale, scale);
-        drawPixelPanel(back, 0, 0, width, TEXT_HEIGHT, { ...getActiveHudTheme().panel, light: red[3], dark: red[1] });
+        drawPixelPanel(back, 0, 0, width, TEXT_HEIGHT, { ...getActiveHudTheme().panel, light, dark });
         ctx.drawImage(sheet, 0, 0, width, TEXT_HEIGHT);
     }
     move({ place, angle, rim, rest, isOpen, isTextOpen, isHovered, heat, now, view, hasMotion }: Movement): void {
@@ -179,7 +188,7 @@ export class AlarmSign {
         if (this.paintedAngle === undefined || Math.abs(angle - this.paintedAngle) >= ANGLE_STEP) {
             this.paintedAngle = angle;
             this.arrow.clear();
-            paintArrow(this.arrow.ctx, angle);
+            paintArrow(this.arrow.ctx, angle, TONES[this.tone].arrow);
             this.arrow.commit();
         }
         const { width, height } = ALARM_TILE;
@@ -211,7 +220,7 @@ export class AlarmSign {
     }
 }
 /** With a bright and a dark half, like a tip of polished metal. */
-function paintArrow(ctx: CanvasRenderingContext2D, angle: number): void {
+function paintArrow(ctx: CanvasRenderingContext2D, angle: number, [middle, shade, light]: readonly string[]): void {
     const half = (side: number): void => {
         ctx.beginPath();
         ctx.moveTo(11, 0);
@@ -234,13 +243,13 @@ function paintArrow(ctx: CanvasRenderingContext2D, angle: number): void {
     ctx.stroke();
     // The light comes from above, wherever the arrow points.
     const isUpperLeft = Math.cos(angle) >= 0;
-    ctx.fillStyle = red[4];
+    ctx.fillStyle = middle;
     ctx.fill();
     half(isUpperLeft ? 1 : -1);
-    ctx.fillStyle = red[3];
+    ctx.fillStyle = shade;
     ctx.fill();
     half(isUpperLeft ? -1 : 1);
-    ctx.fillStyle = amber[3];
+    ctx.fillStyle = light;
     ctx.fill();
     ctx.restore();
 }

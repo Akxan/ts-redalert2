@@ -16,7 +16,7 @@ describe('rules of a match', () => {
     });
     test('who chooses teams for whom is a question only in a room', async () => {
         const { form } = await openLobby(), offered = (lobbyType: LobbyType): string[] => lobbyRules.filter(({ isOffered }) => isOffered?.({ ...form(), lobbyType }) ?? true).map(({ label }) => label);
-        expect(offered(LobbyType.Singleplayer)).toHaveLength(11);
+        expect(offered(LobbyType.Singleplayer)).toHaveLength(12);
         expect(offered(LobbyType.MultiplayerHost)).toEqual([...offered(LobbyType.Singleplayer), 'GUI:HostTeams']);
     });
     test('no rule that can be switched is missing on the page', () => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Icon, Plate } from '@/gui/shell/parts';
 import type { WeatherMode } from '@/game/weather/WeatherMode';
 import { getMapTitle } from '@/gui/mapTitle';
+import { describeWaves, HORDE_LEVELS } from '@/gui/hordeChoices';
 import { WEATHER_CHOICES } from '@/gui/weatherChoices';
 import type { DiploGame } from './diploRows';
 import type { DiploNeeds } from './DiploScreen';
@@ -11,9 +12,9 @@ interface MatchRulesProps extends Pick<DiploNeeds, 'strings' | 'gameModes'> {
 }
 /** What was agreed before the match: the map, the kind of match and every rule. */
 export const MatchRules: React.FC<MatchRulesProps> = ({ strings, gameModes, gameOpts, weather }) => {
-    const { gameMode, shortGame, cratesAppear, superWeapons, destroyableBridges, multiEngineer, noDogEngiKills, burningTrees, breakableTerrain, conduction } = gameOpts;
+    const { gameMode, shortGame, cratesAppear, superWeapons, destroyableBridges, multiEngineer, noDogEngiKills, burningTrees, breakableTerrain, conduction, zombies } = gameOpts;
     const mode = findMode(gameModes, gameMode), rules: [string, boolean][] = [
-        ['GUI:ShortGame', shortGame],
+        zombies ? ['TS:ZombieInfection', zombies.infection] : ['GUI:ShortGame', shortGame],
         ['GUI:CratesAppear', cratesAppear],
         ['GUI:SuperWeaponsAllowed', superWeapons],
         ['GUI:DestroyableBridges', destroyableBridges],
@@ -31,6 +32,7 @@ export const MatchRules: React.FC<MatchRulesProps> = ({ strings, gameModes, game
             <Icon name={isOn ? 'check' : 'close'}/>
             <span>{strings.get(label)}</span>
           </li>))}
+        {zombies && <li className="sky"><span>{strings.get('TS:ZombieMode')}</span><b>{strings.get(HORDE_LEVELS[zombies.level])} · {describeWaves(strings, zombies.waves)}</b></li>}
         {sky && <li className="sky"><span>{strings.get('TS:GfxWeather')}</span><b>{strings.get(sky)}</b></li>}
       </ul>
     </Plate>);

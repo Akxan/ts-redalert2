@@ -2,6 +2,9 @@ import type { MusicDeck } from "./MusicDeck";
 import { getTitle, type MusicPiece, type MusicUse } from "./MusicPieces";
 /** Uses whose music is over when the piece is over. */
 const ONCE: ReadonlySet<MusicUse> = new Set<MusicUse>(["victory", "defeat"]);
+/** Milliseconds after which a file that did not come is asked for again, each time twice as long as before. */
+const FIRST_PAUSE = 5_000;
+const LONGEST_PAUSE = 300_000;
 /** A piece in the list of the player. */
 export interface OwnItem {
     readonly name: string;
@@ -14,6 +17,7 @@ interface OwnMusicOptions {
     untilAudible(): Promise<void>;
     getLanguage(): string;
     random?(): number;
+    wait?(millis: number): Promise<void>;
 }
 /** Our own pieces, for players without the original ones: one for every page, and in a battle all of them in turn. */
 export class OwnMusic {
@@ -25,7 +29,10 @@ export class OwnMusic {
     repeatedName?: string;
     private pieces: MusicPiece[] = [];
     private list: OwnItem[] = [];
-    private loading?: Promise<void>;
+    /** Whether there is a list now. */
+    private loading?: Promise<boolean>;
+    private hasTold = false;
+    private pause = FIRST_PAUSE;
     private current?: MusicPiece;
     /** What was not played yet in this round of the battle pieces. */
     private rest: MusicPiece[] = [];
@@ -40,13 +47,11 @@ export class OwnMusic {
     }
     /** Never throws, without a piece for the use it gets silent. */
     async playFor(use: MusicUse): Promise<void> {
-        const wish = ++this.wish;
-        await this.prepare();
-        if (wish === this.wish) {
-            await this.start(this.choose(use), use, wish);
-        }
+        this.pause = FIRST_PAUSE;
+        await this.playNext(use, ++this.wish);
     }
     async playItem(item: OwnItem): Promise<void> {
+        this.pause = FIRST_PAUSE;
         await this.start(this.pieces[this.list.indexOf(item)], "battle", ++this.wish);
     }
     stop(): void {
@@ -54,19 +59,50 @@ export class OwnMusic {
         this.current = undefined;
         this.deck.stop();
     }
-    /** Finds out which pieces there are. */
-    prepare(): Promise<void> {
+    /**
+     * Finds out which pieces there are.
+     * @returns False if that has failed. The next call tries again.
+     */
+    prepare(): Promise<boolean> {
         return (this.loading ??= this.loadPieces());
     }
-    private async loadPieces(): Promise<void> {
+    private async loadPieces(): Promise<boolean> {
         try {
             this.pieces = await this.options.loadPieces();
             const language = this.options.getLanguage();
             this.list = this.pieces.map((piece) => ({ name: `own:${piece.id}`, label: getTitle(piece, language), seconds: piece.seconds }));
+            return true;
         }
         catch (error) {
-            console.warn("There is no music of our own", error);
+            this.loading = undefined;
+            if (!this.hasTold) {
+                this.hasTold = true;
+                console.warn("There is no music of our own yet", error);
+            }
+            return false;
         }
+    }
+    private async playNext(use: MusicUse, wish: number): Promise<void> {
+        const hasList = await this.prepare();
+        if (wish !== this.wish) {
+            return;
+        }
+        if (hasList) {
+            await this.start(this.choose(use), use, wish);
+        }
+        else {
+            this.tryAgain(use, wish);
+        }
+    }
+    /** A network that is away for a moment does not make the game silent until the page is loaded again. */
+    private tryAgain(use: MusicUse, wish: number): void {
+        const { pause, options: { wait = (millis) => new Promise((resolve) => setTimeout(resolve, millis)) } } = this;
+        this.pause = Math.min(2 * pause, LONGEST_PAUSE);
+        void wait(pause).then(() => {
+            if (wish === this.wish) {
+                void this.playNext(use, wish);
+            }
+        });
     }
     /** @param failed How many pieces before this one could not be played */
     private async start(piece: MusicPiece | undefined, use: MusicUse, wish: number, failed = 0): Promise<void> {
@@ -82,14 +118,21 @@ export class OwnMusic {
         await this.options.untilAudible();
         if (wish === this.wish) {
             const canPlay = await this.deck.play(piece, !isBattle && !ONCE.has(use), () => {
+                this.pause = FIRST_PAUSE;
                 if (!ONCE.has(use)) {
-                    void this.start(this.choose(use), use, wish);
+                    void this.playNext(use, wish);
                 }
-            });
-            // One missing file must not end the music of a whole battle.
-            if (!canPlay && isBattle && wish === this.wish && failed < this.pieces.length) {
+            }, () => this.tryAgain(use, wish));
+            if (canPlay || wish !== this.wish) {
+                return;
+            }
+            if (isBattle && failed + 1 < this.pieces.length) {
+                // One missing file must not end the music of a whole battle.
                 this.repeatedName = undefined;
                 await this.start(this.choose(use), use, wish, failed + 1);
+            }
+            else {
+                this.tryAgain(use, wish);
             }
         }
     }

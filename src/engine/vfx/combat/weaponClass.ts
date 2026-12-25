@@ -1,4 +1,5 @@
 import { InfDeathType } from "@/game/gameobject/infantry/InfDeathType";
+import { HORDE_WARHEADS } from "@/game/horde/kinds";
 import { WeaponType } from "@/game/WeaponType";
 /** How a weapon looks when it fires, reloads and hits. */
 export enum WeaponClass {
@@ -121,5 +122,10 @@ export function isMelee(weapon: WeaponData): boolean {
 }
 function isTrick(warhead: WarheadData): boolean {
     return !!(warhead.bombDisarm || warhead.ivanBomb || warhead.makesDisguise || warhead.mindControl || warhead.nukeMaker ||
-        warhead.parasite || warhead.psychicDamage || warhead.radiation || warhead.sonic);
+        warhead.parasite || warhead.psychicDamage || warhead.radiation || warhead.sonic || isOfTheDead(warhead));
 }
+/** Teeth, fists, acid and gas of the dead who walk again: `HordeModule` shows them, and nothing of it burns or explodes. */
+export function isOfTheDead({ name }: WarheadData): boolean {
+    return !!name && DEAD_WARHEADS.has(name.toUpperCase());
+}
+const DEAD_WARHEADS: ReadonlySet<string> = new Set(HORDE_WARHEADS.map((name) => name.toUpperCase()));

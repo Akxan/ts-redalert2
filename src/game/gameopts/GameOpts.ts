@@ -1,3 +1,4 @@
+import type { ZombieOpts } from '../horde/zombieOpts';
 import type { WeatherMode } from '../weather/WeatherMode';
 export function isHumanPlayerInfo(info: any): boolean {
     return "name" in info;
@@ -51,12 +52,18 @@ export interface GameOpts {
     burningTrees?: boolean;
     /** Only in recordings of matches in which neither rain nor wind had to do with burning trees. */
     calmFires?: boolean;
+    /** Only in recordings of matches in which power plants gave full power however damaged they were, and time held no building back. */
+    steadyPower?: boolean;
+    /** Only in recordings of matches in which bridges took the damage of the original game and did not tear down what is beside a gap. */
+    firmBridges?: boolean;
     /** Explosions break cliffs and rocks down for good. Not in the original game either, the same goes for its matches. */
     breakableTerrain?: boolean;
     /** Electric shots and lightning run on through water and wet ground. Not in the original game either, the same goes for its matches. */
     conduction?: boolean;
     /** The weather of the match, the same for everybody. Without it every display makes its own, and no puddle carries electric current. */
     weather?: WeatherMode;
+    /** All players together against the dead, who come in waves. */
+    zombies?: ZombieOpts;
     mapName: string;
     mapTitle: string;
     mapDigest: string;

@@ -6,8 +6,7 @@ import { spatter, spatterWall } from "../../traffic/Dirt";
 import { toPlace, type Place } from "../../weather/places";
 import { AirKind, WHIRL_RISE, WHIRL_SPEED, WHIRL_TOP, WHIRL_WALL, type AirSource } from "../AirField";
 import { FRONT_GROWTH, FRONT_LENGTH } from "../front";
-import { blowWash } from "../rotor";
-import { blowJet, blowTrail, blowWhirl } from "../streams";
+import { blowWhirl } from "../streams";
 import { blownWater } from "./BlownWater";
 import { rainAir } from "./RainAir";
 import { squall } from "./Squall";
@@ -49,8 +48,6 @@ export class WetAirModule implements VfxModule {
     private clock = 0;
     private spatterClock = 0;
     private world?: VfxWorld;
-    /** The place whose air is asked for. */
-    private readonly probe = { x: 0, y: 0, z: 0, flow: { x: 0, y: 0, z: 0 } as Flow };
     init(ctx: VfxContext): void {
         this.ctx = ctx;
         this.spray = new WetSpray(ctx);
@@ -117,34 +114,11 @@ export class WetAirModule implements VfxModule {
     }
     /** Air on the ground from everything that goes on blowing. The front of an explosion sweeps the land by itself, see `sweep`. */
     private readonly airAt = (x: number, z: number, flow: Flow): void => {
-        const { ctx: { air, ground, weather: { whirl } }, probe } = this, y = ground.groundY(x, z) + LOW;
-        if (air.isShaken) {
-            probe.x = x;
-            probe.y = y;
-            probe.z = z;
-            probe.flow = flow;
-            air.forEachWash(this.addAir);
-            air.forEachOf(AirKind.Jet, this.addAir);
-            air.forEachOf(AirKind.Wake, this.addAir);
-        }
-        else {
-            air.sourcesAt(x, y, z, flow);
-        }
+        const { air, ground, weather: { whirl } } = this.ctx;
+        air.sourcesAt(x, ground.groundY(x, z) + LOW, z, flow, false, true);
         if (whirl) {
             const { radius, strength } = whirl;
             blowWhirl(x - whirl.x, z - whirl.z, LOW, radius * WHIRL_WALL, radius, WHIRL_SPEED * strength, WHIRL_RISE * strength, WHIRL_TOP, flow);
-        }
-    };
-    private readonly addAir = (source: Readonly<AirSource>): void => {
-        const { x, y, z, flow } = this.probe;
-        if (source.kind === AirKind.Wash) {
-            blowWash(source, x, y, z, this.ctx.air.time, flow);
-        }
-        else if (source.kind === AirKind.Jet) {
-            blowJet(source, x, y, z, flow);
-        }
-        else {
-            blowTrail(source, x, y, z, flow);
         }
     };
     /** Whatever holds itself up on air: rotors, jump jets, hovercraft, a rocket that starts. */

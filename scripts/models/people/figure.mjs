@@ -77,17 +77,20 @@ const halfCoat = (q, L, s, on) => tiers(q, (near) => {
 const mirrored = (list, s) => list.map(([z, d, w, x = 0, y = 0, square = 1, near = 0]) => [z, d, w, x, y * s, square, near]);
 const ARM_FACETS = [5, 6, 8];
 const upperArm = (q, L, s) => {
-    const k = L.thick, top = [[3.6, 0, 0, -0.4, -1], [2.4, 4.7 * k, 4.5 * k, -0.4, -0.7, 1, 1], [-1, 6.7 * k, 6.3 * k, -0.2, 0.1], [-7, 6.6 * k, 6.2 * k, 0, 0.4, 1, 2]], arm = (stations, mat) => tiers(q, (near) => sleeve(q, pick(near, ...ARM_FACETS), near, mirrored(stations, s), mat));
+    const k = L.thick * (s > 0 ? L.huge : 1), top = [[3.6, 0, 0, -0.4, -1], [2.4, 4.7 * k, 4.5 * k, -0.4, -0.7, 1, 1], [-1, 6.7 * k, 6.3 * k, -0.2, 0.1], [-7, 6.6 * k, 6.2 * k, 0, 0.4, 1, 2]], arm = (stations, mat) => tiers(q, (near) => sleeve(q, pick(near, ...ARM_FACETS), near, mirrored(stations, s), mat));
     if (!L.short) { arm([...top, [-16, 5.9 * k, 5.6 * k, 0.2, 0.1, 1, 1], [-UPPER, 5.6 * k, 5.3 * k], ...dome(-UPPER, 5.6 * k, -1, { w: 5.3 * k, high: 5.4, near: 2 })], L.sleeve); return; }
     const hem = -L.short;
     arm([...top, [hem, 6.6 * k, 6.3 * k], [hem + 1, 4.4 * k, 4.2 * k]], L.sleeve);
     arm([[hem + 3, 5 * k, 4.8 * k], [-UPPER, 4.5 * k, 4.3 * k], ...dome(-UPPER, 4.5 * k, -1, { w: 4.3 * k, high: 4.5, near: 2 })], L.skin);
 };
 const foreArm = (q, L, s) => {
-    const k = L.thick, arm = (stations, mat) => tiers(q, (near) => sleeve(q, pick(near, ...ARM_FACETS), near, stations, mat));
+    const k = L.thick * (s > 0 ? L.huge : 1), arm = (stations, mat) => tiers(q, (near) => sleeve(q, pick(near, ...ARM_FACETS), near, stations, mat));
     if (L.short) arm([into(0, 4.5 * k, 1), [0, 4.5 * k, 4.3 * k], [-6, 4.9 * k, 4.6 * k, 0.3, 0, 1, 1], [-14, 4 * k, 3.7 * k, 0.3, 0, 1, 2], [-22, 2.9 * k, 2.5 * k, 0.3], [-27, 2.8 * k, 2.2 * k, 0.4, 0, 1, 1]], L.skin);
     else arm([into(0, 5.6 * k, 1), [0, 5.6 * k, 5.3 * k], [-7, 5.8 * k, 5.4 * k, 0.3, 0, 1, 2], [-20, 4.7 * k, 4.4 * k, 0.3, 0, 1, 1], [-25.4, 4.8 * k, 4.4 * k, 0.3], [-24.6, 3.2, 2.8, 0.3]], L.sleeve);
-    (s > 0 ? L.rightHand : L.leftHand)(q, s, L.glove ?? L.skin);
+    if (s < 0 || L.huge === 1) { (s > 0 ? L.rightHand : L.leftHand)(q, s, L.glove ?? L.skin); return; }
+    q.push().move(0, 0, 9 - FORE).scale(L.huge * 1.2).move(0, 0, FORE - 9);
+    L.rightHand(q, s, L.glove ?? L.skin);
+    q.pop();
 };
 
 // ---- legs
@@ -132,13 +135,13 @@ const plain = trousers('cloth:2.6');
 //   tone, face                     colour of the skin, see face()             tails { long, flare, mat }        the jacket below the belt
 //   coat { long, wide, lap, mat }  from the hips down the legs, long = centimetres below the hips, lap = how far its halves go over each other
 //   short, trunks                  where short sleeves and short trousers end, below shoulder and hip           shaft   height of the boots, 0 = trousers over shoes
-//   leftHand, rightHand            fist, open(curl)
+//   leftHand, rightHand            fist, open(curl)                     huge    how many times thicker the right arm is than the left one
 //   states { name: look }          what he looks like in another state of the model
 //   veiled = only the far side of the body is drawn, so that one sees what is in it
 //   hat, hair (frame of the head), back, torso (frame of the body, origin in the hips), weapon; per part `add` = drawn on top, `only` = instead
 export function person({ states = {}, ...look }) {
     const others = Object.fromEntries(Object.entries(states).map(([name, other]) => [name, person({ size: look.size, broad: look.broad, ...other })]));
-    const L = { size: 1, broad: 1, belly: 0, thick: 1, loose: 1, short: 0, shaft: 23, tone: 5.4, pants: plain, boot: black, sole: leather('ink:2.6'), belt: leather('wood:2.2'), buckle: brass, rightHand: fist, leftHand: open(0.7), ...look };
+    const L = { size: 1, broad: 1, belly: 0, thick: 1, huge: 1, loose: 1, short: 0, shaft: 23, tone: 5.4, pants: plain, boot: black, sole: leather('ink:2.6'), belt: leather('wood:2.2'), buckle: brass, rightHand: fist, leftHand: open(0.7), ...look };
     L.sleeve ??= L.shirt;
     if (L.collar === undefined) L.collar = L.shirt;
     L.skin ??= skin(L.tone);

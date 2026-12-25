@@ -11,6 +11,10 @@ export interface Lane {
 export interface Chassis {
     readonly hasBelts: boolean;
     readonly lanes: readonly Lane[];
+    /** Between the lanes: half its width, its last and its first point. */
+    readonly inner: number;
+    readonly rear: number;
+    readonly front: number;
 }
 /** Wheels that hang higher than the lowest one by more than this carry a belt or steer nothing. */
 const TOUCHING = 7;
@@ -59,11 +63,15 @@ function readChassis({ parts, anims = {}, bounds }: ModelDef): Chassis | undefin
         }
     }
     const { share, least, most } = hasBelts ? BELT : TYRE;
-    return lanes.length ? {
-        hasBelts,
-        lanes: lanes.map(({ side, rear, front }) => {
-            const edge = side < 0 ? -bounds[2] : bounds[5];
-            return { side, rear, front, halfWidth: Math.min(most, Math.max(least, (edge - Math.abs(side)) * share)) };
-        }),
-    } : undefined;
+    if (!lanes.length) {
+        return undefined;
+    }
+    const found = lanes.map(({ side, rear, front }) => {
+        const edge = side < 0 ? -bounds[2] : bounds[5];
+        return { side, rear, front, halfWidth: Math.min(most, Math.max(least, (edge - Math.abs(side)) * share)) };
+    });
+    return {
+        hasBelts, lanes: found, inner: Math.min(...found.map(({ side, halfWidth }) => Math.abs(side) - halfWidth)),
+        rear: Math.min(...found.map((lane) => lane.rear)), front: Math.max(...found.map((lane) => lane.front)),
+    };
 }

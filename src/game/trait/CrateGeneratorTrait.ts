@@ -225,7 +225,8 @@ export class CrateGeneratorTrait implements NotifyTick {
     }
     pickupCrate(unit: any, crateObject: any, gameState: any): PowerupType | undefined {
         const crateInfo = this.crates.find(crate => crate.obj === crateObject);
-        if (!crateInfo) {
+        // The dead have no use for money.
+        if (!crateInfo || unit.owner?.isHorde) {
             return undefined;
         }
         this.crates.splice(this.crates.indexOf(crateInfo), 1);

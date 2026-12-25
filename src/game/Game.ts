@@ -5,6 +5,7 @@ import { EventDispatcher } from "../util/event";
 import { OreSpread } from "./map/OreSpread";
 import { Infantry } from "./gameobject/Infantry";
 import { AllianceStatus } from "./Alliances";
+import type { HordeTrait } from "./horde/HordeTrait";
 import { BoxedVar } from "../util/BoxedVar";
 import { StartingUnitsGenerator } from "./StartingUnitsGenerator";
 import { CardinalTileFinder } from "./map/tileFinder/CardinalTileFinder";
@@ -37,7 +38,7 @@ import { SuperWeapon } from "./SuperWeapon";
 import { AllianceChangeEvent, AllianceEventType } from "./event/AllianceChangeEvent";
 import { NotifyAllianceChange } from "./trait/interface/NotifyAllianceChange";
 import { OBS_COUNTRY_ID } from "./gameopts/constants";
-import { getZoneType } from "./gameobject/unit/ZoneType";
+import { getZoneType, ZoneType } from "./gameobject/unit/ZoneType";
 import { Prng } from "./Prng";
 import { TriggerManager } from "./trigger/TriggerManager";
 import { CountdownTimer } from "./CountdownTimer";
@@ -95,6 +96,7 @@ export class Game {
     public treeFireTrait?: TreeFireTrait;
     public breachTrait?: BreachTrait;
     public conductionTrait?: ConductionTrait;
+    public hordeTrait?: HordeTrait;
     /** Undefined in matches that were recorded before the weather was a part of the match. */
     public weather?: WeatherPlan;
     get onEnd() {
@@ -176,8 +178,12 @@ export class Game {
         this.map.terrain.computeAllPassabilityGraphs();
         this.mapShroudTrait.init(this);
         this.crateGeneratorTrait.init(this);
+        this.hordeTrait?.init(this);
         this.playerList.getAll().forEach((player: any) => (player.credits = this.gameOpts.credits));
-        if (this.rules.mpDialogSettings.alliesAllowed) {
+        if (this.hordeTrait) {
+            this.uniteAgainstHorde();
+        }
+        else if (this.rules.mpDialogSettings.alliesAllowed) {
             this.createInitialTeams();
         }
         this.botManager.init(this);
@@ -188,6 +194,11 @@ export class Game {
         this.currentTick = 0;
         this.currentTime = 0;
         this.botManager.onGameStart();
+    }
+    /** Everybody who lives stands together, whatever team they have chosen. */
+    private uniteAgainstHorde() {
+        const living = this.playerList.getCombatants().filter(({ isHorde }) => !isHorde);
+        living.forEach((one, i) => living.slice(i + 1).forEach((other) => this.alliances.setAlliance(one, other, AllianceStatus.Formed)));
     }
     createInitialTeams() {
         for (let teamId = 0; teamId < this.gameOpts.maxSlots; teamId++) {
@@ -455,7 +466,7 @@ export class Game {
             unit.techLevel <= this.rules.mpDialogSettings.techLevel &&
             !this.rules.general.baseUnit.includes(unit.name) &&
             countries.some((country: any) => unit.isAvailableTo(country) && unit.hasOwner(country)));
-        for (const player of this.playerList.getCombatants()) {
+        for (const player of this.playerList.getCombatants().filter(({ isHorde }) => !isHorde)) {
             const startLoc = this.map.startingLocations[player.startLocation];
             const startTile = this.map.tiles.getByMapCoords(startLoc.x, startLoc.y);
             if (!startTile) {
@@ -836,7 +847,8 @@ export class Game {
         const shouldEnd =
             (this.localPlayer?.defeated && !this.localPlayer.isObserver) ||
             (!this.isContested() &&
-                this.gameOpts.humanPlayers.length +
+                Number(!!this.hordeTrait) +
+                    this.gameOpts.humanPlayers.length +
                     this.gameOpts.aiPlayers.filter((p: any) => !!p).length >
                     1);
         if (shouldEnd) {
@@ -863,9 +875,16 @@ export class Game {
             if (isStalemate) {
                 isDefeated = true;
             }
+            else if (player.isHorde) {
+                isDefeated = !!this.hordeTrait?.isBeaten;
+            }
             else {
                 let hasAssets: boolean;
-                if (shortGame) {
+                if (this.hordeTrait) {
+                    // Against the dead everybody fights until his base and his last troops are gone. What flies or swims alone holds nothing.
+                    hasAssets = player.getOwnedObjects(true).some((obj: any) => !obj.rules.insignificant && !obj.wallTrait && !obj.isAircraft() && !obj.rules.naval && obj.zone !== ZoneType.Air);
+                }
+                else if (shortGame) {
                     const hasSignificantBuilding = [...player.getOwnedObjectsByType(ObjectType.Building, true)].some((obj: any) => !obj.rules.insignificant);
                     hasAssets = hasSignificantBuilding || player.getOwnedObjects(true).some((obj: any) => this.rules.general.baseUnit.includes(obj.name));
                 }

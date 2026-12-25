@@ -42,6 +42,10 @@ const NAMES: Record<string, Name> = {
     CIVBBP: ['棒球运动员', 'Baseball Player'], CIVSF: ['雪地居民（女）', 'Winter Civilian (Woman)'], CIVSTM: ['雪地居民（瘦）', 'Winter Civilian (Slim)'],
     CIVSFM: ['雪地居民（胖）', 'Winter Civilian (Stout)'], PRES: ['总统', 'President'], HANDLER: ['驯兽师', 'Animal Handler'], SKELETON: ['骷髅', 'Skeleton'], CHARRED: ['焦尸', 'Charred Body'],
     PARACH: ['降落伞', 'Parachute'], PARACHUTE: ['降落伞', 'Parachute'],
+    // Zombies
+    ZCIVA: ['行尸 1', 'Walker 1'], ZCIVB: ['行尸 2', 'Walker 2'], ZCIVC: ['行尸 3', 'Walker 3'], ZCIVD: ['行尸 4', 'Walker 4'],
+    ZSOLA: ['僵尸士兵 1', 'Dead Soldier 1'], ZSOLB: ['僵尸士兵 2', 'Dead Soldier 2'], ZDOG: ['尸犬', 'Dead Hound'], ZRUN: ['疾行者', 'Runner'],
+    ZSPIT: ['喷酸者', 'Spitter'], ZBURST: ['毒爆者', 'Burster'], ZBRUTE: ['蛮尸', 'Zombie Brute'], ZBOSS: ['尸王', 'Giant'],
     // Animals
     DOG: ['苏军警犬', 'Soviet Attack Dog'], ADOG: ['盟军警犬', 'Allied Attack Dog'], COW: ['奶牛', 'Cow'], CAML: ['骆驼', 'Camel'], ALL: ['鳄鱼', 'Alligator'], POLARB: ['北极熊', 'Polar Bear'],
     JOSH: ['猴子', 'Monkey'], DLPH: ['海豚', 'Dolphin'], SQD: ['巨型乌贼', 'Giant Squid'], GULL: ['海鸥', 'Seagull'], CROW: ['乌鸦', 'Crow'], PIGEON: ['鸽子', 'Pigeon'], EAGLE: ['老鹰', 'Eagle'],

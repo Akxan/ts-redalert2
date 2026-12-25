@@ -53,6 +53,8 @@ export class WorldInteraction {
     private lastMouseDownEvent?: any;
     private lastDefaultModeClickDetails?: any;
     private lastKeyboardEvent?: KeyboardEvent;
+    /** The press on the battlefield belongs to fingers that zoom, and its end does nothing. */
+    private isLetGo = false;
     private lastKeyMods?: KeyboardEvent;
     private hasFaultyCtrlLeftClick = false;
     private readonly wheelSteps = new WheelSteps();
@@ -81,6 +83,7 @@ export class WorldInteraction {
         this.pointerEvents.addEventListener('canvas', 'mousedown', this.handleMouseDown);
         this.pointerEvents.addEventListener('canvas', 'mouseup', this.handleMouseUp);
         this.pointerEvents.addEventListener('canvas', 'wheel', this.handleWheel);
+        this.pointerEvents.letGo = this.letGo;
         this.document.addEventListener('keydown', this.handleKeyDown);
         this.document.addEventListener('keyup', this.handleKeyUp);
         this.document.defaultView?.addEventListener('blur', this.releaseAll);
@@ -103,6 +106,7 @@ export class WorldInteraction {
         this.pointerEvents.removeEventListener('canvas', 'mousedown', this.handleMouseDown);
         this.pointerEvents.removeEventListener('canvas', 'mouseup', this.handleMouseUp);
         this.pointerEvents.removeEventListener('canvas', 'wheel', this.handleWheel);
+        this.pointerEvents.letGo = undefined;
         this.document.removeEventListener('keydown', this.handleKeyDown);
         this.document.removeEventListener('keyup', this.handleKeyUp);
         this.document.defaultView?.removeEventListener('blur', this.releaseAll);
@@ -399,6 +403,12 @@ export class WorldInteraction {
             this.updateDefaultAction(this.getCurrentHover(), this.unitSelectionHandler.getSelectedUnits(), this.lastKeyMods);
         }
     };
+    /** Whoever draws a frame or drags something to its place already goes on with that. */
+    private readonly letGo = (pointer: { x: number; y: number }): boolean => {
+        const isFree = this.mousePressed !== undefined && !this.isMinimapPressed && (this.maybePan || !this.hasDragged && this.isClickRange(pointer));
+        this.isLetGo ||= isFree;
+        return isFree;
+    };
     private readonly handleMouseDown = (event: any): void => {
         if (!rectContainsPoint(this.worldScene.viewport, event.pointer) || this.mousePressed !== undefined || this.isCovered(event.pointer)) {
             return;
@@ -412,7 +422,7 @@ export class WorldInteraction {
         this.clickOrigin = event.pointer;
         this.mousePressed = event.button;
         this.lastMouseDownEvent = event;
-        this.hasDragged = false;
+        this.hasDragged = this.isLetGo = false;
         const mayTurn = event.button === 2 && !event.isTouch && this.viewTurnHandler.canTurn;
         if (mayTurn) {
             this.viewTurnHandler.begin(event.timeStamp);
@@ -422,7 +432,8 @@ export class WorldInteraction {
             this.cameraPanHandler.start(event.pointer);
         }
         if (event.button === 2) {
-            if (!mayTurn && !this.isRightClickPanAllowed() && !this.isRightClickMove() && !this.armedOrder) {
+            // Fingers may be about to zoom. If they only tap, their end takes the selection away.
+            if (!event.isTouch && !mayTurn && !this.isRightClickPanAllowed() && !this.isRightClickMove() && !this.armedOrder) {
                 this.unitSelectionHandler.deselectAll();
             }
             this.chatTypingHandler?.endTyping?.();
@@ -446,10 +457,15 @@ export class WorldInteraction {
         }
         this.pointerEvents.intersectionsEnabled = true;
         this.mousePressed = undefined;
+        this.resumeScroll(event);
         const wasPanning = this.maybePan;
         this.maybePan = false;
         if (wasPanning) {
             this.cameraPanHandler.finish();
+        }
+        if (this.isLetGo) {
+            this.isLetGo = false;
+            return;
         }
         const isSlip = this.isClickRange(event.pointer, LARGEST_SLIP);
         const isShortPress = event.button === 2 && isSlip && event.timeStamp - this.lastMouseDownEvent.timeStamp < LONGEST_CLICK;
@@ -550,6 +566,7 @@ export class WorldInteraction {
             this.viewTurnHandler.release();
             this.pointerEvents.intersectionsEnabled = true;
             this.mousePressed = undefined;
+            this.arrowScrollHandler.resume();
         }
     };
     private readonly handleWheel = (event: any): void => {
@@ -558,6 +575,7 @@ export class WorldInteraction {
             if (this.zoomKeyPress) {
                 this.zoomKeyPress.isUsed = true;
             }
+            this.isLetGo ||= !!event.isTouch && this.mousePressed !== undefined;
             controlLessons.learn(Lesson.Zoom);
             this.wheelSteps.turn(this.cameraZoom, event, {
                 x: event.pointer.x - viewport.x - viewport.width / 2,
@@ -580,10 +598,19 @@ export class WorldInteraction {
             this.minimapHandler.panToTile(tile);
         }
     };
-    private releaseMinimap({ pointer, isTouch }: any): void {
+    /** Every press stops the view. Whatever has moved it before goes on after that: an edge below the pointer, or a key. */
+    private resumeScroll({ pointer, isTouch }: any): void {
+        if (!isTouch) {
+            this.mapScrollHandler.update(pointer);
+        }
+        this.arrowScrollHandler.resume();
+    }
+    private releaseMinimap(event: any): void {
+        const { pointer, isTouch } = event;
         this.pointerEvents.intersectionsEnabled = true;
         this.mousePressed = undefined;
         this.isMinimapPressed = false;
+        this.resumeScroll(event);
         if (isTouch || !this.minimapHandler.minimap.covers(pointer)) {
             this.leaveMinimap();
             this.mapHoverHandler.update(pointer, true);
@@ -629,7 +656,7 @@ export class WorldInteraction {
             }
             return;
         }
-        if (this.viewTurnHandler.isHeld) {
+        if (this.viewTurnHandler.isHeld || this.isLetGo && !this.maybePan) {
             return;
         }
         const scrolling = this.mapScrollHandler.isScrolling();
@@ -726,7 +753,7 @@ export class WorldInteraction {
         this.pointerEvents.intersectionsEnabled = true;
         this.viewTurnHandler.release();
         this.mousePressed = undefined;
-        this.isMinimapPressed = false;
+        this.isMinimapPressed = this.isLetGo = false;
         if (this.maybePan) {
             this.maybePan = false;
             this.cameraPanHandler.finish();

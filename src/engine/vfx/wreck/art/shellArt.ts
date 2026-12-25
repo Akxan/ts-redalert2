@@ -82,6 +82,7 @@ export function* cutShell(name: string, image: PlacedImage, footprint: Footprint
     const dark = findOpenings(image, getColor);
     const rest = Uint8Array.from(image.imageData);
     const spires = isTower || width * depth <= SMALL_TILES * TILE * TILE ? [] : findSpires(image).map((spire) => takeOut(image, spire, rest));
+    yield;
     if (isTower) {
         inflate(image, dark, ((width - depth) / TILE) * 15, ((width + depth) / TILE) * 7.5, list);
     }
@@ -98,10 +99,16 @@ export function* cutShell(name: string, image: PlacedImage, footprint: Footprint
     yield* rehearse();
     yield;
     const height = Math.min(MOST_RUBBLE, 4 + list.height * RUBBLE_SHARE);
+    const heap = createHeap(image, paints, (depth / VOXEL) * 0.98, (width / VOXEL) * 0.98, height, VfxRandom.fromName(name + ":heap"));
+    const columns: SpireArt[] = [];
+    for (const spire of spires) {
+        yield;
+        columns.push(createSpire(spire, footprint, paints, `${name}:${columns.length}`));
+    }
+    yield;
     return {
-        whole, spires: spires.map((spire, i) => createSpire(spire, footprint, paints, `${name}:${i}`)), paints, isTower, height: list.height,
+        whole, spires: columns, paints, isTower, height: list.height, heap,
         openings: range(list.count).filter((voxel) => whole.solid.glow[voxel] === OPENING_GLOW),
-        heap: createHeap(image, paints, (depth / VOXEL) * 0.98, (width / VOXEL) * 0.98, height, VfxRandom.fromName(name + ":heap")),
     };
 }
 function createWhole(list: VoxelList, paints: PaintSet, name: string): Part {

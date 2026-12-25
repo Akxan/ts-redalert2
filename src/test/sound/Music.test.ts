@@ -28,8 +28,10 @@ class FakeDeck {
     repeats = false;
     current?: string;
     end?: () => void;
+    fail?: () => void;
     missing: string[] = [];
-    async play({ id }: MusicPiece, repeats: boolean, onEnded: () => void): Promise<boolean> {
+    async play({ id }: MusicPiece, repeats: boolean, onEnded: () => void, onFailed?: () => void): Promise<boolean> {
+        this.fail = onFailed;
         this.played.push(id);
         this.current = id;
         this.repeats = repeats;
@@ -47,19 +49,29 @@ interface Setting {
     originals?: OriginalMusic;
 }
 function createMusic({ pieces = PIECES, untilAudible = async () => { }, originals }: Setting = {}) {
-    const deck = new FakeDeck();
-    let seed = 7;
+    const deck = new FakeDeck(), pauses: number[] = [];
+    let seed = 7, goOn = () => { };
+    const setting = { pieces };
     const own = new OwnMusic(deck as unknown as MusicDeck, {
         loadPieces: async () => {
-            if (pieces instanceof Error) {
-                throw pieces;
+            if (setting.pieces instanceof Error) {
+                throw setting.pieces;
             }
-            return pieces;
+            return setting.pieces;
+        },
+        wait: (millis) => {
+            pauses.push(millis / 1000);
+            return new Promise((resolve) => (goOn = resolve));
         },
         untilAudible, getLanguage: () => 'zh',
         random: () => (seed = (seed * 16807) % 2147483647) / 2147483647,
     });
-    return { deck, own, music: new Music(originals, own) };
+    /** Lets a pause end. */
+    const endPause = async () => {
+        goOn();
+        await flush();
+    };
+    return { deck, own, music: new Music(originals, own), setting, pauses, endPause };
 }
 /** @param files What of the original music the player has */
 function createOriginals(files: string[]) {
@@ -197,7 +209,7 @@ describe('music without the original files', () => {
     });
 
     test('goes on with the next battle piece when a file is missing, but not for ever when all are', async () => {
-        const { deck, music } = createMusic();
+        const { deck, music, endPause } = createMusic();
         music.setShuffleMode(false);
         deck.missing.push('one');
         await music.play(MusicType.Normal);
@@ -208,6 +220,9 @@ describe('music without the original files', () => {
         await flush();
         expect(deck.end).toBeUndefined();
         expect(deck.played.length).toBeLessThan(12);
+        deck.missing = [];
+        await endPause();
+        expect(typeof deck.end).toBe('function');
     });
 
     test('says once that there is no music at all', async () => {
@@ -219,6 +234,43 @@ describe('music without the original files', () => {
         expect(deck.played).toEqual([]);
         expect(music.getPlaylist()).toEqual([]);
         expect(warnings).toHaveBeenCalledTimes(1);
+    });
+
+    test('asks again for a list that did not come, after longer and longer pauses, and plays what is wanted by then', async () => {
+        const { music, deck, setting, pauses, endPause } = createMusic({ pieces: new Error('HTTP 503') });
+        await music.play(MusicType.Intro);
+        await flush();
+        for (let i = 0; i < 8; i++) {
+            await endPause();
+        }
+        expect(pauses).toEqual([5, 10, 20, 40, 80, 160, 300, 300, 300]);
+        await music.play(MusicType.Credits);
+        await flush();
+        setting.pieces = PIECES;
+        await endPause();
+        expect(deck.played).toEqual(['names']);
+        expect(music.getPlaylist()).toHaveLength(PIECES.length);
+        expect(warnings).toHaveBeenCalledTimes(1);
+    });
+
+    test('tries the piece of a page again until it comes, but not for a page that was left', async () => {
+        const { music, deck, pauses, endPause } = createMusic();
+        deck.missing.push('menu');
+        await music.play(MusicType.Intro);
+        await flush();
+        await endPause();
+        expect(deck.played).toEqual(['menu', 'menu']);
+        deck.missing = [];
+        await endPause();
+        expect([deck.played.length, typeof deck.end, pauses]).toEqual([3, 'function', [5, 10]]);
+        deck.fail!();
+        await music.play(MusicType.Credits);
+        await flush();
+        await endPause();
+        expect(deck.played).toEqual(['menu', 'menu', 'menu', 'names']);
+        deck.fail!();
+        await endPause();
+        expect(deck.played.slice(4)).toEqual(['names']);
     });
 
     test('waits for the first click and then plays what is wanted by then', async () => {
@@ -336,8 +388,9 @@ describe('the deck', () => {
         expect(context.sources.length).toBe(known);
     });
 
-    test('gets silent and says it once when a file is missing or broken', async () => {
-        const { context, deck, volumes } = createDeck({ menu: createMp3(900), broken: new TextEncoder().encode('<html>').buffer as ArrayBuffer });
+    test('gets silent and says it once when a file is missing or broken, and plays it when it is there', async () => {
+        const files: Record<string, ArrayBuffer> = { menu: createMp3(900), broken: new TextEncoder().encode('<html>').buffer as ArrayBuffer };
+        const { context, deck, volumes } = createDeck(files);
         await deck.play(createPiece('menu', ['menu']), true, () => { });
         await flush();
         context.advance(3);
@@ -347,5 +400,9 @@ describe('the deck', () => {
         await flush();
         expect(volumes(context.currentTime + 2.1)).toEqual([]);
         expect(warnings).toHaveBeenCalledTimes(2);
+        files.missing = createMp3(900);
+        expect(await deck.play(createPiece('missing', ['battle']), true, () => { })).toBe(true);
+        await flush();
+        expect(volumes(context.currentTime + 2.1)).toHaveLength(1);
     });
 });

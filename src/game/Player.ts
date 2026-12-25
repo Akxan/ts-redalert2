@@ -1,3 +1,4 @@
+import type { HordeTrait } from './horde/HordeTrait';
 import { Color } from '@/util/Color';
 import { ObjectType } from '@/engine/type/ObjectType';
 import { Traits } from '@/game/Traits';
@@ -19,6 +20,10 @@ export class Player {
     public readonly startLocation: any;
     public readonly color: Color;
     public isAi: boolean = false;
+    /** The dead: no base, no money, nobody who thinks for them but `HordeTrait`. */
+    public isHorde: boolean = false;
+    /** Of the dead: their waves. */
+    public horde?: HordeTrait;
     public defeated: boolean = false;
     public resigned: boolean = false;
     public dropped: boolean = false;

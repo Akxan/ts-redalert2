@@ -1,3 +1,4 @@
+import { Crowd } from "@/engine/view3d/things/Crowd";
 import { EventType } from "@/game/event/EventType";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { warmTurbines } from "../air/turbines";
@@ -21,6 +22,9 @@ import { Treads } from "./Treads";
 import { Drive, UnitProfiles, type UnitProfile } from "./UnitProfile";
 import { Wake } from "./Wake";
 const MAX_UNITS = 240;
+/** Below this zoom people are small enough to take turns, see `Crowd`. */
+const SMALL = 1.6;
+const WALKERS = new Set([Drive.Boots, Drive.Legs, Drive.Paws]);
 /** Damage of a tank gun that rocks the vehicle. Smaller guns do not. */
 const HEAVY_SHOT = 30;
 const BIG_SHOT = 100;
@@ -51,6 +55,7 @@ export class TrafficModule implements VfxModule {
     private guests = new Map<number, TrafficUnit>();
     /** Those of the roster that can be seen in this frame. */
     private readonly present: Mover[] = [];
+    private readonly crowd = new Crowd();
     /** The look at the scene that the roster comes from, see `SceneScan`. */
     private mustered?: number;
     private getUnits = (): any[] => this.world!.game.getWorld().getAllObjects();
@@ -122,7 +127,7 @@ export class TrafficModule implements VfxModule {
         }
         const { movers } = this.roster;
         const { traction, quality } = this.ctx;
-        const { present } = this;
+        const { present, crowd } = this;
         const isNewRoster = this.muster();
         if (isNewRoster) {
             traction.clear();
@@ -131,6 +136,7 @@ export class TrafficModule implements VfxModule {
         const maySlide = quality.tier !== EffectsQuality.Minimal;
         present.length = 0;
         let moving = 0;
+        crowd.begin(this.ctx.view.zoom < SMALL, dt);
         for (const mover of movers.values()) {
             if (mover.sleeps(dt)) {
                 present.push(mover);
@@ -144,9 +150,18 @@ export class TrafficModule implements VfxModule {
                 traction.delete(mover.unit.id);
                 continue;
             }
-            this.grounding.update(mover, dt, maySlide);
-            mover.update(dt);
-            traction.set(mover.unit.id, mover.traction);
+            const isWalking = WALKERS.has(mover.unit.profile.drive) && !mover.unit.parachuting;
+            mover.waited += dt;
+            if (isWalking) {
+                crowd.count();
+            }
+            mover.waits = isWalking && mover.moving && !crowd.isTurnOf(mover.unit.id);
+            if (!mover.waits) {
+                this.grounding.update(mover, mover.waited, maySlide);
+                mover.update(mover.waited);
+                mover.waited = 0;
+                traction.set(mover.unit.id, mover.traction);
+            }
             moving += mover.moving ? 1 : 0;
             present.push(mover);
         }
@@ -154,6 +169,9 @@ export class TrafficModule implements VfxModule {
         this.splashes.begin(movers, dt);
         this.struggle.begin(present);
         for (const mover of present) {
+            if (mover.waits) {
+                continue;
+            }
             if (mover.isAsleep) {
                 // What falls lands on those who only stand there too.
                 this.litter.update(mover);

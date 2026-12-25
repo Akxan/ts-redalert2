@@ -491,6 +491,9 @@ void main() {
     if (blood > 0.13 + 0.16 * clump && !stands) {
         row = ${Tone.Blood};
         tone = 3.6 - min(1.3, blood * 1.6) + (light - 1.0) * 1.5 + rough * 0.8;
+        // That of the dead has something thick and black in it, up to the rim.
+        float around = max(max(marks(p + vec2(22.0, 0.0)).g, marks(p - vec2(22.0, 0.0)).g), max(marks(p + vec2(0.0, 22.0)).g, marks(p - vec2(0.0, 22.0)).g));
+        tone -= 1.9 * smoothstep(0.03, 0.25, max(oil, 0.8 * around * BLOOD) / blood);
         film = vec4(0.0);
 #if STEPS > 0
         // The bulging edge on the side of the light shines.
@@ -575,7 +578,10 @@ void main() {
     if (red > 0.015 && surface != ${Surface.Rock} && (water < 0.6 || (frost > 0.5 && !sea))) {
         // Fresh and deep in the middle, pink where the snow has drawn it outwards.
         float strength = floor((1.0 - exp(-red * 5.0)) * 7.0 + clump) / 7.0;
-        film = layOver(film, mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6)), min(0.93, strength));
+        // That of the dead is black in the snow too, with a dirty red rim.
+        vec3 soaked = mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6));
+        soaked = mix(soaked, mix(vec3(0.7, 0.4, 0.37), vec3(0.12, 0.035, 0.045), smoothstep(0.0, 0.75, red)), smoothstep(0.04, 0.3, oil / red));
+        film = layOver(film, soaked, min(0.93, strength));
     }
     base = row < 0 ? base : vec4(pick(row, tone + (pitted ? 0.5 : threshold)), 1.0);
     base = film + base * (1.0 - film.a);

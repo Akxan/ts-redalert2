@@ -47,12 +47,15 @@ export class WorldView {
     private viewer = new BoxedVar<any>(undefined);
     /** Not only watching. */
     private isPlaying = false;
+    /** Place for the view on the screen, as it is now. */
+    private screen: any;
     constructor(private hudDimensions: {
         width: number;
         height: number;
     }, private game: any, private sound: any, private renderer: any, private runtimeVars: any, private minimap: any, private strings: any, private generalOptions: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private getDelay: () => LineDelay | undefined = () => undefined, private hasPace = false) { }
     init(localPlayer: any, viewport: any, theater: any): any {
         this.viewer.value = localPlayer;
+        this.screen = viewport;
         const mapScreenBounds = this.computeMapScreenBounds(this.game.map.mapBounds.getLocalSize());
         const worldViewport = this.computeWorldViewport(viewport, mapScreenBounds);
         const worldScene = WorldScene.factory(worldViewport, this.runtimeVars.freeCamera, this.generalOptions.graphics.shadows);
@@ -169,12 +172,8 @@ export class WorldView {
         }));
         this.recordMatch();
         this.minimap.initWorld(worldScene);
-        const onBoundsResize = () => {
-            this.handleMapBoundsOrViewportChange(viewport);
-            this.minimap.forceRerender();
-        };
-        this.game.map.mapBounds.onLocalResize.subscribe(onBoundsResize);
-        this.disposables.add(() => this.game.map.mapBounds.onLocalResize.unsubscribe(onBoundsResize));
+        this.game.map.mapBounds.onLocalResize.subscribe(this.onBoundsResize);
+        this.disposables.add(() => this.game.map.mapBounds.onLocalResize.unsubscribe(this.onBoundsResize));
         return {
             worldScene,
             worldSound,
@@ -212,7 +211,7 @@ export class WorldView {
         if (this.isPlaying) {
             pages.push({ title: 'TS:HintUnits', lessons: [Lesson.SameKind, Lesson.Roster, Lesson.AttackMove, Lesson.Queue, ...this.game.breachTrait ? [Lesson.Breach] : []] });
         }
-        const match = [...this.hasPace ? [Lesson.Pause, Lesson.Speed] : [], ...this.isPlaying ? [Lesson.IdleMiner] : []];
+        const match = [...this.isPlaying ? [] : [Lesson.PlayerView], ...this.hasPace ? [Lesson.Pause, Lesson.Speed] : [], ...this.isPlaying ? [Lesson.IdleMiner] : []];
         if (match.length) {
             pages.push({ title: 'TS:HintMatch', lessons: match });
         }
@@ -248,7 +247,8 @@ export class WorldView {
         (window as any).__ra2debug.battlefield3D = this.battlefield3D;
     }
     handleViewportChange(viewport: any): void {
-        this.handleMapBoundsOrViewportChange(viewport);
+        this.screen = viewport;
+        this.fitToScreen();
     }
     changeLocalPlayer(player: any): void {
         this.viewer.value = player;
@@ -258,11 +258,16 @@ export class WorldView {
         this.vfx?.changeLocalPlayer(player);
         this.battlefield3D?.setShroud(shroud);
     }
-    private handleMapBoundsOrViewportChange(viewport: any): void {
+    /** The script of a map can open more land while the match runs. */
+    private readonly onBoundsResize = (): void => {
+        this.fitToScreen();
+        this.minimap.forceRerender();
+    };
+    private fitToScreen(): void {
         if (!this.worldScene)
             return;
         const mapScreenBounds = this.computeMapScreenBounds(this.game.map.mapBounds.getLocalSize());
-        const newViewport = this.computeWorldViewport(viewport, mapScreenBounds);
+        const newViewport = this.computeWorldViewport(this.screen, mapScreenBounds);
         this.worldScene.updateViewport(newViewport);
         this.updateStartZoom();
         this.updateZoomLimits();

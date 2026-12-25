@@ -40,6 +40,12 @@ export class ArrowScrollHandler {
         this.updateScrollDir();
         this.mapScrollHandler.cancelForceScroll();
     }
+    /** The view stood still for a click, so that it hits what the player sees. Whoever still holds a key goes on. */
+    resume(): void {
+        if (!this.isPaused && this.scrollDir.length()) {
+            this.mapScrollHandler.requestForceScroll(this.scrollDir);
+        }
+    }
     pause(): void {
         this.isPaused = true;
     }

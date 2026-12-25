@@ -107,6 +107,19 @@ describe('the library', () => {
         expect(library.get('HTNK')?.name).toBe('HTNK');
     });
 
+    test('a file that breaks off does not keep the later ones away', async () => {
+        const { server, library } = setup(), { fetch } = globalThis;
+        await library.open();
+        const network = spyOn(globalThis, 'fetch').mockImplementation(((address: any, options: any) => String(address).includes('HOUSE_1.') ? Promise.reject(new TypeError('Failed to fetch')) : fetch(address, options)) as any);
+        try {
+            await library.foresee(['HOUSE_0', 'HOUSE_1', 'HOUSE_2']);
+        }
+        finally {
+            network.mockRestore();
+        }
+        expect(server.asked).toEqual(['HOUSE_0', 'HOUSE_2']);
+    });
+
     test('brings what may be needed later into the memory of the browser, one after the other, as long as the match lasts', async () => {
         const { server, library } = setup();
         server.delay = 5;

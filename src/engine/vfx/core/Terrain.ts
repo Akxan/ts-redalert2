@@ -36,6 +36,8 @@ export interface TerrainSurface {
      * @param furrow Without it the earth flies to all sides
      */
     dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean, furrow?: Furrow): void;
+    /** Hands or a spade have dug the hole and no shell: nothing glows in it. */
+    cool?(x: number, z: number, radius: number): void;
     /** Soot and burnt grass without a hole. `strength` 0 to 1. */
     scorch(x: number, z: number, radius: number, strength: number): void;
     /**
@@ -127,6 +129,9 @@ export class Terrain implements TerrainSurface {
     }
     dig(x: number, z: number, radius: number, depth?: number, isOld?: boolean, furrow?: Furrow): void {
         this.surface.dig(x, z, radius, depth, isOld, furrow);
+    }
+    cool(x: number, z: number, radius: number): void {
+        this.surface.cool?.(x, z, radius);
     }
     scorch(x: number, z: number, radius: number, strength: number): void {
         this.surface.scorch(x, z, radius, strength);

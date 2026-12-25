@@ -147,6 +147,23 @@ describe("a room", () => {
         expect(guest.room).toBeUndefined();
     }, 20000);
 
+    test("against the dead is known as one in the list, and all its friends begin with the same waves", async () => {
+        const [host, guest] = await openRoom(["Host", "Guest"]), looker = visit("Looker"), zombies = { level: 2, waves: 10, infection: true, start: 60 };
+        const listed = () => looker.client.rooms.find((room) => room.id === host.room!.id);
+        await until(listed);
+        expect(listed()!.zombies).toBeUndefined();
+        guest.client.send({ type: "set-options", options: { ...createOptions(), zombies } });
+        await until(() => guest.errors.length);
+        expect([guest.errors, host.room!.options.zombies]).toEqual([["not-allowed"], undefined]);
+        // One team is no hindrance: all who live are friends.
+        [host, guest].forEach(({ client }, seat) => client.send({ type: "set-choice", seat, choice: { countryId: seat, colorId: seat, startPos: seat, teamId: 0 } }));
+        host.client.send({ type: "set-options", options: { ...createOptions(), zombies: { ...zombies, more: "than it should" } as typeof zombies } });
+        await until(() => guest.room!.options.zombies && guest.room!.seats[1].teamId === 0 && listed()?.zombies);
+        expect([guest.room!.options.zombies, listed()!.zombies]).toEqual([zombies, zombies]);
+        await startMatch([host, guest]);
+        expect([host, guest].map(({ matches }) => matches[0].session.descriptor.gameOpts.zombies)).toEqual([zombies, zombies]);
+    });
+
     test("knows a guest by the name he has taken there, and so does the next one", async () => {
         const [host, guest] = await openRoom(["Host", "Guest"]);
         guest.client.rename("Tanya");
@@ -258,6 +275,19 @@ describe("a room", () => {
 });
 
 describe("a match", () => {
+    test("passes taunts on, and says beforehand that it can", async () => {
+        const sessions = await startMatch(await openRoom(["Tanya", "Boris"])), heard: string[] = [];
+        expect(sessions.map((session) => session.descriptor.taunts)).toEqual([true, true]);
+        sessions.forEach((session) => session.onTaunt.subscribe(({ from, tauntNo }) => heard.push(`${session.localSlot}<${from}:${tauntNo}`)));
+        sessions[1].sendTaunt(4);
+        sessions[1].sendTaunt(5);
+        await until(() => heard.length === 2);
+        const turns = sessions[1].receivedTurns;
+        await until(() => sessions.every((session) => session.receivedTurns > turns + 3));
+        expect(heard.sort()).toEqual(["0<1:4", "1<1:4"]);
+        sessions.forEach((session) => session.leave());
+    });
+
     test("brings all orders to all in the same turns, also over a break and a reload", async () => {
         const storage = new Map<string, string>();
         const guests = await openRoom(["One", "Two", "Three"], [{}, { storage }]);
@@ -342,6 +372,7 @@ describe("strangers", () => {
         expect((await talk([hello, hello])).code).toBe(4001);
         expect((await talk([hello, new Uint8Array([99, 1, 2]), JSON.stringify({ type: "create-room", options: {} })])).code).toBe(4001);
         expect((await talk([hello, ...Array(200).fill(JSON.stringify({ type: "leave-room" }))])).code).toBe(4001);
+        expect((await talk([hello, JSON.stringify({ type: "create-room", options: { ...createOptions(), zombies: { level: 9, waves: 10, infection: true, start: 60 } } })])).code).toBe(4001);
         expect((await talk([new Uint8Array(70 * 1024)])).code).toBe(1009);
         expect((await talk([JSON.stringify({ type: "hello", protocol: 99, name: "X", fingerprint: FINGERPRINT })])).reason).toBe("protocol");
     });

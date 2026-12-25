@@ -9,7 +9,7 @@ import type { Level } from './levels';
 import { Orders } from './Orders';
 import { Purse } from './Purse';
 import { Recruiter, worthOfPlanes } from './Recruiter';
-import { distance, type Place, Sight } from './Sight';
+import { distance, nearest, type Place, Sight } from './Sight';
 /** Ticks by which computer players look at the match one after the other. */
 const APART = 3;
 /** Cells from the yard at which an enemy comes into the base. */
@@ -91,9 +91,9 @@ export class CommanderBot extends Bot {
         const { sight: { army, buildings, others } } = this.staff!;
         return !army.length && !buildings.some(({ rules }) => rules.factory !== FactoryType.None) && !others.some(({ rules }) => rules.deploysInto);
     }
-    /** The place at which the way of the nearest enemy comes to the base. */
+    /** The place at which the way of the nearest enemy comes to the base. The dead come from anywhere: there it is the side of those that were seen last. */
     private lookForFront(api: GameApi): void {
-        const { general: { foe }, sight: { home, tick } } = this.staff!;
+        const { general: { foe: rival }, sight: { home, tick, enemies } } = this.staff!, foe = rival?.isHorde ? nearest([...enemies.values()], home) : rival;
         if (!foe || tick < this.frontAt + FRONT_CHECK) {
             return;
         }

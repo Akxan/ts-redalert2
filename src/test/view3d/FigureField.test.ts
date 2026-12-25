@@ -82,6 +82,28 @@ describe('the models on the map', () => {
         expect(counts.filter((count) => count > 0 && count < 24).length).toBeGreaterThan(4);
     });
 
+    test('show their big shapes only while they are as small as people from far away, and not at the same moment', () => {
+        const people = Array.from({ length: 12 }, (_, i): LoadedModel => ({ ...createMachine(`MAN${i}`, [['body', undefined, [0, 0, 0], { half: [15, 50, 15] }]]), range: (_state, level = 'detail') => RANGES[level] }));
+        const { field, draw } = setup(people);
+        field.setFinest('fine');
+        expect([...new Set(draw(0.9, 1))]).toEqual(['core']);
+        const counts = [1.05, 1.1, 1.15, 1.2, 1.25].map((zoom) => draw(zoom, 1).filter((level) => level === 'detail').length);
+        expect([...counts].sort((a, b) => a - b)).toEqual(counts);
+        expect(counts.some((count) => count > 0 && count < 12)).toBe(true);
+        expect([...new Set(draw(1.4, 1))]).toEqual(['detail']);
+    });
+
+    test('people in a crowd do so from nearer already, machines beside them do not', () => {
+        const soldier = createMachine('GI', [['body', undefined, [0, 0, 0], { half: [15, 50, 15] }]]);
+        soldier.def.kind = 'person';
+        const { field, draw } = setup([{ ...soldier, range: (_state, level = 'detail') => RANGES[level] }, createTank()]);
+        field.setFinest('fine');
+        expect(draw(2, 1)).toEqual(['detail', 'detail']);
+        field.isCrowded = true;
+        expect(draw(2, 1).sort()).toEqual(['core', 'detail']);
+        expect(draw(3, 1)).toEqual(['detail', 'detail']);
+    });
+
     test('never show more than the device can draw, however near they are', () => {
         const { field, draw } = setup();
         expect([1, 4].map((zoom) => draw(zoom)[0])).toEqual(['detail', 'detail']);

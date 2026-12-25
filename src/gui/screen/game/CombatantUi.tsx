@@ -10,6 +10,7 @@ import { MapPanningHelper } from '@/engine/util/MapPanningHelper';
 import { MapTileIntersectHelper } from '@/engine/util/MapTileIntersectHelper';
 import { RadarEventType } from '@/game/rules/general/RadarRules';
 import { FightWatch, type Fight } from '@/gui/screen/game/alarm/FightWatch';
+import { type Crowd, WaveWatch } from '@/gui/screen/game/alarm/WaveWatch';
 import { IdleMiners } from '@/gui/screen/game/idle/IdleMiners';
 import { SelectGroupCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectGroupCmd';
 import { CenterGroupCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterGroupCmd';
@@ -44,6 +45,7 @@ import { ObjectType } from '@/engine/type/ObjectType';
 import { RosterCamera } from '@/gui/screen/game/component/hud/roster/RosterCamera';
 import { RosterClicks } from '@/gui/screen/game/component/hud/roster/RosterClicks';
 import { UnitRoster } from '@/gui/screen/game/component/hud/roster/UnitRoster';
+import type { TauntHandler } from '@/gui/screen/game/TauntHandler';
 import type { RosterClickEvent } from '@/gui/screen/game/component/hud/UnitRosterBar';
 export class CombatantUi {
     private readonly disposables = new CompositeDisposable();
@@ -62,7 +64,7 @@ export class CombatantUi {
     private followUnitCmd?: FollowUnitCmd;
     private readonly fightWatch: FightWatch;
     public worldInteraction?: any;
-    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: any, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any) {
+    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: Pick<TauntHandler, 'sendTaunt'> | undefined, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any) {
         this.fightWatch = new FightWatch(game, player);
     }
     init(hud: any): void {
@@ -121,12 +123,7 @@ export class CombatantUi {
         this.lastSelectionHash = unitSelection.getHash();
         worldInteraction.unitSelectionHandler.onUserSelectionChange.subscribe((event: any) => {
             if (planningMode.isActive()) {
-                const updatedSelection = planningMode.updateSelection(event.selection);
-                if (updatedSelection) {
-                    for (const unit of updatedSelection) {
-                        unitSelection.addToSelection(unit);
-                    }
-                }
+                planningMode.updateSelection(event.selection);
             }
             this.lastSelectionHash = unitSelection.getHash();
             this.pushSelection(unitSelection.getSelectedUnits());
@@ -374,7 +371,7 @@ export class CombatantUi {
         hud.setFightWatch(this.fightWatch, (tile: any) => screen.getTileCenterScreenPoint(tile), ({ name, type, rules }: any) => ({
             name: resolveUiNameText(rules.uiName, this.strings) ?? name,
             cameo: this.game.art.getObject(name, type).cameo,
-        }));
+        }), this.game.hordeTrait && new WaveWatch(this.game, this.player, this.strings));
         const onAlarm = ({ victim, tile }: Fight) => {
             // The announcer and the radar of the game already know about the base and the miners.
             if (!victim.isBuilding() && !victim.harvesterTrait) {
@@ -382,7 +379,7 @@ export class CombatantUi {
                 hud.pingRadar(RadarEventType.GenericCombat, tile);
             }
         };
-        const onAlarmClick = ({ tile }: Fight) => {
+        const onAlarmClick = ({ tile }: Fight | Crowd) => {
             this.worldScene.cameraPan.setPan(panning.computeCameraPanFromTile(tile.rx, tile.ry));
             this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
         };

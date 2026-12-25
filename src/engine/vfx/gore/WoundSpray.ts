@@ -40,8 +40,8 @@ const FULL_TURN = Math.PI * 2;
 /** Blood out of a wound of somebody in the 3D view: from its very place, and as the weapon has torn it. */
 export class WoundSpray {
     constructor(private readonly ctx: VfxContext, private readonly fragments: Fragments, private readonly stains: Stains, private readonly smears: Smears) { }
-    spray({ x, y, z, dirX, dirZ, strength, kind }: Wound): void {
-        const { particles, random, ground } = this.ctx, { drop, spurt, mist } = this.fragments;
+    spray({ x, y, z, dirX, dirZ, strength, kind, isRotten = false }: Wound): void {
+        const { particles, random, ground } = this.ctx, { drop, spurt, mist } = this.fragments.bloodOf(isRotten);
         const { drops: [least, more], speed: [slow, fast], wide, rise, mist: puffs, mistSize, jet, mark } = SPRAYS[kind];
         const hasWay = !!(dirX || dirZ);
         for (const way of puffs) {
@@ -59,7 +59,7 @@ export class WoundSpray {
         const floor = ground.floorY(x, z, y), height = y - floor;
         if (hasWay && strength >= mark && height < HIGH) {
             const reach = 40 + height * 0.5 + fast * 0.22 * strength;
-            this.stains.splatter(x + dirX * reach, floor, z + dirZ * reach, dirX, dirZ, 0.12 + height / 500);
+            this.stains.splatter(x + dirX * reach, floor, z + dirZ * reach, dirX, dirZ, 0.12 + height / 500, isRotten);
             this.smears.spray(x, y, z, dirX, dirZ);
         }
     }

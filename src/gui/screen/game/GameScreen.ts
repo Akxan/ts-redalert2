@@ -6,6 +6,7 @@ import { ScreenType, MainMenuScreenType } from '@/gui/screen/ScreenType';
 import { hearOut, MatchCurtain } from '@/gui/screen/MatchCurtain';
 import type { ScoreScreenParams } from '@/gui/screen/mainMenu/score/ScoreScreen';
 import { resultWord } from '@/gui/screen/mainMenu/score/resultWord';
+import { WolGameReportResult } from '@/network/WolGameReport';
 import { summarizeScore } from '@/gui/screen/mainMenu/score/scoreSummary';
 import { GameStatus } from '@/game/Game';
 import { ActionFactory } from '@/game/action/ActionFactory';
@@ -13,6 +14,7 @@ import { ActionQueue } from '@/game/action/ActionQueue';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
+import { HordeNotices } from '@/gui/screen/game/HordeNotices';
 import { BreachLesson } from './BreachLesson';
 import { StorageKey } from '@/LocalPrefs';
 import { CombatantUi } from '@/gui/screen/game/CombatantUi';
@@ -24,6 +26,7 @@ import { Eva } from '@/engine/sound/Eva';
 import { EvaSpecs } from '@/engine/sound/EvaSpecs';
 import { SideType } from '@/game/SideType';
 import { HudFactory } from '@/gui/screen/game/HudFactory';
+import { WatchedSide } from '@/gui/screen/game/WatchedSide';
 import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { Replay } from '@/network/gamestate/Replay';
 import { ReplayRecorder } from '@/network/gamestate/ReplayRecorder';
@@ -39,6 +42,8 @@ import { MessageList } from '@/gui/screen/game/component/hud/viewmodel/MessageLi
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { ChatTypingHandler } from '@/gui/screen/game/ChatTypingHandler';
 import { MatchChatHandler } from '@/gui/screen/game/MatchChatHandler';
+import { TauntHandler } from '@/gui/screen/game/TauntHandler';
+import { TauntPlayback } from '@/gui/screen/game/TauntPlayback';
 import { MatchNotices } from '@/gui/screen/game/MatchNotices';
 import { CancellationTokenSource, OperationCanceledError } from '@puzzl/core/lib/async/cancellation';
 import { MusicType } from '@/engine/sound/Music';
@@ -53,6 +58,7 @@ import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { Engine } from '@/engine/Engine';
+import type { BoxedVar } from '@/util/BoxedVar';
 import * as A from '@/gui/screen/game/worldInteraction/WorldInteractionFactory';
 import { ChatMessageFormat } from '@/gui/chat/ChatMessageFormat';
 import { ActionsApi } from '@/game/api/ActionsApi';
@@ -64,9 +70,10 @@ import { ReplaySnapshot } from '@/gui/replay/ReplaySnapshot';
 import { forgetMatch } from './debugReferences';
 import { PictureLossCare } from './PictureLossCare';
 import { SoundKey } from '@/engine/sound/SoundKey';
+import { createRest } from './pace/createRest';
 import { PauseReason, type MatchPace } from './pace/MatchPace';
 import { PaceControl, refusePaceKeys } from './pace/PaceControl';
-import { PictureRest, Stillness } from '@/engine/gfx/PictureRest';
+import { Stillness, type PictureRest } from '@/engine/gfx/PictureRest';
 import { followWeatherSetting } from './followWeatherSetting';
 import * as THREE from 'three';
 import { getMapTitle } from '@/gui/mapTitle';
@@ -114,7 +121,7 @@ export class GameScreen extends RootScreen {
     private enterParams?: any;
     private gameEndHandled = false;
     private isEndReported = false;
-    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: any, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private speedCheat: any, private battleControlApi: any) {
+    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: any, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private tauntsEnabled: BoxedVar<boolean>, private speedCheat: any, private battleControlApi: any) {
         super();
     }
     setController(controller: any): void {
@@ -966,27 +973,19 @@ export class GameScreen extends RootScreen {
         this.uiAnimationLoop.stop();
         this.gameAnimationLoop.start();
     }
-    /** Only a match without other people can stand still. */
-    private createRest(): PictureRest | undefined {
-        if (!this.isSinglePlayer) {
-            return undefined;
-        }
-        const rest = new PictureRest(window, () => {
-            const { pace } = this;
+    /** Only a match without other people can stand still. With them it goes on, but nobody sees much of it behind a menu. */
+    private createRest(): PictureRest {
+        const rest = createRest(() => this.activeWorldScene, () => {
+            const { pace, isSinglePlayer } = this;
             // The graphics card gets ready for something new bit by bit, one with every picture.
-            if (!pace?.isPaused || this.renderer.isRehearsing || this.activeWorldScene?.pipeline?.isReady === false) {
+            if (this.renderer.isRehearsing || this.activeWorldScene?.pipeline?.isReady === false) {
                 return Stillness.None;
             }
-            return pace.isPausedBy(PauseReason.Key) && !pace.isPausedBy(PauseReason.Menu) ? Stillness.Paused : Stillness.Covered;
-        }, () => {
-            const scene = this.activeWorldScene;
-            if (!scene) {
-                return 0;
+            if (!isSinglePlayer || !pace?.isPaused) {
+                return this.menu?.getCurrentScreen() ? Stillness.Dimmed : Stillness.None;
             }
-            const { camera: { position, zoom }, rig } = scene;
-            return position.x + position.y * 3 + position.z * 7 + zoom * 1e5 + rig.version * 1e3;
+            return pace.isPausedBy(PauseReason.Key) && !pace.isPausedBy(PauseReason.Menu) ? Stillness.Paused : Stillness.Covered;
         });
-        rest.init();
         this.disposables.add(rest);
         return rest;
     }
@@ -1000,16 +999,27 @@ export class GameScreen extends RootScreen {
         menu.init(hud);
         this.initGameMenuEvents(menu, eva, game, localPlayer, actionQueue, actionFactory);
         this.disposables.add(menu, () => this.menu = undefined);
+        const tauntHandler = this.matchSession && new TauntHandler(this.matchSession, game, this.replayRecorderInstance, this.tauntsEnabled, new TauntPlayback(this.sound.audioSystem, Engine.getTaunts(), { game, messageList, strings: this.strings }), this.mutedPlayers);
+        if (tauntHandler) {
+            tauntHandler.init();
+            this.disposables.add(tauntHandler);
+        }
         if (localPlayer.isObserver) {
             const worldScene = uiInitResult.worldViewInitResult.worldScene;
             const renderableManager = uiInitResult.worldViewInitResult.renderableManager;
             const worldInteractionFactory = new A.WorldInteractionFactory(undefined, game, game.unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, this.runtimeVars.freeCamera, this.runtimeVars.debugPaths, this.config.devMode, document, this.minimap, this.strings, hud.getTextColor?.(), this.runtimeVars.debugText, this.battleControlApi);
             this.playerUi = new ObserverUi(game, undefined, this.sidebarModel, this.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi);
+            const watchedSide = new WatchedSide(this.hudFactory.sideType, (side, token) => this.gameLoader.changeHudSide(side, token), (side) => {
+                this.hudFactory.sideType = side;
+                this.rerenderHud();
+            });
+            this.disposables.add(watchedSide);
             this.playerUi.onPlayerChange.subscribe(({ player = localPlayer, sidebarModel }: any) => {
                 this.sidebarModel = sidebarModel;
                 this.rerenderHud();
                 this.worldView?.changeLocalPlayer(player);
                 this.minimap?.changeLocalPlayer(player);
+                watchedSide.follow(player);
             });
         }
         else {
@@ -1019,11 +1029,12 @@ export class GameScreen extends RootScreen {
             const renderableManager = uiInitResult.worldViewInitResult.renderableManager;
             const textColor = hud.getTextColor?.();
             const worldInteractionFactory = new A.WorldInteractionFactory(localPlayer, game, game.unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, this.runtimeVars.freeCamera, this.runtimeVars.debugPaths, this.config.devMode, document, this.minimap, this.strings, textColor, game.debugText, this.battleControlApi);
-            this.playerUi = new CombatantUi(game, localPlayer, this.isSinglePlayer, actionQueue, actionFactory, this.sidebarModel, this.renderer, worldScene, soundHandler, messageList, this.sound, eva, worldInteractionFactory, menu, this.pointer, this.runtimeVars, this.speedCheat, this.strings, undefined, renderableManager, superWeaponFxHandler, beaconFxHandler, this.messageBoxApi);
+            this.playerUi = new CombatantUi(game, localPlayer, this.isSinglePlayer, actionQueue, actionFactory, this.sidebarModel, this.renderer, worldScene, soundHandler, messageList, this.sound, eva, worldInteractionFactory, menu, this.pointer, this.runtimeVars, this.speedCheat, this.strings, tauntHandler, renderableManager, superWeaponFxHandler, beaconFxHandler, this.messageBoxApi);
         }
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);
         this.initPace(game, messageList);
+        this.disposables.add(new HordeNotices({ game, player: localPlayer, strings: this.strings, messageList, sound: this.sound }));
         this.disposables.add(new BreachLesson({ game, player: localPlayer, strings: this.strings, messageList, localPrefs: this.localPrefs }));
         if (this.matchSession) {
             const { strings } = this;
@@ -1143,8 +1154,9 @@ export class GameScreen extends RootScreen {
 
         try {
             const isObserver = Boolean(localPlayer?.isObserver);
-            const isVictory = !localPlayer?.defeated ||
-                game?.alliances?.getAllies(localPlayer)?.some((ally: any) => !ally.defeated);
+            const result = localPlayer && summarizeScore(game, localPlayer).result;
+            // The voice says what the page will say: a computer that holds out alone has not won for the player.
+            const isVictory = result === WolGameReportResult.Win;
 
 
             this.pointer?.setVisible(false);
@@ -1152,7 +1164,7 @@ export class GameScreen extends RootScreen {
             this.gameAnimationLoop?.stop?.();
             this.matchSession?.leave();
 
-            const { text, tone } = resultWord(localPlayer && summarizeScore(game, localPlayer).result);
+            const { text, tone } = resultWord(result);
             const curtain = new MatchCurtain({ word: this.strings.get(text), tone, bar: this.hud?.sidebarWidth });
 
             if (!isObserver) {

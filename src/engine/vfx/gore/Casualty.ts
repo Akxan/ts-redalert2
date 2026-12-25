@@ -31,6 +31,8 @@ export interface Casualty extends Push {
     vehicle?: Vehicle;
     /** What the match shows meanwhile. */
     animation?: DeathAnimation;
+    /** One of the dead who will get up again where he lies: nothing comes off him. */
+    isRestless?: () => boolean;
     /** His 3D figure. Then neither the match nor a picture shows him. */
     doll?: Doll;
 }

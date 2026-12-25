@@ -95,8 +95,8 @@ export class Music {
         return [...this.buildPlaylist(false), ...this.own.items];
     }
     /** Our own pieces are known then and stand in the list. */
-    untilListed(): Promise<void> {
-        return this.own.prepare();
+    async untilListed(): Promise<void> {
+        await this.own.prepare();
     }
     getCurrentPlaylistItem(): PlaylistItem | undefined {
         return this.own.currentItem ?? this.playlist[this.currentPlaylistIdx];

@@ -373,7 +373,7 @@ export class LanRoomSession {
             throw new RoomError('cannot-start');
         }
         const { gameOpts, playerIds } = room.begin();
-        const match = { gameId: createUuid(), timestamp: Date.now(), gameOpts };
+        const match = { gameId: createUuid(), timestamp: Date.now(), gameOpts, taunts: true };
         this.session.broadcastAppMessage({ type: 'room-match', match, peerIds: playerIds } satisfies LanRoomMessage);
         this.publish();
         this.enterMatch(match, playerIds);

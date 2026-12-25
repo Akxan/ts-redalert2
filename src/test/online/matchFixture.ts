@@ -155,7 +155,7 @@ export class FakePlayer<Link extends MatchLink = MatchLink> {
     }
 
     private begin(): void {
-        this.session = new MatchSession({ gameId: GAME_ID, timestamp: 1, gameOpts: this.gameOpts, localSlot: this.slot }, this.link, () => this.clock.now);
+        this.session = new MatchSession({ gameId: GAME_ID, timestamp: 1, gameOpts: this.gameOpts, localSlot: this.slot, taunts: true }, this.link, () => this.clock.now);
         this.game = new ToyGame(this.gameOpts.humanPlayers.map((player) => player.name));
         const factory = {
             create: (type: ActionType) => {

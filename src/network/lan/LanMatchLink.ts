@@ -344,10 +344,10 @@ export class LanMatchLink implements MatchLink {
     /** Keeps what this computer needs in case it has to lead. */
     private remember(bytes: Uint8Array): void {
         const message = decodeAuthorityMessage(bytes);
-        if (message.kind === 'turns' && message.firstTurn <= this.log.length) {
+        if (message?.kind === 'turns' && message.firstTurn <= this.log.length) {
             message.turns.slice(this.log.length - message.firstTurn).forEach((turn) => this.log.append(turn));
         }
-        else if (message.kind === 'players') {
+        else if (message?.kind === 'players') {
             message.players.forEach(({ state }, slot) => isGone(state) && this.finished.add(slot));
         }
     }

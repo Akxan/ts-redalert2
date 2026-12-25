@@ -27,11 +27,13 @@ export class WarpedOutTrait implements NotifyTick {
     }
     private notifyChange(isWarpedOut: boolean, context: any): void {
         // The world has a notification of its own; asked with that of the objects nobody would hear it.
-        context.traits
-            .filter(NotifyWorldWarpChange)
-            .forEach(trait => {
-            trait[NotifyWorldWarpChange.onChange](this.gameObject, context, isWarpedOut);
-        });
+        if (!context.gameOpts?.steadyPower) {
+            context.traits
+                .filter(NotifyWorldWarpChange)
+                .forEach(trait => {
+                trait[NotifyWorldWarpChange.onChange](this.gameObject, context, isWarpedOut);
+            });
+        }
         this.gameObject.traits
             .filter(NotifyWarpChange)
             .forEach(trait => {

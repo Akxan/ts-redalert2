@@ -95,6 +95,18 @@ describe("a match without a server", () => {
         expect(net.players.map((player) => player.game.orders)).toEqual(Array(4).fill(net.players[0].game.orders));
     });
 
+    test("taunts reach everybody, whoever leads", async () => {
+        const net = new FakeMeshNetwork(3), heard: string[] = [];
+        net.players.forEach(({ slot, session }) => session.onTaunt.subscribe(({ from, tauntNo }) => heard.push(`${slot}<${from}:${tauntNo}`)));
+        await net.start();
+        net.players[0].session.sendTaunt(3);
+        await net.pass(300);
+        net.players[2].session.sendTaunt(5);
+        await net.pass(300);
+        expect(heard.sort()).toEqual(["0<0:3", "0<2:5", "1<0:3", "1<2:5", "2<0:3", "2<2:5"]);
+        expect(net.differences()).toEqual([]);
+    });
+
     test("goes on with the next leader, without losing or doubling an order", async () => {
         const net = new FakeMeshNetwork(4);
         await net.start();

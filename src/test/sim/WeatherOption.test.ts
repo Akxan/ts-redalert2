@@ -81,8 +81,8 @@ describe('the weather of a match, as an option', () => {
         for (const weather of ALL_MODES) {
             expect(roundTrip(save({ weather, conduction: true })).gameOpts).toMatchObject({ weather, conduction: true, burningTrees: false });
         }
-        expect(save({ weather: WeatherMode.Storm, conduction: true }).serialize()).toEndWith('END 10\n\nRULES conduction\nWEATHER 3\n');
-        expect(save({}).serialize()).toEndWith('END 10\n');
+        expect(save({ weather: WeatherMode.Storm, conduction: true }).serialize()).toEndWith('END 10\n\nRULES conduction,damagedPower,fallingBridges\nWEATHER 3\n');
+        expect(save({}).serialize()).toEndWith('END 10\n\nRULES damagedPower,fallingBridges\n');
         expect(roundTrip(save({})).gameOpts.weather).toBeUndefined();
         const broken = save({ weather: WeatherMode.Storm }).serialize().replace('WEATHER 3', 'WEATHER 99');
         expect(() => new Replay().unserialize(broken)).toThrow('Invalid replay weather "99"');

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { Figure } from "@/engine/view3d/model/Figure";
 import { StanceType } from "@/game/gameobject/infantry/StanceType";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { isDead } from "@/game/horde/kinds";
 import { EffectsQuality } from "@/performance/quality/VisualQuality";
 import { BodyType } from "../../core/BodyPool";
 import type { SceneScan } from "../../core/SceneScan";
@@ -83,6 +84,7 @@ export class BodyHits {
         this.helmets = new Helmets(tools.ctx);
         this.fx = new BodyFx(tools, this.helmets, (target) => this.people.find(target));
         this.others = new Bystanders(tools, this.people);
+        signals.unhelm.on(({ unit, dx, dz }) => this.bare(unit as HitTarget, dx, dz));
         this.helmet = new BodyType({
             sprite: defineGoreSprites(sprites).helmet, palette: palette.row("master"), radius: 8, weight: 0.7, bounce: 0.5, friction: 0.3, models: HELMET_MODELS,
             onImpact: ({ x, y, z, speed, surface, contact }) => {
@@ -122,6 +124,14 @@ export class BodyHits {
         if (level !== Force.Graze && !state.lostParts && HELMETS[target.name ?? ""] !== undefined && random.chance(0.25 + 0.4 * force)) {
             state.lostParts++;
             this.dropHelmet(target, HELMETS[target.name!], dx, dz, force);
+        }
+    }
+    /** The helmet of somebody is broken for good. */
+    private bare(target: HitTarget, dx: number, dz: number): void {
+        const figure = this.tools.surfaces.getFigure(target) as Figure | undefined;
+        if (figure) {
+            const { x, y, z } = this.getSpot(target, "head");
+            this.helmets.strikeOff(target, figure, x, y + 8, z, dx, dz, 1);
         }
     }
     /** A blow arrives at somebody whom a model shows. */
@@ -208,7 +218,9 @@ export class BodyHits {
             if (random.chance(isBullet && !this.tools.surfaces.getFigure(soldier) ? 0.35 : least + more * share)) {
                 const away = distance > 1 ? { dx: wayX / distance, dz: wayZ / distance } : { dx, dz };
                 this.people.frighten(soldier, hits.open(soldier), away.dx, away.dz, share, !isBullet);
-                this.react(soldier, isCivilian(soldier) ? Reaction.Cower : Reaction.Duck, share * 0.6, away.dx, away.dz);
+                if (!isDead(soldier.name ?? "")) {
+                    this.react(soldier, isCivilian(soldier) ? Reaction.Cower : Reaction.Duck, share * 0.6, away.dx, away.dz);
+                }
                 if (!isBullet) {
                     this.throwEarth(soldier, away.dx, away.dz, share);
                 }

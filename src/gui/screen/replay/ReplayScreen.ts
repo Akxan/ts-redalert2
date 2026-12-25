@@ -3,6 +3,8 @@ import { Engine } from '@/engine/Engine';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
+import { Stillness, type PictureRest } from '@/engine/gfx/PictureRest';
+import { createRest } from '@/gui/screen/game/pace/createRest';
 import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
 import { WorldInteractionFactory } from '@/gui/screen/game/worldInteraction/WorldInteractionFactory';
@@ -12,7 +14,9 @@ import type { MatchMenuKit } from '@/gui/screen/game/gameMenu/MatchMenuKit';
 import { WorldView } from '@/gui/screen/game/WorldView';
 import { Eva } from '@/engine/sound/Eva';
 import { EvaSpecs } from '@/engine/sound/EvaSpecs';
+import { HordeNotices } from '@/gui/screen/game/HordeNotices';
 import { HudFactory } from '@/gui/screen/game/HudFactory';
+import { WatchedSide } from '@/gui/screen/game/WatchedSide';
 import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { SideType } from '@/game/SideType';
 import { ReplayTurnManager } from '@/network/gamestate/ReplayTurnManager';
@@ -74,6 +78,7 @@ interface Renderer {
     removeScene(scene: any): void;
     addScene(scene: any): void;
     rehearse(scene: any, onProgress: (share: number, isBuilding: boolean) => void): Promise<void>;
+    readonly isRehearsing: boolean;
     stopRehearsal(): void;
 }
 interface UiScene {
@@ -135,6 +140,7 @@ interface GameLoader {
         hudSide: any;
         cameoFilenames: string[];
     }>;
+    changeHudSide(side: SideType, cancellationToken?: any): Promise<boolean>;
     clearStaticCaches(): void;
 }
 interface VxlGeometryPool {
@@ -171,6 +177,9 @@ interface Game {
 }
 interface Player {
     name: string;
+    country?: {
+        side: SideType;
+    };
     color: {
         asHexString(): string;
     };
@@ -242,7 +251,7 @@ export class ReplayScreen extends RootScreen {
     private playerUi?: PlayerUi;
     private loadingScreenApi?: LoadingScreenApi;
     private replayEndHandled = false;
-    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: ErrorHandler, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: LoadingScreenApiFactory, private config: Config, private strings: Strings, private renderer: Renderer, private uiScene: UiScene, private runtimeVars: RuntimeVars, private messageBoxApi: MessageBoxApi, private uiAnimationLoop: UiAnimationLoop, private viewport: Viewport, private jsxRenderer: JsxRenderer, private pointer: Pointer, private sound: Sound, private music: Music, private keyBinds: KeyBinds, private generalOptions: GeneralOptions, private actionLogger: ActionLogger, private fullScreen: FullScreen, private mapFileLoader: MapFileLoader, private gameLoader: GameLoader, private vxlGeometryPool: VxlGeometryPool, private buildingImageDataCache: BuildingImageDataCache, private leaveAction: (params?: any, screen?: ScreenType) => void, private battleControlApi: any) {
+    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: ErrorHandler, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: LoadingScreenApiFactory, private config: Config, private strings: Strings, private renderer: Renderer, private uiScene: UiScene, private runtimeVars: RuntimeVars, private messageBoxApi: MessageBoxApi, private uiAnimationLoop: UiAnimationLoop, private viewport: Viewport, private jsxRenderer: JsxRenderer, private pointer: Pointer, private sound: Sound, private music: Music, private keyBinds: KeyBinds, private generalOptions: GeneralOptions, private actionLogger: ActionLogger, private fullScreen: FullScreen, private mapFileLoader: MapFileLoader, private gameLoader: GameLoader, private vxlGeometryPool: VxlGeometryPool, private buildingImageDataCache: BuildingImageDataCache, private leaveAction: (params?: any, screen?: ScreenType) => void, private battleControlApi: any, private tauntsEnabled: BoxedVar<boolean>) {
         super();
     }
     async onEnter(params: ReplayParams): Promise<void> {
@@ -303,7 +312,7 @@ export class ReplayScreen extends RootScreen {
         this.sidebarModel = sidebarModel;
         this.disposables.add(() => (this.sidebarModel = undefined));
         this.messageList = messageList;
-        this.disposables.add(() => (this.messageList = undefined));
+        this.disposables.add(() => (this.messageList = undefined), new HordeNotices({ game, strings: this.strings as any, messageList, sound: this.sound as any }));
         const replayCommandButtons = [
             CommandBarButtonType.ReplayRewind,
             CommandBarButtonType.ReplayPlay,
@@ -328,7 +337,7 @@ export class ReplayScreen extends RootScreen {
         new ActionFactoryReg().register(actionFactory, game, undefined);
         const gameTurnMgr = this.gameTurnMgr = new ReplayTurnManager(game, params.replay, actionFactory, this.actionLogger as any);
         this.gameTurnMgr.init();
-        const tauntPlayback = new TauntPlayback(this.sound.audioSystem, Engine.getTaunts());
+        const tauntPlayback = new TauntPlayback(this.sound.audioSystem, Engine.getTaunts(), { game, messageList, strings: this.strings });
         const handleReplayEvent = (event: any) => {
             if (event instanceof ChatMessageReplayEvent) {
                 const payload = event.payload;
@@ -337,11 +346,8 @@ export class ReplayScreen extends RootScreen {
                 const color = player.color.asHexString();
                 messageList.addChatMessage(message, color);
             }
-            else if (event instanceof TauntReplayEvent) {
-                const payload = event.payload;
-                const player = game.getPlayer(payload.playerId);
-                const tauntNo = payload.tauntNo;
-                tauntPlayback.playTaunt(player, tauntNo).catch((error: any) => console.error(error));
+            else if (event instanceof TauntReplayEvent && this.tauntsEnabled.value) {
+                void tauntPlayback.playTaunt(game.getPlayer(event.payload.playerId), event.payload.tauntNo);
             }
         };
         gameTurnMgr.onReplayEvent.subscribe(handleReplayEvent);
@@ -408,6 +414,7 @@ export class ReplayScreen extends RootScreen {
             skipFrames: true,
             skipBudgetMillis: 8,
             waitsForPicture: true,
+            rest: this.createRest(game),
             onError: this.config.devMode ? undefined : (error: any, isCritical?: boolean) => this.handleError(error, explainCrash(this.strings, isCritical, game.gameOpts), isCritical)
         });
         this.uiAnimationLoop.stop();
@@ -440,14 +447,32 @@ export class ReplayScreen extends RootScreen {
         const devMode = this.config.devMode;
         const worldInteractionFactory = new WorldInteractionFactory(undefined, game, unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, freeCamera, debugPaths, devMode, document, minimap, this.strings, this.hud!.getTextColor(), debugText, this.battleControlApi);
         const playerUi = this.playerUi = new ObserverUi(game, undefined, this.sidebarModel!, this.params!.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi) as any;
+        const watchedSide = new WatchedSide(this.hudFactory!.sideType, (side, token) => this.gameLoader.changeHudSide(side, token), (side) => {
+            this.hudFactory!.sideType = side;
+            this.rerenderHud();
+        });
+        this.disposables.add(watchedSide);
         playerUi.onPlayerChange.subscribe(({ player, sidebarModel }) => {
             this.sidebarModel = sidebarModel;
             this.rerenderHud();
             this.worldView?.changeLocalPlayer(player);
             this.minimap!.changeLocalPlayer(player);
+            watchedSide.follow(player);
         });
         this.playerUi.init(this.hud!);
         this.disposables.add(this.playerUi, () => (this.playerUi = undefined));
+    }
+    /** A recording that is paused stands still, and one that runs behind a menu is hardly seen. */
+    private createRest(game: { speed: { value: number } }): PictureRest {
+        const rest = createRest(() => this.activeWorldScene, () => {
+            if (this.renderer.isRehearsing || this.activeWorldScene?.pipeline?.isReady === false) {
+                return Stillness.None;
+            }
+            const isPaused = game.speed.value === Number.EPSILON;
+            return this.menu?.getCurrentScreen() ? isPaused ? Stillness.Covered : Stillness.Dimmed : isPaused ? Stillness.Paused : Stillness.None;
+        });
+        this.disposables.add(rest);
+        return rest;
     }
     private initGameMenuEvents(menu: GameMenuType): void {
         menu.onOpen.subscribe(() => {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { ArrowScrollHandler } from "@/gui/screen/game/worldInteraction/ArrowScrollHandler";
 import { WorldInteraction } from "@/gui/screen/game/worldInteraction/WorldInteraction";
 import { attackMoveOrder } from "@/gui/screen/game/worldInteraction/ArmedOrder";
 /** Stands for everything that does not matter here. */
@@ -15,9 +16,15 @@ const keyListeners = new Map<string, (event: object) => void>(), windowListeners
 /** @param held The keys that are down after that */
 const press = (type: "keydown" | "keyup", held: object): void => keyListeners.get(type)!({ key: "Shift", shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...held });
 let calls: string[], interaction: WorldInteraction, send: (type: string, x: number, button?: number, time?: number, keys?: object) => void, showFrame: () => void;
+/** Where the view goes because of a key. */
+let way: number[] | undefined;
+/** Where the pointer was when the edges were asked. */
+let edges: number[];
 /** The classic view cannot be turned, there the right button may move the view. */
 const viewTurn: any = { canTurn: false, isHeld: false, isTurning: false, init: () => {}, dispose: () => {}, release: () => {}, begin: () => void (viewTurn.isHeld = true), reset: () => void calls.push("view.reset"),
     finish: () => { const was = viewTurn.isTurning; viewTurn.isHeld = viewTurn.isTurning = false; return was; } };
+/** The second finger comes: may it zoom? */
+let letGo: (x: number) => boolean;
 const rightClickMove = { value: false }, rightClickScroll = { value: false };
 beforeEach(() => {
     calls = [];
@@ -27,7 +34,7 @@ beforeEach(() => {
     rightClickMove.value = rightClickScroll.value = false;
     viewTurn.canTurn = viewTurn.isHeld = viewTurn.isTurning = false;
     const listeners = new Map<string, (event: object) => void>(), frames: ((time: number) => void)[] = [];
-    const pointerEvents = { addEventListener: (_: string, type: string, listener: any) => listeners.set(type, listener), intersectionsEnabled: true };
+    const pointerEvents: any = { addEventListener: (_: string, type: string, listener: any) => listeners.set(type, listener), intersectionsEnabled: true };
     const mapHoverHandler = listen("map", ["update", "finish"], { onHoverChange: anything, getCurrentHover: () => hover, setShroud: anything });
     const unitSelectionHandler = listen("selection", ["deselectAll", "startBoxSelect", "updateBoxSelect", "finishBoxSelect"], { player, getSameOnScreen: () => sameOnScreen,
         selectMultipleUnits: (units: any[], _: object, isAlone: boolean) => void calls.push(`selection.${isAlone ? "select" : "add"} ${units.length}`), onUserSelectionChange: { subscribe: (listener: any) => (changeSelection = listener) }, getHash: () => 1,
@@ -46,14 +53,18 @@ beforeEach(() => {
     };
     const defaultActionHandler = listen("orders", [], { update: anything, getPointerType: () => 0,
         execute: (...order: any[]) => void calls.push(["orders.execute", ...Object.keys(order[5] ?? {}).filter((key) => order[5][key] === true)].join(" ")) });
-    const mapScrollHandler = { cancel: anything, update: anything, isScrolling: () => false };
+    way = undefined;
+    edges = [];
+    const mapScrollHandler = { isScrolling: () => false, cancel: () => (way = undefined), cancelForceScroll: () => (way = undefined), requestForceScroll: ({ x, y }: any) => (way = [x, y]), update: ({ x }: any) => void edges.push(x) };
+    const arrowScrollHandler = new ArrowScrollHandler(mapScrollHandler);
     const renderer = { onFrame: { subscribe: (listener: any) => void frames.push(listener) } };
     const viewport = { x: 0, y: 0, width: 800, height: 600 };
     interaction = new WorldInteraction({ viewport, add: anything }, { getPosition: () => ({ x: 0, y: 0 }), setPointerType: anything }, pointerEvents, anything, mapScrollHandler, mapHoverHandler, anything,
-        anything, unitSelectionHandler, defaultActionHandler, anything, anything, anything, minimapHandler, anything, { addEventListener: (type: string, listener: any) => keyListeners.set(type, listener), defaultView: { addEventListener: (type: string, listener: any) => windowListeners.set(type, listener) } } as any, renderer, anything, rightClickMove, rightClickScroll, undefined, viewTurn, anything);
+        anything, unitSelectionHandler, defaultActionHandler, anything, arrowScrollHandler, anything, minimapHandler, anything, { addEventListener: (type: string, listener: any) => keyListeners.set(type, listener), defaultView: { addEventListener: (type: string, listener: any) => windowListeners.set(type, listener) } } as any, renderer, anything, rightClickMove, rightClickScroll, undefined, viewTurn, anything);
     interaction.init();
     interaction.isCovered = ({ x }) => x < 200;
     send = (type, x, button = 0, timeStamp = 0, keys = {}) => listeners.get(type)!({ pointer: { x, y: 300 }, button, timeStamp, ...keys });
+    letGo = (x) => pointerEvents.letGo({ x, y: 300 });
     showFrame = () => frames.forEach((listener) => listener(0));
 });
 describe("parts of the interface on the battlefield", () => {
@@ -138,6 +149,103 @@ describe("a hand that is not quite still", () => {
         expect(calls).toContain("view.reset");
         drag(440, 1);
         expect(calls).not.toContain("view.reset");
+    });
+});
+describe("an arrow key that is held", () => {
+    beforeEach(() => press("keydown", { key: "ArrowLeft", preventDefault() { }, stopPropagation() { } }));
+    test("waits for a click, so that it hits what the player sees, and then moves the view on", () => {
+        for (const button of [0, 1, 2]) {
+            expect(way).toEqual([-1, 0]);
+            send("mousedown", 400, button);
+            expect(way).toBeUndefined();
+            send("mouseup", 400, button);
+        }
+        expect(way).toEqual([-1, 0]);
+        clickMinimap();
+        expect(way).toEqual([-1, 0]);
+        send("mousedown", 400, 2);
+        viewTurn.isTurning = true;
+        windowListeners.get("mouseup")!({ button: 2 });
+        expect(way).toEqual([-1, 0]);
+    });
+    test("and so does the edge below the pointer, but not below a finger", () => {
+        send("mousedown", 799);
+        expect(edges).toEqual([]);
+        send("mouseup", 799);
+        expect(edges).toEqual([799]);
+        send("mousedown", 798, 0, 0, { isTouch: true });
+        send("mouseup", 798, 0, 0, { isTouch: true });
+        expect(edges).toEqual([799]);
+    });
+    test("does nothing any more if it was released during the click", () => {
+        send("mousedown", 400);
+        press("keyup", { key: "ArrowLeft", preventDefault() { }, stopPropagation() { } });
+        send("mouseup", 400);
+        expect(way).toBeUndefined();
+    });
+});
+describe("two fingers", () => {
+    const touch = { isTouch: true };
+    const decide = () => calls.filter((call) => /execute|deselect|Box/.test(call));
+    beforeEach(() => {
+        selection = [{ isUnit: () => true, owner: player }];
+    });
+    test("that zoom give no order and select nothing, whenever the second one came and whichever button the first one stands for", () => {
+        for (const isMove of [false, true]) {
+            for (const [button, time] of [[0, 100], [0, 900], [2, 100], [2, 900]]) {
+                rightClickMove.value = isMove;
+                send("mousedown", 400, button, 0, touch);
+                expect(letGo(403)).toBe(true);
+                for (const x of [430, 600]) {
+                    send("mousemove", x, button, 0, touch);
+                    showFrame();
+                }
+                send("mouseup", 600, button, time, touch);
+                // Both at once stand for the right button.
+                send("mousedown", 400, 2, 0, touch);
+                send("wheel", 400, 0, 50, { ...touch, wheelDeltaY: -40 });
+                send("mouseup", 401, 2, 100, touch);
+            }
+        }
+        expect(decide()).toEqual([]);
+        send("mousedown", 400, 0, 0, touch);
+        send("mouseup", 400, 0, 100, touch);
+        expect(decide()).toEqual(["selection.deselectAll", "orders.execute isTouch"]);
+    });
+    test("leave a tool and an armed order as they are", () => {
+        let isDone = false;
+        interaction.setMode({ enter() { }, hover() { }, cancel() { }, execute: () => (isDone = true) });
+        send("mousedown", 400, 0, 0, touch);
+        letGo(400);
+        send("mouseup", 400, 0, 100, touch);
+        expect([isDone, !!interaction.getMode()]).toEqual([false, true]);
+        interaction.setMode(undefined);
+        interaction.armOrder(attackMoveOrder);
+        calls = [];
+        send("mousedown", 400, 0, 0, touch);
+        letGo(400);
+        send("mouseup", 400, 0, 100, touch);
+        expect([decide(), interaction.getArmedOrder()]).toEqual([[], attackMoveOrder]);
+    });
+    test("do not break off a frame, and zoom nowhere but on the battlefield", () => {
+        expect(letGo(400)).toBe(false);
+        send("mousedown", 100, 0, 0, touch);
+        expect(letGo(100)).toBe(false);
+        send("mouseup", 100, 0, 0, touch);
+        send("mousedown", 400, 0, 0, touch);
+        // It has gone too far already, although no picture has been drawn since.
+        expect(letGo(420)).toBe(false);
+        send("mousemove", 600, 0, 0, touch);
+        showFrame();
+        expect(letGo(600)).toBe(false);
+        send("mouseup", 600, 0, 100, touch);
+        expect(decide()).toEqual(["selection.startBoxSelect", "selection.updateBoxSelect", "selection.finishBoxSelect"]);
+    });
+    test("that only tap are still a click with the right button", () => {
+        send("mousedown", 400, 2, 0, touch);
+        expect(decide()).toEqual([]);
+        send("mouseup", 403, 2, 100, touch);
+        expect(decide()).toEqual(["selection.deselectAll"]);
     });
 });
 describe("a double click on a unit", () => {

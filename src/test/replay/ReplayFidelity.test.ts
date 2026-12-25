@@ -9,6 +9,8 @@ import { ReplayTurnManager } from "@/network/gamestate/ReplayTurnManager";
 
 const ROOT = join(import.meta.dir, "../../..");
 const MATCH_TIMESTAMP = 1766480123457;
+/** Every recording names them since they are part of every match. */
+const LATER_RULES = "damagedPower,fallingBridges";
 
 function createReplay(): Replay {
     const replay = new Replay();
@@ -99,7 +101,7 @@ describe("replay of a match with burning trees", () => {
 
     test("plays with them again", () => {
         expect(roundTrip(save(true)).gameOpts.burningTrees).toBe(true);
-        expect(save(true).serialize().split("\n")).toContain("RULES burningTrees,weatherFires");
+        expect(save(true).serialize().split("\n")).toContain(`RULES burningTrees,weatherFires,${LATER_RULES}`);
     });
 
     test("puts them out in the rain only in recordings from matches that did so", () => {
@@ -112,7 +114,7 @@ describe("replay of a match with burning trees", () => {
 
     test("recordings without them, also all older ones, keep their format and play without them", () => {
         expect(save(false).serialize()).toBe(save().serialize());
-        expect(save().serialize().endsWith("END 601\n")).toBe(true);
+        expect(save().serialize()).toEndWith(`END 601\n\nRULES ${LATER_RULES}\n`);
         expect(roundTrip(save()).gameOpts.burningTrees).toBe(false);
     });
 
@@ -121,6 +123,24 @@ describe("replay of a match with burning trees", () => {
         const end = without.indexOf("END 601");
         expect(withTrees.slice(0, end + 1)).toEqual(without.slice(0, end + 1));
         expect(withTrees[end + 1]).toBe("");
+    });
+});
+
+describe("replay of a match from before a rule was part of every match", () => {
+    test.each([["damagedPower", "steadyPower"], ["fallingBridges", "firmBridges"]])("plays without %s", (rule, oldWay) => {
+        const now = createReplay().serialize();
+        expect((load(now).gameOpts as any)[oldWay]).toBe(false);
+        const old = now.replace(LATER_RULES, LATER_RULES.split(",").filter((name) => name !== rule).join());
+        const { gameOpts } = load(old) as any;
+        expect([gameOpts.steadyPower, gameOpts.firmBridges]).toEqual([rule === "damagedPower", rule === "fallingBridges"]);
+        // Saved once more, it stays what it is.
+        expect(load(old).serialize()).toBe(old);
+    });
+
+    test("plays without all of them when it has no such line at all", () => {
+        const old = createReplay().serialize().replace(`\nRULES ${LATER_RULES}\n`, "");
+        expect(load(old).gameOpts).toMatchObject({ steadyPower: true, firmBridges: true, burningTrees: false });
+        expect(load(old).serialize()).toBe(old);
     });
 });
 
@@ -138,12 +158,12 @@ describe("replay hash checkpoints", () => {
         replay.hashCheckpoints = hashCheckpoints;
         const lines = replay.serialize().split("\n");
         const end = lines.indexOf("END 601");
-        expect(lines.slice(end + 1)).toEqual(["", "HASHES 300:4294967295,600:0", ""]);
+        expect(lines.slice(end + 1)).toEqual(["", "HASHES 300:4294967295,600:0", `RULES ${LATER_RULES}`, ""]);
     });
 
     test("are optional, and Chrono Divide debug info is not mistaken for them", () => {
-        const serialized = createReplay().serialize();
-        expect(serialized.endsWith("END 601\n")).toBe(true);
+        const serialized = createReplay().serialize().replace(`\nRULES ${LATER_RULES}\n`, "");
+        expect(serialized).toEndWith("END 601\n");
         const loaded = new Replay();
         loaded.unserialize(`${serialized}${btoa("\0e\0r\0r")}\n`);
         expect(loaded.hashCheckpoints).toEqual([]);

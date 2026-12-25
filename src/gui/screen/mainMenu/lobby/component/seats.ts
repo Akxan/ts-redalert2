@@ -20,7 +20,7 @@ export const isHost = ({ lobbyType }: LobbyFormModel): boolean => lobbyType !== 
 export const isObserver = (slot: PlayerSlot): boolean => slot.type === SlotType.Observer || slot.country === OBS_COUNTRY_NAME;
 /** Whether the player can change something of a seat, and why not just now. Undefined: it is not his, he only reads it. */
 export function accessTo(form: LobbyFormModel, seat: number, thing: SeatThing): Available | undefined {
-    const { strings, hostTeams, teamsAllowed, activeSlotIndex, playerSlots } = form, slot = playerSlots[seat], isOwn = seat === activeSlotIndex, host = isHost(form);
+    const { strings, hostTeams, teamsAllowed, activeSlotIndex, playerSlots, zombies } = form, slot = playerSlots[seat], isOwn = seat === activeSlotIndex, host = isHost(form);
     if (slot?.occupation !== SlotOccupation.Occupied || (isObserver(slot) && (thing === 'color' || thing === 'startPos'))) {
         return undefined;
     }
@@ -30,6 +30,7 @@ export function accessTo(form: LobbyFormModel, seat: number, thing: SeatThing): 
     }
     const why = byHost && !host ? 'TS:LobbyHostPicks'
         : !byHost && isOwn && slot.status === PlayerStatus.Ready ? 'TS:LobbyUnreadyFirst'
+        : thing === 'team' && zombies ? 'TS:ZombieOneTeam'
         : thing === 'team' && !teamsAllowed ? 'TS:LobbyNoTeams' : undefined;
     return why ? { disabled: true, why: strings.get(why) } : {};
 }
@@ -96,8 +97,8 @@ export function startOptions(form: LobbyFormModel, seat: number): SelectOption<n
 }
 export const teamName = (team: number): string => String.fromCharCode(65 + team);
 /** The team as it counts: whoever watches has none, and in some kinds of match nobody has one. */
-export function teamOf({ teamsAllowed }: LobbyFormModel, slot: PlayerSlot): number {
-    return isObserver(slot) ? OBS_TEAM_ID : teamsAllowed ? slot.team : NO_TEAM_ID;
+export function teamOf({ teamsAllowed, zombies }: LobbyFormModel, slot: PlayerSlot): number {
+    return isObserver(slot) ? OBS_TEAM_ID : zombies ? 0 : teamsAllowed ? slot.team : NO_TEAM_ID;
 }
 export function teamOptions({ strings, maxTeams, teamsRequired, teamsAllowed, activeSlotIndex, playerSlots }: LobbyFormModel, seat: number): SelectOption<number>[] {
     const none = strings.get('GUI:NoneAsSymbols'), slot = playerSlots[seat];

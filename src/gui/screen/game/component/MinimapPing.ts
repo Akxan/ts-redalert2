@@ -29,6 +29,8 @@ const PING_STYLES: Record<RadarEventType, PingStyle> = {
     [RadarEventType.HarvesterUnderAttack]: { high: amber[5], low: amber[3], urgent: true },
     [RadarEventType.EnemyObjectSensed]: { high: amber[4], low: amber[2], urgent: false },
 };
+/** The dead will come from there. */
+export const WAVE_PING: PingStyle = { high: amber[5], low: amber[3], urgent: true };
 const START_SCALE = 15;
 const STEP_INTERVAL = 60;
 const BLINK_STEPS = 3;

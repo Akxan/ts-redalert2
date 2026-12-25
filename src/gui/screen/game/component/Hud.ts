@@ -28,6 +28,7 @@ import { FightAlarms } from "@/gui/screen/game/component/hud/FightAlarms";
 import { MatchNotice } from "@/gui/screen/game/component/hud/MatchNotice";
 import type { Rect } from "@/gui/screen/game/alarm/alarmPlaces";
 import type { Fight, FightWatch } from "@/gui/screen/game/alarm/FightWatch";
+import type { Crowd, WaveWatch } from "@/gui/screen/game/alarm/WaveWatch";
 import { commandKeys } from "@/gui/screen/game/worldInteraction/keyboard/commandKeys";
 import { UnitRosterBar, type RosterClickEvent } from "@/gui/screen/game/component/hud/UnitRosterBar";
 import type { RosterClicks } from "@/gui/screen/game/component/hud/roster/RosterClicks";
@@ -95,7 +96,7 @@ export class Hud extends UiObject {
     private _onCommandBarButtonClick: EventDispatcher<this, CommandBarButtonType>;
     private _onUnitRosterClick: EventDispatcher<this, RosterClickEvent>;
     private _onAlarm: EventDispatcher<this, Fight>;
-    private _onAlarmClick: EventDispatcher<this, Fight>;
+    private _onAlarmClick: EventDispatcher<this, Fight | Crowd>;
     private commandBarButtons: any[] = [];
     private readonly commandButtons = new Map<CommandBarButtonType, SidebarIconButton>();
     /** Whether the game waits for something that this button has begun. */
@@ -503,9 +504,9 @@ export class Hud extends UiObject {
             stalemateDetectTrait: this.stalemateDetectTrait,
             countdownTimer: this.countdownTimer,
             strings: this.strings,
-            width: 200,
+            width: 240,
             height: 500,
-            x: sidebarBounds.x - 200,
+            x: sidebarBounds.x - 240,
             y: actionBarY - 500,
             ref: (ref: any) => (this.superWeaponTimers = ref),
         }), !this.localPlayer ? jsx.jsx(ReplayStatsOverlay, {
@@ -557,7 +558,7 @@ export class Hud extends UiObject {
             getObstacles: () => this.getObstacles(),
             describe: (victim: any) => this.describeVictim(victim),
             onNews: (fight: Fight) => this._onAlarm.dispatch(this, fight),
-            onSignClick: (fight: Fight) => this._onAlarmClick.dispatch(this, fight),
+            onSignClick: (cause: Fight | Crowd) => this._onAlarmClick.dispatch(this, cause),
             ref: (ref: FightAlarms) => (this.fightAlarms = ref),
         }) : [])));
     }
@@ -631,10 +632,11 @@ export class Hud extends UiObject {
     /**
      * @param project Finds a tile on the screen, or beyond its edges
      * @param describe Name and icon of somebody who is attacked
+     * @param waves Only in a match against the dead
      */
-    setFightWatch(watch: FightWatch, project: (tile: any) => { x: number; y: number }, describe: (victim: any) => { name: string; cameo: string }): void {
+    setFightWatch(watch: FightWatch, project: (tile: any) => { x: number; y: number }, describe: (victim: any) => { name: string; cameo: string }, waves?: WaveWatch): void {
         this.describeVictim = describe;
-        this.fightAlarms?.setWatch(watch, project);
+        this.fightAlarms?.setWatch(watch, project, waves);
     }
     /** What lies on the battlefield. Hints and unit bar stand one above the other and count as one. */
     private getObstacles(): Rect[] {

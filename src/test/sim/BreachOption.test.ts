@@ -43,8 +43,8 @@ describe('option of breakable terrain', () => {
         }
         const settings = new PreferredHostOpts().unserialize(OLD_SETTINGS);
         expect(settings).toMatchObject({ gameSpeed: 6, credits: 10000, shortGame: true, superWeapons: false, burningTrees: true, breakableTerrain: true });
-        // An older version reads the first values only, so the new ones stand behind them: this rule, current in water, the weather.
-        expect(settings.serialize()).toBe(`${OLD_SETTINGS};1;1;0`);
+        // An older version reads the first values only, so the new ones stand behind them: this rule, current in water, the weather, the zombie mode.
+        expect(settings.serialize()).toBe(`${OLD_SETTINGS};1;1;0;1,15,1,0`);
     });
     test('stays off for the player who has switched it off', async () => {
         const { controller, store } = await openLobby();
@@ -90,10 +90,10 @@ describe('option of breakable terrain', () => {
             return replay.gameOpts;
         };
         const recorded = record({ ...options(true), burningTrees: true });
-        expect(recorded).toContain('RULES burningTrees,breakableTerrain,weatherFires\n');
+        expect(recorded).toContain('RULES burningTrees,breakableTerrain,weatherFires,damagedPower,fallingBridges\n');
         expect(read(recorded)).toMatchObject({ burningTrees: true, breakableTerrain: true });
         expect(read(recorded.replace(',breakableTerrain', ''))).toMatchObject({ burningTrees: true, breakableTerrain: false });
-        expect(record(options(false))).not.toContain('RULES');
+        expect(record(options(false))).not.toContain('breakableTerrain');
         expect(read(record(options())).breakableTerrain).toBe(false);
     });
 });

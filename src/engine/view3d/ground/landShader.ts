@@ -615,12 +615,18 @@ void paint() {
         color = stands ? mix(color, vec3(0.04, 0.04, 0.06), 0.6) : pick(${Tone.Oil}, 2.6 + step(0.7, hollow(p * 3.0 + oil * 40.0)) * 2.0);
         gloss = max(gloss, 0.7);
     }
+    // That of the dead has something thick and black in it, up to the rim, where it is too thin to be seen by itself.
+    float old = 0.0;
+    if (blood > 0.01) {
+        float around = max(max(marks(p + vec2(22.0, 0.0)).g, marks(p - vec2(22.0, 0.0)).g), max(marks(p + vec2(0.0, 22.0)).g, marks(p - vec2(0.0, 22.0)).g));
+        old = smoothstep(0.03, 0.25, max(oil, 0.8 * around * BLOOD) / blood);
+    }
     if (blood > 0.13 + 0.16 * clump && !stands) {
-        color = pick(${Tone.Blood}, 3.6 - min(1.3, blood * 1.6) + (grain - 0.5) * 0.8);
+        color = pick(${Tone.Blood}, 3.6 - min(1.3, blood * 1.6) + (grain - 0.5) * 0.8) * mix(vec3(1.0), vec3(0.36, 0.3, 0.4), old);
         gloss = 0.75;
     }
     else if (blood > 0.01) {
-        color = mix(color, mix(vec3(0.42, 0.04, 0.035), vec3(0.62, 0.17, 0.15), wet), min(0.72, blood * 6.5));
+        color = mix(color, mix(mix(vec3(0.42, 0.04, 0.035), vec3(0.62, 0.17, 0.15), wet), vec3(0.14, 0.03, 0.035), old), min(0.72, blood * 6.5));
     }
     normal = normalize(normal + vec3(base.normal.x, 0.0, base.normal.z));
     float film = lies > 0.0 || base.lift > 2.0 || isFrozen || (stood && isPitted) ? 0.0 : max(max(wet, mud), isPitted ? min(0.7, 1.4 * dug.b) : 0.0);
@@ -731,7 +737,10 @@ void paint() {
     }
     if (red > 0.015 && surface != ${Surface.Rock} && (water < 0.6 || (frost > 0.5 && !isSea))) {
         float strength = (1.0 - exp(-red * 5.0)) * (0.8 + 0.4 * clump);
-        color = mix(color, mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6)), min(0.93, strength));
+        // That of the dead is black in the snow too, with a dirty red rim.
+        vec3 soaked = mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6));
+        soaked = mix(soaked, mix(vec3(0.7, 0.4, 0.37), vec3(0.12, 0.035, 0.045), smoothstep(0.0, 0.75, red)), smoothstep(0.04, 0.3, oil / red));
+        color = mix(color, soaked, min(0.93, strength));
     }
     if (uCovers.x > 0.0) {
         // They hang between the blades of a meadow, the tips hide some of them.

@@ -102,11 +102,13 @@ export class HealthTrait {
         this.onUnsettled?.();
         if (oldHealth !== this.health) {
             // The world has a notification of its own; asked with that of the objects nobody would hear it.
-            world.traits
-                .filter(NotifyWorldHealthChange)
-                .forEach((trait) => {
-                trait[NotifyWorldHealthChange.onChange](this.gameObject, world, oldHealth);
-            });
+            if (!world.gameOpts?.steadyPower) {
+                world.traits
+                    .filter(NotifyWorldHealthChange)
+                    .forEach((trait) => {
+                    trait[NotifyWorldHealthChange.onChange](this.gameObject, world, oldHealth);
+                });
+            }
             this.gameObject.traits
                 .filter(NotifyHealthChange)
                 .forEach((trait) => {

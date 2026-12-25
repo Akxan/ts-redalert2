@@ -2,7 +2,8 @@ import { ActionType } from '@/game/action/ActionType';
 import { ProtocolError } from './ByteStream';
 import type { TurnTiming } from './gameOptions';
 import {
-    ChatScope, decodePlayerMessage, encodeAuthorityMessage, isGone, MatchOverReason, MAX_MATCH_MESSAGE_BYTES, PlayerState, TURNS_PER_CHECKSUM,
+    ChatScope, decodePlayerMessage, encodeAuthorityMessage, isGone, isTaunt, MatchOverReason, MAX_MATCH_MESSAGE_BYTES, PlayerState,
+    TAUNT_GAP_MILLIS, TURNS_PER_CHECKSUM,
     type AuthorityMessage, type Checksum, type Order, type PlayerMessage, type PlayerStatus, type Turn, type TurnOrder,
 } from './matchMessages';
 import { RateLimit } from './RateLimit';
@@ -76,6 +77,7 @@ interface Seat {
     delayMillis: number;
     readonly orderLimit: RateLimit;
     readonly chatLimit: RateLimit;
+    readonly tauntLimit: RateLimit;
 }
 
 /**
@@ -147,6 +149,9 @@ export class MatchAuthority {
         }
         const message = decodePlayerMessage(bytes);
         const seat = this.seats[slot];
+        if (!message) {
+            return;
+        }
         if (message.kind === 'attach') {
             this.attach(slot, message.receivedTurns, now);
             return;
@@ -241,6 +246,7 @@ export class MatchAuthority {
             state: PlayerState.Loading, attached: false, nextTurn: 0, loadPercent: 0, acceptedOrders: 0, executedTurns: 0,
             resigned: false, since: now, lagAtCheck: Infinity, isSlow: false, delayMillis: 0,
             orderLimit: new RateLimit(256 * 1024, 24 * 1024), chatLimit: new RateLimit(8, 1),
+            tauntLimit: new RateLimit(1, 1000 / TAUNT_GAP_MILLIS),
         };
     }
 
@@ -325,6 +331,12 @@ export class MatchAuthority {
             case 'chat':
                 if (seat.chatLimit.take(1, now)) {
                     this.passOnChat(slot, message.scope, message.slots, message.text);
+                }
+                break;
+            case 'taunt':
+                if (isTaunt(message.tauntNo) && seat.tauntLimit.take(1, now)) {
+                    // A line that is behind has turns to carry.
+                    this.seats.filter(({ line }) => line?.writable).forEach((other) => this.sendTo(other, { kind: 'taunt', from: slot, tauntNo: message.tauntNo }));
                 }
                 break;
             case 'ping':
