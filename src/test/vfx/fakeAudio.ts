@@ -161,7 +161,7 @@ export class Heard {
     /** Which take of the recording it is. */
     get take(): Take {
         const { offset, buffer, loop } = this.source;
-        const takes: readonly Take[] = loop ? Object.values(LOOPS) : SINGLES[this.name as keyof typeof SINGLES] ?? ALL_TAKES;
+        const takes: readonly Take[] = loop ? [LOOPS[this.name as keyof typeof LOOPS]] : SINGLES[this.name as keyof typeof SINGLES] ?? ALL_TAKES;
         return takes.find(([file, start]) => file === buffer.file && (loop || start === offset))!;
     }
     /** Seconds from the request to the first sound. */

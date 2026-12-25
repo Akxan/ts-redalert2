@@ -71,7 +71,7 @@ export class RoomHost {
         return {
             id, title, phase, hostName: members[0].name, mapName: options.mapName, mapTitle: options.mapTitle, players: members.length,
             seats: members.length + seats.filter((seat) => seat.kind === 'open').length,
-            locked: this.guard.isLocked, delayMillis: delays.length ? Math.max(...delays) : undefined,
+            locked: this.guard.isLocked, delayMillis: delays.length ? Math.max(...delays) : undefined, zombies: options.zombies,
         };
     }
 

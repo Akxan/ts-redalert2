@@ -22,7 +22,6 @@ from pack_env import LEAD, PAUSE, RATE, ROUND_MARGIN, loudness
 # Title, list, folder that the app puts in front of the names of the files.
 LISTS = [('surroundings', 'src/engine/vfx/sound/recordings.ts', ''), ('storms', 'src/engine/vfx/sound/stormRecordings.ts', ''),
          ('electricity in water', 'src/engine/vfx/sound/voltRecordings.ts', ''),
-         ('the dead', 'src/engine/vfx/sound/horde/hordeRecordings.ts', ''),
          ('menu', 'src/gui/screen/mainMenu/backdrop/sound/recordings.ts', ''), ('interface', 'src/engine/sound/uiRecordings.ts', 'ui/')]
 # A frame of an MP3 lasts 0.026 seconds.
 FRAME = 1152 / RATE

@@ -1,25 +1,28 @@
+import { PixelRamps } from '@/engine/gfx/pixel/PixelRamps';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { EventType } from '@/game/event/EventType';
 import { type HordeEvent, HordeNews } from '@/game/event/HordeEvent';
-import { GameSpeed } from '@/game/GameSpeed';
 import { HordeSignal, type HordeSignalEvent } from '@/game/horde/hordeSignals';
 import type { HordeTrait } from '@/game/horde/HordeTrait';
-import type { KindName } from '@/game/horde/kinds';
+import { KIND_NAMES, type KindName } from '@/game/horde/kinds';
 import { getReward } from '@/game/horde/waves';
+import { describeSides, findHome } from '@/gui/screen/game/alarm/sides';
 interface HordeNoticesContext {
     game: any;
     /** Nobody in a recording. */
     player?: any;
     strings: { get(key: string, ...args: any[]): string };
-    messageList: { addSystemMessage(text: string, color: any, durationSeconds?: number): void };
+    messageList: { addTopicMessage(topic: string, text: string, color: string, durationSeconds: number): void; dropWaiting(topic: string): void };
     sound: { play(key: string, channel: ChannelType): unknown };
 }
-/** Lines that somebody wants to read to the end. */
-const LONG = 12;
-/** Tells about the waves of the dead: when one comes, who is in it for the first time, when it is beaten. */
+const TOPIC = 'horde';
+/** Seconds for which a line stands there, and one that somebody wants to read to the end. */
+const SHORT = 6, LONG = 9;
+/** Tells about the waves of the dead: from where one comes, who is in it for the first time, when it is beaten. The row of the timers counts down to the next one. */
 export class HordeNotices {
     private stop?: () => void;
     private hasInfected = false;
+    private hasToldLast = false;
     constructor(private readonly context: HordeNoticesContext) {
         const { game } = context;
         if (game.hordeTrait) {
@@ -37,19 +40,30 @@ export class HordeNotices {
         this.stop?.();
         this.stop = undefined;
     }
-    private tell({ news, wave, kinds }: HordeEvent): void {
-        const { game, strings, sound } = this.context, { opts: { waves }, phaseEnd } = game.hordeTrait as HordeTrait;
+    private tell({ news, wave, kinds, places }: HordeEvent): void {
+        const { game, player, strings, sound, messageList } = this.context, { opts: { waves }, secondsLeft, news: newKinds } = game.hordeTrait as HordeTrait;
         switch (news) {
-            case HordeNews.Coming:
-                this.say(strings.get('TS:ZombieComing', wave, Math.max(1, Math.round((phaseEnd - game.currentTick) / GameSpeed.BASE_TICKS_PER_SECOND))));
+            case HordeNews.Near: {
+                const home = secondsLeft >= 1 && findHome(game, player);
+                home && this.say(strings.get('TS:ZombieNear', wave, Math.round(secondsLeft), describeSides(strings, home, places)), LONG);
                 break;
+            }
             case HordeNews.Begun:
                 sound.play('AirRaidSiren', ChannelType.Ui);
-                this.say(wave === waves ? strings.get('TS:ZombieBegunLast') : strings.get(kinds.includes('ZBOSS') ? 'TS:ZombieBegunBoss' : 'TS:ZombieBegun', wave));
-                game.hordeTrait.news.forEach((kind: KindName) => this.say(strings.get('TS:ZombieNewKind', strings.get(`Name:${kind}`), strings.get(`TS:ZombieHint:${kind}`)), LONG));
+                messageList.dropWaiting(TOPIC);
+                this.say(wave === waves ? strings.get('TS:ZombieBegunLast') : strings.get(kinds.includes('ZBOSS') ? 'TS:ZombieBegunBoss' : 'TS:ZombieBegun', wave), SHORT);
+                // The worst one is the last of the kinds, and the first one to be told of.
+                [...newKinds].sort((a, b) => KIND_NAMES.indexOf(b) - KIND_NAMES.indexOf(a))
+                    .forEach((kind: KindName) => this.say(strings.get('TS:ZombieNewKind', strings.get(`Name:${kind}`), strings.get(`TS:ZombieHint:${kind}`)), LONG));
                 break;
             case HordeNews.Beaten:
-                wave === waves || this.say(strings.get('TS:ZombieBeaten', wave, getReward(wave)));
+                messageList.dropWaiting(TOPIC);
+                wave === waves || this.say(strings.get('TS:ZombieBeaten', wave, getReward(wave)), SHORT);
+                break;
+            case HordeNews.Few:
+                // The marks on the radar come again, the words do not.
+                this.hasToldLast || this.say(strings.get('TS:ZombieFew', places.length), LONG);
+                this.hasToldLast = true;
                 break;
             case HordeNews.Over:
                 this.say(strings.get('TS:ZombieOver'), LONG);
@@ -63,7 +77,8 @@ export class HordeNotices {
             this.say(strings.get('TS:ZombieFirstInfected'), LONG);
         }
     }
-    private say(text: string, seconds?: number): void {
-        this.context.messageList.addSystemMessage(text, this.context.game.hordeTrait.owner, seconds);
+    private say(text: string, seconds: number): void {
+        const { messageList } = this.context;
+        messageList.addTopicMessage(TOPIC, text, PixelRamps.olive[5], seconds);
     }
 }

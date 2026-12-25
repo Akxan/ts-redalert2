@@ -8,6 +8,7 @@ import { sleep } from '@puzzl/core/lib/async/sleep';
 import { hearOut, MatchCurtain } from '@/gui/screen/MatchCurtain';
 import type { ScoreScreenParams } from '@/gui/screen/mainMenu/score/ScoreScreen';
 import { resultWord } from '@/gui/screen/mainMenu/score/resultWord';
+import { WolGameReportResult } from '@/network/WolGameReport';
 import { summarizeScore } from '@/gui/screen/mainMenu/score/scoreSummary';
 import { GameStatus } from '@/game/Game';
 import { GameTurnManager } from '@/game/GameTurnManager';
@@ -1389,8 +1390,9 @@ export class GameScreen extends RootScreen {
 
         try {
             const isObserver = Boolean(localPlayer?.isObserver);
-            const isVictory = !localPlayer?.defeated ||
-                game?.alliances?.getAllies(localPlayer)?.some((ally: any) => !ally.defeated);
+            const result = localPlayer && summarizeScore(game, localPlayer).result;
+            // The voice says what the page will say: a computer that holds out alone has not won for the player.
+            const isVictory = result === WolGameReportResult.Win;
 
             console.log('[GameScreen] onGameEnd', {
                 singlePlayer: this.isSinglePlayer,
@@ -1410,7 +1412,7 @@ export class GameScreen extends RootScreen {
                 this.gservCon.close();
             }
 
-            const { text, tone } = resultWord(localPlayer && summarizeScore(game, localPlayer).result);
+            const { text, tone } = resultWord(result);
             const curtain = new MatchCurtain({ word: this.strings.get(text), tone, bar: this.hud?.sidebarWidth });
 
             if (!isObserver) {

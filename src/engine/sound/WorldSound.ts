@@ -105,8 +105,6 @@ interface SoundInstance {
 export class WorldSound {
     /** Lets the bang of an explosion come after its flash. Without it everything is heard at once. */
     throughAir?: (place: WorldPosition) => SoundWay;
-    /** Whether the effects have a sound of their own for a signal of the dead, so that the one of the game is not needed. */
-    hasOwnHordeSound?: (signal: number) => boolean;
     private static readonly noShroudKeys = [
         SoundKey.BuildingSlam,
         SoundKey.SellSound,

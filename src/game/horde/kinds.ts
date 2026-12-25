@@ -29,6 +29,9 @@ export const ALL_KINDS: readonly string[] = [...KINDS.flatMap(({ names }) => nam
 const DEAD = new Set(ALL_KINDS);
 /** Is it one of the dead? @param name Of the rules */
 export const isDead = (name: string): boolean => DEAD.has(name);
+const WORTH = new Map([...KINDS.flatMap(({ names, price }) => names.map((name) => [name, price * 100] as const)), [BOSS, 4000]]);
+/** Nobody can buy them. What a unit of that strength would cost, for computers that reckon in credits. */
+export const getWorth = (name: string): number => WORTH.get(name) ?? 0;
 /** The eight kinds that people tell apart, by the names of their texts. */
 export const KIND_NAMES = ['ZWALK', 'ZSOLDIER', 'ZDOG', 'ZRUN', 'ZSPIT', 'ZBURST', 'ZBRUTE', 'ZBOSS'] as const;
 export type KindName = typeof KIND_NAMES[number];

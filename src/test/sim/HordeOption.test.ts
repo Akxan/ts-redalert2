@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { EventType } from '@/game/event/EventType';
 import { HordeEvent, HordeNews } from '@/game/event/HordeEvent';
@@ -6,6 +6,8 @@ import type { GameOpts } from '@/game/gameopts/GameOpts';
 import { HordeSignal, HordeSignalEvent } from '@/game/horde/hordeSignals';
 import { KIND_NAMES } from '@/game/horde/kinds';
 import { DEFAULT_ZOMBIES, parseZombieOpts, writeZombieOpts, ZombieLevel, type ZombieOpts } from '@/game/horde/zombieOpts';
+import { describeSides, getSide } from '@/gui/screen/game/alarm/sides';
+import { MessageList } from '@/gui/screen/game/component/hud/viewmodel/MessageList';
 import { HordeNotices } from '@/gui/screen/game/HordeNotices';
 import { listStarts, listWaves } from '@/gui/hordeChoices';
 import { PreferredHostOpts } from '@/gui/screen/mainMenu/lobby/PreferredHostOpts';
@@ -141,30 +143,74 @@ describe('what the player hears of the dead', () => {
             KIND_NAMES.forEach((kind) => [`name:${kind}`, `ts:zombiehint:${kind}`].forEach((key) => expect(table[key.toLowerCase()]?.length ?? 0).toBeGreaterThan(1)));
         }
     });
-    test('a wave is announced with those who are new in it, and the first infection once', () => {
+    test('a wave is announced with the side from which it comes and with those who are new in it, and the first infection once', () => {
         const said: string[] = [], played: string[] = [];
         let listener: ((event: any) => void) | undefined;
+        const player = { isCombatant: () => true, buildings: [{ tile: { rx: 40, ry: 40 } }, { tile: { rx: 44, ry: 40 } }, { tile: { rx: 0, ry: 0 }, wallTrait: {} }] };
         const game = {
             currentTick: 0, events: { subscribe: (handler: (event: any) => void) => { listener = handler; return () => { listener = undefined; }; } },
-            hordeTrait: { opts: { waves: 10 }, phaseEnd: 450, news: ['ZBOSS'], owner: {} }, mapShroudTrait: { getPlayerShroud: () => ({ isShrouded: (tile: any) => tile.dark }) },
+            hordeTrait: { opts: { waves: 10 }, secondsLeft: 20, news: ['ZDOG', 'ZBOSS', 'ZRUN'], owner: { color: { asHexString: () => '#7e9e3e' } } }, mapShroudTrait: { getPlayerShroud: () => ({ isShrouded: (tile: any) => tile.dark }) },
         };
-        const notices = new HordeNotices({ game, player: {}, strings: { get: (key, ...args) => [key, ...args].join(' ') }, messageList: { addSystemMessage: (text) => { said.push(text); } }, sound: { play: (key) => played.push(key) } });
-        const tell = (news: HordeNews, wave: number, kinds: string[] = []) => listener!(new HordeEvent(news, wave, [], undefined, false, kinds as any));
+        const messageList = { addTopicMessage: (_topic: string, text: string) => { said.push(text); }, dropWaiting: () => { said.push('-'); } };
+        const notices = new HordeNotices({ game, player, strings: { get: (key, ...args) => [key, ...args].join(' ') }, messageList, sound: { play: (key) => played.push(key) } });
+        const tell = (news: HordeNews, wave: number, kinds: string[] = [], places: any[] = []) => listener!(new HordeEvent(news, wave, places, undefined, false, kinds as any));
         tell(HordeNews.Coming, 5);
+        expect(said).toEqual([]);
+        tell(HordeNews.Near, 5, [], [{ rx: 82, ry: 0 }]);
+        expect(said.splice(0)).toEqual(['TS:ZombieNear 5 20 TS:FromSide TS:Side:2']);
+        // The worst one first, and nothing of the wave before is said any more.
         tell(HordeNews.Begun, 5, ['ZWALK', 'ZBOSS']);
-        expect(said).toEqual(['TS:ZombieComing 5 30', 'TS:ZombieBegunBoss 5', 'TS:ZombieNewKind Name:ZBOSS TS:ZombieHint:ZBOSS']);
+        expect(said.splice(0)).toEqual(['-', 'TS:ZombieBegunBoss 5', ...['ZBOSS', 'ZRUN', 'ZDOG'].map((kind) => `TS:ZombieNewKind Name:${kind} TS:ZombieHint:${kind}`)]);
         expect(played).toHaveLength(1);
         for (const tile of [{ dark: true }, {}, {}]) {
             listener!(new HordeSignalEvent(HordeSignal.Infected, undefined, tile as any, {}));
         }
-        expect(said.filter((text) => text === 'TS:ZombieFirstInfected')).toHaveLength(1);
+        expect(said.splice(0)).toEqual(['TS:ZombieFirstInfected']);
         tell(HordeNews.Beaten, 5);
+        [3, 2, 2].forEach((left) => tell(HordeNews.Few, 10, [], Array(left).fill({ rx: 9, ry: 9 })));
         tell(HordeNews.Beaten, 10);
         tell(HordeNews.Over, 10);
-        expect(said.slice(-2)).toEqual(['TS:ZombieBeaten 5 1250', 'TS:ZombieOver']);
+        expect(said).toEqual(['-', 'TS:ZombieBeaten 5 1250', 'TS:ZombieFew 3', '-', 'TS:ZombieOver']);
         notices.dispose();
         expect(listener).toBeUndefined();
         expect(EventType.HordeSignal).not.toBe(EventType.Horde);
+    });
+    test('no more than two lines about it stand there at a time, and all of them go by themselves', () => {
+        const clock = spyOn(Date, 'now');
+        try {
+            let now = 1000;
+            clock.mockImplementation(() => now);
+            const list = new MessageList(10, 6, undefined), texts = () => list.getAll().map(({ text }) => text), pass = (seconds: number) => { now += seconds * 1000; list.prune(); };
+            list.addSystemMessage('chat', 'grey');
+            ['one', 'two', 'three', 'four'].forEach((text, i) => list.addTopicMessage('horde', text, 'grey', i ? 9 : 6));
+            expect(texts()).toEqual(['chat', 'one', 'two']);
+            // One goes, and only then the next one comes.
+            pass(7);
+            expect(texts()).toEqual(['chat', 'two']);
+            pass(1);
+            expect(texts()).toEqual(['chat', 'two', 'three']);
+            pass(3);
+            expect(texts()).toEqual(['three']);
+            pass(1);
+            expect(texts()).toEqual(['three', 'four']);
+            list.addTopicMessage('horde', 'late', 'grey', 6);
+            list.dropWaiting('horde');
+            pass(20);
+            pass(1);
+            expect(texts()).toEqual([]);
+        }
+        finally {
+            clock.mockRestore();
+        }
+    });
+    test('the sides are those of the radar', () => {
+        const home = { rx: 50, ry: 50 }, strings = { get: (key: string, ...args: any[]) => args.length ? `${key}(${args.join('|')})` : key };
+        // To the top of the radar both numbers get smaller, to the right only the second one.
+        expect([[30, 30], [70, 30], [70, 70], [30, 70]].map(([rx, ry]) => getSide(home, { rx, ry }))).toEqual([0, 2, 4, 6]);
+        expect([getSide(home, { rx: 50, ry: 20 }), getSide(home, { rx: 80, ry: 50 })]).toEqual([1, 3]);
+        expect(describeSides(strings, home, [{ rx: 30, ry: 30 }, { rx: 28, ry: 30 }])).toBe('TS:FromSide(TS:Side:0)');
+        expect(describeSides(strings, home, [{ rx: 70, ry: 70 }, { rx: 30, ry: 30 }, { rx: 70, ry: 30 }])).toBe('TS:FromSide(TS:SideAnd(TS:Side:0TS:ListSeparatorTS:Side:2|TS:Side:4))');
+        expect(describeSides(strings, home, [[30, 30], [70, 30], [70, 70], [30, 70]].map(([rx, ry]) => ({ rx, ry })))).toBe('TS:FromAllSides');
     });
     test('the result tells of the waves, and the dead have no row of their own', () => {
         const player = (name: string, more: object = {}): any => ({ name, score: 1, color: '#fff', getUnitsKilled: () => 0, getUnitsLost: () => 0, ...more });

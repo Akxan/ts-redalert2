@@ -1,6 +1,4 @@
 import { ObjectType } from '@/engine/type/ObjectType';
-import { RadarEvent } from '@/game/event/RadarEvent';
-import { RadarEventType } from '@/game/rules/general/RadarRules';
 import { HordeEvent, HordeNews } from '@/game/event/HordeEvent';
 import { Infantry } from '@/game/gameobject/Infantry';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
@@ -23,8 +21,13 @@ import { BURSTER, DOG, getKindName, KIND_NAMES, type KindName, WALKERS } from '.
 import { distance, findPlaces } from './SpawnPlaces';
 import { composeWave, countSides, getReward } from './waves';
 import type { ZombieOpts } from './zombieOpts';
+const CRAWL = 0.01;
+/** Ticks after which the places of the last few are told again. */
+const CALL = 150;
 /** Time to get ready before the first wave and between two waves: so many ticks, but never fewer real seconds, however fast the match goes. */
 const FIRST_BREAK = { ticks: 4200, seconds: 150 }, BREAK = { ticks: 1100, seconds: 45 };
+/** So long before a wave everybody hears from where it will come. */
+const WARNING = { ticks: 300, seconds: 20 };
 /** A wave is as good as beaten when so few of it are left; the next break begins then. A wave that hides somewhere does not stop the others either. */
 const FEW = 3, LONGEST = { ticks: 5400, seconds: 240 };
 /** So many of them walk about at the same time, the others wait below the ground. */
@@ -72,6 +75,8 @@ export class HordeTrait {
     private phaseStart = 0;
     /** The present one, for display. */
     tick = 0;
+    /** How fast the match goes, for display. */
+    private speed = 1;
     /** They have lost, there is no further wave. */
     isBeaten = false;
     /** How many the present wave had, for display. */
@@ -81,7 +86,8 @@ export class HordeTrait {
     private readonly known = new Set<KindName>(['ZWALK']);
     readonly tally: HordeTally = { waves: 0, kills: Object.fromEntries(KIND_NAMES.map((name) => [name, 0])) as Record<KindName, number>, infected: 0 };
     private readonly waiting: string[] = [];
-    private places: Tile[] = [];
+    /** Where the next wave comes out of the ground, or the present one. Empty until it is known. */
+    places: readonly Tile[] = [];
     private turn = 0;
     /** Who has no way to anybody, and for how many looks. */
     private readonly lost = new Map<number, number>();
@@ -97,6 +103,14 @@ export class HordeTrait {
     /** Those who are still to be beaten: who walks, who waits and who is about to get up. */
     get left(): number {
         return this.countDead() + this.waiting.length + this.infection.count;
+    }
+    /** Until the break is over, on the clock on the wall. */
+    get secondsLeft(): number {
+        return Math.max(0, this.phaseEnd - this.tick) / GameSpeed.BASE_TICKS_PER_SECOND / this.speed;
+    }
+    /** It is known from where they come, and not all of them are here yet. */
+    get isComing(): boolean {
+        return this.phase === HordePhase.Break ? this.places.length > 0 : this.waiting.length > 0;
     }
     /** Share of the present wave that is beaten, or of the break that is over, for display. */
     getProgress(tick: number): number {
@@ -119,11 +133,17 @@ export class HordeTrait {
     [NotifyTick.onTick](game: any): void {
         const { currentTick: tick } = game;
         this.tick = tick;
+        // While it is paused a match crawls on.
+        this.speed = game.speed.value > CRAWL ? game.speed.value : this.speed;
         if (this.phase === HordePhase.Over) {
             return;
         }
         if (this.phase === HordePhase.Break && tick >= this.phaseEnd) {
             this.beginWave(game);
+        }
+        else if (this.phase === HordePhase.Break && !this.places.length && tick === this.phaseEnd - this.measure(WARNING)) {
+            this.updateFlow(game);
+            this.choosePlaces(game);
         }
         else if (this.phase === HordePhase.Wave && !this.waiting.length) {
             this.checkWave(game);
@@ -147,6 +167,7 @@ export class HordeTrait {
                 this.phase === HordePhase.Wave && this.recall(dead, game);
             }
             this.mind.update(dead.filter((unit: any) => unit.isSpawned), tick);
+            tick % CALL === 0 && this.tellLast(dead, game);
         }
     }
     [NotifyAttack.onAttack](target: any, attacker: any): void {
@@ -169,8 +190,8 @@ export class HordeTrait {
         }
     }
     getHash(): number {
-        const { phase, wave, phaseEnd, waiting, turn, size, infection, mind, abilities } = this;
-        return fnv32a([phase, wave, phaseEnd, waiting.length, turn, size, infection.getHash(), mind?.sleepers.size ?? 0, this.lost.size, abilities?.getHash() ?? 0]);
+        const { phase, wave, phaseEnd, waiting, turn, size, infection, mind, abilities, places } = this;
+        return fnv32a([phase, wave, phaseEnd, waiting.length, ...places.map(({ rx, ry }) => rx * 512 + ry), turn, size, infection.getHash(), mind?.sleepers.size ?? 0, this.lost.size, abilities?.getHash() ?? 0]);
     }
     debugGetState(): object {
         const { phase, wave, phaseEnd, size, left } = this;
@@ -185,7 +206,10 @@ export class HordeTrait {
     private beginWave(game: any): void {
         const { wave, opts: { level }, waiting } = this, random = (min: number, max: number) => game.generateRandomInt(min, max), rivals = this.listRivals(game);
         this.updateFlow(game);
-        this.places = this.findPlaces(game);
+        // Since they were chosen a bridge may have fallen or a wall may stand there.
+        if (!this.places.length || this.places.some((place) => this.flow.measure(place, false) === undefined)) {
+            this.choosePlaces(game);
+        }
         // Whoever comes first is taken from the end.
         waiting.push(...composeWave({ wave, level, players: rivals.length, gloom: this.measureGloom(game) }, random).reverse());
         this.size = waiting.length;
@@ -196,7 +220,10 @@ export class HordeTrait {
         this.news = kinds.filter((kind) => !this.known.has(kind));
         kinds.forEach((kind) => this.known.add(kind));
         game.events.dispatch(new HordeEvent(HordeNews.Begun, wave, this.places, undefined, false, kinds));
-        rivals.forEach((player) => this.places.forEach((tile) => game.events.dispatch(new RadarEvent(player, RadarEventType.EnemyObjectSensed, tile))));
+    }
+    private choosePlaces(game: any): void {
+        this.places = this.findPlaces(game);
+        this.places.length && game.events.dispatch(new HordeEvent(HordeNews.Near, this.wave, this.places));
     }
     private findPlaces(game: any): Tile[] {
         const isFree = (tile: Tile): boolean => !game.map.getGroundObjectsOnTile(tile).some((object: any) => object.isTechno()), houses = this.listRivals(game).flatMap((player) => [...player.buildings]) as any;
@@ -219,9 +246,15 @@ export class HordeTrait {
         }
         this.wave++;
         this.phase = HordePhase.Break;
+        this.places = [];
         this.phaseStart = game.currentTick;
         this.phaseEnd = game.currentTick + this.measure(BREAK);
         game.events.dispatch(new HordeEvent(HordeNews.Coming, this.wave));
+    }
+    /** The match ends with the last one, so nobody should have to search the whole map for him. */
+    private tellLast(dead: readonly any[], game: any): void {
+        const { phase, wave, opts: { waves }, left, mind } = this, places = phase === HordePhase.Wave && wave === waves && left <= FEW ? dead.filter(({ id }) => !mind.sleepers.has(id)).map(({ tile }) => tile) : [];
+        places.length && game.events.dispatch(new HordeEvent(HordeNews.Few, wave, places));
     }
     /** A cliff, a bridge that is gone: whoever is cut off would keep the wave from ever ending. */
     private recall(dead: readonly any[], game: any): void {

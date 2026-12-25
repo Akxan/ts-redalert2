@@ -1,5 +1,6 @@
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import type { AiDifficulty, GameOpts } from '@/game/gameopts/GameOpts';
+import type { ZombieOpts } from '@/game/horde/zombieOpts';
 import { ProtocolError } from './ByteStream';
 import {
     asInteger, asList, asRecord, asText, cleanAiDifficulty, cleanGameOpts, cleanPlayerName, cleanRoomOptions, cleanSeatChoice,
@@ -80,6 +81,8 @@ export interface RoomSummary {
     locked: boolean;
     /** Of the slowest line in the room. */
     delayMillis?: number;
+    /** All together against the dead. */
+    zombies?: ZombieOpts;
 }
 
 /** All a computer needs to calculate the same match as the others. */

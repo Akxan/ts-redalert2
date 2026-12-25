@@ -95,7 +95,7 @@ describe.skipIf(!hasGameFiles)('a match against the dead', () => {
         const match = await alone(), news = listen(match), base = match.spawn('GAPOWR', 0, 60, 60);
         hurry(match);
         match.step(200);
-        expect(news.map(({ news: what }) => what).filter((what) => what !== HordeNews.Risen)).toEqual([HordeNews.Begun]);
+        expect(news.map(({ news: what }) => what).filter((what) => what !== HordeNews.Risen)).toEqual([HordeNews.Near, HordeNews.Begun]);
         const { places } = news.find(({ news: what }) => what === HordeNews.Begun);
         const mcv = (match.game.getCombatants()[0] as any).getOwnedObjectsByType(ObjectType.Vehicle)[0];
         for (const { rx, ry } of places) {
@@ -105,6 +105,20 @@ describe.skipIf(!hasGameFiles)('a match against the dead', () => {
             match.step(60);
         }
         expect([base.isDestroyed, mcv.isDestroyed, (match.game.getPlayerByName('one') as any).defeated, match.game.status]).toEqual([true, true, true, GameStatus.Ended]);
+    }, 60000);
+    test('everybody hears from where they come while there is still time, and they come from there', async () => {
+        const match = await alone({ zombies: { ...zombies, start: 60 } }), news = listen(match), { hordeTrait } = match.game as any, soon = hordeTrait.phaseEnd;
+        match.step(soon - 100);
+        expect(news.map(({ news: what }) => what)).toEqual([HordeNews.Near]);
+        const { places } = news[0];
+        expect([places.length > 0, hordeTrait.places, hordeTrait.isComing]).toEqual([true, places, true]);
+        // About seven seconds are left, on the clock on the wall.
+        expect(hordeTrait.secondsLeft).toBeCloseTo(100 / 15 / match.game.speed.value, 0);
+        match.step(250);
+        expect([hordeTrait.isComing, hordeTrait.places]).toEqual([false, places]);
+        const risen = news.filter(({ news: what }) => what === HordeNews.Risen);
+        expect(risen.length).toBeGreaterThan(5);
+        risen.forEach(({ places: [{ rx, ry }] }) => expect(Math.min(...places.map((place: any) => Math.hypot(place.rx - rx, place.ry - ry)))).toBeLessThan(9));
     }, 60000);
     test('money comes with every beaten wave, and after the last one the match is won', async () => {
         const match = await alone(), news = listen(match), player = match.game.getCombatants()[0] as any, { hordeTrait } = match.game as any;
@@ -120,8 +134,22 @@ describe.skipIf(!hasGameFiles)('a match against the dead', () => {
         match.step(200);
         kill(match, [...dead(match)]);
         match.step(40);
-        expect(news.map(({ news: what }) => what).filter((what) => what !== HordeNews.Risen)).toEqual([HordeNews.Begun, HordeNews.Beaten, HordeNews.Coming, HordeNews.Begun, HordeNews.Beaten, HordeNews.Over]);
+        expect(news.map(({ news: what }) => what).filter((what) => what !== HordeNews.Risen)).toEqual([HordeNews.Near, HordeNews.Begun, HordeNews.Beaten, HordeNews.Coming, HordeNews.Near, HordeNews.Begun, HordeNews.Beaten, HordeNews.Over]);
         expect([hordeTrait.owner.defeated, player.defeated, match.game.status]).toEqual([true, false, GameStatus.Ended]);
+    }, 60000);
+    test('where the last ones are is told, but not before the last wave and not for sleepers', async () => {
+        const match = await alone(), news = listen(match), { hordeTrait } = match.game as any, told = () => news.filter(({ news: what }) => what === HordeNews.Few), awake = () => dead(match).filter(({ id }) => !hordeTrait.mind.sleepers.has(id));
+        const leaveTwo = () => { hurry(match); match.step(200); kill(match, awake().slice(2)); match.step(1); expect(awake()).toHaveLength(2); };
+        leaveTwo();
+        match.step(400);
+        expect(told()).toEqual([]);
+        kill(match, awake());
+        leaveTwo();
+        match.step(310);
+        expect(told()).toHaveLength(2);
+        const { places } = told()[1];
+        expect(places).toHaveLength(2);
+        awake().forEach(({ tile }) => expect(places.some(({ rx, ry }: any) => Math.hypot(rx - tile.rx, ry - tile.ry) < 12)).toBe(true));
     }, 60000);
     test('on the easy level only some of the killed get up again', async () => {
         const match = await alone({ zombies }), { hordeTrait } = match.game as any, victims = Array.from({ length: 30 }, (_, i) => match.spawn('E1', 0, 58 + i % 6, 58 + Math.floor(i / 6))), biter = dead(match)[0];

@@ -10,7 +10,7 @@ import { SuperWeaponStatus } from "@/game/SuperWeapon";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
 import { toReadableColor } from "@/engine/gfx/pixel/readableColor";
 import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
-import { TIMER_HEIGHT, TIMER_WIDTH, TimerPanel, type TimerEntry } from "@/gui/screen/game/component/hud/TimerPanel";
+import { LARGE_TIMER, TIMER_HEIGHT, TIMER_WIDTH, TimerPanel, type TimerEntry } from "@/gui/screen/game/component/hud/TimerPanel";
 type Player = {
     defeated: boolean;
     /** Of the dead. */
@@ -67,12 +67,21 @@ const ROW_SPACING = 2;
 const BOTTOM_MARGIN = 6;
 const REVEAL_STEPS = 4;
 const REVEAL_INTERVAL = 45;
+/** What the row of the waves says. In a break the countdown stands beside it, otherwise how many are left. */
+export function tellWave(strings: SuperWeaponTimersProps["strings"], { phase, wave, left, opts: { waves } }: Pick<HordeTrait, "phase" | "wave" | "left" | "opts">): { label: string; text?: string } {
+    const isBreak = phase === HordePhase.Break, of = waves ? [wave, waves] : [wave];
+    return { label: strings.get(isBreak ? waves ? "TS:ZombieNext" : "TS:ZombieNextEndless" : waves ? "TS:ZombieWaveOf" : "TS:ZombieWave", ...of), text: isBreak ? undefined : strings.get("TS:ZombieLeft", left) };
+}
 export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
     private readonly rows: TimerRow[] = [];
     private readonly entry: TimerEntry = { label: "", seconds: 0, color: "", friendly: false };
     private lastUpdate?: number;
     private shownRows = 0;
     private lit = false;
+    private waveRow?: TimerRow;
+    private isWaveShown = false;
+    /** Height of all rows up to now, from below. */
+    private used = BOTTOM_MARGIN;
     createUiObject() {
         const obj = new UiObject(new THREE.Object3D(), new HtmlContainer());
         obj.setPosition(this.props.x || 0, this.props.y || 0);
@@ -90,6 +99,14 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
         this.lit = !isUiMotionOn() || Math.floor(now / BLINK_INTERVAL) % 2 === 0;
         const { players, localPlayer, countdownTimer, stalemateDetectTrait, strings } = this.props;
         this.shownRows = 0;
+        this.used = BOTTOM_MARGIN;
+        // The waves have the lowest place, so that they always stand at the same one.
+        const horde = players.find((player) => player.horde)?.horde;
+        this.isWaveShown = !!horde && horde.phase !== HordePhase.Over;
+        if (this.isWaveShown) {
+            this.showHorde(horde!);
+        }
+        this.waveRow?.object.setVisible(this.isWaveShown);
         if (stalemateDetectTrait?.isStale()) {
             this.fillEntry(strings.get("TS:StalemateTimer"), stalemateDetectTrait.getCountdownTicks() / GameSpeed.BASE_TICKS_PER_SECOND, PixelRamps.red[5]);
             this.showEntry();
@@ -99,7 +116,6 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
             this.showEntry();
         }
         for (const player of players) {
-            player.horde && this.showHorde(player.horde);
             if (!player.defeated) {
                 this.showPlayer(player);
             }
@@ -111,20 +127,18 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
     }
     /** On the screen. */
     getBounds(): Rect | undefined {
-        const { x, y } = this.getUiObject().getPosition(), { width, height } = this.props;
-        const used = BOTTOM_MARGIN + this.shownRows * (TIMER_HEIGHT + ROW_SPACING);
-        return this.shownRows ? { x: x + width - TIMER_WIDTH, y: y + height - used, width: TIMER_WIDTH, height: used } : undefined;
+        const { x, y } = this.getUiObject().getPosition(), { width, height } = this.props, { used, isWaveShown } = this, widest = isWaveShown ? LARGE_TIMER.width : TIMER_WIDTH;
+        return isWaveShown || this.shownRows ? { x: x + width - widest, y: y + height - used, width: widest, height: used } : undefined;
     }
     /** The next wave of the dead and the time until it comes, or how many of the present one are left. */
     private showHorde(horde: HordeTrait): void {
-        const { strings } = this.props, { phase, wave, opts: { waves }, tick } = horde;
-        if (phase === HordePhase.Over) {
-            return;
-        }
-        this.fillEntry(waves ? strings.get("TS:ZombieWaveOf", wave, waves) : strings.get("TS:ZombieWave", wave), (horde.phaseEnd - tick) / GameSpeed.BASE_TICKS_PER_SECOND, toReadableColor(horde.owner.color.asHexString()));
-        this.entry.progress = horde.getProgress(tick);
-        this.entry.text = phase === HordePhase.Wave ? strings.get("TS:ZombieLeft", horde.left) : undefined;
-        this.showEntry();
+        const { entry, props: { strings, height } } = this, { label, text } = tellWave(strings, horde);
+        this.fillEntry(label, horde.secondsLeft, PixelRamps.olive[5]);
+        entry.progress = horde.getProgress(horde.tick);
+        entry.text = text;
+        this.used += LARGE_TIMER.height + ROW_SPACING;
+        this.waveRow ??= this.addRow(new TimerPanel(LARGE_TIMER), height - this.used);
+        this.waveRow.panel.update(entry, this.lit);
     }
     private showPlayer(player: Player): void {
         const { localPlayer, strings } = this.props;
@@ -162,28 +176,26 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
     }
     /** Rows are stacked upwards and reused, `entry` only carries the values into the panel. */
     private showEntry(): void {
-        const index = this.shownRows;
-        if ((index + 1) * (TIMER_HEIGHT + ROW_SPACING) + BOTTOM_MARGIN > this.props.height) {
+        const index = this.shownRows, { height } = this.props;
+        if (this.used + TIMER_HEIGHT + ROW_SPACING > height) {
             return;
         }
         this.shownRows++;
-        const row = this.rows[index] ?? this.createRow(index);
+        this.used += TIMER_HEIGHT + ROW_SPACING;
+        const row = this.rows[index] ??= this.addRow(new TimerPanel(), 0);
+        row.object.setPosition(row.object.getPosition().x, height - this.used);
         row.panel.update(this.entry, this.lit);
         if (!row.object.isVisible()) {
             row.object.setVisible(true);
         }
     }
-    private createRow(index: number): TimerRow {
-        const { width, height, zIndex = 0 } = this.props;
-        const panel = new TimerPanel();
-        const object = new UiObject(panel.layer.mesh);
-        object.setPosition(width - TIMER_WIDTH, height - BOTTOM_MARGIN - (index + 1) * (TIMER_HEIGHT + ROW_SPACING));
+    private addRow(panel: TimerPanel, y: number): TimerRow {
+        const { width, zIndex = 0 } = this.props, object = new UiObject(panel.layer.mesh);
+        object.setPosition(width - panel.style.width, y);
         object.setZIndex(zIndex);
         object.setVisible(false);
-        const row: TimerRow = { panel, object };
-        this.rows.push(row);
         this.getUiObject().add(object);
-        return row;
+        return { panel, object };
     }
     private revealRows(now: number): void {
         for (let i = 0; i < this.shownRows; i++) {
@@ -196,6 +208,6 @@ export class SuperWeaponTimers extends HudPart<SuperWeaponTimersProps> {
         }
     }
     onDispose() {
-        this.rows.forEach((row) => row.panel.dispose());
+        [...this.rows, this.waveRow].forEach((row) => row?.panel.dispose());
     }
 }

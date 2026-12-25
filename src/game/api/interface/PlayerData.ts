@@ -5,6 +5,8 @@ export interface PlayerData {
     isObserver: boolean;
     isAi: boolean;
     isCombatant: boolean;
+    /** The dead of a zombie match. They have no base and began nowhere. */
+    isHorde: boolean;
     credits: number;
     power: {
         total: number;

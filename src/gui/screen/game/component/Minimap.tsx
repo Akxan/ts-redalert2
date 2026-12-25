@@ -9,7 +9,8 @@ import { CompositeDisposable } from "../../../../util/disposable/CompositeDispos
 import { EventDispatcher } from "../../../../util/event";
 import type { TerrainBreachEvent } from "@/game/event/TerrainBreachEvent";
 import { EventType } from "../../../../game/event/EventType";
-import { getPingStyle, MinimapPing, RadarRules as MinimapPingRadarRules } from "./MinimapPing";
+import { getPingStyle, MinimapPing, type PingStyle, RadarRules as MinimapPingRadarRules, WAVE_PING } from "./MinimapPing";
+import { type HordeEvent, HordeNews } from "../../../../game/event/HordeEvent";
 import { RadarEventType } from "../../../../game/rules/general/RadarRules";
 import { MinimapModel } from "../../../../engine/renderable/entity/map/MinimapModel";
 import { GameSpeed } from "../../../../game/GameSpeed";
@@ -26,6 +27,8 @@ import { getActiveHudTheme } from "./hud/HudTheme";
 import { RadarBlips, type BlipUnit, type BlipViewer } from "./hud/radar/RadarBlips";
 import { RadarSweep } from "./hud/radar/RadarSweep";
 import * as THREE from "three";
+/** So long the marks of a wave stay after it has begun, in ticks. */
+const WAVE_MARK_TICKS = 150;
 interface Size {
     width: number;
     height: number;
@@ -229,6 +232,16 @@ export class Minimap extends UiObject {
     private readonly handleObjectRemoved = (object: any): void => {
         this.units.delete(object);
     };
+    /** From where the next wave of the dead comes, until it is there, and where the last ones are. */
+    private readonly handleHorde = ({ news, places }: HordeEvent): void => {
+        if (news === HordeNews.Near) {
+            const { currentTick, hordeTrait: { phaseEnd } } = this.game, duration = Math.max(0, phaseEnd - currentTick) + WAVE_MARK_TICKS;
+            places.forEach((tile) => this.mark(tile, WAVE_PING, duration));
+        }
+        else if (news === HordeNews.Few) {
+            places.forEach((tile) => this.mark(tile, WAVE_PING, WAVE_MARK_TICKS));
+        }
+    };
     private readonly handleRadarEvent = (event: RadarEvent): void => {
         if (event.target === this.localPlayer) {
             this.ping(event.radarEventType, event.tile);
@@ -236,21 +249,24 @@ export class Minimap extends UiObject {
     };
     /** Marks a place for a while. */
     ping(type: RadarEventType, tile: any): void {
+        this.mark(tile, getPingStyle(type), this.radarRules.getEventVisibilityDuration(type));
+    }
+    private mark(tile: any, style: PingStyle, duration: number): void {
         if (!this.wrapperObj || this.hasFailed) {
             return;
         }
         const canvasPos = this.minimapRenderer!.dxyToCanvas(tile.dx, tile.dy);
         const x = Math.round(canvasPos.x);
         const y = Math.round(canvasPos.y);
-        const ping = new MinimapPing(this.radarRules, getPingStyle(type), { x: FRAME - x, y: FRAME - y, width: this.size!.width - 2 * FRAME, height: this.size!.height - 2 * FRAME });
+        const ping = new MinimapPing(this.radarRules, style, { x: FRAME - x, y: FRAME - y, width: this.size!.width - 2 * FRAME, height: this.size!.height - 2 * FRAME });
         ping.setPosition(this.wrapperObj.position.x + x, this.wrapperObj.position.y + y);
         ping.setZIndex(1);
         this.pings.push({
             obj: ping,
             startTime: undefined,
-            duration: this.radarRules.getEventVisibilityDuration(type),
+            duration,
         });
-    };
+    }
     setFitSize(size: Size): void {
         const oldFitSize = this.fitSize;
         this.fitSize = size;
@@ -301,7 +317,7 @@ export class Minimap extends UiObject {
                 world.onObjectSpawned.unsubscribe(this.handleObjectSpawned);
                 world.onObjectRemoved.unsubscribe(this.handleObjectRemoved);
                 this.map.tileOccupation.onChange.unsubscribe(this.handleTileUpdate);
-            }, events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), events.subscribe(EventType.ObjectDestroy, this.handleObjectDestroy), events.subscribe(EventType.RadarEvent, this.handleRadarEvent), events.subscribe(EventType.TerrainBreach, this.handleBreach));
+            }, events.subscribe(EventType.ObjectOwnerChange, this.handleObjectChange), events.subscribe(EventType.ObjectDisguiseChange, this.handleObjectChange), events.subscribe(EventType.ObjectDestroy, this.handleObjectDestroy), events.subscribe(EventType.RadarEvent, this.handleRadarEvent), events.subscribe(EventType.Horde, this.handleHorde), events.subscribe(EventType.TerrainBreach, this.handleBreach));
         }
     }
     private renderMinimap(fitSize: Size): void {
