@@ -67,6 +67,52 @@
     height: 1.7rem;
 }
 
+/* Against the dead: three facts, and below them every kind with its number. */
+#ra2web-root .result-horde {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 1.5rem;
+    margin-bottom: 1rem;
+    padding: .7rem 1.2rem .8rem;
+}
+
+#ra2web-root .result-horde > .result-fact {
+    grid-area: auto;
+}
+
+#ra2web-root .result-horde > ul {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .2rem 1.5rem;
+    margin: .3rem 0 0;
+    padding: .5rem 0 0;
+    border-top: 1px solid var(--line2);
+    list-style: none;
+}
+
+#ra2web-root .result-horde li {
+    display: flex;
+    justify-content: space-between;
+    gap: .6rem;
+}
+
+#ra2web-root .result-horde li > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .result-horde li > b {
+    color: var(--bright);
+    font-weight: 600;
+}
+
+#ra2web-root .result-horde li.none,
+#ra2web-root .result-horde li.none > b {
+    color: var(--dim);
+}
+
 /* The badge of the original in pixels as large as those of the map. */
 #ra2web-root .result-rank img {
     display: block;

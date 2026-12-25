@@ -1,3 +1,4 @@
+import { DEFAULT_ZOMBIES } from '@/game/horde/zombieOpts';
 import React, { useState } from 'react';
 import { AiDifficulty } from '@/game/gameopts/GameOpts';
 import { AI_CHOICES, aiUiNames, NO_TEAM_ID, OBS_COUNTRY_NAME, OBS_COUNTRY_UI_NAME, RANDOM_COUNTRY_NAME, RANDOM_COUNTRY_UI_NAME, RANDOM_START_POS } from '@/game/gameopts/constants';
@@ -35,7 +36,7 @@ export const LobbyPage: React.FC<{ strings: Strings; rules: Rules }> = ({ string
     ]);
     const [chosen, setChosen] = useState({
         shortGame: true, mcvRepacks: true, cratesAppear: true, superWeapons: true, buildOffAlly: true, hostTeams: false, destroyableBridges: true, multiEngineer: false, noDogEngiKills: false,
-        burningTrees: true, breakableTerrain: true, conduction: true, weather: undefined as LobbyFormModel['weather'], gameSpeed: 6, credits: 10000, unitCount: 0,
+        burningTrees: true, breakableTerrain: true, conduction: true, weather: undefined as LobbyFormModel['weather'], zombies: undefined as LobbyFormModel['zombies'], gameSpeed: 6, credits: 10000, unitCount: 0,
     });
     const [said, setSaid] = useState<RoomMessage[]>(() => [{ text: strings.get('TS:LobbyJoined', GUEST) }, { from: GUEST, text: strings.get('TS:LobbyHello'), time: new Date() }]);
     const set = <T, >(name: keyof typeof chosen) => (value: T): void => setChosen((before) => ({ ...before, [name]: value }));
@@ -59,7 +60,7 @@ export const LobbyPage: React.FC<{ strings: Strings; rules: Rules }> = ({ string
         }),
         onToggleShortGame: set('shortGame'), onToggleMcvRepacks: set('mcvRepacks'), onToggleCratesAppear: set('cratesAppear'), onToggleSuperWeapons: set('superWeapons'), onToggleBuildOffAlly: set('buildOffAlly'),
         onToggleHostTeams: set('hostTeams'), onToggleDestroyableBridges: set('destroyableBridges'), onToggleMultiEngineer: set('multiEngineer'), onToggleNoDogEngiKills: set('noDogEngiKills'),
-        onToggleBurningTrees: set('burningTrees'), onToggleBreakableTerrain: set('breakableTerrain'), onToggleConduction: set('conduction'), onSelectWeather: set('weather'),
+        onToggleBurningTrees: set('burningTrees'), onToggleBreakableTerrain: set('breakableTerrain'), onToggleConduction: set('conduction'), onSelectWeather: set('weather'), onChangeZombies: set('zombies'), onToggleZombies: (isOn) => set('zombies')(isOn ? DEFAULT_ZOMBIES : undefined),
         onChangeGameSpeed: set('gameSpeed'), onChangeCredits: set('credits'), onChangeUnitCount: set('unitCount'),
     };
     return (<div className="lobby-page">

@@ -31,6 +31,10 @@ export class SoundBank {
     has(file: string): boolean {
         return this.buffers.has(file);
     }
+    /** It was asked for and did not arrive. */
+    isLost(file: string): boolean {
+        return this.missed.has(file) && !this.buffers.has(file);
+    }
     /** It is still heard, so others have to go first. */
     touch(file: string): AudioBuffer | undefined {
         const buffer = this.buffers.get(file);

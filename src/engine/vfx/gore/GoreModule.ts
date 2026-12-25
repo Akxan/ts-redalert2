@@ -6,6 +6,7 @@ import { getWorldPlace } from "../core/drawnPlace";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { Aftermath } from "./Aftermath";
 import { Bleeding } from "./Bleeding";
+import { bodyOf } from "./doll/bodyOf";
 import { Budget } from "./Budget";
 import { RecentBlasts, type Casualty } from "./Casualty";
 import { Corpses } from "./Corpses";
@@ -123,6 +124,9 @@ export class GoreModule implements VfxModule {
         ctx.signals.blast.on((blast) => {
             this.corpses.blast(blast);
             this.dying.blast(blast);
+        });
+        ctx.signals.wake.on((call) => {
+            call.body = this.corpses.wake(call.x, call.z, call.isRisen) ?? this.dying.wake(call.x, call.z, call.isRisen);
         });
         ctx.zeros.onClear.on(({ x, z, radius, isHidden }) => this.corpses.sweep(x, z, radius, isHidden));
         ctx.source.settings.gore.onChange.subscribe(this.handleSwitch);
@@ -260,6 +264,7 @@ export class GoreModule implements VfxModule {
             shown.isDeathTaken = true;
         }
         if (doll) {
+            bodyOf.set(soldier, doll);
             casualty.animation = undefined;
             this.leaveThere(casualty, doll);
         }

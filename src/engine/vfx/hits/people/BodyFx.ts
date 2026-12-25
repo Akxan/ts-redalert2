@@ -1,5 +1,6 @@
 import type { Figure } from "@/engine/view3d/model/Figure";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { isDead } from "@/game/horde/kinds";
 import { Shine } from "../../core/cloudShader";
 import { Surface } from "../../core/GroundModel";
 import { Animation, GroundRule, ParticleType } from "../../core/ParticlePool";
@@ -121,7 +122,7 @@ export class BodyFx {
         const level = getForceLevel(force), isHeavy = level === Force.Heavy, isRobot = isMachine(target as unknown as Soldier);
         const bleed = (kind: WoundKind, strength: number, wayX = dx, wayZ = dz) => {
             if (isBleeding) {
-                signals.wound.emit({ x, y, z, dirX: wayX, dirZ: wayZ, strength: Math.min(1, strength), kind });
+                signals.wound.emit({ x, y, z, dirX: wayX, dirZ: wayZ, strength: Math.min(1, strength), kind, isRotten: isDead(target.name ?? "") });
                 this.keepBleeding(target, landing, strength);
             }
         };
@@ -314,13 +315,13 @@ export class BodyFx {
             if (wound.next <= 0) {
                 wound.next = BETWEEN * random.range(0.5, 1.6) / Math.max(0.15, share * Math.min(1, 0.35 + wound.left / DRIPPING));
                 const { x, y, z } = this.find(body, figure, wound.spot, wound.side);
-                signals.wound.emit({ x, y, z, dirX: 0, dirZ: 0, strength: 0.2, kind: "drip" });
+                signals.wound.emit({ x, y, z, dirX: 0, dirZ: 0, strength: 0.2, kind: "drip", isRotten: isDead(target.name ?? "") });
             }
             if (wound.beats >= 1 && (wound.beat -= dt) <= 0) {
                 wound.beat = HEARTBEAT * random.range(0.85, 1.2);
                 wound.beats--;
                 const { x, y, z } = this.find(body, figure, wound.spot, wound.side), turn = body.angle - wound.side * (Math.PI / 2) + random.spread(0.5);
-                signals.wound.emit({ x, y, z, dirX: Math.cos(turn), dirZ: -Math.sin(turn), strength: Math.min(0.7, 0.2 + 0.07 * wound.beats), kind: "pulse" });
+                signals.wound.emit({ x, y, z, dirX: Math.cos(turn), dirZ: -Math.sin(turn), strength: Math.min(0.7, 0.2 + 0.07 * wound.beats), kind: "pulse", isRotten: isDead(target.name ?? "") });
             }
             if (wound.left <= 0) {
                 this.bleeding.delete(target);
@@ -353,7 +354,7 @@ export class BodyFx {
                         signals.body.emit({ x, y, z, sound: "bullet", force: strength });
                     }
                     if (isBleeding) {
-                        signals.wound.emit({ x, y, z, dirX: dx, dirZ: dz, strength, kind: "stitch" });
+                        signals.wound.emit({ x, y, z, dirX: dx, dirZ: dz, strength, kind: "stitch", isRotten: isDead(target.name ?? "") });
                     }
                     if (mode === Mode.Swimming) {
                         this.splash(figure, x + random.spread(30), z + random.spread(30), 0.4);
@@ -373,7 +374,7 @@ export class BodyFx {
                 }
                 const { x, y, z } = this.find(body, figure, spot, side), turn = body.angle + (i % 2 ? 1 : -1) * (Math.PI / 2) + random.spread(0.7), dx = Math.cos(turn), dz = -Math.sin(turn);
                 if (isBleeding) {
-                    signals.wound.emit({ x, y, z, dirX: dx, dirZ: dz, strength: force * (1 - i * 0.18), kind: "torn" });
+                    signals.wound.emit({ x, y, z, dirX: dx, dirZ: dz, strength: force * (1 - i * 0.18), kind: "torn", isRotten: isDead(target.name ?? "") });
                 }
                 this.tear(target, figure, x, y, z, dx, dz, isSaw ? 1.5 : 1);
                 if (i) {

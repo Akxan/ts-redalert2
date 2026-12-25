@@ -2,6 +2,7 @@
 import { M, S } from '../lib/kit.mjs';
 import { TAU } from '../lib/math.mjs';
 import { noise3 } from '../lib/noise.mjs';
+import { deadDog } from './deaddog.mjs';
 import { beast, blown, calling, falling, gait, grazing, keyed, leaping, sitting, standing } from './beast.mjs';
 import { once } from '../lib/keys.mjs';
 
@@ -62,6 +63,21 @@ const dogClips = {
     FireUp: leaping({ up: 4.4, far: 6 }), Idle1: sitting({ low: 5, pitch: -0.52 }), Idle2: grazing(1.05, { seconds: 2.4, jaw: 0, kneel: 1 }), Cheer: calling(0.9, { rear: 0.5, jaw: 0.55 }),
     Die1: falling(4.6), Die2: blown(4.6), Paradrop: standing({ seconds: 1.6, wag: 0.5 }),
 };
+
+// The dead one never tires: low, the head far ahead, one hind leg lame. It digs itself out with its fore paws.
+const hunted = { neck: [0.34, 0], head: [-0.3, 0, 0.16], jaw: 0.45 };
+const buried = (z, p) => ({ z, air: 1, ...hunted, ...p });
+const digging = once(2, 20, keyed([
+    [0, buried(-22, { pitch: -1.2, FL: [3, 0, 5], FR: [2, 0, 2] })], [0.16, buried(-18, { pitch: -1.2, FL: [4.4, 0, 6.4], FR: [2, 0, 4] }), 'out'], [0.3, buried(-14.5, { pitch: -1.05, FL: [4.6, -0.6, 4.4], FR: [4.4, 0, 6.2], neck: [-0.2, 0.2], jaw: 0.7 })],
+    [0.5, buried(-8, { pitch: -0.7, FL: [4.4, -0.8, 3], FR: [4.8, 0.8, 3.4], neck: [-0.3, -0.3], jaw: 0.6 }), 'out'], [0.7, buried(-2.4, { pitch: -0.36, air: 0.4, FL: [1.6, -0.6, 0], FR: [2.4, 0.6, 0], RL: [1.4, 0, 0], RR: [0.6, 0, 0], neck: [0.1, 0.2] })],
+    [0.8, { ...hunted, z: -0.6, roll: 0.24, neck: [0.2, 0.5], head: [0, 0, 0.6] }], [0.86, { ...hunted, z: -0.4, roll: -0.24, neck: [0.2, -0.5], head: [0, 0, -0.6] }], [0.92, { ...hunted, roll: 0.14, neck: [0.2, 0.3] }], [1, hunted],
+]));
+const waking = once(1.6, 16, keyed([[0, { roll: 1.5, z: -4.6, air: 1, FL: [1.4, 0, 0.6], FR: [2.6, 0, 0.4], neck: [0.15, 0] }], [0.16, { roll: 1.4, z: -4.5, air: 1, FL: [2.4, 0, 1.2], FR: [1.2, 0, 1.2], neck: [-0.4, 0.4], jaw: 0.6 }, 'in'], [0.3, { roll: 1.5, z: -4.6, air: 1, FL: [1.4, 0, 0.6], FR: [2.6, 0, 0.4], neck: [0.2, 0] }, 'in'], [0.6, { ...hunted, roll: 0.5, z: -3, air: 0.5, neck: [-0.2, 0.2] }, 'out'], [0.8, { ...hunted, roll: -0.12, z: -0.9 }], [1, hunted]]));
+const deadDogClips = {
+    ...dogClips, Ready: standing({ seconds: 2.2, wag: 0, look: 0.9, tail: -0.5 }), Guard: standing({ seconds: 1.6, wag: 0, look: 1.2, tail: -0.5 }), FireUp: leaping({ up: 3.4, far: 7, seconds: 0.7 }), Idle1: calling(0.9, { rear: 0.2, jaw: 0.75, seconds: 2.4 }), Rise: digging, Wake: waking,
+    Walk: gait({ kind: 'gallop', seconds: 0.46, A: 5, lift: 2.2, duty: 0.36, bounce: 1.2, pitch: 0.18, arch: 0.3, neck: 0.28, nod: 0.16, wag: 0.05, tail: -0.3, roll: 0.1 }),
+};
+deadDogClips.Panic = deadDogClips.Walk;
 
 // ---- cow
 const COW_RIG = { hip: [-6, 9.2], shoulder: [5.8, 9.2], wide: [2, 1.9], legs: [[4.4, 4], [4.2, 4.2]], spine: [0, 11.4], neck: [8, 12.2], head: [11.2, 13.4], jaw: [12, 12.6], tail: [[-9.2, 13], [-10, 9.8], [-10.2, 6.8]] };
@@ -177,11 +193,11 @@ const throwing = once(0.9, 12, keyed([[0, {}], [0.22, upright({ FR: [-3, 1, 5.4]
 
 export const models = Object.fromEntries(Object.entries({
     DOG: ['dog', dog({ back: 'ink:4', side: 'wood:3.6', leg: 'timber:3.8', face: 'timber:3.8', muzzle: 'ink:4' })], ADOG: ['dog', dog({ back: 'steel:3', side: 'steel:5', leg: 'white:5', face: 'white:5.2', muzzle: 'white:4.6' })],
-    COW: ['cow', cow], CAML: ['camel', camel], ALL: ['alligator', gator], POLARB: ['bear', bear], JOSH: ['monkey', ape],
+    ZDOG: ['dead-dog', deadDog(dogRig, DOG_RIG, { trunk, legs, paw })], COW: ['cow', cow], CAML: ['camel', camel], ALL: ['alligator', gator], POLARB: ['bear', bear], JOSH: ['monkey', ape],
 }).map(([name, [rig, build]]) => [name, { kind: 'animal', rig, build }]));
 const rigOf = (it, moves) => ({ parts: it.parts, clips: Object.fromEntries(Object.entries(moves).map(([name, move]) => [name, it.clip(move)])) });
 export const rigs = {
-    dog: rigOf(dogRig, dogClips), cow: rigOf(cowRig, herd({ low: 6.2 })), camel: rigOf(camelRig, herd({ low: 9.6, walk: { A: 5.4, seconds: 1.2, roll: 0.07 }, run: { A: 7, seconds: 0.62 }, graze: 1.05 })),
+    dog: rigOf(dogRig, dogClips), 'dead-dog': rigOf(dogRig, deadDogClips), cow: rigOf(cowRig, herd({ low: 6.2 })), camel: rigOf(camelRig, herd({ low: 9.6, walk: { A: 5.4, seconds: 1.2, roll: 0.07 }, run: { A: 7, seconds: 0.62 }, graze: 1.05 })),
     alligator: rigOf(gatorRig, { Ready: standing({ seconds: 4, look: 0.2, wag: 0.12, wags: 1 }), Guard: standing({ seconds: 3, look: 0.35 }), Walk: crawl({}), Panic: crawl({ seconds: 0.44, A: 3 }), Swim: crawl({ seconds: 1, A: 1.6, lift: 0.2, wag: -0.36 }), Tread: standing({ seconds: 3, look: 0.2, wag: 0.3, wags: 1 }), FireUp: snap, WetAttack: snap, Idle1: basking, Idle2: once(1.8, 12, keyed([[0, {}], [0.2, { tail: [0.25, 0.5] }], [0.4, { tail: [0.1, -0.6], side: 0.1 }, 'in'], [0.6, { tail: [0.2, 0.5], side: -0.1 }, 'in'], [0.8, { neck: [0, 0.5], head: [0, 0.3, 0] }], [1, {}]])), Cheer: basking, Die1: falling(0.6, { way: 2 }), Die2: blown(0.8, { up: 5 }), WetDie1: falling(1.6, { way: 2 }), WetDie2: blown(1.8, { up: 5 }) }),
     bear: rigOf(bearRig, { ...herd({ low: 4.8, walk: { A: 4.4, seconds: 1, sway: 0.1, roll: 0.06, neck: 0.15 }, run: { A: 6, seconds: 0.54, arch: 0.24 } }), FireUp: mauling, Idle1: sitting({ low: 4.6, pitch: -0.62 }), Idle2: grazing(0.7), Cheer: calling(0.6, { rear: 0.9, jaw: 0.7 }) }),
     monkey: rigOf(apeRig, { Ready: standing({ seconds: 2.4, look: 0.8, wag: 0.3, wags: 1 }), Guard: standing({ seconds: 1.6, look: 0.8 }), Walk: gait({ kind: 'gallop', seconds: 0.48, A: 3.6, lift: 1.4, duty: 0.4, bounce: 0.9, pitch: 0.16, arch: 0.2, neck: -0.15 }), Panic: gait({ kind: 'gallop', seconds: 0.4, A: 4, lift: 2, duty: 0.36, bounce: 1.4, pitch: 0.2, arch: 0.24 }), FireUp: throwing, Idle1: drum, Idle2: sitting({ low: 3, pitch: -0.8 }), Cheer: drum, Die1: falling(3.6), Die2: blown(3.6) }),

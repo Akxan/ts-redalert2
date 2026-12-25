@@ -82,6 +82,15 @@ describe('the models on the map', () => {
         expect(counts.filter((count) => count > 0 && count < 24).length).toBeGreaterThan(4);
     });
 
+    test('people who are small show their big shapes only, in a crowd already from nearer', () => {
+        const soldier = createTank('GI');
+        soldier.def.kind = 'person';
+        const { field, draw } = setup([soldier]);
+        field.setFinest('fine');
+        expect([2.4, 1.45, 1.3, 1.45, 1.6].map((zoom) => draw(zoom, 1)[0])).toEqual(['detail', 'detail', 'core', 'core', 'detail']);
+        field.isCrowded = true;
+        expect([2.4, 2.7, 4].map((zoom) => draw(zoom, 1)[0])).toEqual(['core', 'detail', 'fine']);
+    });
     test('never show more than the device can draw, however near they are', () => {
         const { field, draw } = setup();
         expect([1, 4].map((zoom) => draw(zoom)[0])).toEqual(['detail', 'detail']);

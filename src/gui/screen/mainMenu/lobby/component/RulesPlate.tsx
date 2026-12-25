@@ -4,6 +4,7 @@ import { WeatherMode } from '@/game/weather/WeatherMode';
 import { Lamp, Plate, Select, Slider, type Available } from '@/gui/shell/parts';
 import { WEATHER_CHOICES } from '@/gui/weatherChoices';
 import './lobby.css';
+import { HordeGauges } from './HordeGauges';
 import { lobbyRules } from './lobbyRules';
 import { isHost } from './seats';
 import type { LobbyFormModel } from './viewmodel/lobbyForm';
@@ -26,6 +27,7 @@ export const RulesPlate: React.FC<RulesPlateProps> = ({ form }) => {
           <Select label={strings.get('TS:GfxWeather')} hint={strings.get('STT:HostWeather')} value={form.weather ?? WeatherMode.Random} options={WEATHER_CHOICES.map(([value, label]) => ({ value, text: strings.get(label) }))} onChange={form.onSelectWeather} {...access}/>
         </div>
       </div>
+      {form.zombies && <HordeGauges form={form} zombies={form.zombies} access={access}/>}
       <div className="lobby-lamps">
         {rules.map((rule) => <Lamp key={rule.label} label={strings.get(rule.label)} hint={strings.get(rule.hint, ...[rule.count?.(form)].filter((count) => count !== undefined))} on={rule.isOn(form)} onChange={(isOn) => rule.set(form, isOn)} {...access}/>)}
       </div>

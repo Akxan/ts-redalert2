@@ -1,6 +1,6 @@
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import type { VfxContext } from "../../core/VfxContext";
-import type { Blast } from "../../core/VfxSignals";
+import type { Blast, WakeCall } from "../../core/VfxSignals";
 import type { Blow, Casualty } from "../Casualty";
 import { chooseDeath, type Memory } from "./chooseDeath";
 import type { Limb } from "../figureCutter";
@@ -37,6 +37,8 @@ const SAME_BLAST = 0.5;
 const LYING_SECONDS = 1.6;
 /** So many begin to die in the same frame, the others a moment later. */
 const AT_ONCE = 4;
+/** World units from the place where somebody gets up to his body. */
+const WAKE_REACH = 300;
 const MOMENT = 0.03;
 const FADE_SECONDS = 0.5;
 /** Everybody who dies on the screen right now, each in his own way. */
@@ -48,6 +50,8 @@ export class Dying {
     /** Deaths since the last frame. */
     private begun = 0;
     private memory: Memory = new Map();
+    /** Whether the 3D view was there in the last frame. */
+    private wasShown = false;
     constructor(private ctx: VfxContext, private fx: DeathFx, private figures: FigureArt) {
         this.layer = new VictimLayer(ctx, CAPACITY);
         this.applyQuality(ctx.quality);
@@ -109,8 +113,19 @@ export class Dying {
     }
     update(dt: number): void {
         const { actors, fx, victims, ctx: { ground } } = this;
-        const count = actors.length;
+        const count = actors.length, { isShown } = this.ctx.models;
         this.begun = 0;
+        if (isShown && !this.wasShown) {
+            // Who began to die in front of the classic view lies there at once: in the 3D view he would be a flat picture.
+            for (const { victim } of actors) {
+                victim.doll || fx.leave(victim, victim.remains);
+            }
+            this.actors = actors.filter(({ victim }) => victim.doll);
+            this.wasShown = isShown;
+            this.update(dt);
+            return;
+        }
+        this.wasShown = isShown;
         for (let i = 0; i < count; i++) {
             const actor = actors[i];
             const { victim } = actor;
@@ -139,6 +154,24 @@ export class Dying {
             fx.body.update(victim, dt);
         }
         this.layer.draw(victims, dt);
+    }
+    /** Somebody gets up who has hardly come to rest, see `Corpses.wake`. */
+    wake(x: number, z: number, isRisen: boolean): WakeCall["body"] {
+        let nearest: Actor | undefined, least = WAKE_REACH;
+        for (const actor of this.actors) {
+            const { victim } = actor, way = Math.hypot(victim.x - x, victim.z - z);
+            if (!actor.isOver && way < least && !!victim.look.risen === isRisen) {
+                nearest = actor;
+                least = way;
+            }
+        }
+        if (!nearest) {
+            return undefined;
+        }
+        const { victim } = nearest, body = { x: victim.x, z: victim.z, head: victim.doll?.facing };
+        this.fx.vanish(victim);
+        this.actors.splice(this.actors.indexOf(nearest), 1);
+        return body;
     }
     clear(): void {
         this.actors.length = 0;

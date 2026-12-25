@@ -62,6 +62,18 @@ export const PixelIcons = {
         "aaabaaa",
         "aaaaaaa",
     ],
+    skull: [
+        "..aaaaaaa..",
+        ".aaaaaaaaa.",
+        "aaaaaaaaaab",
+        "aa..aaa..ab",
+        "aa..aaa..ab",
+        "aaaaa.aaaab",
+        ".aaaa.aaab.",
+        "..aaaaaab..",
+        "..a.a.a.b..",
+        "..a.a.a.b..",
+    ],
     hourglass: [
         "aaaaa",
         ".bbb.",

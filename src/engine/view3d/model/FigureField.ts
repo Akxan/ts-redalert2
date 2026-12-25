@@ -33,6 +33,11 @@ const NEAR = 3.5;
 const NEAR_SPREAD = 0.05;
 /** So far one has to go back until they vanish again. */
 const AWAY = 0.94;
+/**
+ * The same for people and animals, below which they show only the big shapes: they are 20 pixels tall then, and half of their triangles are
+ * smaller than one. That costs a graphics card more than all the rest of them. In a crowd they do so earlier.
+ */
+const FAR = 1.5, FAR_IN_CROWD = 2.6;
 const NO_COATS: readonly LoadedModel[] = [];
 export interface ModelEntry {
     readonly model: LoadedModel;
@@ -55,6 +60,9 @@ export interface ModelEntry {
     /** Pixels of the picture per pixel of the game from which on it shows its finest things, and whether it does. */
     near: number;
     isNear: boolean;
+    /** Somebody with legs, and whether he is so small in the picture that he only shows his big shapes. */
+    isAlive: boolean;
+    isFar: boolean;
 }
 const begin = (batch: FigureBatch): void => batch.begin(), end = (batch: FigureBatch): void => batch.end();
 /** All figures on the map and how they get onto the graphics card. */
@@ -87,6 +95,8 @@ export class FigureField {
     private sharpness = 0;
     private finest: Level = 'detail';
     private fixed?: Level;
+    /** Are so many people in the picture that nobody looks at a single one? */
+    isCrowded = false;
     /** Buildings that go up in blocks or come down. */
     readonly sites: SiteFigures;
     constructor(private readonly palette: PaletteTexture, readonly uniforms: ViewUniforms) {
@@ -162,9 +172,10 @@ export class FigureField {
         this.sharpness = zoom * sharpness;
         this.phased.begin();
         for (const [model, entry] of this.entries) {
-            const isNear = this.sharpness > entry.near * (entry.isNear ? AWAY : 1), { batches, ironed } = entry;
-            if (isNear !== entry.isNear) {
+            const isNear = this.sharpness > entry.near * (entry.isNear ? AWAY : 1), isFar = this.isFar(entry), { batches, ironed } = entry;
+            if (isNear !== entry.isNear || isFar !== entry.isFar) {
                 entry.isNear = isNear;
+                entry.isFar = isFar;
                 this.arrange(model, entry);
             }
             batches.forEach(begin);
@@ -264,9 +275,12 @@ export class FigureField {
         const reach = (radius + height * SHADOW_REACH) * scale;
         return area.isNear(middle, reach) && !area.isDark?.(middle.x, middle.z, reach);
     }
-    private findLevel({ isNear }: ModelEntry): Level {
+    private findLevel({ isNear, isFar }: ModelEntry): Level {
         const { finest } = this;
-        return this.fixed ?? (finest === 'fine' && !isNear ? 'detail' : finest);
+        return this.fixed ?? (isFar ? 'core' : finest === 'fine' && !isNear ? 'detail' : finest);
+    }
+    private isFar({ isAlive, isFar }: Pick<ModelEntry, 'isAlive' | 'isFar'>): boolean {
+        return isAlive && this.sharpness < (this.isCrowded ? FAR_IN_CROWD : FAR) * (isFar ? 1 : AWAY);
     }
     private arrange(model: LoadedModel, entry: ModelEntry): void {
         const level = this.findLevel(entry), setRange = (batch: FigureBatch, state: string) => batch.setRange(model.range(state, level));
@@ -300,13 +314,14 @@ export class FigureField {
         return this.findSlot(figure, entry);
     }
     private createEntry(model: LoadedModel): ModelEntry {
-        const { bounds: [x0, y0, z0, x1, y1, z1], parts } = model.def;
+        const { bounds: [x0, y0, z0, x1, y1, z1], parts, kind } = model.def, isAlive = kind === 'person' || kind === 'animal';
         const near = NEAR * (1 + (hash(this.entries.size, parts.length) - 0.5) * 2 * NEAR_SPREAD);
         const entry: ModelEntry = {
             model, isUnique: !!model.isUnique, airy: model.def.airy, states: model.def.states, isForgotten: false,
             batches: new Map(), ironed: new Map(), restSlot: model.isUnique ? -1 : this.poses.allocate(parts.length),
             centre: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2),
             radius: Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2, height: y1 - y0, near, isNear: this.sharpness > near,
+            isAlive, isFar: this.isFar({ isAlive, isFar: false }),
         };
         if (entry.restSlot >= 0) {
             this.poses.write(entry.restSlot, new Pose(model.def).matrices);

@@ -53,6 +53,8 @@ const SHADOW_SIZES: Record<ShadowQuality, number> = {
     [ShadowQuality.Off]: 0, [ShadowQuality.Low]: 1024, [ShadowQuality.Medium]: 2048, [ShadowQuality.High]: 4096,
 };
 const TICKS_PER_MINUTE = 900;
+/** Pixels of the picture per pixel of the game below which people are small enough to take turns, see `Crowd`. */
+const SMALL = 2.6;
 const USUAL_BUILDUP = 0.06;
 /** Seconds between two looks at what is being built. */
 const LOOK_INTERVAL = 0.5;
@@ -236,6 +238,8 @@ export class Battlefield3D {
         const { lamps } = view.pipeline;
         lamps.begin();
         view.sites.startFrame();
+        this.wardrobe.crowd.begin(this.parts.worldScene.camera.zoom * view.pipeline.fineness < SMALL, moment.dt);
+        view.figures.isCrowded = this.wardrobe.crowd.turns > 1;
         this.keeper.update(moment);
         view.sites.endFrame(moment.dt);
         this.wardrobe.isBeginning = false;

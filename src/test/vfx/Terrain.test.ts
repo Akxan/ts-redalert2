@@ -477,6 +477,17 @@ describe('pages', () => {
         expect(new Set([...grid.pages.values()].map(({ slot }) => slot)).size).toBe(4);
     });
 
+    test('glow after a shell, but not where somebody has dug with his hands', () => {
+        const hottest = (isCool: boolean) => {
+            const { grid } = createGrid();
+            grid.dig(600, 600, 60, 12);
+            isCool && grid.cool(600, 600, 60);
+            return Math.max(...[...grid.pages.values()].map(({ stir }) => Math.max(...stir)));
+        };
+        expect(hottest(false)).toBe(1);
+        // See `embers`: from 0.29 on they can be seen.
+        expect(hottest(true)).toBe(0.25);
+    });
     test('survive calls outside the map and strange numbers', () => {
         const { grid, run } = createGrid();
         for (const [x, z] of [[-500, 100], [1e7, 100], [100, -1e6], [4096, 4096], [NaN, 100], [100, Infinity]]) {

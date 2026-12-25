@@ -19,6 +19,8 @@ export enum StorageKey {
     LastBots = "_r_lastBots",
     /** The bots of `LastBots` were chosen when there were three levels already. */
     BotLevels = "_r_botLevels",
+    /** Those who helped against the dead the last time. */
+    HordeBots = "_r_hordeBots",
     PreferredGameOpts = "_r_hostOpts",
     LastConnection = "_r_lastCon",
     PreferredServerRegion = "_r_region",

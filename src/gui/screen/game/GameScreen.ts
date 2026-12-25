@@ -6,6 +6,7 @@ import { ScreenType, MainMenuScreenType } from '@/gui/screen/ScreenType';
 import { hearOut, MatchCurtain } from '@/gui/screen/MatchCurtain';
 import type { ScoreScreenParams } from '@/gui/screen/mainMenu/score/ScoreScreen';
 import { resultWord } from '@/gui/screen/mainMenu/score/resultWord';
+import { WolGameReportResult } from '@/network/WolGameReport';
 import { summarizeScore } from '@/gui/screen/mainMenu/score/scoreSummary';
 import { GameStatus } from '@/game/Game';
 import { ActionFactory } from '@/game/action/ActionFactory';
@@ -13,6 +14,7 @@ import { ActionQueue } from '@/game/action/ActionQueue';
 import { DevToolsApi } from '@/tools/DevToolsApi';
 import { GameAnimationLoop } from '@/engine/GameAnimationLoop';
 import { SoundHandler } from '@/gui/screen/game/SoundHandler';
+import { HordeNotices } from '@/gui/screen/game/HordeNotices';
 import { BreachLesson } from './BreachLesson';
 import { StorageKey } from '@/LocalPrefs';
 import { CombatantUi } from '@/gui/screen/game/CombatantUi';
@@ -1017,6 +1019,7 @@ export class GameScreen extends RootScreen {
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);
         this.initPace(game, messageList);
+        this.disposables.add(new HordeNotices({ game, player: localPlayer, strings: this.strings, messageList, sound: this.sound }));
         this.disposables.add(new BreachLesson({ game, player: localPlayer, strings: this.strings, messageList, localPrefs: this.localPrefs }));
         if (this.matchSession) {
             const { strings } = this;
@@ -1136,8 +1139,9 @@ export class GameScreen extends RootScreen {
 
         try {
             const isObserver = Boolean(localPlayer?.isObserver);
-            const isVictory = !localPlayer?.defeated ||
-                game?.alliances?.getAllies(localPlayer)?.some((ally: any) => !ally.defeated);
+            const result = localPlayer && summarizeScore(game, localPlayer).result;
+            // The voice says what the page will say: a computer that holds out alone has not won for the player.
+            const isVictory = result === WolGameReportResult.Win;
 
 
             this.pointer?.setVisible(false);
@@ -1145,7 +1149,7 @@ export class GameScreen extends RootScreen {
             this.gameAnimationLoop?.stop?.();
             this.matchSession?.leave();
 
-            const { text, tone } = resultWord(localPlayer && summarizeScore(game, localPlayer).result);
+            const { text, tone } = resultWord(result);
             const curtain = new MatchCurtain({ word: this.strings.get(text), tone, bar: this.hud?.sidebarWidth });
 
             if (!isObserver) {

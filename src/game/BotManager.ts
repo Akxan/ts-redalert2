@@ -44,7 +44,7 @@ export class BotManager {
     init(game: any): void {
         this.gameApi = new GameApi(game, true);
         const eventsApi = new EventsApi(game.events);
-        for (const combatant of game.getCombatants().filter((c: any) => c.isAi)) {
+        for (const combatant of game.getCombatants().filter((c: any) => c.isAi && !c.isHorde)) {
             this.bots.set(combatant, this.botFactory.create(combatant));
         }
         this.updateDebugBotIndex(this.botDebugIndex.value, game);

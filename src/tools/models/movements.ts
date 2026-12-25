@@ -2,7 +2,7 @@ import type { LoadedModel } from '@/engine/view3d/model/ModelLibrary';
 import type { ModelDef } from '@/engine/view3d/model/ModelPack';
 /** Movements of bodies, in the groups in which they are offered. The text key of a movement ends with its name. */
 export const CLIP_GROUPS: readonly { readonly title: string; readonly clips: readonly string[] }[] = [
-    { title: 'TS:ShowCalm', clips: ['Ready', 'Walk', 'Panic', 'Jump', 'Guard', 'Idle1', 'Idle2', 'Cheer'] },
+    { title: 'TS:ShowCalm', clips: ['Ready', 'Walk', 'Panic', 'Jump', 'Guard', 'Idle1', 'Idle2', 'Cheer', 'Rise', 'Wake'] },
     { title: 'TS:ShowFight', clips: ['FireUp', 'Down', 'Prone', 'Crawl', 'FireProne', 'Up'] },
     { title: 'TS:ShowDeploy', clips: ['Deploy', 'Deployed', 'DeployedFire', 'DeployedIdle', 'Undeploy'] },
     { title: 'TS:ShowFalling', clips: ['Die1', 'Die1_2', 'Die1_3', 'Die2', 'Die2_2', 'Die3', 'Die4', 'Die5'] },

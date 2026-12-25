@@ -17,6 +17,7 @@ import { FloraModule } from "./flora/FloraModule";
 import { GarrisonModule } from "./garrison/GarrisonModule";
 import { GoreModule } from "./gore/GoreModule";
 import { HitsModule } from "./hits/HitsModule";
+import { HordeModule } from "./horde/HordeModule";
 import { HitSurfaces } from "./hits/HitSurfaces";
 import { IronModule } from "./iron/IronModule";
 import { LifeModule } from "./life/LifeModule";
@@ -41,6 +42,7 @@ function createModules(): VfxModule[] {
     const surfaces = new HitSurfaces();
     const motion = new MotionModule();
     const outdoors = new OutdoorsModule(), traffic = new TrafficModule();
+    const radiation = new RadiationModule();
     return [
         new AirModule(),
         new TerrainModule(),
@@ -57,7 +59,7 @@ function createModules(): VfxModule[] {
         new WetAirModule(),
         new OreModule(),
         new EnergyModule(),
-        new RadiationModule(),
+        radiation,
         new ChronoModule(),
         new StormModule(),
         motion,
@@ -66,6 +68,8 @@ function createModules(): VfxModule[] {
         new ExposureModule(),
         new DropModule(),
         new GripModule(),
+        // After all others that move people: whoever comes out of the ground does nothing else.
+        new HordeModule(motion),
         new LifeModule(),
         // After everything that moves people: whoever comes out of a house is not where the match has him.
         new GarrisonModule(traffic),

@@ -27,6 +27,7 @@ Needs python with numpy, scipy and Pillow (`lib/check.py` also matplotlib), and 
     python3 pack_env.py ../..                # surroundings -> public/res/sound/*.mp3 and src/engine/vfx/sound/recordings.ts
     python3 pack_storms.py ../..             # storms -> public/res/sound/weather and src/engine/vfx/sound/stormRecordings.ts
     python3 pack_volt.py ../..               # electricity in water -> public/res/sound/volt and src/engine/vfx/sound/voltRecordings.ts
+    python3 pack_horde.py ../..              # the dead who walk again -> public/res/sound/horde and src/engine/vfx/sound/horde/hordeRecordings.ts
     python3 pack_interface.py ../..          # keys and panels -> public/res/sound/ui and src/engine/sound/uiRecordings.ts
     python3 check_packed.py                  # every file against the lists
     python3 picture_packed.py out.png --round ../../public/res/sound/rainSoft.mp3 ...
@@ -37,7 +38,8 @@ no recipe makes any more, and writes its list anew.
 A take in a list is `[file, start, seconds, loudness]`, the loudness in dB below full scale as the ear weighs it. `VERSION` is the
 beginning of a sha1 over the bytes of all files of the list in their order: if `check_packed.py` finds the same hash, every file is the one
 that the list was written with. It was found the same with numpy 2.5.5, scipy 1.18.1, ffmpeg 9.1 and lame 4.1:
-`d011bb81` surroundings, `203d6cca` storms, `b6cb75ed` electricity in water, `bbf31072` interface. Another encoder gives other bytes and then another
+`d011bb81` surroundings, `203d6cca` storms, `b6cb75ed` electricity in water, `bbf31072` interface,
+`a2559ae1` the dead. Another encoder gives other bytes and then another
 VERSION, which does no harm: the app only uses it to renew the copies that browsers keep.
 
 ## Files
@@ -53,6 +55,13 @@ that needs them: a change in `lib` or in a helper that others use changes other 
   ground
 - `storms.py` and `ice.py`: gale, blizzard, tornado, still heat and frost, hail, freezing rain, ice (they use tools of the three above)
 - `volt.py`: electricity that runs through water and over wet ground (uses tools of `things.py`)
+- `throat.py`: a throat that is calculated: lungs, two pairs of uneven vocal folds (two masses on each side), false folds above them,
+  a tube of flesh with tongue, jaw, lips and nose, hiss where the air is squeezed, slime that tears. No recipe, a tool for
+  `horde.py`. Set to a healthy person who speaks it must give about 133 Hz with 17 to 20 dB between tone and noise and a spectrum that
+  falls by about 15 dB from 500 Hz to 4 kHz: check that after every change. A growl comes by itself when the sides are uneven, the
+  breath is strong and the false folds are close. Chaos is part of it, so another numpy or processor gives other, equally good takes
+- `horde.py`: the voices of the dead who walk again: groans, snarls, barks, roars, choking, and the murmur of a crowd made from them
+- `horde_things.py`: their teeth and claws, acid, gas, fists, graves that open
 - `scene.py`: the switches and panels of the interface, and the guns, impacts, engines and planes of the battle that once stood behind the
   main menu (nothing packs those any more)
 

@@ -9,6 +9,7 @@ import { getMuddy } from "../../core/pieces/mire";
 import type { VfxRandom } from "../../core/VfxRandom";
 import { landPoison } from "../../terrain/paint/LandPoison";
 import { Gesture, GESTURE_COUNT } from "../dying/postures";
+import { BARE } from "../../horde/armour";
 import type { Limb } from "../figureCutter";
 import { bend } from "./bearings";
 import { getBones } from "./bones";
@@ -224,6 +225,8 @@ export class Doll implements Solid {
     private rotten = 0;
     private taint = 0;
     private brittle = 0;
+    /** How far the bite of the dead has got in him. */
+    private infection = 0;
     /** His bones, while there is still some flesh on them. */
     private inner?: Figure;
     /** He has more or fewer parts than the other models of people. */
@@ -279,9 +282,10 @@ export class Doll implements Solid {
         ({ x: this.x, y: this.y, z: this.z } = figure.place);
         this.soot = figure.soot;
         this.taint = figure.taint;
+        this.infection = figure.infection;
         cover.most = MOST_SNOW;
         figure.opacity = 1;
-        figure.state = "";
+        figure.state = figure.state === BARE ? BARE : "";
         const { x, y, z, w } = figure.turn;
         readFrames(figure.pose.matrices, [x, y, z, w], skeleton.parents, this.frames);
     }
@@ -726,6 +730,10 @@ export class Doll implements Solid {
             this.rotten = share <= MOST_ROTTEN || this.find(BONES) ? share : MOST_ROTTEN;
         }
     }
+    /** The bite of the dead spreads in him. @param share 0..1 */
+    infect(share: number): void {
+        this.infection = this.figure.infection = share;
+    }
     /** He was in a fire that is out again. @param share 0 = clean .. 1 = black */
     singe(share: number): void {
         this.soot = Math.max(this.soot, share);
@@ -816,6 +824,7 @@ export class Doll implements Solid {
             figure.dust = Math.max(figure.dust, BONE_DUST * (1 - 0.8 * Math.min(1, this.taint * 3)));
         }
         figure.taint = this.taint;
+        figure.infection = this.infection;
         const withered = figure.model.name !== BONES ? this.rotten : this.brittle > 1 ? this.flatness * MOST_ROTTEN : this.taint > 0 ? TRACE : 0;
         if (withered > 0) {
             figure.withered = withered;
@@ -880,6 +889,7 @@ export class Doll implements Solid {
         doll.isCharring = this.isCharring;
         doll.rotten = this.rotten;
         doll.taint = this.taint;
+        doll.infection = body.figure.infection = this.infection;
         doll.age = this.age;
         const { snow, ice, wet, dust } = this.cover;
         Object.assign(body.cover, { snow, ice, wet, dust });

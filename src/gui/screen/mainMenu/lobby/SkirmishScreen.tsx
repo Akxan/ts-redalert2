@@ -68,11 +68,17 @@ interface Rules {
 /** So long the menu stands still while a map is read. After that the page says what it is waiting for. */
 const PATIENCE_MS = 400;
 
+export interface SkirmishParams {
+    /** Opens the lobby with the mode against the dead switched on. */
+    zombies?: boolean;
+}
 /** A match against the computer: who plays with whom, by which rules, and where. */
 export class SkirmishScreen extends MainMenuScreen {
     declare public musicType: MusicType;
 
     private readonly playerName: string;
+    /** Entered for a match against the dead. */
+    private isHorde = false;
     private pregameController?: PregameController;
     private waiting?: ReturnType<typeof setTimeout>;
     /** The country that is looked at in an open list. */
@@ -94,11 +100,11 @@ export class SkirmishScreen extends MainMenuScreen {
     ) {
         super();
         this.playerName = this.strings.get('TS:PlayerNameLocal');
-        this.title = this.strings.get('TS:HomeSkirmish');
         this.musicType = MusicType.Intro;
     }
 
-    onEnter(): void {
+    onEnter(params?: SkirmishParams): void {
+        this.isHorde = !!params?.zombies;
         this.country = this.botSeat = undefined;
         this.loadPersistedBots();
         this.pregameController = new PregameController(
@@ -141,7 +147,7 @@ export class SkirmishScreen extends MainMenuScreen {
         clearTimeout(this.waiting);
         this.waiting = setTimeout(() => this.showWaiting(), PATIENCE_MS);
         try {
-            await controller.initialize();
+            await controller.initialize(this.isHorde);
         }
         catch (error) {
             if (this.pregameController === controller) {
@@ -165,7 +171,7 @@ export class SkirmishScreen extends MainMenuScreen {
 
     private showWaiting(): void {
         this.controller.setPage({
-            title: this.title,
+            title: this.getTitle(this.isHorde),
             work: <Plate className="shell-pad">{this.strings.get('TS:MapLoading')}</Plate>,
             back: this.getWayBack(),
         });
@@ -176,7 +182,7 @@ export class SkirmishScreen extends MainMenuScreen {
         const { strings, controller, country, botSeat } = this, pregameController = this.requirePregameController(), gameOpts = pregameController.getGameOpts();
         const form = this.createForm(), map: ListedMap = this.mapList.getByName(gameOpts.mapName) ?? { fileName: gameOpts.mapName }, why = this.findObstacle();
         controller.setPage({
-            title: this.title,
+            title: this.getTitle(!!gameOpts.zombies),
             work: (<>
               <PlayersPlate form={form} onLook={(next) => this.change(() => (this.country = next))} onUpload={(seat) => this.change(() => (this.botSeat = seat))}/>
               <RulesPlate form={form}/>
@@ -192,6 +198,10 @@ export class SkirmishScreen extends MainMenuScreen {
             back: this.getWayBack(),
         });
         this.syncDebugState(form);
+    }
+
+    private getTitle(isHorde: boolean): string {
+        return this.strings.get(isHorde ? 'TS:HomeZombies' : 'TS:HomeSkirmish');
     }
 
     private change(modify: () => void): void {
@@ -235,9 +245,9 @@ export class SkirmishScreen extends MainMenuScreen {
 
     /** Why the match cannot begin yet. */
     private findObstacle(): string | undefined {
-        const pregameController = this.requirePregameController(), { aiPlayers } = pregameController.getGameOpts(), opponents = aiPlayers.filter(isNotNullOrUndefined);
-        // Whoever only watches needs two who fight.
-        if (opponents.length < (pregameController.isHumanObserver() ? 2 : 1)) {
+        const pregameController = this.requirePregameController(), { aiPlayers, zombies } = pregameController.getGameOpts(), opponents = aiPlayers.filter(isNotNullOrUndefined);
+        // Whoever only watches needs two who fight, against the dead one is enough.
+        if (opponents.length < (pregameController.isHumanObserver() ? 2 : 1) - Number(!!zombies)) {
             return this.strings.get('TXT_NEED_AT_LEAST_TWO_PLAYERS');
         }
         if (!pregameController.meetsMinimumTeams()) {
@@ -254,7 +264,7 @@ export class SkirmishScreen extends MainMenuScreen {
         }
         const gameId = '0';
         const timestamp = Date.now();
-        const fallbackRoute = new MainMenuRoute(MainMenuScreenType.Skirmish, {});
+        const fallbackRoute = new MainMenuRoute(MainMenuScreenType.Skirmish, { zombies: !!this.requirePregameController().getGameOpts().zombies } satisfies SkirmishParams);
         this.rootController.createGame(gameId, timestamp, '', this.playerName, this.requirePregameController().getGameOpts(), true, false, false, false, fallbackRoute);
     }
 

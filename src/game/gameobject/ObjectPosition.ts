@@ -112,6 +112,17 @@ export class ObjectPosition {
             ? this.tileOccupation.getBridgeOnTile(this._tile)
             : undefined;
     }
+    /** Straight into a place on another cell, for whoever leaps or is thrown there. */
+    moveToTileCell(tile: Tile, subCell: number = 0): void {
+        if (!this._tile)
+            throw new Error("Tile is not set");
+        const tileChanged = tile !== this._tile;
+        this._tile = tile;
+        this._tileOffset = this.computeSubCellOffset(subCell);
+        this.desiredSubCell = subCell;
+        this.updateWorldPosition(tile, this._tileOffset);
+        this._onPositionChange.dispatch(this, { tileChanged });
+    }
     moveToTileCoords(x: number, y: number, allowPlaceholder: boolean = false): void {
         const rx = Math.floor(x);
         const ry = Math.floor(y);

@@ -1,3 +1,4 @@
+import type { ZombieOpts } from '../horde/zombieOpts';
 import type { WeatherMode } from '../weather/WeatherMode';
 export function isHumanPlayerInfo(info: any): boolean {
     return "name" in info;
@@ -61,6 +62,8 @@ export interface GameOpts {
     conduction?: boolean;
     /** The weather of the match, the same for everybody. Without it every display makes its own, and no puddle carries electric current. */
     weather?: WeatherMode;
+    /** All players together against the dead, who come in waves. */
+    zombies?: ZombieOpts;
     mapName: string;
     mapTitle: string;
     mapDigest: string;

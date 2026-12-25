@@ -30,7 +30,7 @@ interface Sized {
 const PERSON = 1.88 * METER / 114;
 /** Dogs are a little larger than in life, or nobody would see them. */
 const ANIMALS: Record<string, number> = {
-    DOG: 0.72, ADOG: 0.72, COW: 0.76, CAML: 0.84, ALL: 0.88, POLARB: 0.8, JOSH: 0.62, DLPH: 0.8, SQD: 1,
+    DOG: 0.72, ADOG: 0.72, ZDOG: 0.8, COW: 0.76, CAML: 0.84, ALL: 0.88, POLARB: 0.8, JOSH: 0.62, DLPH: 0.8, SQD: 1,
 };
 /**
  * How much larger than its model a vehicle is drawn, so that it has the size of its example in life.

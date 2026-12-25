@@ -1,3 +1,4 @@
+import type { ZombieOpts } from '@/game/horde/zombieOpts';
 import { AllianceStatus } from '@/game/Alliances';
 import { aiUiNames } from '@/game/gameopts/constants';
 import type { WeatherMode } from '@/game/weather/WeatherMode';
@@ -8,6 +9,7 @@ export interface DiploPlayer {
     readonly color: { asHexString(): string };
     readonly country?: { readonly name: string };
     readonly isAi: boolean;
+    readonly isHorde?: boolean;
     readonly isObserver?: boolean;
     readonly defeated: boolean;
     readonly aiDifficulty?: any;
@@ -32,6 +34,7 @@ export interface DiploGame {
         readonly noDogEngiKills: boolean;
         readonly burningTrees?: boolean;
         readonly breakableTerrain?: boolean;
+        readonly zombies?: ZombieOpts;
         readonly conduction?: boolean;
     };
     /** Missing in recordings from before, where every display makes its own. */
@@ -99,9 +102,9 @@ export function describePlayers(source: DiploSource): DiploRow[] {
         const isOwn = player === localPlayer, { country } = player;
         return {
             player, isOwn,
-            name: player.isAi ? { key: aiUiNames.get(player.aiDifficulty) ?? 'GUI:AIDummy' } : { text: player.name },
+            name: player.isHorde ? { key: 'TS:Zombies' } : player.isAi ? { key: aiUiNames.get(player.aiDifficulty) ?? 'GUI:AIDummy' } : { text: player.name },
             colour: player.color.asHexString(),
-            country: country && { name: country.name, key: countries.find(({ name }) => name === country.name)?.uiName },
+            country: country && !player.isHorde && { name: country.name, key: countries.find(({ name }) => name === country.name)?.uiName },
             alliance: !isOwn && canAlly(localPlayer) && canAlly(player) ? describeAlliance(source, localPlayer, player) : undefined,
             isHeard: !isOwn && !isSinglePlayer && !player.isAi ? !mutedPlayers.has(player.name) : undefined,
             line: lines?.find(({ name }) => name === player.name),

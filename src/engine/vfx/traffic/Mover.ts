@@ -68,6 +68,9 @@ export class Mover {
     private still = 0;
     /** Nothing about it changes, see `sleeps`. */
     isAsleep = false;
+    /** It is somebody else's turn in this frame, see `Crowd`, and seconds since his own last one. */
+    waits = false;
+    waited = 0;
     constructor(readonly unit: TrafficUnit) {
         const { x, y, z } = unit.position;
         this.x = this.fromX = this.placeX = x;

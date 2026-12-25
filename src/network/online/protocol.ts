@@ -1,5 +1,6 @@
 import { OBS_COUNTRY_ID } from '@/game/gameopts/constants';
 import type { AiDifficulty, GameOpts } from '@/game/gameopts/GameOpts';
+import type { ZombieOpts } from '@/game/horde/zombieOpts';
 import { ProtocolError } from './ByteStream';
 import {
     asInteger, asList, asRecord, asText, cleanAiDifficulty, cleanGameOpts, cleanPlayerName, cleanRoomOptions, cleanSeatChoice,
@@ -80,6 +81,8 @@ export interface RoomSummary {
     locked: boolean;
     /** Of the slowest line in the room. */
     delayMillis?: number;
+    /** All together against the dead. */
+    zombies?: ZombieOpts;
 }
 
 /** All a computer needs to calculate the same match as the others. */
@@ -239,10 +242,11 @@ export function findStartObstacles(room: RoomState, memberId: string): StartObst
     if (seated.some((member) => !member.hasMap)) {
         obstacles.push('map-missing');
     }
-    if (fighters.length < 2) {
+    // Against the dead one is enough, and all are one team.
+    if (fighters.length < (room.options.zombies ? 1 : 2)) {
         obstacles.push('too-few');
     }
-    else if (fighters[0].teamId >= 0 && fighters.every((seat) => seat.teamId === fighters[0].teamId)) {
+    else if (!room.options.zombies && fighters[0].teamId >= 0 && fighters.every((seat) => seat.teamId === fighters[0].teamId)) {
         obstacles.push('one-team');
     }
     if (fighters.length > room.options.maxSlots) {

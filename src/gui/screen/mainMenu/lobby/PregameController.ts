@@ -1,3 +1,4 @@
+import { DEFAULT_ZOMBIES, type ZombieOpts } from '@/game/horde/zombieOpts';
 import { StorageKey } from '@/LocalPrefs';
 import { GameOpts, AiDifficulty } from '@/game/gameopts/GameOpts';
 import {
@@ -139,6 +140,7 @@ function cloneGameOpts(gameOpts: GameOpts): GameOpts {
         breakableTerrain: gameOpts.breakableTerrain,
         conduction: gameOpts.conduction,
         weather: gameOpts.weather,
+        zombies: gameOpts.zombies,
         instantCapture: gameOpts.instantCapture,
         delayedOils: gameOpts.delayedOils,
         balanceChanges: gameOpts.balanceChanges,
@@ -180,8 +182,9 @@ export class PregameController {
     ) {
     }
 
-    async initialize(): Promise<void> {
-        await this.initOptions();
+    /** @param isHorde All together against the dead */
+    async initialize(isHorde = false): Promise<void> {
+        await this.initOptions(isHorde);
     }
 
     isInitialized(): boolean {
@@ -231,6 +234,9 @@ export class PregameController {
 
     meetsMinimumTeams(): boolean {
         const gameOpts = this.requireGameOpts();
+        if (gameOpts.zombies) {
+            return true;
+        }
         const allPlayers = [
             ...gameOpts.humanPlayers,
             ...gameOpts.aiPlayers,
@@ -370,6 +376,7 @@ export class PregameController {
             breakableTerrain: gameOpts.breakableTerrain ?? false,
             conduction: gameOpts.conduction ?? false,
             weather: gameOpts.weather,
+            zombies: gameOpts.zombies,
             gameSpeed: gameOpts.gameSpeed,
             credits: gameOpts.credits,
             unitCount: gameOpts.unitCount,
@@ -450,6 +457,14 @@ export class PregameController {
                 this.applyGameOption((opts) => (opts.weather = value));
                 onStateChange();
             },
+            onToggleZombies: (value: boolean) => {
+                this.applyGameOption((opts) => (opts.zombies = value ? this.preferredHostOpts?.zombies ?? DEFAULT_ZOMBIES : undefined));
+                onStateChange();
+            },
+            onChangeZombies: (value: ZombieOpts) => {
+                this.applyGameOption((opts) => (opts.zombies = value));
+                onStateChange();
+            },
             onChangeGameSpeed: (value: number) => {
                 this.applyGameOption((opts) => (opts.gameSpeed = value));
                 onStateChange();
@@ -514,14 +529,14 @@ export class PregameController {
         return this.slotsInfo;
     }
 
-    private async initOptions(): Promise<void> {
+    private async initOptions(isHorde: boolean): Promise<void> {
         const savedOpts = this.localPrefs.getItem(StorageKey.PreferredGameOpts);
         const savedColor = this.localPrefs.getItem(StorageKey.LastPlayerColor);
         const savedStartPos = this.localPrefs.getItem(StorageKey.LastPlayerStartPos);
         const savedTeam = this.localPrefs.getItem(StorageKey.LastPlayerTeam);
         const savedMap = this.localPrefs.getItem(StorageKey.LastMap);
         const savedMode = this.localPrefs.getItem(StorageKey.LastMode);
-        const savedBots = this.localPrefs.getItem(StorageKey.LastBots);
+        const savedBots = this.localPrefs.getItem(isHorde ? StorageKey.HordeBots : StorageKey.LastBots);
 
         const selectedModeId = [Number(savedMode), 1].find((id) => this.listFirstMaps(id, savedMap).length) ?? 1;
         const selectedMap = await this.loadFirstMap(this.listFirstMaps(selectedModeId, savedMap));
@@ -541,7 +556,8 @@ export class PregameController {
             preferredOpts.applyMpDialogSettings(mpDialogSettings);
         }
 
-        const lastBots = savedBots ? this.parseSavedBots(savedBots) : undefined;
+        // Whoever fights the dead for the first time does it alone.
+        const lastBots = savedBots ? this.parseSavedBots(savedBots) : isHorde ? [] : undefined;
         const defaultAiDifficulty = DEFAULT_AI;
         const humanLook = this.loadPlayerLook();
         const humanIsObserver = humanLook.countryId === OBS_COUNTRY_ID;
@@ -573,6 +589,7 @@ export class PregameController {
             breakableTerrain: preferredOpts.breakableTerrain,
             conduction: preferredOpts.conduction,
             weather: preferredOpts.weather,
+            zombies: isHorde ? preferredOpts.zombies : undefined,
             humanPlayers: [
                 {
                     name: this.playerName,
@@ -996,17 +1013,17 @@ export class PregameController {
 
     private saveBotSettings(): void {
         this.localPrefs.setItem(StorageKey.BotLevels, '1');
-        const aiPlayers = this.requireGameOpts().aiPlayers;
+        const { aiPlayers, zombies } = this.requireGameOpts(), key = zombies ? StorageKey.HordeBots : StorageKey.LastBots;
         const hasCustomBotId = aiPlayers.some(ai => ai?.customBotId);
         if (hasCustomBotId) {
-            this.localPrefs.setItem(StorageKey.LastBots, JSON.stringify(
+            this.localPrefs.setItem(key, JSON.stringify(
                 aiPlayers.map(ai => ai
                     ? { d: ai.difficulty, b: ai.customBotId, c: ai.countryId, co: ai.colorId, s: ai.startPos, t: ai.teamId }
                     : null
                 )
             ));
         } else {
-            this.localPrefs.setItem(StorageKey.LastBots, new Serializer().serializeAiOpts(aiPlayers));
+            this.localPrefs.setItem(key, new Serializer().serializeAiOpts(aiPlayers));
         }
     }
 

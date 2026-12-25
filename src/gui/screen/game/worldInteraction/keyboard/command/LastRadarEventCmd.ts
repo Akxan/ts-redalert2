@@ -1,4 +1,5 @@
 import { EventType } from '@/game/event/EventType';
+import { HordeNews } from '@/game/event/HordeEvent';
 import { SuperWeaponType } from '@/game/type/SuperWeaponType';
 import { isNear, type FightWatch } from '@/gui/screen/game/alarm/FightWatch';
 /** Pressed again within so many milliseconds the key goes on to the next place. */
@@ -51,6 +52,11 @@ export class LastRadarEventCmd {
             case EventType.RadarEvent:
                 if (target === this.player) {
                     this.add('news', event.tile);
+                }
+                break;
+            case EventType.Horde:
+                if (event.news === HordeNews.Near || event.news === HordeNews.Few) {
+                    event.places.forEach((tile: Place) => this.add('news', tile));
                 }
                 break;
             case EventType.BridgeRepair:

@@ -99,6 +99,7 @@ export class GameApi {
             isObserver: player.isObserver,
             isAi: player.isAi,
             isCombatant: player.isCombatant(),
+            isHorde: player.isHorde,
             credits: player.credits,
             power: {
                 total: player.powerTrait?.power ?? 0,

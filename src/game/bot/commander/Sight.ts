@@ -2,6 +2,7 @@ import { ObjectType } from '@/engine/type/ObjectType';
 import type { GameApi } from '@/game/api/GameApi';
 import type { UnitData } from '@/game/api/interface/UnitData';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
+import { getWorth } from '@/game/horde/kinds';
 import { AIR, armOf, type Fighter } from './strength';
 /** A cell of the map. */
 export interface Place {
@@ -15,6 +16,12 @@ export interface Own extends UnitData, Fighter {
     readonly cost: number;
     /** What is left of it, 0 to 1. */
     readonly health: number;
+}
+/** An enemy that still plays, and where he began. */
+export interface Rival extends Place {
+    readonly name: string;
+    /** The dead have no base that could be found and burnt: what counts is to hold out. */
+    readonly isHorde: boolean;
 }
 /** Something of an enemy, as it was when it was seen last. */
 export interface Sighting extends Fighter {
@@ -67,6 +74,8 @@ export class Sight {
     army: Own[] = [];
     miners: Own[] = [];
     others: Own[] = [];
+    /** Houses of friends. Only a zombie match asks for them. */
+    friends: Place[] = [];
     credits = 0;
     power = { total: 0, drain: 0, isLowPower: false };
     readonly enemies = new Map<number, Sighting>();
@@ -83,11 +92,10 @@ export class Sight {
     get tick(): number {
         return this.api.getCurrentTick();
     }
-    /** Those that still play, where they began. */
-    get rivals(): ({ name: string } & Place)[] {
-        const { api, name } = this;
+    get rivals(): Rival[] {
+        const { api, name, home } = this;
         return api.getPlayers().filter((other) => other !== name && !api.areAlliedPlayers(name, other) && !api.isPlayerDefeated(other)).map((other) => api.getPlayerData(other))
-            .filter(({ isCombatant }) => isCombatant).map(({ name: other, startLocation }) => ({ name: other, rx: (startLocation as any).x, ry: (startLocation as any).y }));
+            .filter(({ isCombatant }) => isCombatant).map(({ name: other, startLocation, isHorde }) => ({ name: other, isHorde, ...isHorde ? home : { rx: (startLocation as any).x, ry: (startLocation as any).y } }));
     }
     has(name: string | RegExp): boolean {
         return this.count(name) > 0;
@@ -119,6 +127,8 @@ export class Sight {
             this.home = middleOf(yards.length ? [yards[0]] : this.buildings);
         }
         this.lookAtEnemies();
+        this.friends = this.rivals.some(({ isHorde }) => isHorde) ? api.getVisibleUnits(name, 'allied', ({ type, wall }) => type === ObjectType.Building && !wall).map((id) => api.getUnitData(id))
+            .filter((unit) => unit && unit.owner !== name).map((unit) => ({ rx: unit!.tile.rx, ry: unit!.tile.ry })) : [];
         if (this.tick >= this.oreAt + ORE_CHECK) {
             this.oreAt = this.tick;
             // Some maps have ore beyond the edge that nobody can reach.
@@ -152,5 +162,5 @@ export class Sight {
 }
 export function describe(unit: UnitData): Own {
     const { tile: { rx, ry }, rules, hitPoints: hp = 0, maxHitPoints = 1, zone } = unit;
-    return Object.assign(unit, { rx, ry, hp, health: hp / maxHitPoints, cost: rules.cost || 0, arm: armOf(unit), kind: zone === ZoneType.Air ? AIR : rules.armor as number });
+    return Object.assign(unit, { rx, ry, hp, health: hp / maxHitPoints, cost: rules.cost || getWorth(unit.name), arm: armOf(unit), kind: zone === ZoneType.Air ? AIR : rules.armor as number });
 }

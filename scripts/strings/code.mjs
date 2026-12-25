@@ -11,6 +11,8 @@ const ONE_OF_LIST = new Set(['find', 'findLast', 'at', 'pop', 'shift']);
 const ANY = { any: true }, VALUE = { value: true };
 // A key that needs more than this is not a key somebody wrote down: it is reported instead of followed for ever.
 const MAX_DEPTH = 30, MAX_STEPS = 2500, MAX_CALLERS = 300;
+// A text that is put into itself doubles with every round. The parts of the longest list of keys give some hundred words.
+const MAX_WORDS = 5000, MAX_LENGTH = 200;
 
 export const looksLikeKey = (text) => (PREFIX.test(text) || TXT.test(text)) && !/[:_]$/.test(text);
 
@@ -161,6 +163,10 @@ export function openCode(root) {
                     }
                     return;
                 }
+            }
+            if (heads.length * words.length > MAX_WORDS || Math.max(...heads.map(({ length }) => length)) + Math.max(...words.map(({ length }) => length)) > MAX_LENGTH) {
+                out.hole(node, 'a text that grows without end');
+                return;
             }
             heads = heads.flatMap((head) => words.map((word) => head + word));
         }

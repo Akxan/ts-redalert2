@@ -10,6 +10,7 @@ import { MapPanningHelper } from '@/engine/util/MapPanningHelper';
 import { MapTileIntersectHelper } from '@/engine/util/MapTileIntersectHelper';
 import { RadarEventType } from '@/game/rules/general/RadarRules';
 import { FightWatch, type Fight } from '@/gui/screen/game/alarm/FightWatch';
+import { type Crowd, WaveWatch } from '@/gui/screen/game/alarm/WaveWatch';
 import { IdleMiners } from '@/gui/screen/game/idle/IdleMiners';
 import { SelectGroupCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/SelectGroupCmd';
 import { CenterGroupCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/CenterGroupCmd';
@@ -374,7 +375,7 @@ export class CombatantUi {
         hud.setFightWatch(this.fightWatch, (tile: any) => screen.getTileCenterScreenPoint(tile), ({ name, type, rules }: any) => ({
             name: resolveUiNameText(rules.uiName, this.strings) ?? name,
             cameo: this.game.art.getObject(name, type).cameo,
-        }));
+        }), this.game.hordeTrait && new WaveWatch(this.game, this.player, this.strings));
         const onAlarm = ({ victim, tile }: Fight) => {
             // The announcer and the radar of the game already know about the base and the miners.
             if (!victim.isBuilding() && !victim.harvesterTrait) {
@@ -382,7 +383,7 @@ export class CombatantUi {
                 hud.pingRadar(RadarEventType.GenericCombat, tile);
             }
         };
-        const onAlarmClick = ({ tile }: Fight) => {
+        const onAlarmClick = ({ tile }: Fight | Crowd) => {
             this.worldScene.cameraPan.setPan(panning.computeCameraPanFromTile(tile.rx, tile.ry));
             this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
         };

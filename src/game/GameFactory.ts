@@ -41,6 +41,8 @@ import { Ai } from './ai/Ai';
 import { BotFactory } from './bot/BotFactory';
 import { BotManager } from './BotManager';
 import { isHumanPlayerInfo } from './gameopts/GameOpts';
+import { HORDE_NAME, HordeTrait } from './horde/HordeTrait';
+import { createZombieRules } from './horde/zombieRules';
 interface GameMode {
     type: string;
 }
@@ -72,8 +74,13 @@ export class GameFactory {
         for (const additionalRule of additionalRules) {
             mergedRules.mergeWith(additionalRule);
         }
+        const { zombies } = gameOpts;
+        if (zombies) {
+            mergedRules.mergeWith(createZombieRules());
+        }
         mergedRules.mergeWith(gameOptions as any);
         const mergedArt: IniFile = baseArt.clone().mergeWith(gameOptions.artOverrides ?? new IniFile());
+
         const rules: Rules = new Rules(mergedRules, debugFlags);
         const art: Art = new Art(rules, mergedArt, gameOptions, debugFlags);
         const ai: Ai = new Ai(aiConfig);
@@ -109,6 +116,15 @@ export class GameFactory {
             ...gameOpts.aiPlayers
         ].filter(isNotNullOrUndefined) as any;
         this.createPlayers(game, allPlayers, playerFactory, multiplayerCountries, multiplayerColors, rules, generatedCountries, generatedColors, generatedStartLocations);
+        if (zombies) {
+            // Nobody may leave the others alone with the dead, and nobody can fight against them.
+            Object.assign(rules.mpDialogSettings, { mustAlly: true, allyChangeAllowed: false });
+            const horde = playerFactory.createHorde(HORDE_NAME, Country.factory(multiplayerCountries[0].name, rules as any));
+            game.addPlayer(horde);
+            game.hordeTrait = new HordeTrait(horde, zombies, gameOpts.gameSpeed);
+            game.traits.add(game.hordeTrait);
+            horde.horde = game.hordeTrait;
+        }
         game.addPlayer(playerFactory.createNeutral(rules, "@@NEUTRAL@@"));
         return game;
     }
@@ -135,7 +151,7 @@ export class GameFactory {
         const crateGeneratorTrait: CrateGeneratorTrait = new CrateGeneratorTrait(gameOpts.cratesAppear);
         game.crateGeneratorTrait = crateGeneratorTrait;
         game.traits.add(crateGeneratorTrait);
-        if (!skipStalemate) {
+        if (!skipStalemate && !gameOpts.zombies) {
             const stalemateDetectTrait: StalemateDetectTrait = new StalemateDetectTrait();
             game.stalemateDetectTrait = stalemateDetectTrait;
             game.traits.add(stalemateDetectTrait);

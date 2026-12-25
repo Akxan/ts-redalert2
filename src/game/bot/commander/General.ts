@@ -5,7 +5,7 @@ import { SpeedType } from '@/game/type/SpeedType';
 import { advance, crush, openFire } from './fire';
 import type { Level } from './levels';
 import type { Orders } from './Orders';
-import { distance, minBy, nearest, type Own, type Place, type Sight, type Sighting } from './Sight';
+import { distance, minBy, nearest, type Own, type Place, type Rival, type Sight, type Sighting } from './Sight';
 import { AIR, getOdds, leaveCrushed } from './strength';
 import { ASSEMBLY, Stage, Troop, worthOf } from './Troop';
 /** Cells around a house or a miner in which an enemy is a threat. */
@@ -33,6 +33,8 @@ const RAIDERS = /^(HTNK|MTNK|FV|HTK|DRON|TNKD|TTNK)$/, RAID_SIZE = 4, RAID_PAUSE
 /** Those that go on their own. */
 const SHIPS = /^(DEST|AEGIS|CARRIER|SUB|HYD|DRED)$/, PLANES = /^(ORCA|BEAG)$/, AIRSHIPS = /^ZEP$/;
 const TICKS_PER_MINUTE = 900;
+/** In a zombie match: cells around the base in which the dead are met, and the share of those with nothing to do that stay at home. */
+const HUNT = 34, HOME_GUARD = 1 / 3;
 /** Leads everybody who fights: guards the base, gathers troops, sends them and calls them back. */
 export class General {
     readonly troops: Troop[] = [];
@@ -44,7 +46,7 @@ export class General {
     /** Too few are left to hold the base: whatever does not fight has to wait. */
     isPressed = false;
     /** The enemy that is to be beaten first. */
-    foe?: { name: string } & Place;
+    foe?: Rival;
     needsShips = false;
     /** Miners that help to defend the base. */
     readonly drafted = new Set<number>();
@@ -93,7 +95,7 @@ export class General {
         return { rx: home.rx + (front.rx - home.rx) * share, ry: home.ry + (front.ry - home.ry) * share };
     }
     /** The nearest one, or the weakest if it is not far either. It stays the same one until it is beaten. */
-    private chooseFoe(): General['foe'] {
+    private chooseFoe(): Rival | undefined {
         const { sight } = this, rivals = sight.rivals, now = rivals.find(({ name }) => name === this.foe?.name);
         if (now) {
             return now;
@@ -104,7 +106,7 @@ export class General {
     /** Is there a way over land to the enemy? */
     private checkWay(): void {
         const { foe, sight: { home }, api } = this, key = foe && `${foe.name} ${home.rx} ${home.ry} ${Math.floor(api.getCurrentTick() / 1800)}`;
-        if (!foe || key === this.checkedWay) {
+        if (!foe || foe.isHorde || key === this.checkedWay) {
             return;
         }
         this.checkedWay = key;
@@ -181,7 +183,7 @@ export class General {
         return [...enemies.values()].filter((enemy) => (enemy.isArmed && !enemy.isBuilding || enemy.rules.engineer) && (buildings.some((house) => near(house, enemy, HOUSE_GUARD)) || miners.some((miner) => near(miner, enemy, MINER_GUARD))));
     }
     private findCrowd(threats: readonly Sighting[]): Sighting[] {
-        let best: Sighting[] = [], most = -1;
+        let best: Sighting[] = [], most = -Infinity;
         for (const one of threats) {
             const crowd = threats.filter((other) => near(one, other, TOGETHER)), worth = crowd.reduce((sum, { cost }) => sum + cost, 0) - distance(one, this.sight.home);
             if (worth > most) {
@@ -194,8 +196,35 @@ export class General {
     private compare(ours: readonly Own[], theirs: readonly Sighting[], guns: readonly Own[] = []): number {
         return getOdds([...ours, ...guns], this.level.crushes ? leaveCrushed(ours, theirs) : theirs);
     }
+    // ------------------------------------------------------------ the dead
+    /** Nobody can go and end this war. Whoever has nothing to do at home helps a friend, or meets those that are on their way. */
+    private hold(pool: readonly Own[]): void {
+        const { level, troops, sight } = this, need = this.findNeed(sight.home);
+        if (!need || troops.some(({ stage }) => stage !== Stage.Retreat)) {
+            return;
+        }
+        const crowd = [...sight.enemies.values()].filter((enemy) => enemy.isArmed && near(enemy, need, TOGETHER)), most = Math.floor(pool.length * (1 - HOME_GUARD)), helpers: Own[] = [];
+        for (const unit of [...pool].filter(({ health, arm }) => arm.range && (health > 0.5 || !level.repairs)).sort((a, b) => distance(a, need) - distance(b, need) || a.id - b.id).slice(0, most)) {
+            if (helpers.length > 1 && this.compare(helpers, crowd) > ENOUGH) {
+                break;
+            }
+            helpers.push(unit);
+        }
+        if (helpers.length > 1 && this.compare(helpers, crowd) >= level.attackOdds) {
+            this.send(helpers, need, false);
+        }
+    }
+    /** The dead at the houses of a friend, or else those that come near the own ones. */
+    private findNeed(from: Place): Place | undefined {
+        const { enemies, friends, home } = this.sight, dead = [...enemies.values()].filter(({ isArmed }) => isArmed);
+        return nearest(dead.filter((one) => friends.some((house) => near(house, one, HOUSE_GUARD))), from) ?? nearest(dead.filter((one) => distance(one, home) < HUNT), from);
+    }
     // ------------------------------------------------------------ attack
     private attack(pool: readonly Own[]): void {
+        if (this.foe?.isHorde) {
+            this.hold(pool);
+            return;
+        }
         const { sight, level, foe, troops, api, needsShips } = this, { tick } = sight, rate = api.getTickRate(), out = troops.filter(({ isRaid, stage }) => !isRaid && stage !== Stage.Retreat);
         if (!foe || needsShips || tick < Math.max(level.firstAttack.ticks, level.firstAttack.seconds * rate) || tick < this.lastAttack + level.pause * rate) {
             return;
@@ -300,7 +329,11 @@ export class General {
                 troop.stage = Stage.Retreat;
                 return;
             }
-            const target = this.findTarget(foe, troop.middle);
+            const target = foe.isHorde ? this.findNeed(troop.middle) : this.findTarget(foe, troop.middle);
+            if (!target) {
+                troop.stage = Stage.Retreat;
+                return;
+            }
             troop.redirect(target, this.findStops(troop.middle, target, false));
             troop.seenAt = sight.tick;
         }

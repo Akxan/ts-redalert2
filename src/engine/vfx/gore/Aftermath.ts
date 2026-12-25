@@ -73,7 +73,7 @@ export class Aftermath {
             // Nothing has to wait for the match, which shows nothing of him.
             scene.corpse = this.drop(casualty, doll, plan);
             scene.since = 0;
-            this.bleeding.open(x, y, z, scene.corpse?.pose === Pose.Flying ? 0 : blood, bleeding, plan.fall);
+            this.bleeding.open(x, y, z, scene.corpse?.pose === Pose.Flying ? 0 : blood, bleeding, plan.fall, !!casualty.look.risen);
         }
         else if (remains === Remains.Thrown) {
             const { random } = this.ctx;
@@ -83,7 +83,7 @@ export class Aftermath {
             scene.since = 0;
         }
         else {
-            this.bleeding.open(x, y, z, blood, bleeding, plan.fall);
+            this.bleeding.open(x, y, z, blood, bleeding, plan.fall, !!casualty.look.risen);
             if (remains === Remains.Toppled || (remains === Remains.Kept && !isShown)) {
                 this.corpses.topple(look, casualty);
                 scene.since = 0;

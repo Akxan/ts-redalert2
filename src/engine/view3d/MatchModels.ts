@@ -1,4 +1,5 @@
 import { ObjectType } from '@/engine/type/ObjectType';
+import { ALL_KINDS } from '@/game/horde/kinds';
 import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
 /** What effects ask for by name: the people who come out of something that breaks, what is left of people and trees in a fire, birds. */
 const EFFECTS = `GI CONS INIT ENGINEER SEAL ROCK CLEG CIV1 CIV2 CIV3 CIVA CIVB CIVC CHARRED SKELETON PARACH
@@ -29,6 +30,10 @@ export class MatchModels {
             }
         }
         this.listStartingUnits().forEach((unit) => wanted.add(unit));
+        if (this.game.gameOpts?.zombies) {
+            // They come out of the ground at any moment, and nobody builds them.
+            ALL_KINDS.forEach((name) => wanted.names.add(name));
+        }
         return wanted.names;
     }
     /** What the players can build and call, the early things first. */

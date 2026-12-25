@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { MapPhotograph } from '@/gui/screen/mainMenu/room/MapPhotos';
 import type { Strings } from '@/gui/screen/mainMenu/room/Strings';
+import { describeWaves, HORDE_LEVELS } from '@/gui/hordeChoices';
 import { getPingQuality, PingQuality } from '@/gui/component/pingQuality';
 import type { MenuPage } from '@/gui/shell/MenuPage';
 import { Button, Field, Icon, List, ListRow, MapPhoto, Plate, Words } from '@/gui/shell/parts';
@@ -78,7 +79,7 @@ export function createRoomsPage(options: RoomsOptions): MenuPage {
               {isOnline && <span>{strings.get('TS:OnlineConnected')}{delayMillis !== undefined && <> · <Delay strings={strings} millis={delayMillis}/></>}</span>}
             </>}>
             {shown.map((room) => (<ListRow key={room.id} className={findClosure(room) ? 'online-shut' : undefined} title={<><span>{room.title}</span>{room.locked && <Icon name="lock"/>}</>} picture={<MapPhoto small label={room.mapTitle} picture={photoOf(room.mapTitle, true)?.picture}/>}
-                detail={[room.hostName, describeState(strings, room)].join(' · ')} value={`${room.players}/${room.seats}`} chosen={room.id === chosen?.id} onChoose={() => onChoose(room.id)} onUse={() => !findClosure(room) && onJoin(room.id)}/>))}
+                detail={[room.hostName, ...(room.zombies ? [strings.get('TS:ZombieMode')] : []), describeState(strings, room)].join(' · ')} value={`${room.players}/${room.seats}`} chosen={room.id === chosen?.id} onChoose={() => onChoose(room.id)} onUse={() => !findClosure(room) && onJoin(room.id)}/>))}
           </List>
           <StartButton isReady={isOnline}/>
           {question}
@@ -88,6 +89,7 @@ export function createRoomsPage(options: RoomsOptions): MenuPage {
               <Plate className="shell-pad online-card">
                 <b>{chosen.title}{chosen.locked && <Icon name="lock"/>}</b>
                 <p>{strings.get('TS:LanHost')} {chosen.hostName} · {chosen.mapTitle}</p>
+                {chosen.zombies && <p className="online-horde">{[strings.get('TS:ZombieMode'), strings.get(HORDE_LEVELS[chosen.zombies.level]), describeWaves(strings, chosen.zombies.waves)].join(' · ')}</p>}
                 <p>{chosen.delayMillis !== undefined && <><Delay strings={strings} millis={chosen.delayMillis}/> · </>}{describeState(strings, chosen)}{chosen.locked && ` · ${strings.get('TS:OnlineLocked')}`}</p>
               </Plate>
             </>) : isOnline && !rooms.length ? <Plate className="shell-pad">{strings.get('TS:OnlineNoRoomsHint')}</Plate> : undefined,

@@ -144,6 +144,9 @@ export class TerrainGrid implements TerrainSurface {
             this.waves.push(x, z, radius, depth * 0.4);
         }
     }
+    cool(x: number, z: number, radius: number): void {
+        this.digging.cool(x, z, radius);
+    }
     scorch(x: number, z: number, radius: number, strength: number): void {
         const outline = createOutline(this.random, 0.38);
         this.hits.note(x, z, this.time);
