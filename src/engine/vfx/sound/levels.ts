@@ -1,6 +1,7 @@
 import { ChannelType } from "@/engine/sound/ChannelType";
 import { HIT_LOOP_SPECS, HIT_SPECS } from "./hits/hitLevels";
 import { AIR_LOOP_SPECS, AIR_SINGLE_SPECS } from "./air/airLevels";
+import { HORDE_LOOP_SPECS, HORDE_SPECS } from "./horde/hordeLevels";
 import { LOOPS, SINGLES, type Take } from "./library";
 import { ROCK_SPECS } from "./rock/rockLevels";
 import type { Bus } from "./SoundDesk";
@@ -210,6 +211,7 @@ export const SINGLE_SPECS: Readonly<Record<SingleName, SingleSpec>> = {
     gemClink: small(-34, 0.13),
     ...HIT_SPECS,
     ...AIR_SINGLE_SPECS,
+    ...HORDE_SPECS,
 };
 export interface LoopSpec {
     bus: Bus;
@@ -292,6 +294,7 @@ export const LOOP_SPECS: Readonly<Record<LoopName, LoopSpec>> = {
     orePour: things(-29),
     ...HIT_LOOP_SPECS,
     ...AIR_LOOP_SPECS,
+    ...HORDE_LOOP_SPECS,
 };
 /** The recordings that one part of the game plays, and their place in the mixture. */
 export interface SoundBook<Single extends string, Loop extends string> {

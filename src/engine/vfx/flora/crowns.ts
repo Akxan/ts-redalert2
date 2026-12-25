@@ -44,7 +44,7 @@ export function crownOf(model: LoadedModel): Crown | undefined {
     return crown ?? undefined;
 }
 function survey(model: LoadedModel, foliage: Foliage): Crown | null {
-    const { def, source: { picture, index, attributes: { position, aPart, aTexel } } } = model;
+    const { def, source: { index, attributes: { position, aPart, aTexel }, findColor } } = model;
     const [start, count] = def.range;
     const isLeafy = foliage !== Foliage.None, triangles: number[] = [], lowest = def.bounds[4] * BOUGHS_FROM;
     for (let at = start; at < start + count; at += 3) {
@@ -56,7 +56,7 @@ function survey(model: LoadedModel, foliage: Foliage): Crown | null {
     if (!triangles.length) {
         return null;
     }
-    const places = new Float32Array(PLACES * 3), colors = new Uint32Array(PLACES), shapes = new Uint8Array(PLACES), { data, width } = picture.image;
+    const places = new Float32Array(PLACES * 3), colors = new Uint32Array(PLACES), shapes = new Uint8Array(PLACES);
     let radius = 0;
     for (let i = 0; i < PLACES; i++) {
         // Many leaves share a triangle, with holes between them, and the dark tones are the shade within the crown: what falls is out of it.
@@ -72,7 +72,8 @@ function survey(model: LoadedModel, foliage: Foliage): Crown | null {
                 u += aTexel.getX(corner) / 3;
                 v += aTexel.getY(corner) / 3;
             }
-            const color = (data as Uint8Array)[(Math.floor(v) * width + Math.floor(u)) * 2];
+            // The picture itself lies on the graphics card alone.
+            const color = findColor?.(u, v) ?? 0;
             if (tries === 0 || (color >= FIRST_COLOR && brightnessOf(color) > brightnessOf(best))) {
                 best = color;
                 places.set([x, y, z], i * 3);
