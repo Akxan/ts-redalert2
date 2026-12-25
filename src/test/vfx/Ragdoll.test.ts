@@ -3,6 +3,7 @@ import { TheaterType } from '@/engine/TheaterType';
 import { TerrainType } from '@/engine/type/TerrainType';
 import { GroundModel } from '@/engine/vfx/core/GroundModel';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
+import { BodyAir } from '@/engine/vfx/gore/doll/BodyAir';
 import { Ragdoll } from '@/engine/vfx/gore/doll/Ragdoll';
 import { FRAME, getSkeleton } from '@/engine/vfx/gore/doll/Skeleton';
 import { setAxisAngle } from '@/engine/vfx/gore/doll/turns';
@@ -207,9 +208,10 @@ describe.skipIf(!hasPeople)('a body that nothing holds', () => {
         const { middle } = doll, isBeside = Math.abs(middle.z - z) > 30, isAhead = middle.x > place + 40;
         expect(isBeside || isAhead).toBe(true);
         const ways = [0, 300, 2600].map((speed) => {
-            const body = lie(), from = body.middle.x;
+            const body = lie(), from = body.middle.x, air = new BodyAir((_x, _y, _z, flow) => Object.assign(flow, { x: speed, y: 0, z: 0 }));
             for (let i = 0; i < 90; i++) {
-                body.blow(speed, 0, 0, 1 / 60);
+                air.advance(1 / 60);
+                body.breathe(air, 1 / 60);
                 body.update(1 / 60);
             }
             return body.middle.x - from;

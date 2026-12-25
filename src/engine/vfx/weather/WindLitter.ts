@@ -59,8 +59,8 @@ const SWERVE_TILES = 70;
 /** Pixels around the view in which pieces still fly. */
 const MARGIN = 70;
 const ROOF_REACH = 20;
-/** The 3D view shows models of them. There are not more than this, and they fly about as fast as the wind really is. */
-const MOST_MODELS = 170;
+/** The 3D view shows models of them. There are not more than this, and they fly about as fast as the wind really is. Its leaves come from `FloraModule`. */
+const MOST_MODELS = 100;
 const TRUE_HASTE = 1.15;
 const TRUE_LIFT = 0.6;
 /** World units per second below which a thing on the ground stands still. */
@@ -161,7 +161,7 @@ export class WindLitter implements WeatherPart {
             return;
         }
         const surface = this.stage.lookAt(place.x, place.z), kind = random.pick(FOUND[surface]);
-        if (viewFrame.isSolid && anywhere && surface === Surface.Water) {
+        if (viewFrame.isSolid && (kind === "leaf" || (anywhere && surface === Surface.Water))) {
             return;
         }
         this.pieces.push({
@@ -174,7 +174,7 @@ export class WindLitter implements WeatherPart {
         const { ctx: { view, random, ground, wind }, stage, world } = this;
         const { x, z } = pickPlace(view, random, 1);
         const surface = stage.lookAt(x, z);
-        const found = FOUND[surface].filter((name) => KINDS[name].grip > LIGHT);
+        const found = FOUND[surface].filter((name) => KINDS[name].grip > LIGHT && !(viewFrame.isSolid && name === "leaf"));
         if (stage.front.at(x, z) < LIFTING || surface === Surface.Water || ground.indexAt(x, z) < 0 || ground.hasRoof(x, z) || !(world?.isRevealed(x, z) ?? true)) {
             return;
         }

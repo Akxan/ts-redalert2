@@ -2,10 +2,12 @@ import type { GroundModel } from "../../core/GroundModel";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
 import { SpriteFlag } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import { viewFrame } from "../../core/ViewFrame";
 import { landPoison } from "../../terrain/paint/LandPoison";
 import { PIXEL_STEP, type Point } from "../Facade";
 import { BirdKind, type LifeSprites } from "../lifeSprites";
 import type { LifeStage } from "../LifeStage";
+import { BirdAir } from "./BirdAir";
 import { BirdModel } from "./BirdModel";
 enum BirdState {
     Flying = 0,
@@ -38,13 +40,24 @@ interface Bird extends Point {
     heading: number;
     lean: number;
     model?: BirdModel;
+    readonly air: BirdAir;
 }
 /** World units per second. */
 const SPEED = 520;
 const ALTITUDE = 720;
 const FLEE_SPEED = 640;
-/** Share of the wind that pushes birds aside in the air. */
+/** Share of the wind that pushes birds aside in the air, as the classic view shows it. */
 const WIND_SHARE = 0.3;
+/** World units per second they can fly at most, and in fear. */
+const STRENGTH = 800;
+const FEAR_STRENGTH = 980;
+/** Seconds they fight against a wind that is stronger than they are, before they turn and leave with it. */
+const PATIENCE = 9;
+/** Speeds of the air at which birds on the ground turn their beaks into it, and at which it lifts them off. */
+const RUFFLING = 330;
+const LIFTING = 760;
+/** World units above the ground that a bird in the air keeps when it is pressed down. */
+const CLEARANCE = 24;
 const LAND_DISTANCE = 900;
 const WING_BEATS = 3.2;
 const WINGS = [0, 1, 2, 1];
@@ -76,6 +89,8 @@ export interface FlockPlan {
     /** Where it comes down to feed, a flock without it only passes by. */
     landing?: Point;
 }
+const wish: Point = { x: 0, y: 0, z: 0 };
+const flow = { x: 0, y: 0, z: 0 };
 /** A few birds that belong together. They pass by or come down for a while, and leave when they are frightened. */
 export class Flock {
     private birds: Bird[] = [];
@@ -84,6 +99,9 @@ export class Flock {
     private dirZ: number;
     private age = 0;
     private feedUntil = Infinity;
+    /** Of the whole flock, for its way, and seconds that it has fought in vain. */
+    private readonly air = new BirdAir();
+    private struggle = 0;
     constructor(private ctx: VfxContext, private stage: LifeStage, private sprites: LifeSprites, private plan: FlockPlan) {
         const { random } = ctx;
         const { start, directionX, directionY, size, kind } = plan;
@@ -103,7 +121,7 @@ export class Flock {
             this.birds.push({
                 x: start.x + slotX, y: start.y + slotY, z: start.z + slotZ, vx: this.dirX * SPEED, vy: 0, vz: this.dirZ * SPEED,
                 slotX, slotY, slotZ, state: BirdState.Flying, beat: random.next(), clock: random.range(0.5, 3), pose: 0,
-                isGliding: false, looksLeft: directionX < 0, heading: Math.atan2(-this.dirZ, this.dirX), lean: 0,
+                isGliding: false, looksLeft: directionX < 0, heading: Math.atan2(-this.dirZ, this.dirX), lean: 0, air: new BirdAir(),
             });
         }
     }
@@ -130,8 +148,7 @@ export class Flock {
         if (this.age > this.feedUntil && this.isFeeding) {
             this.frighten(center.x - this.dirX * 500, center.z - this.dirZ * 500, Infinity);
         }
-        center.x += this.dirX * SPEED * dt;
-        center.z += this.dirZ * SPEED * dt;
+        this.advance(dt);
         const isLanding = !!plan.landing && this.feedUntil === Infinity &&
             Math.hypot(plan.landing.x - center.x, plan.landing.z - center.z) < LAND_DISTANCE;
         if (isLanding) {
@@ -150,6 +167,25 @@ export class Flock {
             }
             return stays;
         });
+    }
+    /** The flock as a whole goes on, as fast as the wind lets it. */
+    private advance(dt: number): void {
+        const { center, dirX, dirZ, ctx, air } = this;
+        wish.x = dirX * SPEED;
+        wish.y = 0;
+        wish.z = dirZ * SPEED;
+        if (viewFrame.isSolid) {
+            air.feel(ctx, center, dt);
+            air.fly(wish, STRENGTH, 0);
+            this.struggle = air.effort > 0.93 ? this.struggle + dt : Math.max(0, this.struggle - dt);
+            if (this.struggle > PATIENCE) {
+                this.frighten(center.x - air.x, center.z - air.z, Infinity);
+            }
+            wish.x += air.x;
+            wish.z += air.z;
+        }
+        center.x += wish.x * dt;
+        center.z += wish.z * dt;
     }
     /** Nobody sees it any more. */
     dispose(): void {
@@ -173,8 +209,9 @@ export class Flock {
                     model.show(bird, bird.heading, 0, isDead ? 0 : bird.lean, isDead ? LYING[1] : dt, isDead ? "Die1" : "Panic");
                     continue;
                 }
-                model.show(bird, bird.heading, isFeeding ? 0 : Math.atan2(bird.vy, SPEED) * 0.7, bird.lean, dt,
-                    isFeeding ? POSES[pose] : isGliding ? "Hover" : state === BirdState.Fleeing ? "Panic" : "Fly");
+                const { effort, tumble, roll } = bird.air, spin = tumble * tumble * Math.PI * 2 * (looksLeft ? -1 : 1);
+                model.show(bird, bird.heading, isFeeding ? 0 : Math.atan2(bird.vy, SPEED) * 0.7 + tumble * 0.5, isFeeding ? 0 : bird.lean + roll + spin, dt * (1 + 0.5 * effort),
+                    isFeeding ? POSES[pose] : tumble > 0.3 ? "Panic" : isGliding ? "Hover" : state === BirdState.Fleeing || effort > 0.8 ? "Panic" : "Fly");
                 continue;
             }
             const tint = ctx.light.tintAt(x, z);
@@ -252,15 +289,24 @@ export class Flock {
             vy = Math.min(bird.slotY, (floor + ALTITUDE - bird.y) * 1.2);
             vz = bird.slotZ;
         }
-        const turn = Math.min(1, dt * 2.6), before = bird.heading;
+        const turn = Math.min(1, dt * 2.6), before = bird.heading, { air } = bird, { isSolid } = viewFrame;
+        if (isSolid) {
+            // It is carried by the air and flies against it, with its beak to where it flies and not to where it gets.
+            air.feel(this.ctx, bird, dt);
+            wish.x = vx;
+            wish.y = vy;
+            wish.z = vz;
+            air.fly(wish, bird.state === BirdState.Fleeing ? FEAR_STRENGTH : STRENGTH, bird.heading);
+            ({ x: vx, y: vy, z: vz } = wish);
+        }
         bird.vx += (vx - bird.vx) * turn;
         bird.vy += (vy - bird.vy) * turn;
         bird.vz += (vz - bird.vz) * turn;
         const { wind } = this.ctx;
-        const drift = bird.state === BirdState.Landing ? 0 : WIND_SHARE;
-        bird.x += (bird.vx + wind.x * drift) * dt;
-        bird.y += bird.vy * dt;
-        bird.z += (bird.vz + wind.z * drift) * dt;
+        const drift = isSolid || bird.state === BirdState.Landing ? 0 : WIND_SHARE;
+        bird.x += (bird.vx + (isSolid ? air.x : wind.x * drift)) * dt;
+        bird.y = Math.max(isSolid ? floor + CLEARANCE : -Infinity, bird.y + (bird.vy + (isSolid ? air.y : 0)) * dt);
+        bird.z += (bird.vz + (isSolid ? air.z : wind.z * drift)) * dt;
         if (Math.hypot(bird.vx, bird.vz) > 30) {
             bird.heading = Math.atan2(-bird.vz, bird.vx);
         }
@@ -316,7 +362,19 @@ export class Flock {
     }
     /** Pecks, looks around, and hops a bit further. */
     private feed(bird: Bird, dt: number): void {
-        const { random, ground } = this.ctx;
+        const { random, ground, air } = this.ctx;
+        if (viewFrame.isSolid) {
+            air.at(bird.x, bird.y + CLEARANCE, bird.z, flow);
+            const speed = Math.hypot(flow.x, flow.z);
+            if (speed > LIFTING) {
+                this.frighten(bird.x - flow.x, bird.z - flow.z, Infinity);
+                return;
+            }
+            if (speed > RUFFLING) {
+                const goal = Math.atan2(flow.z, -flow.x), way = Math.atan2(Math.sin(goal - bird.heading), Math.cos(goal - bird.heading));
+                bird.heading += way * (1 - Math.exp(-dt * 5));
+            }
+        }
         bird.clock -= dt;
         if (bird.clock > 0) {
             return;

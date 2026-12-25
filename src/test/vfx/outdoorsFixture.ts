@@ -5,6 +5,7 @@ import { TheaterType } from '@/engine/TheaterType';
 import { TerrainType } from '@/engine/type/TerrainType';
 import type { Clatter } from '@/engine/vfx/core/VfxSignals';
 import { VfxSystem, type MatchView } from '@/engine/vfx/core/VfxSystem';
+import { AirModule } from '@/engine/vfx/air/AirModule';
 import { OutdoorsModule } from '@/engine/vfx/outdoors/OutdoorsModule';
 import { GameEventBus } from '@/game/GameEventBus';
 import { ShroudType } from '@/game/map/MapShroud';
@@ -73,6 +74,8 @@ export function startOutdoors({ terrainType = TerrainType.Clear, health = 100, r
         settings: { weather: new BoxedVar(WeatherMode.Off), gore: new BoxedVar(true), screenShake: new BoxedVar(true), pixelFilter: new BoxedVar(PixelFilter.Off) },
     });
     const outdoors = new OutdoorsModule();
+    // Explosions reach the lamps and wires through the air.
+    system.add(new AirModule());
     system.add(outdoors);
     // Most windows of the damaged house are gone.
     const pictures = [drawHouse(), drawHouse(40)];

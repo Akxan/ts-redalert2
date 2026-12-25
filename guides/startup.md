@@ -1,57 +1,52 @@
-# How the game starts
+# 启动与下载量
 
-A player waits for the menu, not for the battle. So the menu comes first, and everything a match needs arrives behind it while the player chooses a map or waits for friends.
+玩家等的是菜单，不是战斗。所以先显示菜单，对局需要的东西在玩家选地图或等朋友时，在后台下载。
 
-| When | What | On the line |
+| 时机 | 内容 | 传输量（brotli） |
 | --- | --- | --- |
-| First page | `index.html`, style sheets, the program parts `libraries` and `menu`, and at the same time `config.ini`, `general.csf`, the texts and `ra2cd.mix` | 0.9 MB |
-| Menu is there | the program part `match` | 0.4 MB |
-| Match program is there | the packs of `public/res/models`, one after the other, what every match shows first, with progress at the lower edge; a match stops them at once and fetches what it needs itself | 100 MB, of which a match needs about 15 |
-| Only when used | testers, 7z, ffmpeg | |
+| 打开网页 | `index.html`、样式、程序的 `libraries` 和 `menu` 两部分，同时下载 `config.ini`、`general.csf`、文字表、`ra2cd.mix` | 约 0.95 MB |
+| 菜单出现后 | 程序的 `match` 部分 | 约 1.7 MB |
+| 对局程序到达后 | `public/res/models` 的模型包，每局都要用的在前；开始对局时立刻让路，对局自己去取需要的 | 全部约 115 MB，一局只用到其中一部分 |
+| 用到时 | 自制录音、音乐、图标、载入画面 | 全部约 85 MB |
+| 用到时 | 测试场、7z、ffmpeg | |
 
-Until the program has arrived, a bar moves that needs only the style sheets (`#root:empty` in [`pixel-theme.css`](../public/css/pixel-theme.css)). Over 3 Mbit/s the page would otherwise be dark for more than two seconds.
+表里的数字是 2026 年 12 月 25 日构建的结果，会随内容变化。
 
-Every later visit needs about 4 KB: files with a hash in their name stay in the cache of the browser, for the others the server says "not modified".
+程序到达之前显示一条移动的进度条，它只需要样式表（[pixel-theme.css](../public/css/pixel-theme.css) 里的 `#root:empty`）。再次访问时，文件名带散列的文件来自浏览器缓存，其他文件只问一声“有没有变化”，合计约 4 KB。
 
-## The pieces
+## 组成
 
-| Piece | Job |
+| 文件 | 作用 |
 | --- | --- |
-| [`build/programParts.ts`](../build/programParts.ts) | puts all modules into three files: libraries, menu, match |
-| [`build/earlyFiles.ts`](../build/earlyFiles.ts) | lets the browser fetch files the program will ask for together with the program |
-| [`build/packFiles.ts`](../build/packFiles.ts) | makes the list of the big files with their digests, of the models from their own list `packs.json` |
-| [`build/compressedCopies.ts`](../build/compressedCopies.ts) | puts brotli and gzip copies beside the files, so the server never compresses while somebody waits |
-| [`src/gui/matchCode.ts`](../src/gui/matchCode.ts) | names the modules of the match part |
-| [`src/engine/gameRes/PackDownload.ts`](../src/engine/gameRes/PackDownload.ts) | fetches the big files in the background, remembers what has arrived, and leaves the line to a match |
+| [build/programParts.ts](../build/programParts.ts) | 把所有模块分成 `libraries`、`menu`、`match` 三个文件 |
+| [build/earlyFiles.ts](../build/earlyFiles.ts) | 让浏览器在下载程序的同时，下载程序马上要用的文件 |
+| [build/packFiles.ts](../build/packFiles.ts) | 列出大文件和它们的摘要；模型用自己的清单 `packs.json` |
+| [build/compressedCopies.ts](../build/compressedCopies.ts) | 准备 brotli 和 gzip 副本 |
+| [src/gui/matchCode.ts](../src/gui/matchCode.ts) | 说明哪些模块属于对局部分 |
+| [PackDownload.ts](../src/engine/gameRes/PackDownload.ts) | 在后台下载大文件，记住进度，对局时让出线路 |
 
-The game files of the player are read from the storage of the browser each time. Their checksums are calculated only when name, size or date of a file have changed (`CheckedMixes` in `LocalPrefs`).
+玩家的游戏文件每次从浏览器存储读取；只有名字、大小或日期改变时才重新计算校验值（`LocalPrefs` 里的 `CheckedMixes`）。
 
-## Keeping it fast
+## 保持快速
 
-- **No `import()` on the way to the menu.** Each one costs a journey to the server and back. Import what the menu needs statically.
-- **A screen that only a match or a replay needs** is exported from `src/gui/matchCode.ts` and added to the `RootController` in `Gui.addMatchScreens`. A normal import of it anywhere in the menu would move it, and everything it uses, into the menu part.
-- **`expectScreens`** tells the `RootController` that screens are still on their way. Whoever is faster than the line sees a short message, or a button to load the page again if the part did not arrive.
-- **A big file for the match** belongs into a folder that is named at `packFiles` in `vite.config.ts`. Ask for it with the address alone, without `?v=`; the server makes sure that the browser notices a new content. The packs of models have the stamp of their content behind the address, in the list as in the match.
-- **A file every visitor needs at once** can be named at `earlyFiles`, with exactly the address the program uses.
-- **A new kind of file** that is not compressed in itself is added to the list in [`server/compression.ts`](../server/compression.ts).
+- **通往菜单的路上不用 `import()`。** 每一次都要多一个往返。菜单需要的东西直接静态引用。
+- **只有对局或录像才用的界面**从 `src/gui/matchCode.ts` 导出，并加到 `Gui.addMatchScreens`。在菜单里直接引用它，会把它和它的全部依赖搬进菜单部分。
+- **`expectScreens`** 告诉 `RootController` 哪些界面还在路上；玩家先点到时会看到提示，下载失败时可以重新加载。
+- **对局用的大文件**放进 [vite.config.ts](../vite.config.ts) 里 `packFiles` 指定的文件夹，只用地址请求，不加 `?v=`。模型包的地址带内容标记，清单和对局里一致。
+- **每个访客一开始就要的文件**可以加进 `earlyFiles`，地址必须和程序使用的完全一样。
+- **新的可压缩文件类型**要加进 [server/compression.ts](../server/compression.ts)。
 
-After a change look at the output of `npm run build`: `libraries`, `menu` and `match` should be the only big files, and `menu` should not have grown by a match.
+改动后看 `npm run build` 的输出：大的程序文件应当只有 `libraries`、`menu`、`match`，而且 `menu` 不应突然变大。
 
-## Numbers
+## 以前的测量
 
-The built page from its own server over an artificial line with 10 Mbit/s and 50 ms, HTTP/2 as behind Caddy, Chrome on an Apple M3 Pro that was busy with other work. Six runs each, old and new in turn; middle value and range in milliseconds.
+构建好的网页，10 Mbit/s、50 毫秒延迟的人工线路，HTTP/2，Chrome，Apple M3 Pro，新旧各六次，单位毫秒，中间值：
 
-| | Before | After |
+| | 分包之前 | 分包之后 |
 | --- | --- | --- |
-| First visit until the game asks for the files | 1552 (1433–1980) | 1264 (1171–1351) |
-| … until something is drawn | 1066 (940–1483) | 670 (483–782) |
-| … requests | 120 | 20 |
-| Known player, nothing in the cache, until the menu | 7296 (6024–10768) | 2588 (2262–3631) |
-| … requests, on the line | 165, 1783 KB | 22, 1309 KB with the match part |
-| … processor time | 2021 (1826–2620) | 774 (670–914) |
-| Next visit until the menu | 4754 (3804–9033) | 2537 (1829–3482) |
-| From the start button to the first picture of the battle | 2598 (2311–2889) | 2700 (2317–2924) |
+| 第一次访问，到询问游戏文件 | 1552 | 1264 |
+| 老玩家、缓存为空，到主菜单 | 7296 | 2588 |
+| 再次访问，到主菜单 | 4754 | 2537 |
+| 点击开始，到战斗的第一帧 | 2598 | 2700 |
 
-A match that begins while a picture of 7.7 MB is still on its way over a line of 5 Mbit/s and 60 ms: when the file was allowed to finish, orders came back after 420 ms for the first three to seven seconds of the battle. Now it is given up, and they come back after 63 ms. Chrome keeps the part of a picture or a sound that has arrived and asks for the rest after the match; a compressed file starts again.
-
-Most of the time that is left goes into reading the 280 MB of `ra2.mix` (0.5 to 0.8 s), opening the sound device (0.2 to 0.8 s) and the buttons of the menu sliding in (0.65 s).
+这些数字早于 3D 画面和大部分模型，现在进入对局需要更多时间；没有重新测量。剩下的时间主要用来读取 280 MB 的 `ra2.mix`、打开声音设备和菜单动画。

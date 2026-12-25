@@ -76,6 +76,11 @@ export class OrePiece<Look> extends LoosePiece {
             thing.place.z += z;
         }
     }
+    override raise(way: number): void {
+        this.place.y += way;
+        this.thing.place.y += way;
+        this.list.change();
+    }
     override expose(dt: number, exposure?: Exposure): void {
         if (this.cover) {
             this.cover.update(dt, exposure);

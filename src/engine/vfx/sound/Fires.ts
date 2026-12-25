@@ -1,6 +1,8 @@
 import { Coords } from "@/game/Coords";
 import { EffectsQuality } from "@/performance/quality/VisualQuality";
+import { viewFrame } from "../core/ViewFrame";
 import type { Blast, BlastKind } from "../core/VfxSignals";
+import type { Flow } from "../terrain/paint/LandAir";
 import type { LoopName } from "./levels";
 import { SoundLoop } from "./SoundLoop";
 import type { SoundTools } from "./SoundTools";
@@ -20,13 +22,16 @@ const FOLLOW = 0.4;
 /** Compared to a burning tank. */
 const BIG = 0.6;
 const CATCHING = 0.45;
+/** World units beside a big fire where the air rushes into it, and its speed there that lets it roar as in the recording. */
+const BESIDE = 90;
+const DRAFT = 480;
 /** Embers that burst and drops that boil away, per second at a fire of size 1. */
 const EMBERS = 1.1;
 const HISSES = 0.8;
 /** Seconds that something goes on burning after a blast, and the blast power from which a shell leaves more than a hole. */
 const BURNING: Partial<Record<BlastKind, number>> = { fire: 4, nuke: 8, shell: 12, building: 18 };
 const SHELL_FIRE = 0.7;
-type FireLoop = Extract<LoopName, "fireSmall" | "fireBig" | "fireTrees">;
+type FireLoop = Extract<LoopName, "fireSmall" | "fireBig" | "fireTrees" | "fireDraft">;
 interface Fire {
     x: number;
     y: number;
@@ -48,9 +53,10 @@ interface Choir {
 export class Fires {
     private fires: Fire[] = [];
     private choirs: Record<FireLoop, Choir>;
+    private readonly flow: Flow = { x: 0, y: 0, z: 0 };
     constructor(private tools: SoundTools) {
         const create = (name: FireLoop): Choir => ({ loop: new SoundLoop(name, tools), loudness: 0, side: 0, pan: 0 });
-        this.choirs = { fireSmall: create("fireSmall"), fireBig: create("fireBig"), fireTrees: create("fireTrees") };
+        this.choirs = { fireSmall: create("fireSmall"), fireBig: create("fireBig"), fireTrees: create("fireTrees"), fireDraft: create("fireDraft") };
     }
     /** Something that blew up goes on burning. */
     blast({ x, y, z, power, kind }: Blast): void {
@@ -80,6 +86,9 @@ export class Fires {
                 const choir = choirs[fire.name];
                 choir.loudness += loudness;
                 choir.side += loudness * listener.getPan(fire.x, fire.z);
+                if (fire.size >= BIG && life >= DYING) {
+                    this.fan(fire, loudness);
+                }
                 this.snap(fire, loudness, seconds, rain, life < DYING);
             }
         }
@@ -90,6 +99,16 @@ export class Fires {
             }
             // Many fires are not much louder than some.
             loop.update(seconds, 1.4 * (1 - Math.exp(-loudness)), FADE, choir.pan);
+        }
+    }
+    /** The air that a big fire draws in, and the wind or a rotor that blows into it: the harder, the louder it breathes. */
+    private fan({ x, y, z }: Fire, loudness: number): void {
+        const { flow, choirs: { fireDraft }, tools: { listener, ctx: { air, quality } } } = this;
+        if (viewFrame.isSolid && quality.tier > EffectsQuality.Low) {
+            air.at(x + BESIDE, y + 20, z, flow);
+            const draft = loudness * Math.min(1.5, Math.hypot(flow.x, flow.z) / DRAFT);
+            fireDraft.loudness += draft;
+            fireDraft.side += draft * listener.getPan(x, z);
         }
     }
     stop(): void {

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { TheaterType } from "@/engine/TheaterType";
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import { Mist } from "../air/mist/Mist";
+import { PIXEL_RISE } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
 import { viewFrame } from "../core/ViewFrame";
 import type { Air } from "./climate";
@@ -57,6 +59,10 @@ const NIGHT = new THREE.Vector3(0.36, 0.47, 0.7);
 const FLASH = new THREE.Vector3(0.52, 0.66, 0.9);
 /** For a million pixels of the map, at full strength on a good device. */
 const DROPS = 5200;
+/** World units per second at which the drops of a drizzle and of a downpour fall in life: 5.5 and 8.5 m/s. */
+const FALLING = [282, 435] as const;
+/** How far rain leans in the strongest wind, sideways compared with down. */
+const MOST_LEAN = 2.4;
 const FLAKES = 4200;
 const GRAINS = 1800;
 /** More flakes in the waves of a blizzard, and share of them that is missing between these. */
@@ -84,6 +90,8 @@ export class WeatherView {
     readonly field: FogField;
     private sky: SkyLayer;
     private haze = new HazeLayer(Order.Fog);
+    /** Fog and blown sand of the 3D view. The banks below are those of the classic view. */
+    private mist: Mist;
     private banks: FogLayer[];
     private dust: FogLayer;
     private sand: DriftLayer;
@@ -101,6 +109,7 @@ export class WeatherView {
         const { view, source } = ctx;
         const { shared, highest } = stage;
         this.field = stage.field;
+        this.mist = new Mist(ctx, stage.front.direction, Order.Fog);
         this.fogTones = source.theater === TheaterType.Snow ? SNOW : STEEL;
         this.banks = BANKS.map((bank) => new FogLayer(view, highest, { ...bank, tones: this.fogTones }, shared, Order.Fog));
         this.dust = new FogLayer(view, highest,
@@ -134,14 +143,18 @@ export class WeatherView {
         this.rush.x += windX * wind.force * seconds;
         this.rush.y += windY * wind.force * seconds;
         this.updateBanks(air, quality);
-        const seen = toViewPixels(wind.steadyX, wind.steadyZ);
-        this.rain.update(seconds, air.rain * falling * DROPS * quality.weatherDensity, 700 + 240 * air.rain, seen.x * PACE, seen.y * PACE, wind.gusts, air.rainbow);
+        const seen = toViewPixels(wind.steadyX, wind.steadyZ), speed = 700 + 240 * air.rain, slant = viewFrame.isSolid ? this.getSlant(wind, air.rain, speed) : PACE;
+        this.rain.update(seconds, air.rain * falling * DROPS * quality.weatherDensity, speed, seen.x * slant, seen.y * slant, wind.gusts, air.rainbow);
         this.updateLoose(seconds, air, windX * wind.force, windY * wind.force, wind, looseSnow, quality);
+        const isStirred = this.mist.update(seconds, air, wind);
         if (!air.fog && !air.sand) {
             return false;
         }
         if (air.sand > air.fog) {
-            return this.field.update(seconds, SAND_CLOSING, 0, 0);
+            return this.field.update(seconds, SAND_CLOSING, 0, 0) || isStirred;
+        }
+        if (viewFrame.isSolid) {
+            return isStirred;
         }
         // Holes float away with the lowest bank. Strong wind must close them soon, or everything would trail a long clear strip.
         const pace = BANKS[0].pace * PACE * seconds;
@@ -169,9 +182,35 @@ export class WeatherView {
         // Without patches a few clouds would cost a pass over the screen that nobody notices.
         this.sky.update(hasPatches || clouds > FEW_CLOUDS ? clouds : 0, getShare(TEARING_WIND, air.wind), this.drift.x, this.drift.y, hasPatches);
     }
+    /** Something stands or moves in the fog, for as long as `update` asks for it. See `FogField` and `MistField`. */
+    stir(x: number, z: number, radius: number, strength: number): void {
+        this.field.stir(x, z, radius, strength);
+        this.mist.stir(x, z, radius, strength);
+    }
+    /** An explosion tears a hole. */
+    blow(x: number, z: number, radius: number): void {
+        this.field.blow(x, z, radius);
+        this.mist.blow(x, z, radius);
+    }
+    rehearse(): void {
+        this.mist.rehearse();
+    }
+    onContextRestored(): void {
+        this.mist.onContextRestored();
+    }
     dispose(): void {
+        this.mist.dispose();
         this.sky.dispose();
         this.layers.forEach((layer) => layer.dispose());
+    }
+    /**
+     * Drops fall many times faster here than in life, or one would see each of them come. The wind has to take them along so much faster
+     * too, then they lean as in life: 20 degrees in a breeze, 50 in a storm.
+     * @param speed Pixels per second at which they fall
+     */
+    private getSlant({ steadyX, steadyZ }: WindModel, rain: number, speed: number): number {
+        const falling = FALLING[0] + (FALLING[1] - FALLING[0]) * Math.min(1, rain), lean = Math.hypot(steadyX, steadyZ) / falling;
+        return (speed * PIXEL_RISE) / falling / Math.hypot(1, lean / MOST_LEAN);
     }
     private updateBanks({ fog, sand }: Air, { fogLayers }: QualityProfile): void {
         const { view } = this.ctx;
@@ -180,12 +219,13 @@ export class WeatherView {
         const lag = viewFrame.isSolid ? 0 : 1;
         const center = toGroundPixels(x * lag, z * lag);
         const breath = 1 + 0.12 * Math.sin(this.time * 0.16) + 0.06 * Math.sin(this.time * 0.41);
+        const layers = viewFrame.isSolid ? 0 : fogLayers;
         for (let i = 0; i < BANKS.length; i++) {
             const { share, pace, parallax } = BANKS[i];
-            this.banks[i].update(i < fogLayers ? fog * share * breath : 0,
+            this.banks[i].update(i < layers ? fog * share * breath : 0,
                 this.drift.x * pace - center.x * parallax, this.drift.y * pace - center.y * parallax, Math.max(1, fogLayers));
         }
-        this.dust.update(fogLayers > 1 ? Math.max(0, sand - 0.25) * 0.66 : 0, this.rush.x, this.rush.y, Math.max(1, fogLayers));
+        this.dust.update(layers > 1 ? Math.max(0, sand - 0.25) * 0.66 : 0, this.rush.x, this.rush.y, Math.max(1, fogLayers));
         const isFoggy = fog > sand;
         this.haze.update(isFoggy ? this.fogTones[2] : EARTH[1], this.stage.shared.uLight.value, fogLayers ? 0 : isFoggy ? fog * 0.3 : sand * 0.24);
     }

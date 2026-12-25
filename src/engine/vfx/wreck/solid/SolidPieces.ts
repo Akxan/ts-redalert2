@@ -23,6 +23,7 @@ import { Sinking } from "./Sinking";
 import type { Part } from "./Solid";
 import { multiply, turnVector } from "./rotation";
 import { DOWN, project, RIGHT } from "./view";
+import { WreckWind } from "./WreckWind";
 const CAPACITY = 200;
 /** Below everything that stands or drives, so that nobody disappears behind a wreck. */
 const HEAP_ORDER = -0.46;
@@ -122,6 +123,7 @@ export class SolidPieces implements PieceGroup {
     private heaps: SpriteBatch;
     private sinking: Sinking;
     private shoving: Shoving;
+    private wind: WreckWind;
     /** The 3D view shows models instead of the pictures. */
     private figures: SkinFigures;
     private version: number;
@@ -150,6 +152,7 @@ export class SolidPieces implements PieceGroup {
         this.sinking = new Sinking(ctx, debris, fires);
         this.shoving = new Shoving(ctx, debris, () => this.landed, () => this.step);
         ctx.bodies.heavies.add(this.shoving);
+        this.wind = new WreckWind(ctx, (...slide) => this.shoving.scratch(...slide));
         this.figures = new SkinFigures(ctx.models);
         this.version = ctx.models.version;
         ctx.root.add(this.flying.mesh, this.lying.mesh, this.heaps.mesh);
@@ -269,9 +272,11 @@ export class SolidPieces implements PieceGroup {
         });
         this.mounds = this.mounds.filter(({ age, keep }) => age < keep + LEVEL_SECONDS);
         this.gatherHills();
+        const { motion } = this.ctx.ground, isMoving = motion.touched.length > 0;
+        this.wind.update(dt, this.landed);
         for (let i = this.pieces.length - 1; i >= 0; i--) {
-            const piece = this.pieces[i];
-            if (!this.advance(piece, dt)) {
+            const piece = this.pieces[i], passed = piece.wake(dt, isMoving && motion.stepAt(piece.body.x, piece.body.z) !== 0);
+            if (passed && !this.advance(piece, passed)) {
                 this.pieces.splice(i, 1);
                 this.discard(piece);
             }
@@ -351,7 +356,7 @@ export class SolidPieces implements PieceGroup {
         const { figures } = this;
         figures.begin();
         for (const piece of this.pieces) {
-            if (!piece.isSkinned) {
+            if (piece.isResting || !piece.isSkinned) {
                 continue;
             }
             const { body: { x, y, z, rotation }, wear, row, sunk, shiftX, shiftY, shade, height, rust, mud } = piece;
@@ -371,7 +376,7 @@ export class SolidPieces implements PieceGroup {
                     figures.whirl(solid as SkinnedSolid, place, blur);
                 }
                 else {
-                    figures.show(solid as SkinnedSolid, place);
+                    figures.show(solid as SkinnedSolid, place, piece);
                 }
             }
         }
@@ -442,6 +447,7 @@ export class SolidPieces implements PieceGroup {
     }
     private discard(piece: Piece): void {
         piece.isGone = true;
+        piece.isResting = false;
         const index = this.landed.indexOf(piece);
         if (index >= 0) {
             this.landed.splice(index, 1);

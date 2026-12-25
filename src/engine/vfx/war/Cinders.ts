@@ -1,7 +1,10 @@
 import { TheaterType } from "@/engine/TheaterType";
+import { Fanning } from "../air/Fanning";
+import { flameWind } from "../air/FlameWind";
 import { CloudKind } from "../core/cloudShader";
 import type { VfxContext } from "../core/VfxContext";
 import { Animation, GroundRule, ParticleType } from "../core/ParticlePool";
+import { getQuenching } from "../core/quench";
 import { BatchMode } from "../core/SpriteBatch";
 import { pickPlace } from "../weather/places";
 import { Trace, type WarMap } from "./WarMap";
@@ -13,6 +16,10 @@ const EMBERS = 5;
 const SCRAPS = 0.7;
 /** When more fires than this burn on the screen they share what is there. */
 const FULL_FIRES = 8;
+/** How many more embers a storm blows out of a fire, how many fly when it catches again behind the front of an explosion, and how many race over the ground. */
+const BLOWN = 2.5;
+const CAUGHT = 12;
+const RACERS = 26;
 /** Flakes per second on a screen in the middle of a battle. */
 const FLAKES = 16;
 const FLAKE_HEIGHT = 520;
@@ -27,11 +34,14 @@ interface Fire {
     z: number;
     size: number;
     seconds: number;
+    fan: Fanning;
 }
 /** What fires throw into the air: long lived embers, burning scraps, and ash that comes down again all over the place. */
 export class Cinders {
     readonly fires: Fire[] = [];
     private ember: ParticleType;
+    /** Embers that the wind chases over the ground. */
+    private racer: ParticleType;
     private scrap: ParticleType;
     private ash: ParticleType;
     private clock = 0;
@@ -44,6 +54,10 @@ export class Cinders {
         this.ember = new ParticleType({
             sprite: sprites.ember, palettes: [fire, fire, fire, ember], life: [2.4, 5.5], mode: BatchMode.Glow, animation: Animation.Loop, fps: 7,
             coverage: [1, 1, 0.8, 1, 0.6, 0.9, 0.3], gravity: -42, drag: 0.7, wind: 0.95, jitter: 620, nearer: 60, priority: 0,
+        });
+        this.racer = new ParticleType({
+            sprite: sprites.ember, palettes: [fire, fire, ember], life: [0.7, 1.9], mode: BatchMode.Glow, animation: Animation.Loop, fps: 7,
+            coverage: [1, 0.9, 1, 0.6, 0.2], gravity: 190, drag: 1.1, wind: 1, jitter: 420, ground: GroundRule.Bounce, bounce: 0.6, nearer: 12, priority: 0,
         });
         this.scrap = new ParticleType({
             sprite: sprites.scrap, palettes: [ember, ember, charred, charred], life: [4, 8], lit: false, animation: Animation.Loop, fps: 9,
@@ -59,7 +73,7 @@ export class Cinders {
         if (this.fires.length >= MAX_FIRES) {
             this.fires.shift();
         }
-        this.fires.push({ x, y, z, size, seconds });
+        this.fires.push({ x, y, z, size, seconds, fan: new Fanning() });
     }
     /** An explosion tears burning things to pieces. */
     burst(x: number, y: number, z: number, power: number): void {
@@ -81,9 +95,9 @@ export class Cinders {
         const share = Math.min(1, FULL_FIRES / Math.max(1, this.seen)) * dry * dt;
         this.seen = 0;
         for (let i = fires.length - 1; i >= 0; i--) {
-            const { x, y, z, size } = fires[i];
-            fires[i].seconds -= dt * (1 + weather.rain * 2);
-            if (fires[i].seconds <= 0) {
+            const { x, y, z, size, fan } = fires[i];
+            fires[i].seconds -= dt * getQuenching(weather);
+            if (fires[i].seconds <= 0 || !fan.update(dt, x, y, z, size, random)) {
                 fires.splice(i, 1);
                 continue;
             }
@@ -95,9 +109,18 @@ export class Cinders {
             if (view.contains(x, y, z, 40)) {
                 const reach = 40 * size;
                 this.seen++;
-                for (let n = ctx.amount(EMBERS * size * share); n > 0; n--) {
+                const { roar, isCatching } = fan;
+                for (let n = ctx.amount(size * (EMBERS * (1 + BLOWN * roar) * share + (isCatching ? CAUGHT * dry : 0))); n > 0; n--) {
                     particles.spawn(this.ember, x + random.spread(reach), y + random.range(40, 200), z + random.spread(reach),
                         random.spread(70), random.range(120, 280), random.spread(70));
+                }
+                if (roar > 0.05) {
+                    const air = flameWind.at(x, y, z);
+                    for (let n = ctx.amount(RACERS * roar * size * share); n > 0; n--) {
+                        const pace = random.range(0.25, 0.7);
+                        particles.spawn(this.racer, x + random.spread(reach), y + random.range(6, 34), z + random.spread(reach),
+                            air.x * pace + random.spread(90), random.range(20, 130), air.z * pace + random.spread(90));
+                    }
                 }
                 for (let n = ctx.amount(SCRAPS * size * share); n > 0; n--) {
                     particles.spawn(this.scrap, x + random.spread(reach), y + 60, z + random.spread(reach),

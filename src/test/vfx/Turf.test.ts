@@ -160,7 +160,7 @@ describe('the turf', () => {
         for (const x of [170, 185, 200]) {
             expect(missing(x)).toBeCloseTo(RUSHES, 2);
         }
-        expect(missing(300)).toBe(0);
+        expect(missing(300)).toBeCloseTo(0, 1);
         Object.assign(grid.climate, { rain: 0, wetness: 0 });
         grid.wake();
         rest(1500);

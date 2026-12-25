@@ -20,6 +20,7 @@ const KNOWN: Record<string, readonly string[]> = {
         'renderable/entity/map/MapSurface.ts MapSurface.createObject',
         'renderable/entity/map/MapTileLayer.ts MapTileLayer.createTileObjects',
         'renderable/entity/pip/PipMarks.ts PipMarks.acquire',
+        'vfx/air/AirLens.ts AirLens.attach',
         'vfx/beams/Beams.ts Beams.begin',
         'vfx/terrain/water/LivingWater.ts LivingWater.prepare',
         'view3d/Battlefield3D.ts Battlefield3D.create',

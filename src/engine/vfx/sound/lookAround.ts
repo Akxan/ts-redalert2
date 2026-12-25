@@ -6,7 +6,7 @@ const TILE = Coords.LEPTONS_PER_TILE;
 /** Places that are looked at to find a tree. */
 const ATTEMPTS = 20;
 /** Masts of power lines. */
-const MAST = /^(POLE|CAPOL\d)/i;
+export const MAST = /^(POLE|CAPOL\d)/i;
 /** With so many houses or machines on the screen one of them is found in two cases of three. */
 const MANY = 2;
 export interface Spot {
@@ -15,10 +15,10 @@ export interface Spot {
     z: number;
 }
 type Scan = VfxWorld["scan"];
-/** One of the trees in the view, or none if they are rare. */
-export function findTree({ view, random, ground, source: { map } }: VfxContext): Spot | undefined {
+/** One of the trees, or none if they are rare. @param pickSpot Somewhere where they are looked for, usually in the view */
+export function findTree({ view, random, ground, source: { map } }: VfxContext, pickSpot = () => pickPlace(view, random, 1)): Spot | undefined {
     for (let i = 0; i < ATTEMPTS; i++) {
-        const { x, z } = pickPlace(view, random, 1);
+        const { x, z } = pickSpot();
         const tile = map.tiles.getByMapCoords(Math.floor(x / TILE), Math.floor(z / TILE));
         if (tile && map.tileOccupation.getObjectsOnTile(tile).some(isTree)) {
             return { x, y: ground.groundY(x, z), z };

@@ -25,6 +25,8 @@ export class HullPart {
     /** The model of the 3D view is larger than the voxels: how much, and around which place. */
     private stretch = 1;
     private middle: Readonly<Point> = { x: 0, y: 0, z: 0 };
+    /** Most vehicles are not asked for any place in most frames, and the way up to the scene is long. */
+    private isStale = true;
     constructor(readonly shape: HullShape, private readonly mesh: THREE.Object3D) { }
     /** All places are asked for on a model of another size from now on. */
     fit(middle: Readonly<Point>, stretch: number): void {
@@ -33,16 +35,15 @@ export class HullPart {
     }
     /** Call once per frame, before any place is asked for. */
     refresh(): void {
-        this.mesh.updateWorldMatrix(true, false);
+        this.isStale = true;
     }
     /** World units per voxel. */
     get scale(): number {
-        const { elements } = this.mesh.matrixWorld;
+        const { elements } = this;
         return Math.hypot(elements[0], elements[1], elements[2]);
     }
     toWorld(x: number, y: number, z: number, out: Point): Point {
-        const { elements } = this.mesh.matrixWorld;
-        const { middle, stretch } = this;
+        const { elements, middle, stretch } = this;
         out.x = middle.x + (elements[0] * x + elements[4] * y + elements[8] * z + elements[12] - middle.x) * stretch;
         out.y = middle.y + (elements[1] * x + elements[5] * y + elements[9] * z + elements[13] - middle.y) * stretch;
         out.z = middle.z + (elements[2] * x + elements[6] * y + elements[10] * z + elements[14] - middle.z) * stretch;
@@ -50,7 +51,7 @@ export class HullPart {
     }
     /** Way out of the model at its rim as a direction in the world, longer than 1 for big models. */
     outwards({ outX, outY }: Rim, out: Point): Point {
-        const { elements } = this.mesh.matrixWorld;
+        const { elements } = this;
         out.x = elements[0] * outX + elements[4] * outY;
         out.y = elements[1] * outX + elements[5] * outY;
         out.z = elements[2] * outX + elements[6] * outY;
@@ -61,6 +62,13 @@ export class HullPart {
         const { deck } = this.shape;
         const first = (pick % (deck.length / 3)) * 3;
         return this.toWorld(deck[first], deck[first + 1], deck[first + 2], out);
+    }
+    private get elements(): ArrayLike<number> {
+        if (this.isStale) {
+            this.isStale = false;
+            this.mesh.updateWorldMatrix(true, false);
+        }
+        return this.mesh.matrixWorld.elements;
     }
 }
 /** The parts of a drawn vehicle that matter in the weather. */

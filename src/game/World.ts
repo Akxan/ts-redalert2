@@ -2,6 +2,7 @@ import { EventDispatcher } from '@/util/event';
 import { GameObject } from './gameobject/GameObject';
 export class World {
     private allObjects: Map<number, GameObject>;
+    private technos?: GameObject[];
     private _onObjectSpawned: EventDispatcher;
     private _onObjectRemoved: EventDispatcher;
     [key: string]: any;
@@ -21,6 +22,7 @@ export class World {
             throw new Error("Trying to add an already existing object");
         }
         this.allObjects.set(object.id, object);
+        this.technos = undefined;
         this._onObjectSpawned.dispatch(this, object);
     }
     removeObject(object: GameObject): void {
@@ -28,6 +30,7 @@ export class World {
             throw new Error("Trying to remove non-existent object");
         }
         this.allObjects.delete(object.id);
+        this.technos = undefined;
         this._onObjectRemoved.dispatch(this, object);
     }
     hasObjectId(id: number): boolean {
@@ -39,7 +42,22 @@ export class World {
         }
         return this.allObjects.get(id)!;
     }
+    findObject(id: number): GameObject | undefined {
+        return this.allObjects.get(id);
+    }
     getAllObjects(): GameObject[] {
         return [...this.allObjects.values()];
+    }
+    /** Those with an owner, in the order of all objects. For reading only: the list is made again when something comes or goes. */
+    getTechnos(): readonly GameObject[] {
+        if (!this.technos) {
+            this.technos = [];
+            for (const object of this.allObjects.values()) {
+                if (object.isTechno()) {
+                    this.technos.push(object);
+                }
+            }
+        }
+        return this.technos;
     }
 }

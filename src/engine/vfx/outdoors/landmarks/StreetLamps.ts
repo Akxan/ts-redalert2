@@ -85,7 +85,8 @@ export class StreetLamps {
         const { chance, figure, thing } = lamp, model = this.ctx.models.find(thing), lanterns = model?.count("lamp") ?? 0;
         const damp = Math.min(1, weather.rain + weather.snowfall) * quality.weatherDensity;
         const swing = Math.sin(time * SHAKES * 6.28 + chance * 40) * SHAKE * force;
-        const shake = (viewFrame.isSolid ? swing : Math.round(swing)) * PIXEL;
+        // A model swings by itself, and its lantern with it.
+        const shake = lanterns ? 0 : (viewFrame.isSolid ? swing : Math.round(swing)) * PIXEL;
         const sweep = Math.sin(time * SWEEPS * 6.28 + chance * 40) * SWEEP * force * PIXEL;
         for (let i = 0; i < (lanterns || figure!.bulbs.length); i++) {
             // The lantern of the model is not where the picture has it.

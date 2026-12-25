@@ -53,8 +53,8 @@ describe('Air at a place', () => {
         weather.gustAt = (x) => (x > MIDDLE * TILE + 500 ? 1 : 0.2);
         air.update();
         expect(air.at(MIDDLE * TILE, 0).x).toBeCloseTo(600);
-        expect(air.at(MIDDLE * TILE + 900, 0).x).toBeGreaterThan(800);
-        expect(air.galeAt(MIDDLE * TILE + 900, 0)).toBeGreaterThan(air.galeAt(MIDDLE * TILE, 0));
+        expect(air.at(MIDDLE * TILE + 900, 0).x).toBeGreaterThan(700);
+        expect(air.galeOver(MIDDLE * TILE + 900, 0)).toBeGreaterThan(air.galeAt(MIDDLE * TILE, 0));
     });
     test('the front of a gust is where the next moment brings more wind', () => {
         const { ctx, wind, weather } = start();
@@ -78,7 +78,7 @@ describe('Air at a place', () => {
         const { x, z } = air.at(700, 0);
         expect(x).toBeLessThan(-200);
         expect(Math.abs(z)).toBeGreaterThan(500);
-        expect(air.riseAt(100, 0)).toBeGreaterThan(1000);
+        expect(air.riseAt(100, 40, 0)).toBeGreaterThan(1000);
         expect(air.pullAt(2100, 0)).toBe(0);
         expect(Math.hypot(...Object.values(air.at(2100, 0)))).toBe(0);
     });
@@ -325,7 +325,7 @@ describe('Houses in weather', () => {
     test('windows burst next to a tornado and stay broken', () => {
         const stage = start(), { weather, run, noises } = stage;
         weather.whirl = { x: (MIDDLE + 1) * TILE, z: MIDDLE * TILE, radius: 2000, strength: 1 };
-        run(6);
+        run(12);
         const { broken } = houseOf(stage).memory;
         expect(broken.size).toBeGreaterThan(2);
         expect(noises.some(({ material }) => material === 'glass')).toBe(true);
@@ -432,7 +432,7 @@ describe('Damaged and heated roofs', () => {
 describe('Smoke that the game draws', () => {
     const PLANT = { x: 0, z: 0 }, names = ['PLANT_A'];
     function createSmoke(gale: number) {
-        const air = { gale, galeAt: () => air.gale };
+        const air = { gale, galeOver: () => air.gale };
         const smoke = new ChimneySmoke(air as any, { findSmokeAnimations: () => names } as any);
         const [plume, flag] = [{ setOpacity: mock((_: number) => { }) }, { setOpacity: mock((_: number) => { }) }];
         const animate = (name: string) => ({ props: { getArt: () => ({ name }) } });

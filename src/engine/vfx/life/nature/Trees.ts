@@ -2,6 +2,7 @@ import type { Blast } from "../../core/VfxSignals";
 import type { GroundObject, GroundTile } from "../../core/GroundModel";
 import { PIXEL_RISE } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import { viewFrame } from "../../core/ViewFrame";
 import type { Point } from "../Facade";
 import type { ImageOutline } from "../ImageOutline";
 import { LeafKind } from "../lifeSprites";
@@ -116,7 +117,8 @@ export class Trees {
     private drop({ outline, centerX, centerY, leaf }: TreeLook, tile: GroundTile, isSnow: boolean, push: number, isBurning: boolean = false): void {
         const { random, particles, kit, ground } = this.ctx;
         const column = random.int(outline.left, outline.right);
-        if (!outline.has(column) || (!isSnow && leaf === undefined)) {
+        // Leaves of the 3D view: see `FloraModule`.
+        if (!outline.has(column) || (!isSnow && (leaf === undefined || (viewFrame.isSolid && !isBurning)))) {
             return;
         }
         const top = outline.topAt(column);

@@ -10,6 +10,8 @@ const PATIENCE_MAJOR = 2.5;
 const SILENCE = 0.04;
 /** How much softer a small sound gets for every other one at that moment, so that a big fight does not turn into noise. */
 const CROWDING = 0.06;
+/** Seconds in which a recording comes up that does not start at its beginning. */
+const RISE = 0.05;
 /** A decoder may add this many seconds of silence in front of a file. */
 const DECODER_DELAY = 0.05;
 export interface VoiceOptions {
@@ -23,6 +25,8 @@ export interface VoiceOptions {
     panSeconds?: number;
     /** Which recording of its kind, any if missing. */
     take?: number;
+    /** Seconds of the recording that are left out at its beginning. */
+    skip?: number;
 }
 interface Voice {
     playback: Playback;
@@ -41,6 +45,8 @@ interface Slot<Name> extends VoiceOptions {
     age: number;
     /** Seconds until this kind may be heard again. */
     gap: number;
+    /** Recording that was heard last. */
+    last?: number;
     /** Recording that comes next. */
     next: number;
 }
@@ -55,10 +61,10 @@ export class VoicePool<Name extends string> {
     private slots = new Map<Name, Slot<Name>>();
     constructor(private desk: SoundDesk, private bank: SoundBank, private random: VfxRandom, private book: Pick<SoundBook<Name, string>, "singles" | "singleSpecs">) { }
     /** @param loudness 1 = as in the book */
-    request(name: Name, loudness: number, pan: number, { pitch, delay, tone, panTo, panSeconds, take }: VoiceOptions = {}): void {
+    request(name: Name, loudness: number, pan: number, { pitch, delay, tone, panTo, panSeconds, take, skip }: VoiceOptions = {}): void {
         const slot = this.getSlot(name);
         if (loudness > Math.max(SILENCE, slot.loudness)) {
-            Object.assign(slot, { loudness, pan, panTo, panSeconds, pitch, delay, tone, take, age: 0 });
+            Object.assign(slot, { loudness, pan, panTo, panSeconds, pitch, delay, tone, take, skip, age: 0 });
         }
     }
     /** Loads the recording that comes next, for something that will soon be heard. */
@@ -97,12 +103,28 @@ export class VoicePool<Name extends string> {
         const { desk: { context }, random, voices, book } = this;
         const { bus, level, spread, gap, major } = book.singleSpecs[slot.name];
         const takes = book.singles[slot.name];
-        const [file, start, most, loudness] = takes[slot.take ?? slot.next];
-        const buffer = context && this.bank.get(file, context);
+        let chosen = slot.take ?? slot.next;
+        let buffer = context && this.bank.get(takes[chosen][0], context);
+        if (!buffer && context && slot.take === undefined) {
+            // Another one is better than silence while that one is on its way.
+            const isLoaded = (i: number) => i < this.variety && this.bank.has(takes[i][0]);
+            let other = takes.findIndex((_, i) => i !== slot.last && isLoaded(i));
+            // A great sound can wait, nobody should hear the same thunder twice in a row.
+            if (other < 0 && !major && slot.last !== undefined && isLoaded(slot.last)) {
+                other = slot.last;
+            }
+            if (other >= 0) {
+                chosen = other;
+                buffer = this.bank.get(takes[other][0], context);
+            }
+        }
         if (!buffer) {
             return false;
         }
-        const seconds = Math.min(most, buffer.duration - start);
+        const { skip = 0 } = slot;
+        const [, first, most, loudness] = takes[chosen];
+        const start = first + skip;
+        const seconds = Math.min(most - skip, buffer.duration - start);
         const room = major ? 1 : 1 / (1 + CROWDING * voices.length);
         const volume = slot.loudness * toFactor(level) * room * random.range(0.85, 1.15);
         slot.loudness = 0;
@@ -114,12 +136,14 @@ export class VoicePool<Name extends string> {
         const wait = Math.max(0, delay - age);
         const playback = new Playback(this.desk.getInput(bus), {
             buffer, offset: start, seconds: seconds + DECODER_DELAY, volume: volume / toFactor(loudness), pan, rate, delay: wait, panTo, panSeconds, tone,
+            rise: skip && RISE,
         });
         const length = wait + seconds / rate;
         voices.push({ playback, isMajor: major, volume, seconds: length, secondsLeft: length });
         // Uneven like chance itself: with the same pause every time a crowd would sound like a motor.
         slot.gap = major ? gap : gap * Math.min(3, Math.max(0.2, -Math.log(1 - random.next())));
-        slot.next = this.pickTake(takes.length, slot.next);
+        slot.last = chosen;
+        slot.next = this.pickTake(takes.length, chosen);
         return true;
     }
     private getPatience(name: Name): number {

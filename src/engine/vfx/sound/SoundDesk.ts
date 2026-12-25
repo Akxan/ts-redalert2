@@ -17,8 +17,17 @@ const LOUD = -30;
 const DUCK_SHARE = 0.35;
 const DEEPEST = 6;
 const LISTEN_SECONDS = 0.05;
+/** Whoever speaks has to be understood: loudness of a voice in dB that counts as speech, and the share that is left of hits and steps meanwhile. */
+const SPEECH = -38;
+const BELOW_SPEECH = 0.66;
+/** Time constants in seconds with which they step back and come again. */
+const GIVE_WAY = 0.05;
+const RETURN = 0.5;
 /** Milliseconds until everything has faded out. */
 const LAST_SOUNDS = 400;
+/** Hertz that are left of the surroundings for ears that a blast has just hit, and seconds until these close. */
+const DEAF = 420;
+const CLOSING = 0.03;
 /** Changes of a volume below this cannot be heard. */
 const STEP = 0.01;
 /**
@@ -34,6 +43,10 @@ export class SoundDesk {
     private samples = new Float32Array(1024);
     private clock = 0;
     private duck = 1;
+    private isSpoken = false;
+    /** Between the surroundings and their channel while the ears recover, and for how many seconds it is still needed. */
+    private numbness?: BiquadFilterNode;
+    private numb = 0;
     constructor(private audio?: AudioOutput) { }
     /** Uses the audio of the match unless there is one already. */
     connect(audio: AudioOutput | undefined): void {
@@ -62,9 +75,34 @@ export class SoundDesk {
             this.clock = 0;
             this.duck = Math.pow(10, -Math.min(DEEPEST, Math.max(0, this.measure() - LOUD) * DUCK_SHARE) / 20);
         }
-        this.fade(ChannelType.Effect, isAudible ? 1 : 0, isAudible ? FADE_IN : FADE_OUT);
+        const isStarting = !this.levels.get(ChannelType.Effect);
+        this.fade(ChannelType.Effect, !isAudible ? 0 : this.isSpoken ? BELOW_SPEECH : 1, !isAudible ? FADE_OUT : isStarting ? FADE_IN : this.isSpoken ? GIVE_WAY : RETURN);
+        if (this.numbness && (this.numb -= seconds) <= 0) {
+            this.recover();
+        }
         const isRising = this.duck > this.levels.get(ChannelType.Ambient)!;
         this.fade(ChannelType.Ambient, isAudible ? this.duck : 0, !isAudible ? FADE_OUT : isRising ? RECOVER : DUCK);
+    }
+    /** A heavy blast has hit the ears: all that surrounds one is dull at once and comes back slowly. @param seconds Until everything is as before */
+    deafen(seconds: number): void {
+        const { wired } = this;
+        if (!wired) {
+            return;
+        }
+        if (!this.numbness) {
+            const input = this.inputs.get(ChannelType.Ambient)!, channel = this.audio!.getInput(ChannelType.Ambient)!;
+            // As long as it lets everything pass nobody hears that it is there.
+            this.numbness = new BiquadFilterNode(wired, { frequency: wired.sampleRate / 2, Q: 0 });
+            this.numbness.connect(channel);
+            input.connect(this.numbness);
+            input.disconnect(channel);
+        }
+        const { frequency } = this.numbness, { currentTime } = wired;
+        frequency.cancelScheduledValues(currentTime);
+        frequency.setTargetAtTime(DEAF, currentTime, CLOSING);
+        frequency.setValueAtTime(DEAF, currentTime + 0.25 * seconds);
+        frequency.exponentialRampToValueAtTime(wired.sampleRate / 2, currentTime + seconds);
+        this.numb = 1.1 * seconds;
     }
     /** Fades out until the next `update`, which does not come while the tab is in the background. */
     mute(): void {
@@ -96,7 +134,17 @@ export class SoundDesk {
             this.ears.set(input, ear);
         }
     }
+    /** The way is short again. */
+    private recover(): void {
+        const input = this.inputs.get(ChannelType.Ambient)!;
+        input.connect(this.audio!.getInput(ChannelType.Ambient)!);
+        input.disconnect(this.numbness!);
+        this.numbness!.disconnect();
+        this.numbness = undefined;
+        this.numb = 0;
+    }
     private unwire(): void {
+        this.numbness = undefined;
         this.ears.forEach((ear, channel) => channel.disconnect(ear));
         this.ears.clear();
         this.inputs.clear();
@@ -105,14 +153,19 @@ export class SoundDesk {
     /** How loud the game is right now, in dB. */
     private measure(): number {
         const { samples } = this;
-        let power = 1e-9;
-        this.ears.forEach((ear) => {
+        const voice = this.audio!.getInput(ChannelType.Voice);
+        let sum = 1e-9;
+        this.isSpoken = false;
+        this.ears.forEach((ear, channel) => {
+            let power = 0;
             ear.getFloatTimeDomainData(samples);
             for (let i = 0; i < samples.length; i++) {
                 power += (samples[i] * samples[i]) / samples.length;
             }
+            sum += power;
+            this.isSpoken ||= channel === voice && 10 * Math.log10(power + 1e-9) > SPEECH;
         });
-        return 10 * Math.log10(power);
+        return 10 * Math.log10(sum);
     }
     private fade(bus: Bus, level: number, seconds: number): void {
         const last = this.levels.get(bus)!;

@@ -1,4 +1,6 @@
+import { dust } from "../air/dust/Dust";
 import { viewFrame } from "../core/ViewFrame";
+import { snowLand } from "../snow/SnowLand";
 import { getGroundForce } from "../terrain/paint/LandAir";
 import type { Footing } from "./Footing";
 import type { Mover } from "./Mover";
@@ -28,6 +30,8 @@ const PLANE_POWER = 0.5;
 const LEVEL = 0.7;
 /** So far to the back lies the ground that is hidden by something one unit above the ground. */
 const LIFT = 1.22;
+/** From this looseness on, 0..1, snow flies as powder, before that the wash only throws wet flakes. */
+const LOOSE = 0.2;
 /** Everything that stands on air: hovercraft, helicopters, and the gust of a take-off or landing. */
 export class Downdraft {
     private aim: Aim = { outX: 0, outZ: 0, alongX: 0, alongZ: 0 };
@@ -88,7 +92,7 @@ export class Downdraft {
                 particles.spawn(kit.mist, x, footing.y + 2, z, aim.outX * speed, 0, aim.outZ * speed);
             }
         }
-        else if (!isAhead && kit.amount(footing.dust * (0.3 + 0.7 * fast))) {
+        else if (!isAhead && !isLifted(footing) && kit.amount(footing.dust * (0.3 + 0.7 * fast))) {
             kit.puff(footing, fast > 0.5 ? Puff.Big : Puff.Usual, x, z, aim.outX * speed, aim.outZ * speed, 25);
         }
     }
@@ -126,7 +130,7 @@ export class Downdraft {
         }
         for (let mark = clock.first(RING_SECONDS); mark <= clock.last(RING_SECONDS); mark++) {
             const footing = kit.footing.read(mover.x, mover.y - height, mover.z);
-            if (footing.water && strength > 0.08) {
+            if (footing.water && strength > 0.08 && !viewFrame.isSolid) {
                 kit.float(kit.wash, footing, mover.x + random.spread(20), mover.z + random.spread(20));
             }
         }
@@ -167,16 +171,25 @@ export class Downdraft {
         }
         const footing = kit.footing.read(x, y, z);
         if (footing.flooded) {
-            if (kit.amount(amount)) {
+            // What flies up from open water in the 3D view comes from `SeaSpray`.
+            if (!(footing.water && viewFrame.isSolid) && kit.amount(amount)) {
                 kit.float(kit.spray, footing, x, z, outX * speed, outZ * speed);
             }
             return;
         }
-        for (let i = kit.amount(amount * footing.dust); i > 0; i--) {
+        for (let i = isLifted(footing) ? 0 : kit.amount(amount * footing.dust); i > 0; i--) {
             kit.puff(footing, size, x, z, outX * speed, outZ * speed, 20);
         }
         if ((footing.muddy || footing.wet > 0.4) && !footing.snow) {
             kit.drops(kit.amount(amount * 0.5), footing, x, z, outX * speed * 0.7, outZ * speed * 0.7, 80);
         }
+        if (footing.muddy && viewFrame.isSolid) {
+            // Mud spatters low and sticks where it lands.
+            kit.clods(kit.amount(amount * footing.mud * 0.4), footing, x, z, outX * speed * 0.8, outZ * speed * 0.8, 95);
+        }
     }
+}
+/** In the 3D view the air of the battlefield lifts dust and loose snow by itself, see `DustLifter` and `SnowSweeper`. */
+function isLifted(footing: Footing): boolean {
+    return dust.isShown && (!footing.snow || snowLand.powder > LOOSE);
 }

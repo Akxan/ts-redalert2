@@ -1,4 +1,6 @@
 import { isBetween } from '../../util/math';
+/** Roots of whole numbers that were worked out already: the distances between tiles are asked for again and again. */
+const WHOLE_ROOTS = new Float64Array(1 << 16);
 export class GameMath {
     static readonly PRECISION = 6;
     static readonly EXP_10_PRECISION = 10 ** GameMath.PRECISION;
@@ -466,10 +468,15 @@ export class GameMath {
     static sqrt(value: number): number {
         if (value === 0)
             return 0;
+        const isRemembered = value > 0 && value < WHOLE_ROOTS.length && (value | 0) === value;
+        if (isRemembered && WHOLE_ROOTS[value] !== 0)
+            return WHOLE_ROOTS[value];
         let prev;
         let result = value / 3;
         while (Math.abs((prev = result) - (result = (value / result + result) / 2)) > 5e-15)
             ;
+        if (isRemembered)
+            WHOLE_ROOTS[value] = result;
         return result;
     }
     static sin(angle: number): number {

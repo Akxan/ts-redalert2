@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { IndexedBitmap } from '@/data/Bitmap';
-import { TextureAtlas } from '@/engine/gfx/TextureAtlas';
+import { TextureAtlas, type AtlasPicture } from '@/engine/gfx/TextureAtlas';
 
 /** A picture from text, "." is transparent and digits are palette indices. */
 function draw(...rows: string[]): IndexedBitmap {
@@ -45,5 +45,28 @@ describe('TextureAtlas', () => {
         const hole = draw('1', '.', '1');
         expect(pack(gap).snow(gap).flat()).toEqual([255, 0, 0, 255]);
         expect(pack(hole).snow(hole).flat()).toEqual([255, 0, 230]);
+    });
+
+    test('is painted when the graphics card asks for it, and not kept afterwards', () => {
+        let reads = 0;
+        const picture: AtlasPicture = {
+            width: 2, height: 1,
+            get data() {
+                reads++;
+                return Uint8Array.of(3, 4);
+            },
+        };
+        const atlas = new TextureAtlas();
+        atlas.pack([picture]);
+        const texture = atlas.getTexture(), image = texture.image as unknown as { data: Uint8Array };
+        expect([atlas.getImageRect(picture).width, texture.image.width, reads]).toEqual([2, 2, 0]);
+        const painted = image.data;
+        expect([painted[0], painted[2], reads]).toEqual([3, 4, 1]);
+        expect(image.data).toBe(painted);
+        // The card has it now. After a lost context it asks again.
+        texture.onUpdate!(texture);
+        expect(image.data).toEqual(painted);
+        expect(image.data).not.toBe(painted);
+        expect(reads).toBe(2);
     });
 });

@@ -1,3 +1,4 @@
+import type { Matter } from "./matter";
 /** How worn down a target is, in the steps that show. */
 export enum Condition {
     Healthy = 0,
@@ -14,29 +15,46 @@ export enum Part {
 export enum MarkKind {
     /** Blood of somebody who stood close by. */
     Blood = 0,
+    /** Colours that have faded under radiation. */
+    Bleach = 1,
     /** Scratch in the paint, hole of a bullet in plaster, graze on a body. */
-    Graze = 1,
+    Graze = 2,
+    /** Grey star of lead where a bullet has burst on armour. */
+    Speck = 3,
     /** Small crater in armour, chipped plaster, wound. */
-    Pit = 2,
-    Scorch = 3,
+    Pit = 4,
+    /** Long bright furrow of a shot that has glanced off. */
+    Groove = 5,
+    Scorch = 6,
+    /** Paint that has boiled and burnt off. */
+    Blister = 7,
     /** Branches burnt in by electricity. */
-    Arc = 4,
-    Dent = 5,
-    Crack = 6,
+    Arc = 8,
+    /** Parallel scratches of something that was crushed, of teeth or of claws. */
+    Scrape = 9,
+    Dent = 10,
+    /** Plates that sound has shaken into waves. */
+    Ripple = 11,
+    Crack = 12,
+    /** Eaten away, it has run down. */
+    Acid = 13,
     /** Molten streak of a beam. */
-    Melt = 7,
+    Melt = 14,
     /** Shot through armour, breach in a wall. */
-    Hole = 8,
+    Hole = 15,
     /** A plate or a piece of the wall is gone. */
-    Gap = 9,
+    Gap = 16,
     /** Loose ends that move from here on: a torn cable or hose, a curtain in a broken window, a burst pipe or tank. */
-    Cable = 10,
-    Cloth = 11,
-    Leak = 12
+    Cable = 17,
+    Cloth = 18,
+    Leak = 19
 }
 export type LooseKind = MarkKind.Cable | MarkKind.Cloth | MarkKind.Leak;
-/** Marks that lie flat on the surface. */
-export type FlatKind = Exclude<MarkKind, LooseKind>;
+/** Traces that only models show. The pictures of the classic view are too coarse for them. */
+export type FineKind = MarkKind.Bleach | MarkKind.Speck | MarkKind.Groove | MarkKind.Blister | MarkKind.Scrape | MarkKind.Ripple | MarkKind.Acid;
+/** Marks that lie flat on the surface, in both views. */
+export type FlatKind = Exclude<MarkKind, LooseKind | FineKind>;
+const FINE: ReadonlySet<MarkKind> = new Set<FineKind>([MarkKind.Bleach, MarkKind.Speck, MarkKind.Groove, MarkKind.Blister, MarkKind.Scrape, MarkKind.Ripple, MarkKind.Acid]);
 /**
  * A place on the surface of a target in world units, in the space of the 3D models. Units: x to the front, y up,
  * z to the right, origin on the ground in the middle or on the ring of the turret. Structures: x and z along the
@@ -53,6 +71,10 @@ export interface SurfacePoint {
     readonly nx: number;
     readonly ny: number;
     readonly nz: number;
+    /** What the target is made of there, its paint as an index of the master palette, and the direction in which the shot came in, on the model as it was built. */
+    readonly matter?: Matter;
+    readonly color?: number;
+    readonly way?: readonly [x: number, y: number, z: number];
 }
 export interface HitMark<Kind extends MarkKind = MarkKind> extends SurfacePoint {
     readonly kind: Kind;
@@ -93,6 +115,30 @@ export interface RunningReaction {
     readonly born: number;
     readonly seed: number;
 }
+/** What hits have done to the parts of a vehicle that can move. */
+export interface LooseState {
+    /** Sides that have lost their track: -1 = left, 1 = right. */
+    readonly bare: Set<-1 | 1>;
+    /** Numbers of the wheels without air. */
+    readonly flat: Set<number>;
+    /** Hatches that were thrown open, by the number of their part. */
+    readonly hatches: Map<number, OpenHatch>;
+    /** Radians by which the hull leans over to where air or track is missing, to the front and to the right. */
+    listFront: number;
+    listRight: number;
+    /** Things that have fallen off its deck. */
+    dropped: number;
+    /** The lid of a hatch was blown away. */
+    isOpen?: boolean;
+}
+export interface OpenHatch {
+    /** Reading of `HitState.now`. */
+    readonly born: number;
+    /** 0 to 1, how far. */
+    readonly force: number;
+    /** What it does after that. */
+    readonly end: "open" | "falls" | "closes";
+}
 /** All that hits have done to one unit or building. */
 export class TargetState {
     readonly marks: HitMark[] = [];
@@ -103,6 +149,8 @@ export class TargetState {
     listRight = 0;
     /** Plates, helmet and other parts that were struck off so far. */
     lostParts = 0;
+    /** What has come loose on the model of a unit, see `LooseParts`. */
+    loose?: LooseState;
     /** Seconds that electricity still runs through it, and that it still burns. */
     shocked = 0;
     burning = 0;
@@ -113,8 +161,31 @@ export class TargetState {
     isOnModel?: boolean;
     /** Where it is under repair, for a moment after every bit of health that comes back. */
     repair?: { readonly place: SurfacePoint; readonly until: number };
+    /** Seconds since whoever shows it has looked at it, and whether only its old marks were to be seen then. */
+    waited = 0;
+    isQuiet = false;
+    /** The marks at that look: how many there were, and the youngest one. */
+    private lookedAt = 0;
+    private youngest?: HitMark;
     get condition(): Condition {
         return getCondition(this.health);
+    }
+    /** Whether a reaction, electricity, fire, sickness or a repair goes on. */
+    get isBusy(): boolean {
+        return !!this.reaction || !!this.repair || this.shocked > 0 || this.burning > 0 || this.sickness > 0;
+    }
+    /** Whether marks have come or gone since `look`. New ones are always the last ones. */
+    get hasNewMarks(): boolean {
+        const { marks } = this;
+        return marks.length !== this.lookedAt || marks[marks.length - 1] !== this.youngest;
+    }
+    /** Call it when all marks have been shown. */
+    look(isQuiet: boolean): void {
+        const { marks } = this;
+        this.waited = 0;
+        this.isQuiet = isQuiet;
+        this.lookedAt = marks.length;
+        this.youngest = marks[marks.length - 1];
     }
 }
 export interface HitLimits {
@@ -127,9 +198,10 @@ const COOLING_SECONDS = 1.1;
 const RECOVERY = 0.03;
 /** Repairs come in steps about a second apart. */
 const REPAIR_SECONDS = 1.7;
-/** Until the blood of others is gone, and how much faster a cloudburst takes it away. */
+/** Until the blood of others is gone, how much faster a cloudburst takes it away, and how often somebody looks for such blood. */
 const BLOOD_SECONDS = 70;
 const RINSING = 5;
+const WASH_SECONDS = 1;
 /** Share of a reaction after which the same one can start again. */
 const REPEAT_SHARE = 0.7;
 /**
@@ -143,6 +215,8 @@ export class HitState {
     private washed = 0;
     private targets = new Map<object, TargetState>();
     private count = 0;
+    /** When somebody looked for old blood last. */
+    private looked = 0;
     constructor(private limits: HitLimits) { }
     get markCount(): number {
         return this.count;
@@ -162,6 +236,9 @@ export class HitState {
         this.now += dt;
         this.washed += dt * (1 + rain * RINSING);
         for (const state of this.targets.values()) {
+            if (!state.isBusy) {
+                continue;
+            }
             state.shocked = Math.max(0, state.shocked - dt);
             state.burning = Math.max(0, state.burning - dt);
             state.sickness = Math.max(0, state.sickness - dt * RECOVERY);
@@ -173,7 +250,10 @@ export class HitState {
                 state.repair = undefined;
             }
         }
-        this.wash(BLOOD_SECONDS);
+        if (this.now - this.looked >= WASH_SECONDS) {
+            this.looked = this.now;
+            this.wash(BLOOD_SECONDS);
+        }
     }
     /** Takes away the blood that is older than some seconds. */
     wash(seconds: number): void {
@@ -280,8 +360,12 @@ export class HitState {
         }
     }
 }
+/** Whether both views can show it as something flat. */
 export function isFlat(mark: HitMark): mark is HitMark<FlatKind> {
-    return mark.kind < MarkKind.Cable;
+    return mark.kind < MarkKind.Cable && !FINE.has(mark.kind);
+}
+export function isLoose(mark: HitMark): mark is HitMark<LooseKind> {
+    return mark.kind >= MarkKind.Cable;
 }
 export function getCondition(health: number): Condition {
     return health > 75 ? Condition.Healthy : health > 50 ? Condition.Worn : health > 25 ? Condition.Damaged : Condition.Dying;
@@ -289,4 +373,8 @@ export function getCondition(health: number): Condition {
 /** 0 to 1, how much a mark still glows. Big ones stay hot for longer. */
 export function getGlow({ heat, size, born }: HitMark, now: number): number {
     return heat * Math.exp(-(now - born) / (COOLING_SECONDS * (0.6 + size)));
+}
+/** Reading of `HitState.now` just after a mark has begun to glow less than this. */
+export function getCooling({ heat, size, born }: HitMark, glow: number): number {
+    return heat > glow ? born + COOLING_SECONDS * (0.6 + size) * Math.log(heat / glow) + 0.01 : born;
 }

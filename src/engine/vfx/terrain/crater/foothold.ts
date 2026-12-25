@@ -17,15 +17,16 @@ export type Foothold = (x: number, z: number) => number;
 /**
  * Cliffs, houses and the sea hold the ground at their feet: without that a hole would end there in a straight cut.
  * Returns nothing if all the ground around a place can be dug.
+ * @param height Of the ground where the hole is
  */
-export function findFoothold(grid: TerrainGrid, x: number, z: number, reach: number): Foothold | undefined {
+export function findFoothold(grid: TerrainGrid, x: number, z: number, reach: number, height: number = grid.heightAt(x, z)): Foothold | undefined {
     const { left, top, width, size } = Patch.around(x, z, reach);
     const ways = new Float32Array(size).fill(Infinity);
     const indexAt = (cx: number, cz: number) => Math.floor(cx / CELL) - left + (Math.floor(cz / CELL) - top) * width;
-    const height = grid.heightAt(x, z);
     let isHeld = false;
     grid.stamp(x, z, reach, ({ bed, base }, i, cx, cz) => {
-        const isElsewhere = Math.abs(base[i] - height) > STEP + RAMP * Math.hypot(cx - x, cz - z);
+        const other = Math.abs(base[i] - height);
+        const isElsewhere = other > STEP && other > STEP + RAMP * Math.sqrt((cx - x) ** 2 + (cz - z) ** 2);
         if (isElsewhere || bed[i] >= Bed.Drain) {
             ways[indexAt(cx, cz)] = !isElsewhere && bed[i] === Bed.Lake ? SURF : 0;
             isHeld = true;

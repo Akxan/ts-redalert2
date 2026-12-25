@@ -116,13 +116,14 @@ export class AudioSystem {
     getInput(channelType: ChannelType): AudioNode | undefined {
         return this.audioContext && this.channels.get(channelType);
     }
-    playWavFile(file: AudioFile, channel: ChannelType, volume: number = 1, pan: number = 0, delayMs: number = 0, rate: number = 1, loop: boolean = false): InternalPlaybackHandle {
+    /** @param tone Hertz above which the air has swallowed it on its way */
+    playWavFile(file: AudioFile, channel: ChannelType, volume: number = 1, pan: number = 0, delayMs: number = 0, rate: number = 1, loop: boolean = false, tone?: number): InternalPlaybackHandle {
         if (!this.isInitialized()) {
             throw new Error("Can't play audio file because audio system is not initialized");
         }
         const startTime = this.audioContext!.currentTime + delayMs / 1000;
         this.removeSuspendedSounds();
-        const handle = this.playWavFileAtTime(file, channel, startTime, volume, pan, rate, loop);
+        const handle = this.playWavFileAtTime(file, channel, startTime, volume, pan, rate, loop, tone);
         if (!loop) {
             this.lastSound = handle;
         }
@@ -212,7 +213,7 @@ export class AudioSystem {
         }
         this.audioBufferCache.set(file, buffer);
     }
-    private playWavFileAtTime(file: AudioFile, channel: ChannelType, startTime: number, volume: number = 1, pan: number = 0, rate: number = 1, loop: boolean = false): InternalPlaybackHandle {
+    private playWavFileAtTime(file: AudioFile, channel: ChannelType, startTime: number, volume: number = 1, pan: number = 0, rate: number = 1, loop: boolean = false, tone?: number): InternalPlaybackHandle {
         if (!this.isInitialized()) {
             throw new Error("Can't play audio file because audio system is not initialized");
         }
@@ -220,7 +221,7 @@ export class AudioSystem {
         const handle = new InternalPlaybackHandle(loop);
         const cachedBuffer = this.getCachedBuffer(file);
         if (cachedBuffer) {
-            this.playAudioBuffer(handle, cachedBuffer, channel, volume, pan, startTime, rate, loop);
+            this.playAudioBuffer(handle, cachedBuffer, channel, volume, pan, startTime, rate, loop, tone);
         }
         else {
             let arrayBuffer: ArrayBuffer;
@@ -238,7 +239,7 @@ export class AudioSystem {
                 this.cacheBuffer(file, buffer);
                 // Whoever leaves a page takes its sound along.
                 if (!handle.stopRequested && this.audioContext === audioContext) {
-                    this.playAudioBuffer(handle, buffer, channel, volume, pan, startTime, rate, loop);
+                    this.playAudioBuffer(handle, buffer, channel, volume, pan, startTime, rate, loop, tone);
                 }
             })().catch((error) => {
                 console.error(error);
@@ -247,7 +248,7 @@ export class AudioSystem {
         }
         return handle;
     }
-    private playAudioBuffer(handle: InternalPlaybackHandle, buffer: AudioBuffer, channel: ChannelType, volume: number, pan: number, startTime: number, rate: number, loop: boolean): AudioBufferSourceNode {
+    private playAudioBuffer(handle: InternalPlaybackHandle, buffer: AudioBuffer, channel: ChannelType, volume: number, pan: number, startTime: number, rate: number, loop: boolean, tone?: number): AudioBufferSourceNode {
         const audioContext = this.audioContext!;
         const gainNode = audioContext.createGain();
         gainNode.gain.value = volume;
@@ -257,7 +258,8 @@ export class AudioSystem {
         sourceNode.buffer = buffer;
         sourceNode.playbackRate.value = rate;
         sourceNode.loop = loop;
-        sourceNode.connect(panNode).connect(gainNode).connect(this.getChannel(channel));
+        const output: AudioNode = tone ? sourceNode.connect(new BiquadFilterNode(audioContext, { frequency: tone, Q: 0 })) : sourceNode;
+        output.connect(panNode).connect(gainNode).connect(this.getChannel(channel));
         handle.setNodes(sourceNode, gainNode, panNode);
         sourceNode.addEventListener("ended", () => {
             (handle as any).playing = false;

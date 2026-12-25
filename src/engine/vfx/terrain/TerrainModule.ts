@@ -12,11 +12,14 @@ import { rockMap } from "../breach/RockMap";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { PitFx } from "./crater/PitFx";
 import { StrikeCraters } from "./crater/StrikeCraters";
+import { blownWater } from "../air/wet/BlownWater";
 import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
 import { Levelling } from "./Levelling";
 import { MapCraters } from "./MapCraters";
 import { getSunshine, MudClimate } from "./MudClimate";
+import { readTrackDrift } from "../snow/trackDrift";
+import { getPuddleLevel } from "./TerrainFlow";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
 import { breakParts, getTileParts, type TileParts } from "./TileParts";
@@ -263,8 +266,11 @@ export class TerrainModule implements VfxModule {
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;
         dugGround.dugSoaked.value = Math.max(0.55 * wetness, climate.mud);
+        climate.drift = readTrackDrift(wind);
+        blownWater.moisture.puddles = getPuddleLevel(climate);
+        blownWater.moisture.thawed = climate.frozen ? 0 : 1;
         // Pages at rest have to notice that something changes.
-        const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8)].join();
+        const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8), climate.drift.rate > 0].join();
         if (state !== this.lastWeather) {
             this.lastWeather = state;
             this.grid.wake();

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import type { ViewWindow } from "../../core/ViewWindow";
+import { AIR_PUSH } from "../paint/waterAir";
 /** World units per cell of the field. */
 export const RIPPLE_CELL = 17;
 /** Things that can move the water in one step. */
@@ -35,6 +36,8 @@ uniform vec4 uPaths[${MAX_PUSHES}];
 /** Radius in cells, height, foam. */
 uniform vec3 uPushes[${MAX_PUSHES}];
 out vec4 fragColor;
+uniform bool uIsBlown;
+${AIR_PUSH}
 vec4 stateAt(ivec2 cell) {
     ivec2 size = textureSize(uState, 0);
     return cell.x < 0 || cell.y < 0 || cell.x >= size.x || cell.y >= size.y ? vec4(0.0, 0.0, 0.0, 1.0) : texelFetch(uState, cell, 0);
@@ -60,7 +63,7 @@ void main() {
     }
     float speed = (mix(own.y, mean.x, 0.12) + pull * ${((SPEED * STEP / RIPPLE_CELL) ** 2).toFixed(5)}) * 0.988;
     float height = (own.x + speed) * 0.996;
-    float foam = max(0.0, mix(own.z, mean.y, 0.1) * 0.988 - 0.001);
+    float foam = max(0.0, mix(own.z, mean.y, 0.1) * 0.991 - 0.001);
     for (int i = 0; i < uCount; i++) {
         vec2 way = uPaths[i].zw - uPaths[i].xy;
         vec2 from = cell - uPaths[i].xy;
@@ -70,6 +73,15 @@ void main() {
             height += uPushes[i].y * share * share;
             foam = max(foam, uPushes[i].z * share);
         }
+    }
+    if (uIsBlown) {
+        vec2 push = airPush(p);
+        height += push.x;
+        foam = max(foam, push.y);
+    }
+    // A single broken number would spread with the waves over the whole sea.
+    if (isnan(height) || isnan(speed) || isnan(foam) || !(abs(height) + abs(speed) < 1000.0)) {
+        height = speed = foam = 0.0;
     }
     // Waves leave the field without coming back from its edge.
     vec2 rim = min(cell, vec2(textureSize(uState, 0)) - cell);
@@ -102,7 +114,8 @@ export class Ripples {
     /** First cell of the field after the last step. */
     private cornerX = 0;
     private cornerY = 0;
-    constructor(shore: THREE.Texture, field: THREE.Vector4) {
+    /** @param air Values of `AIR_PUSH` */
+    constructor(shore: THREE.Texture, field: THREE.Vector4, air: Record<string, THREE.IUniform>) {
         this.material = new THREE.RawShaderMaterial({
             glslVersion: THREE.GLSL3,
             vertexShader: FULL_SCREEN,
@@ -116,6 +129,8 @@ export class Ripples {
                 uCount: { value: 0 },
                 uPaths: { value: this.paths },
                 uPushes: { value: this.pushes },
+                uIsBlown: { value: false },
+                ...air,
             },
             depthTest: false,
             depthWrite: false,
@@ -147,8 +162,9 @@ export class Ripples {
         this.clock -= STEP;
         return true;
     }
-    step(renderer: THREE.WebGLRenderer, { classicBox: view }: ViewWindow): void {
-        this.quiet = this.count ? 0 : this.quiet + 1;
+    /** @param isBlown The air moves the water somewhere in the field */
+    step(renderer: THREE.WebGLRenderer, { classicBox: view }: ViewWindow, isBlown = false): void {
+        this.quiet = this.count || isBlown ? 0 : this.quiet + 1;
         if (this.quiet > CALM_STEPS || !canDrawHeights(renderer)) {
             this.count = 0;
             this.uniforms.uRippleGrid.value.copy(NOTHING);
@@ -167,12 +183,13 @@ export class Ripples {
             this.next?.dispose();
             this.next = createTarget(columns, rows);
         }
-        const { uState, uShift, uCorner, uCount } = this.material.uniforms;
+        const { uState, uShift, uCorner, uCount, uIsBlown } = this.material.uniforms;
         const { uRipples, uRippleGrid } = this.uniforms;
         uState.value = uRipples.value;
         uShift.value.set(x - this.cornerX, y - this.cornerY);
         uCorner.value.set(x, y);
         uCount.value = this.count;
+        uIsBlown.value = isBlown;
         const before = renderer.getRenderTarget();
         renderer.setRenderTarget(this.next);
         renderer.render(this.scene, this.camera);

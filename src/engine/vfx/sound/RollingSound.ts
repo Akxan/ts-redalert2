@@ -22,6 +22,10 @@ const FOLLOW = 0.25;
 const SPLASHING = 220;
 /** Cosine of the turn between two messages that makes a track slide over the ground. */
 const TURNING = Math.cos(0.42);
+/** Which ground has a loop of its own. Water, wet roads and everything that is left are told below. */
+const GROUNDS: Partial<Record<Underfoot, "Paved" | "Gravel" | "Sand" | "Wood" | "Snow" | "Mud">> = {
+    paved: "Paved", metal: "Paved", rock: "Gravel", gravel: "Gravel", sand: "Sand", wood: "Wood", snow: "Snow", slush: "Snow", mud: "Mud",
+};
 /** Units that move less between two messages have no direction. */
 const NUDGE = 12;
 const WET_ROAD = 0.35;
@@ -134,12 +138,10 @@ export class RollingSound {
         if (way === "hover") {
             return isWet ? "hoverWater" : "hoverGround";
         }
-        const isOnRoad = HARD.has(on);
-        if (way === "wheels" && isOnRoad && this.tools.ctx.weather.wetness > WET_ROAD) {
+        if (way === "wheels" && HARD.has(on) && this.tools.ctx.weather.wetness > WET_ROAD) {
             return "wheelsWet";
         }
-        const ground = isWet ? "Water" : isOnRoad ? "Paved" : on === "snow" || on === "slush" ? "Snow" : on === "mud" ? "Mud" : on === "gravel" ? "Gravel" : "Earth";
-        return `${way}${ground}`;
+        return `${way}${isWet ? "Water" : GROUNDS[on] ?? "Earth"}`;
     }
     /** A heavy vehicle that turns drags its tracks sideways over a hard ground. */
     private turn(unit: Unit, last: Unit): void {

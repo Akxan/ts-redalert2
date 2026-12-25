@@ -70,7 +70,10 @@ export class FakeAudio {
             playbackRate: new FakeParam(1),
             addEventListener: (_: string, handler: () => void) => end = handler,
             start: (at: number, offset: number, seconds = Infinity) => {
-                const { file } = node.buffer, gain = node.target, panner = gain.target;
+                const { file } = node.buffer;
+                // What comes from beside the view goes through a filter first.
+                const find = (from: any, part: 'gain' | 'pan'): any => !from || from[part] ? from : find(from.target, part);
+                const gain = find(node.target, 'gain'), panner = find(gain, 'pan');
                 for (const [name, takes] of Object.entries<readonly Take[]>(SINGLES)) {
                     const take = takes.findIndex(([from, start]) => from === file && start === offset);
                     if (take >= 0) {

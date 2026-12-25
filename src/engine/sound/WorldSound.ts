@@ -10,6 +10,8 @@ import { isNotNullOrUndefined } from "../../util/typeGuard";
 import { isPerformanceFeatureEnabled, measurePerformanceFeature } from "@/performance/PerformanceRuntime";
 /** Sounds of the world that are heard at one time, loops not counted. Two big armies in one view ask for up to 90. */
 const MAX_SINGLE_SOUNDS = 96;
+/** What is loud enough to be heard over a distance at which one notices that sound takes its time. */
+const BANGS = /^(Explosion|NukeExplosion|KirovEliteBomb|GenVehicleDie|BuildingGenericDie|PowerPlantDie|DemoTruckDie|MonumentCrumble)/;
 interface WorldPosition {
     x: number;
     y: number;
@@ -43,7 +45,12 @@ interface PlaybackHandle {
 }
 interface Sound {
     getSoundSpec(key: SoundKey | string): SoundSpec | undefined;
-    playWithOptions(spec: SoundSpec, channel: ChannelType, volume: number, pan: number, limit: number, loops: number): PlaybackHandle | undefined;
+    playWithOptions(spec: SoundSpec, channel: ChannelType, volume: number, pan: number, limit: number, loops: number, way?: SoundWay): PlaybackHandle | undefined;
+}
+/** What the air between a place and the ear does to a sound: seconds until it arrives, and hertz above which nothing is left of it. */
+interface SoundWay {
+    readonly delay: number;
+    readonly tone?: number;
 }
 interface Player {
 }
@@ -96,6 +103,8 @@ interface SoundInstance {
     loop: boolean;
 }
 export class WorldSound {
+    /** Lets the bang of an explosion come after its flash. Without it everything is heard at once. */
+    throughAir?: (place: WorldPosition) => SoundWay;
     private static readonly noShroudKeys = [
         SoundKey.BuildingSlam,
         SoundKey.SellSound,
@@ -292,7 +301,8 @@ export class WorldSound {
         const channel = spec.control.has(SoundControl.Ambient) || spec.name.startsWith("_Amb_")
             ? ChannelType.Ambient
             : ChannelType.Effect;
-        const handle = this.sound.playWithOptions(spec, channel, volume, pan, limit, loops);
+        const way = !isLoop && BANGS.test(spec.name) ? this.throughAir?.(worldPos) : undefined;
+        const handle = this.sound.playWithOptions(spec, channel, volume, pan, limit, loops, way);
         if (handle) {
             this.soundInstances.push({
                 spec,

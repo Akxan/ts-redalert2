@@ -21,6 +21,8 @@ const FRAME_X = 1;
 const FRAME_Y = 10;
 /** Levels of the map from the water to the road of a low bridge. */
 const LOW = 0.55;
+/** One piece of it sounds like a building this large. */
+const BRIDGE_SIZE = 0.7;
 /** Pieces for each tile of the deck. */
 const PLATES = 3.6;
 /** How far a collapse runs along a bridge in a second, in world units, and the seconds in which a piece belongs to the same one. */
@@ -95,7 +97,10 @@ export class BridgeBreak {
         if (pictures?.slabs) {
             this.dropSlabs(death, pictures.slabs, pictures, row!);
         }
-        schedule.after(start, () => this.throwPieces(death));
+        schedule.after(start, () => {
+            this.throwPieces(death);
+            ctx.signals.downfall.emit({ x, y, z, what: "bridge", fabric: death.fabric, size: BRIDGE_SIZE, seconds: isHigh ? fallSeconds(HIGH * LEVEL) : 0.3 });
+        });
         schedule.after(start + GROANING[0], () => debris.puff(x, y, z, 34));
         schedule.after(start + GROANING[1], () => this.throwPieces(death, 2));
         for (const share of [-0.33, 0, 0.33]) {

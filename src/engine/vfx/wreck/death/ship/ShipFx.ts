@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { getQuenching } from "../../../core/quench";
 import type { WreckTools } from "../../WreckTools";
 import type { Hulk } from "./Hulk";
 /** A place on a ship that burns, in the space of the ship. */
@@ -86,7 +87,7 @@ export class ShipFx {
     burn(hulk: Hulk, fire: DeckFire, dt: number): boolean {
         const { ctx } = this.tools;
         const { kit, particles, random, wind, weather } = ctx;
-        fire.left -= dt * (1 + 2.2 * weather.rain + 0.8 * weather.snowfall);
+        fire.left -= dt * getQuenching(weather);
         const { size } = fire;
         const { x, y, z } = hulk.toWorld(fire.x, fire.y, fire.z, at);
         if (y < hulk.level + SPLASH_HEIGHT) {

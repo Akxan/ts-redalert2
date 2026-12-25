@@ -1,3 +1,4 @@
+import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { ShpBuilder } from "@/engine/renderable/builder/ShpBuilder";
 import { WithPosition } from "@/engine/renderable/WithPosition";
 import { ImageFinder } from "@/engine/ImageFinder";
@@ -42,6 +43,9 @@ export class Smudge {
         this.extraLight
             .copy(this.lighting.compute(this.objectArt.lightingType, this.gameObject.tile))
             .addScalar(-1);
+    }
+    get rhythm(): Rhythm {
+        return Rhythm.Never;
     }
     public get3DObject(): THREE.Object3D | undefined {
         return this.target;

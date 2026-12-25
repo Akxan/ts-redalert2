@@ -125,7 +125,7 @@ export class RoofSnow {
             memory.hungAt = time;
             if (cover || memory.overhang.length) {
                 this.recount(house, cover);
-                const gale = this.air.galeAt(house.building.position.worldPosition.x, house.building.position.worldPosition.z);
+                const gale = this.air.galeOver(house.building.position.worldPosition.x, house.building.position.worldPosition.z);
                 this.hang(house, cover, dt, away, LOOSE + LOOSE_IN_WIND * gale + (isThawing ? LOOSE_IN_THAW : 0));
                 if (gale > 0.05 && cover > 0.1) {
                     for (let i = random.round(SPINDRIFT * quality.weatherDensity * gale * cover * dt); i > 0; i--) {

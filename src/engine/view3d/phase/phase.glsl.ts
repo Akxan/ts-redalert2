@@ -55,7 +55,6 @@ in vec3 vWhole;
 flat in vec4 vPhase;
 flat in vec4 vCharge;
 flat in vec3 vSpan;
-uniform float uTime;
 ${TIME_COLORS}
 ${CUBE_ORDER}
 /** An after-image: slices of it are there and gone again, and one can look through most of its pixels. */

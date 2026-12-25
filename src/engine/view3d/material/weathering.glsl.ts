@@ -2,7 +2,7 @@ import { RAMP_START } from '../model/MasterPalette';
 import { SOAKING } from './soaking.glsl';
 import { SURFACE_NUMBER } from './surfacePicture';
 /**
- * Paints the weather onto a clean surface. Needs `uPalette` and `uPixel3`.
+ * Paints the weather onto a clean surface. Needs `uPalette`, and `uWind`, `uClimate`, `uTime` and `uPixel3` of the view.
  * more   own light, gloss, material and hold for snow of this colour, see `PaletteTexture`
  * color  of the clean surface
  * kind   see `MaterialKind`
@@ -131,9 +131,19 @@ Weathered weather(int index, vec4 more, vec3 color, int kind, int fabric, float 
         color = mix(color, toneOf(${RAMP_START.sand}, 3.4 + bright * 2.4), film * 0.45 + coat);
         gloss *= 1.0 - 0.7 * film;
     }
-    float wet = cover.z * smoothstep(0.1, 0.5, open) * (normal.y > 0.5 ? 1.0 : 0.45 + 0.55 * step(9.0, order));
+    float side = 0.45 + 0.55 * step(9.0, order), running = 0.0;
+    if (normal.y < 0.5 && cover.z > 0.0 && uClimate.z > 0.0) {
+        // Wind drives the rain against what faces it, there it runs down in streaks, and the lee stays nearly dry.
+        float driven = smoothstep(0.55, 0.92, uWind.z) * min(1.0, uClimate.z * 2.0), facing = -dot(normal.xz, uWind.xy);
+        side = mix(side, smoothstep(-0.35, 0.45, facing), driven);
+        running = driven * smoothstep(0.1, 0.7, facing) * smoothstep(7.0, 3.0, uPixel3.x)
+            * smoothstep(0.5, 0.75, lumps(vec3(own.x / 8.0, own.y / 60.0 + uTime * 1.5, own.z / 8.0)) * 0.7 + lumps(vec3(own.x / 5.0, own.y / 34.0 + uTime * 2.3, own.z / 5.0) + 7.0) * 0.3);
+    }
+    float wet = cover.z * smoothstep(0.1, 0.5, open) * (normal.y > 0.5 ? 1.0 : side);
     if (wet > 0.0) {
         soak(color, gloss, wet, kind, fabric, normal, own, glow);
+        color = mix(color, color * 1.2 + vec3(0.035, 0.04, 0.045), running * wet);
+        gloss = max(gloss, 0.9 * running * wet);
     }
     if (cover.y > 0.0) {
         // Clear ice: smooth everywhere, white where it is thick at edges and corners.

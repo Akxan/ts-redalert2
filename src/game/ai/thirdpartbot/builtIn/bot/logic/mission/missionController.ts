@@ -53,7 +53,7 @@ export class MissionController {
             mission.getUnitIds().forEach((unitId) => {
                 if (this.unitIdToMission.has(unitId)) {
                     this.logger(`WARNING: unit ${unitId} is in multiple missions, please debug.`);
-                } else if (!botContext.game.getGameObjectData(unitId)) {
+                } else if (!botContext.game.peekObject(unitId)) {
                     // say, if a unit was killed
                     toRemove.push(unitId);
                 } else {
@@ -130,7 +130,7 @@ export class MissionController {
         const newMissionAssignments = Object.entries(unitIdToHighestRequest)
             .flatMap(([id, request]) => {
                 const unitId = Number.parseInt(id);
-                const unit = context.game.getGameObjectData(unitId);
+                const unit = context.game.peekObject(unitId);
                 const { mission: requestingMission } = request;
                 const missionName = requestingMission.getUniqueName();
                 if (!unit) {
@@ -196,13 +196,13 @@ export class MissionController {
         // Find un-assigned units and distribute them among all the requesting missions.
         const unitIds = context.game.getVisibleUnits(context.player.name, "self");
         type UnitWithMission = {
-            unit: GameObjectData;
+            unit: Pick<GameObjectData, "id" | "name" | "tile" | "rules">;
             mission: Mission<any> | undefined;
         };
         // List of units that are unassigned or not in a locked mission.
         const freeUnits: UnitWithMission[] = unitIds
-            .map((unitId) => context.game.getGameObjectData(unitId))
-            .filter((unit): unit is GameObjectData => !!unit)
+            .map((unitId) => context.game.peekObject(unitId))
+            .filter((unit) => !!unit)
             .map((unit) => ({
                 unit,
                 mission: this.unitIdToMission.get(unit.id),
@@ -367,7 +367,7 @@ export class MissionController {
         return this.requestedUnitTypes;
     }
 
-    private addUnitToMission(mission: Mission<any>, unit: GameObjectData, actionsApi: ActionsApi) {
+    private addUnitToMission(mission: Mission<any>, unit: Pick<GameObjectData, "id">, actionsApi: ActionsApi) {
         mission.addUnit(unit.id);
         this.unitIdToMission.set(unit.id, mission);
         actionsApi.setUnitDebugText(unit.id, mission.getUniqueName() + "_" + unit.id);

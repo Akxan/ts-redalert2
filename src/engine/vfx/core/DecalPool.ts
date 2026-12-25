@@ -39,8 +39,8 @@ export interface DecalOptions {
     /** Share of its height that is in the ground. */
     deep?: number;
 }
-/** Takes over a loose piece that leaves the ground, and its model with it. */
-type Launch = (type: BodyType, image: number, palette: number, x: number, y: number, z: number, rotation: number, piece?: LoosePiece) => void;
+/** Takes over a loose piece that leaves the ground, and its model with it. The seconds are what is left of the time that it may lie there. */
+export type Launch = (type: BodyType, image: number, palette: number, x: number, y: number, z: number, rotation: number, piece?: LoosePiece, secondsLeft?: number) => void;
 /** How a model lies or stands. */
 interface Lying {
     piece: LoosePiece;
@@ -58,6 +58,13 @@ interface Lying {
     rise?: number;
     /** When the weather was last added to it. */
     seen: number;
+    /** Height at which it belongs, and how deep it has to sink in there, as the ground was when it was looked at last. */
+    goal: number;
+    deep: number;
+    /** How muddy the ground is that comes up around it while it sinks in. */
+    soil: number;
+    /** Height at which it is shown. */
+    at: number;
 }
 interface Decal {
     x: number;
@@ -116,6 +123,16 @@ const SNOW_DEPTH = 22;
 const SQUELCHING = 12;
 /** World units of water in which something gets wet. */
 const SHALLOW = 3;
+/** Way up or down in world units that nobody sees, even from close by. */
+const UNSEEN = 0.05;
+/** What only goes into the ground does that slowly, so it is moved every so many frames. */
+const LEAVING_STEP = 3;
+enum Way {
+    /** It lies where it belongs. */
+    None = 0,
+    Settling = 1,
+    Leaving = 2
+}
 const IN_WATER = { isInWater: true };
 /** The ground has to be steeper by this much, as the cosine of the angle, before a model turns with it. */
 const TURNED = 0.9986;
@@ -143,8 +160,13 @@ export class DecalPool {
     private melted = 0;
     private born = 0;
     private taken = 0;
-    /** Models on their way down. */
-    private readonly moving = new Set<number>();
+    /** Slots of the models on their way up or down, and what each slot does, see `Way`. */
+    private readonly moving: number[] = [];
+    private readonly ways: Uint8Array;
+    private round = 0;
+    /** Loose things, the oldest first. Some of them may be gone, and their places taken by others. */
+    private readonly litter: { index: number; born: number }[] = [];
+    private oldest = 0;
     /** Of the models. */
     private version = 0;
     private readonly footing: Footing;
@@ -154,6 +176,7 @@ export class DecalPool {
         this.version = maker?.version ?? 0;
         this.lightVersion = light.version;
         this.footing = new Footing(ground, terrain);
+        this.ways = new Uint8Array(batch.capacity);
     }
     get count(): number {
         return this.taken;
@@ -206,10 +229,11 @@ export class DecalPool {
         this.decals[index] = decal;
         this.taken++;
         if (decal.lying) {
-            this.moving.add(index);
+            this.start(index);
         }
         if (loose) {
             this.loose.add(index, x, z);
+            this.litter.push({ index, born: decal.born });
         }
         if (seconds === undefined) {
             this.timed.delete(index);
@@ -239,11 +263,11 @@ export class DecalPool {
      * Takes loose pieces within a radius off the ground and hands them to `launch`.
      * @param isWanted Leaves the others where they are
      */
-    lift(x: number, y: number, z: number, radius: number, launch: Launch, isWanted?: (type: BodyType) => boolean): void {
+    lift(x: number, y: number, z: number, radius: number, launch: Launch, isWanted?: (type: BodyType, piece?: LoosePiece) => boolean): void {
         for (const index of this.loose.near(x, z, radius)) {
             const decal = this.decals[index];
             const { loose } = decal;
-            if (loose && Math.abs(decal.y - y) < radius && (decal.x - x) ** 2 + (decal.z - z) ** 2 < radius * radius && (!isWanted || isWanted(loose))) {
+            if (loose && Math.abs(decal.y - y) < radius && (decal.x - x) ** 2 + (decal.z - z) ** 2 < radius * radius && (!isWanted || isWanted(loose, decal.lying?.piece))) {
                 this.launch(index, launch);
             }
         }
@@ -264,6 +288,15 @@ export class DecalPool {
                 decal.expires = Math.min(decal.expires, this.time + (decal.lying ? LEAVE_SECONDS : FADE_SECONDS));
             }
         });
+    }
+    /** Shows all loose models that lie, one after the other, and hands those that are wanted to `launch`. Costs next to nothing for the others. */
+    browse(isWanted: (type: BodyType, piece: LoosePiece, x: number, y: number, z: number, index: number) => boolean, launch: Launch): void {
+        for (let index = 0; index < this.decals.length; index++) {
+            const { alive, loose, lying, x, y, z } = this.decals[index];
+            if (alive && loose && lying && isWanted(loose, lying.piece, x, y, z, index)) {
+                this.launch(index, launch);
+            }
+        }
     }
     /** Takes away all loose pieces of some kinds. */
     clear(isUnwanted: (type: BodyType) => boolean): void {
@@ -290,12 +323,23 @@ export class DecalPool {
         this.refresh(Math.ceil((this.decals.length * dt) / REFRESH_SECONDS));
         if (this.fadeClock > FADE_SECONDS * FADE_STEP) {
             this.fadeClock = 0;
+            this.tidy();
             for (const index of this.timed) {
                 this.fade(index);
             }
         }
-        for (const index of this.moving) {
-            this.move(index, dt);
+        const { moving, ways } = this;
+        this.round++;
+        for (let i = moving.length - 1; i >= 0; i--) {
+            const index = moving[i];
+            if (ways[index] === Way.Leaving && (index + this.round) % LEAVING_STEP) {
+                continue;
+            }
+            ways[index] = this.move(index, dt);
+            if (ways[index] === Way.None) {
+                moving[i] = moving[moving.length - 1];
+                moving.length--;
+            }
         }
         if (this.lightVersion !== this.light.version) {
             this.lightVersion = this.light.version;
@@ -321,7 +365,6 @@ export class DecalPool {
             this.taken--;
             decal.lying?.piece.remove();
             decal.lying = undefined;
-            this.moving.delete(index);
             if (decal.loose) {
                 this.loose.remove(index, decal.x, decal.z);
             }
@@ -329,12 +372,12 @@ export class DecalPool {
     }
     private launch(index: number, launch?: Launch): void {
         const decal = this.decals[index];
-        const { loose, image, palette, x, y, z, rotation, lying } = decal;
+        const { loose, image, palette, x, y, z, rotation, lying, expires } = decal;
         // The model goes on with whoever takes the piece over.
         decal.lying = undefined;
         this.remove(index);
         if (loose && launch) {
-            launch(loose, image, palette, x, y, z, rotation, lying?.piece);
+            launch(loose, image, palette, x, y, z, rotation, lying?.piece, expires - this.time);
         }
         else {
             lying?.piece.remove();
@@ -342,14 +385,28 @@ export class DecalPool {
     }
     /** Lets the oldest loose thing go, so that there is a place when it is needed. */
     private sendOff(): void {
-        let oldest: Decal | undefined;
-        for (const decal of this.decals) {
-            if (decal.alive && decal.loose && decal.expires > this.time + LEAVE_SECONDS && (!oldest || decal.born < oldest.born)) {
-                oldest = decal;
+        const { litter } = this;
+        while (this.oldest < litter.length) {
+            const { index, born } = litter[this.oldest++], decal = this.decals[index];
+            if (decal?.alive && decal.born === born && decal.loose && decal.expires > this.time + LEAVE_SECONDS) {
+                decal.expires = this.time + (decal.lying ? LEAVE_SECONDS : FADE_SECONDS);
+                return;
             }
         }
-        if (oldest) {
-            oldest.expires = this.time + (oldest.lying ? LEAVE_SECONDS : FADE_SECONDS);
+    }
+    /** Forgets loose things that are gone, before the list gets much longer than there are places. */
+    private tidy(): void {
+        const { litter } = this;
+        if (litter.length > 2 * this.limit) {
+            let count = 0;
+            for (let i = this.oldest; i < litter.length; i++) {
+                const { index, born } = litter[i], decal = this.decals[index];
+                if (decal?.alive && decal.born === born) {
+                    litter[count++] = litter[i];
+                }
+            }
+            litter.length = count;
+            this.oldest = 0;
         }
     }
     /** Puts the model of a thing where it lies or stands. */
@@ -360,17 +417,18 @@ export class DecalPool {
         if (!piece) {
             return;
         }
-        const normal = this.footing.read(x, z, decal.y).normal.clone();
+        const { give, mud } = this.footing.read(x, z, decal.y), normal = this.footing.normal.clone(), way = { goal: 0, deep: 0, soil: 0, at: 0, seen: this.time };
         if (models && !isFallen) {
             decal.turn ??= maker!.random.next() * Math.PI * 2;
             const tall = piece.height, sunk = rise ? tall : decal.deep * tall;
-            decal.lying = { piece, normal, lift: 0, sunk, tall, turn: decal.turn, rise: rise ? tall / rise : undefined, seen: this.time };
+            decal.lying = { piece, normal, lift: 0, sunk, tall, turn: decal.turn, rise: rise ? tall / rise : undefined, ...way };
+            this.seek(decal, decal.lying, give, mud);
             this.show(decal, decal.lying, decal.y - sunk);
             piece.press(x, z);
             return;
         }
         const lift = isNew ? piece.lay(maker!.random, rotation, normal) : piece.tumbler.reach(normal) / normal.y;
-        decal.lying = { piece, normal, lift, sunk: 0, tall: 2 * lift, seen: this.time };
+        decal.lying = { piece, normal, lift, sunk: 0, tall: 2 * lift, ...way };
         const floor = ground.groundY(x, z), roof = ground.roofY(x, z);
         const base = isSunk ? ground.floorY(x, z, decal.y) : !isNew ? decal.y - lift : decal.y > roof - GROUNDED && roof > floor ? roof : ground.floorY(x, z, decal.y);
         const swims = !!loose?.floats && ground.poolDepth(x, z, floor) > lift, top = decal.y;
@@ -380,10 +438,13 @@ export class DecalPool {
             decal.lying.sunk = Math.max(0, decal.y - top);
             decal.deep = decal.lying.sunk / decal.lying.tall;
         }
-        piece.show(x, decal.y - decal.lying.sunk, z);
+        this.seek(decal, decal.lying, give, mud);
+        this.show(decal, decal.lying, decal.y - decal.lying.sunk);
         piece.press(x, z);
     }
-    private show({ x, z }: Decal, { piece, normal, turn }: Lying, y: number): void {
+    private show({ x, z }: Decal, lying: Lying, y: number): void {
+        const { piece, normal, turn } = lying;
+        lying.at = y;
         if (turn === undefined) {
             piece.show(x, y, z);
         }
@@ -400,47 +461,64 @@ export class DecalPool {
                 decal.lying = undefined;
                 this.lay(decal);
                 if (decal.lying) {
-                    this.moving.add(index);
+                    this.start(index);
                 }
                 this.batch.setCoverage(index, decal.lying ? 0 : decal.coverage * decal.shown);
             }
         });
         this.batch.upload(0, this.decals.length);
     }
-    /** A model sinks in, moves with the ground and the water below it, and goes into the ground for good. */
-    private move(index: number, dt: number): void {
-        const decal = this.decals[index], { x, z, lying, above, loose } = decal, { ground } = this;
-        if (!lying) {
-            this.moving.delete(index);
-            return;
-        }
-        const { piece, lift, tall, turn } = lying, left = (decal.expires - this.time) / LEAVE_SECONDS;
-        if (left <= 0) {
-            this.remove(index);
-            return;
-        }
-        let goal = decal.y, soft = 0;
+    /** Finds out where a model belongs on the ground as it is now, and how deep in it. */
+    private seek(decal: Decal, lying: Lying, give: number, mud: number): void {
+        const { x, z, above, loose } = decal, { lift, tall, turn } = lying, { ground } = this;
+        let soft = 0;
+        lying.goal = decal.y;
+        lying.soil = 0;
         if (above !== undefined) {
             const floor = ground.groundY(x, z) + above, depth = loose?.floats ? ground.poolDepth(x, z, floor) : 0;
             const swims = depth > lift;
-            goal = swims ? floor + depth : floor + lift;
+            lying.goal = swims ? floor + depth : floor + lift;
             if (!swims && turn === undefined) {
-                const { give, mud } = this.footing.read(x, z, decal.y);
                 soft = give;
-                piece.lieIn(mud, dt * SQUELCHING);
+                lying.soil = mud;
             }
         }
-        const sunk = Math.max(soft * tall, decal.deep * tall, decal.buried * Math.min(SNOWED * tall, SNOW_DEPTH)), speed = (lying.rise ?? SINK_SPEED) * dt;
-        lying.sunk += Math.max(-speed, Math.min(speed, sunk - lying.sunk));
+        lying.deep = Math.max(soft * tall, decal.deep * tall, decal.buried * Math.min(SNOWED * tall, SNOW_DEPTH));
+    }
+    /** From now on the model in this slot is on its way. */
+    private start(index: number): void {
+        if (this.ways[index] === Way.None) {
+            this.moving.push(index);
+        }
+        this.ways[index] = Way.Settling;
+    }
+    /** A model sinks in, comes to where it belongs, and goes into the ground for good. Where that is was found out before. */
+    private move(index: number, dt: number): Way {
+        const decal = this.decals[index], lying = decal?.lying;
+        if (!lying) {
+            return Way.None;
+        }
+        const left = (decal.expires - this.time) / LEAVE_SECONDS;
+        if (left <= 0) {
+            this.remove(index);
+            return Way.None;
+        }
+        const { goal, deep } = lying, speed = (lying.rise ?? SINK_SPEED) * dt;
+        lying.sunk += Math.max(-speed, Math.min(speed, deep - lying.sunk));
         decal.y = Math.max(goal, decal.y - DROP_SPEED * dt);
-        const gone = left < 1 ? 1 - left : 0;
-        if (Math.abs(sunk - lying.sunk) < 0.01) {
-            lying.rise = undefined;
-            if (!gone && decal.y === goal) {
-                this.moving.delete(index);
-            }
+        const gone = left < 1 ? 1 - left : 0, y = decal.y - lying.sunk - gone * gone * (lying.tall + 3), way = y - lying.at;
+        const isThere = decal.y === goal && Math.abs(deep - lying.sunk) < 0.01;
+        if (lying.soil) {
+            lying.piece.lieIn(lying.soil, dt * SQUELCHING);
         }
-        this.show(decal, lying, decal.y - lying.sunk - gone * gone * (tall + 3));
+        if (isThere) {
+            lying.rise = undefined;
+        }
+        if ((isThere && !gone) || Math.abs(way) > UNSEEN) {
+            lying.piece.raise(way);
+            lying.at = y;
+        }
+        return !isThere ? Way.Settling : gone ? Way.Leaving : Way.None;
     }
     private hasSupport({ x, y, z, above, lying }: Decal): boolean {
         const { ground } = this;
@@ -449,8 +527,8 @@ export class DecalPool {
     private fade(index: number): void {
         const decal = this.decals[index];
         if (decal.lying) {
-            if (decal.expires - this.time < LEAVE_SECONDS) {
-                this.moving.add(index);
+            if (decal.expires - this.time < LEAVE_SECONDS && this.ways[index] === Way.None) {
+                this.start(index);
             }
             return;
         }
@@ -540,17 +618,23 @@ export class DecalPool {
         lying.piece.expose(dt, isInWater ? IN_WATER : undefined);
         lying.seen = this.time;
     }
-    /** The ground below a model may have changed. */
-    private settle(index: number, { piece, normal }: Lying): void {
-        const decal = this.decals[index], { x, y, z } = decal;
-        const now = this.footing.read(x, z, y).normal;
-        if (now.dot(normal) < TURNED) {
+    /** The ground below a model may have changed. It only moves if that is to be seen. */
+    private settle(index: number, lying: Lying): void {
+        const decal = this.decals[index], { x, y, z } = decal, { piece, normal } = lying;
+        const { give, mud, normal: now } = this.footing.read(x, z, y), isTurned = now.dot(normal) < TURNED;
+        if (isTurned) {
             piece.tumbler.follow(normal, now);
             normal.copy(now);
         }
         decal.buried = piece.buried;
         piece.press(x, z);
-        this.moving.add(index);
+        this.seek(decal, lying, give, mud);
+        if (isTurned) {
+            this.show(decal, lying, lying.at);
+        }
+        if (Math.abs(lying.goal - lying.deep - lying.at) > UNSEEN && this.ways[index] !== Way.Leaving) {
+            this.start(index);
+        }
     }
     private getShown(decal: Decal): number {
         if (decal.above === undefined) {

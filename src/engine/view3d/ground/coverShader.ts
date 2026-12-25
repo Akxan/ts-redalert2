@@ -1,6 +1,8 @@
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { SUN_DIRECTION } from '../light/Sun';
 import { PLACE } from './ore/OreField';
+import { MARK_PLACE } from '@/engine/vfx/terrain/paint/LandSheet';
+import { SNOW_FIELD } from './movedSnow';
 const horizontal = Math.hypot(SUN_DIRECTION.x, SUN_DIRECTION.z);
 /** GLSL: what the weather leaves on the ground, as uniforms. See `LandCovers`. */
 export const COVER_UNIFORMS = `
@@ -8,10 +10,11 @@ export const COVER_UNIFORMS = `
 uniform vec4 uCovers;
 /** Where the wind blows that piles up the snow. */
 uniform vec2 uDriftWay;
-/** Broken ice, what a tornado has swept, the way it took. */
-uniform sampler2D uTrails;
+/** Broken ice, what a tornado has swept, the way it took, and on the other half the snow that has moved. See LandSheet. */
+uniform highp sampler2D uSheet;
 uniform float uTrailed;
-uniform vec2 uTrailScale;
+/** Size of the map in tiles. */
+uniform vec2 uSheetTiles;
 /** Sun that comes through the clouds while the ground may be wet. */
 uniform float uSunny;
 /** Where buildings stand, gold, gems, worn earth. See LotPicture. */
@@ -22,8 +25,9 @@ const float CAST = ${(horizontal / SUN_DIRECTION.y).toFixed(4)};
 const int HARD_KIND = ${Surface.Hard};
 const int ROCK_KIND = ${Surface.Rock};
 const int GRASS_KIND = ${Surface.Grass};
+${MARK_PLACE}
 vec4 trailAt(vec2 p) {
-    return textureLod(uTrails, p / 256.0 * uTrailScale, 0.0);
+    return textureLod(uSheet, markPlace(p / 256.0, uSheetTiles), 0.0);
 }
 vec4 lotAt(vec2 p) {
     return textureLod(uLots, p / ${PLACE}.0 / vec2(textureSize(uLots, 0)), 0.0);
@@ -31,7 +35,8 @@ vec4 lotAt(vec2 p) {
 /** 1 where a building stands, falls off over the cell around it. */
 float builtAt(vec2 p) {
     return turfAt(p).r;
-}`;
+}
+${SNOW_FIELD}`;
 /** GLSL: hailstones, ice, cracked clay and swept ground. Expects the painter of the land, COVER_UNIFORMS and SITE_GROUND. */
 export const COVER_PAINTER = `
 /** What is seen of the hailstones at a place. */

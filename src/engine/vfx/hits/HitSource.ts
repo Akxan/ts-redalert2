@@ -24,10 +24,14 @@ export enum HitSource {
     /** Something that a vehicle runs over scratches it. */
     Contact = 17,
     /** Explosions of all kinds that no gun has fired. */
-    Blast = 18
+    Blast = 18,
+    /** Eats itself into things. The rules of the game have no such weapon, those of changed games can. */
+    Acid = 19
 }
 /** Bullets that hit harder than this come from a cannon. */
 const CANNON_DAMAGE = 25;
+/** Names of warheads that eat things away. */
+const CORROSIVE = /acid|toxi|corro/i;
 const SOURCES: Record<WeaponClass, HitSource> = {
     [WeaponClass.Rifle]: HitSource.Rifle,
     [WeaponClass.MachineGun]: HitSource.MachineGun,
@@ -48,6 +52,9 @@ const SOURCES: Record<WeaponClass, HitSource> = {
 export function getHitSource(weapon: WeaponData | undefined, warhead: WarheadData, shooter?: ShooterData): HitSource {
     if (warhead.radiation) {
         return HitSource.Radiation;
+    }
+    if (CORROSIVE.test(warhead.name ?? "")) {
+        return HitSource.Acid;
     }
     if (warhead.parasite) {
         return shooter?.isInfantry() ? HitSource.Bite : HitSource.Saw;

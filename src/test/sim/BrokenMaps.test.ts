@@ -109,7 +109,7 @@ test("a bot does not judge by the rules of the match before", () => {
     const matchWith = (cost: number): any => {
         const none = new Map();
         return {
-            getGameObjectData: (id: number) => id ? { name: "MTNK" } : undefined,
+            peekObject: (id: number) => id ? { name: "MTNK" } : undefined,
             rulesApi: { aircraftRules: none, buildingRules: none, infantryRules: none, vehicleRules: new Map([["MTNK", { cost }]]) },
         };
     };
