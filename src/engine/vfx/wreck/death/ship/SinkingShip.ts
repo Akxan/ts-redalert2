@@ -56,6 +56,8 @@ const CHUNK_SECONDS = 40;
 const MOST_SECONDS = 45;
 /** Seconds until the water puts out the fires on a hull that goes down. */
 const QUENCH_SECONDS = 2;
+/** Shares of the time that a hull still holds after which it groans. */
+const GROANS = [0.25, 0.7];
 /** Lifeboats that are let down, on average. */
 const BOATS: Partial<Record<Vessel, number>> = { [Vessel.Warship]: 0.7, [Vessel.Carrier]: 1.6, [Vessel.Liner]: 3 };
 const TAU = Math.PI * 2;
@@ -137,6 +139,7 @@ export class SinkingShip {
         }
         yard.deck.park(hulk, Math.round((planes * (hulk.front - hulk.rear)) / this.length));
         this.after(course.holds + 0.8, () => this.drown(hulk));
+        GROANS.forEach((share) => this.after(course.holds * share, () => this.groan(hulk)));
         return hulk;
     }
     /** Somewhere on the deck. `share` runs from 0 at the stern of the part to 1 at its bow. */
@@ -355,6 +358,10 @@ export class SinkingShip {
             }
         }
         signals.splash.emit({ x: hulk.x, y: this.level, z: hulk.z, size: 4 });
+    }
+    /** Water presses on one end while the other hangs in the air, and the steel gives way. */
+    private groan({ x, z, front, rear }: Hulk): void {
+        this.yard.tools.ctx.signals.creak.emit({ x, y: this.level, z, size: 1 + (4 * (front - rear)) / USUAL_LENGTH });
     }
     /** The last of a hull is under water. */
     private drown(hulk: Hulk): void {

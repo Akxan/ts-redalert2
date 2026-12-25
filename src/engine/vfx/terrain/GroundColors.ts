@@ -4,6 +4,8 @@ export const KINDS = 7;
 export interface ColorSample {
     /** How often each palette colour occurs in it, 256 values. */
     counts: Float64Array;
+    /** Those that do, in rising order and without 0, where nothing is. */
+    colors: readonly number[];
     /** What the map says about the tile: how likely each `Surface` is in it. */
     expected: Float64Array;
 }
@@ -48,6 +50,9 @@ export class GroundColors {
     /** How much oftener a kind uses a colour than others do, `KINDS` values per colour. */
     private fits: Float64Array;
     private readonly typical: Float64Array;
+    private readonly judged = new Float64Array(256 * KINDS);
+    private readonly own = new Float64Array(KINDS);
+    private readonly found = new Float64Array(KINDS);
     constructor(palette: Colors, samples: readonly ColorSample[]) {
         this.typical = createTypicalFits(palette);
         this.fits = this.typical;
@@ -55,43 +60,42 @@ export class GroundColors {
             this.learn(samples);
         }
     }
-    /** Likelihood of every kind for every colour in this picture, `KINDS` values per colour that add up to 1. */
-    judge({ counts, expected }: ColorSample): Float64Array {
-        const result = new Float64Array(256 * KINDS);
-        const own = Float64Array.from(expected);
-        const found = new Float64Array(KINDS);
+    /**
+     * Likelihood of every kind for every colour in this picture, `KINDS` values per colour that add up to 1.
+     * The array is good until the next call, and only for the colours of the picture.
+     */
+    judge({ counts, colors, expected }: ColorSample): Float64Array {
+        const { judged, own, found, fits } = this;
+        own.set(expected);
         // What most of the picture shows makes the rest of it clearer.
         for (let round = 0; round < 2; round++) {
             found.fill(0);
             let total = 0;
-            for (let color = 1; color < 256; color++) {
-                if (!counts[color]) {
-                    continue;
-                }
-                const at = color * KINDS;
+            for (const color of colors) {
+                const at = color * KINDS, count = counts[color];
                 let sum = 0;
                 for (let kind = 0; kind < KINDS; kind++) {
-                    sum += result[at + kind] = this.fits[at + kind] * own[kind];
+                    sum += judged[at + kind] = fits[at + kind] * own[kind];
                 }
                 for (let kind = 0; kind < KINDS; kind++) {
-                    result[at + kind] /= sum;
-                    found[kind] += result[at + kind] * counts[color];
+                    judged[at + kind] /= sum;
+                    found[kind] += judged[at + kind] * count;
                 }
-                total += counts[color];
+                total += count;
             }
             for (let kind = 0; kind < KINDS; kind++) {
                 own[kind] = expected[kind] * TILE_WEIGHT + (found[kind] / Math.max(1, total)) * (expected[kind] ? 1 - TILE_WEIGHT : 0);
             }
         }
-        return result;
+        return judged;
     }
     private learn(samples: readonly ColorSample[]): void {
         const uses = new Float64Array(256 * KINDS);
         const totals = new Float64Array(KINDS);
         for (const sample of samples) {
             const judged = this.judge(sample);
-            for (let color = 1; color < 256; color++) {
-                for (let kind = 0; kind < KINDS && sample.counts[color]; kind++) {
+            for (const color of sample.colors) {
+                for (let kind = 0; kind < KINDS; kind++) {
                     const use = judged[color * KINDS + kind] * sample.counts[color];
                     uses[color * KINDS + kind] += use;
                     totals[kind] += use;

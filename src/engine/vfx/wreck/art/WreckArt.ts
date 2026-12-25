@@ -196,15 +196,16 @@ export class WreckArt {
         if (!figure) {
             return ["shell:" + look.imageName, () => this.cutShell(look, footprint, fabric)];
         }
-        const { model } = figure;
+        // Doors and windows that somebody has opened are no reason to cut it anew.
+        const model = figure.model.whole ?? figure.model;
         return [`shell skin:${model.name}:${width}:${depth}:${isPlain}`, () => skinShell(model, { footprint: { width, depth }, core: CORES[fabric], isPlain })];
     }
     /** @param foot Middle of its footprint on the ground */
     private planMassive({ model, state, place, scale }: Figure, fabric: SmallFabric, foot: { x: number; y: number; z: number }): [string, () => Steps<MassiveArt>] {
-        const { isPlain } = this;
+        const { isPlain } = this, { whole = model } = model;
         const offset = [(foot.z - place.z) / VOXEL, (foot.x - place.x) / VOXEL, (place.y - foot.y) / VOXEL] as const;
         return [`massive skin:${model.name}:${state}:${offset.map(Math.round)}:${isPlain}`,
-            () => skinMassive(model, { state, offset, scale, core: CORES[fabric], isPlain })];
+            () => skinMassive(whole, { state, offset, scale, core: CORES[fabric], isPlain })];
     }
     /** Weak devices show only the large shapes of all models. */
     private get isPlain(): boolean {

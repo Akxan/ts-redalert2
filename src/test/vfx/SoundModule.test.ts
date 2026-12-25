@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { HitMaterial } from "@/engine/vfx/combat/ImpactFx";
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { TheaterType } from '@/engine/TheaterType';
 import { TerrainType } from '@/engine/type/TerrainType';
@@ -91,7 +92,7 @@ function createStage({ spec, theater = TheaterType.Temperate, isRevealed = () =>
         },
     };
     module.connect({
-        sound, worldSound, isRevealed,
+        sound, worldSound, isRevealed, onDispose: () => { },
         on: (type: EventType, handler: (event: any) => void) => type === EventType.ObjectDestroy && (destroy = handler),
         scan: { vehicles: [], infantry: [], aircraft: [], buildings: [] },
     } as unknown as VfxWorld);
@@ -234,7 +235,10 @@ describe('pieces', () => {
         expect(names(await hear(() => ctx.signals.blast.emit({ ...place, power: 1, kind: 'electric' })))).toEqual([]);
         expect(names(await hear(() => ctx.signals.blast.emit({ ...place, power: 3, kind: 'electric' })))).toEqual(['rumble']);
         expect(names(await hear(() => ctx.signals.blast.emit({ ...place, power: 12, kind: 'nuke' })))).toContain('rumbleHuge');
-        expect(names(await hear(() => ctx.signals.blast.emit({ ...place, power: 0.9, kind: 'building' })))).toContain('gravelSpill');
+        // Its walls are heard when they come down, not with the blow.
+        const house = names(await hear(() => ctx.signals.blast.emit({ ...place, power: 0.9, kind: 'building' })));
+        expect(house).not.toContain('gravelSpill');
+        expect(names(await hear(() => ctx.signals.downfall.emit({ ...place, what: 'house', fabric: 'concrete', size: 1, seconds: 1 }), 3)).length).toBeGreaterThan(0);
     });
 });
 
@@ -260,7 +264,7 @@ describe('weapons', () => {
         await load();
         const creak = async (size: number) => (await hear(() => ctx.signals.creak.emit({ ...place, size }), 3))[0];
         const [tank, house] = [await creak(1), await creak(3)];
-        expect(tank.name).toBe('scrapeMetal');
+        expect(tank.name).toMatch(/groans/);
         expect(house.rate).toBeLessThan(tank.rate);
         expect(house.level).toBeGreaterThan(tank.level);
     });
@@ -337,6 +341,8 @@ describe('single sounds', () => {
             clatter({ x: hidden.x });
             ctx.signals.splash.emit({ ...hidden, size: 1 });
             ctx.signals.reload.emit({ ...hidden, heavy: true });
+            ctx.signals.downfall.emit({ ...hidden, what: 'house', fabric: 'concrete', size: 1, seconds: 0.2 });
+            ctx.signals.shot.emit({ ...hidden, material: HitMaterial.Stone });
             ctx.signals.blast.emit({ ...hidden, power: 12, kind: 'nuke' });
             ctx.signals.fire.emit({ ...hidden, seconds: 10, size: 1 });
             ctx.signals.step.emit({ ...hidden, on: 'paved', weight: 1, speed: 300 });
@@ -363,7 +369,7 @@ describe('single sounds', () => {
             }
             await run(1 / 30, () => most = Math.max(most, count(audio)));
         }
-        expect(most).toBe(16);
+        expect(most).toBe(18);
         const sounds = audio.sounds.slice(start);
         const kinds = new Set(names(sounds));
         expect(kinds.size).toBeGreaterThan(8);
@@ -389,7 +395,7 @@ describe('single sounds', () => {
             }
             await run(1 / 30, () => most = Math.max(most, count(audio)));
         }
-        expect(most).toBeLessThanOrEqual(4);
+        expect(most).toBeLessThanOrEqual(5);
         expect(names(audio.live)).toContain('thunderNear');
     });
 

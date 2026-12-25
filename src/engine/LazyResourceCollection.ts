@@ -4,6 +4,8 @@ export class LazyResourceCollection<T> {
     private resourceFactory: (file: VirtualFile) => T;
     private resources: Map<string, T> = new Map();
     private vfs?: VirtualFileSystem;
+    /** What was looked for in vain, to say it only once. */
+    private readonly missing = new Set<string>();
     constructor(resourceFactory: (file: VirtualFile) => T) {
         this.resourceFactory = resourceFactory;
     }
@@ -14,43 +16,18 @@ export class LazyResourceCollection<T> {
         this.resources.set(key, resource);
     }
     has(key: string): boolean {
-        const inMem = this.resources.has(key);
-        const inVfs = this.vfs?.fileExists(key) ?? false;
-        if (!inMem) {
-            try {
-            }
-            catch { }
-        }
-        return !!inMem || inVfs;
+        return this.resources.has(key) || (this.vfs?.fileExists(key) ?? false);
     }
     get(key: string): T | undefined {
         let resource = this.resources.get(key);
         if (!resource) {
-            try {
-            }
-            catch { }
             if (this.vfs?.fileExists(key)) {
-                try {
-                    const owners = (this.vfs as any).debugListFileOwners?.(key);
-                    try {
-                    }
-                    catch { }
-                }
-                catch { }
-                const file = this.vfs.openFile(key);
-                if (file) {
-                    resource = this.resourceFactory(file);
-                    this.resources.set(key, resource!);
-                    try {
-                    }
-                    catch { }
-                }
+                resource = this.resourceFactory(this.vfs.openFile(key));
+                this.resources.set(key, resource!);
             }
-            else {
-                try {
-                    console.warn('[LazyResourceCollection.get] not found in VFS', { key, archives: this.vfs?.listArchives?.() });
-                }
-                catch { }
+            else if (!this.missing.has(key)) {
+                this.missing.add(key);
+                console.warn(`[LazyResourceCollection.get] not found in VFS: ${key}`);
             }
         }
         return resource;

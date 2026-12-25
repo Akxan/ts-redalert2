@@ -20,7 +20,7 @@ float snowShed = 0.0;
 vec2 snowOver(vec2 p) {
     float broad = snowBroad + textureLod(uNoise, (p + 300.0) / 1900.0, 0.0).r * 0.4;
     // Whatever presses it down leaves a ragged edge.
-    float amount = (slot < 0.5 ? 1.0 : min(1.0, marks(p + snowCrumbs).b * COVER)) * snowFall * 1.12 - 0.03 - snowOpen;
+    float amount = (slot < 0.5 ? 1.0 : min(1.0, marks(p + snowCrumbs).b * COVER + 0.6 * moved.y)) * snowFall * 1.12 - 0.03 - snowOpen;
     float small = textureLod(uNoise, p / 640.0, 0.0).r * 0.24 + (textureLod(uNoise, p / 215.0, 0.0).g - 0.5) * 0.09;
     return amount - 0.8 * smoothstep(0.24, 0.76, vec2(broad + small, broad + 0.12));
 }
@@ -76,6 +76,7 @@ Snow snowAt(vec2 p, float fall, int kind, float steep, float low, float water, f
         snowOpen += 0.05 + piled * (0.95 * smoothstep(0.3, 0.75, textureLod(uNoise, at, 0.0).r) - 0.1);
     }
 #endif
+    snowOpen += movedOpen();
     snowCrumbs = slot < 0.5 ? vec2(0.0) : (textureLod(uNoise, p / 370.0, 0.0).rg - 0.5) * 24.0;
     vec2 over = snowOver(p);
     s.over = over.x;
@@ -90,7 +91,8 @@ Snow snowAt(vec2 p, float fall, int kind, float steep, float low, float water, f
             s.high += wave.x;
             s.slope += uDriftWay * wave.y;
         }
-        s.high += behind * (4.0 + 14.0 * piled) + 16.0 * heap;
+        s.high += behind * (4.0 + 14.0 * piled) + 16.0 * heap + 16.0 * moved.y;
+        s.slope += movedRise - min(1.0, 1.6 * moved.x) * 2.2 * movedLean;
         if (heap > 0.0) {
             // Lumps of the shovel, higher in the middle.
             vec2 way = vec2(worksAt(p + vec2(26.0, 0.0)).y - worksAt(p - vec2(26.0, 0.0)).y, worksAt(p + vec2(0.0, 26.0)).y - worksAt(p - vec2(0.0, 26.0)).y);
@@ -109,6 +111,16 @@ vec3 slushAt(vec2 p, float over, float mud) {
     float tone = 2.6 + 22.0 * min(over, 0.1) + (lumps.b - 0.5) * 1.8 + (landGrain - 0.5) * 0.4;
     return mix(blend(SLUSH, tone), blend(MUD, tone), 0.7 * mud * smoothstep(0.35, 0.65, lumps.g + 0.5 - 6.0 * over));
 }
+/** Streamers of loose snow that the wind drives over the ground. Behind houses it is calm. */
+vec2 runAt(vec2 p, float loose) {
+    vec2 run = loose > 0.0 ? snakesAt(p, uWind, uWindWay) * loose : vec2(0.0);
+    return run.x + run.y > 0.01 ? run * (1.0 - 0.9 * max(builtAt(p - uWind.xy * 230.0), 0.75 * builtAt(p - uWind.xy * 480.0))) : run;
+}
+/** What comes from the snow round about, over roads, rock and bare earth. */
+vec3 runOver(vec2 p, vec3 color, float wet) {
+    vec2 run = runAt(p, uSnowMoved.y * (1.0 - smoothstep(0.1, 0.3, wet)));
+    return mix(color, blend(SNOW, 5.2 + 0.8 * landGrain), 0.9 * run.x + 0.14 * run.y);
+}
 Ground paintSnowCover(vec2 p, Snow s, float mud) {
     vec4 soft = noiseAt(p, 6100.0);
     vec4 lumps = noiseAt(p + 90.0, 610.0);
@@ -121,9 +133,15 @@ Ground paintSnowCover(vec2 p, Snow s, float mud) {
     float spark = glint.x > 0.985 ? smoothstep(0.35, 0.8, sin(uTime * 2.1 + glint.y * 40.0)) * smoothstep(2.0, 0.8, length(p - (floor(p / 5.0) + 0.3 + 0.4 * glint.zw) * 5.0)) : 0.0;
     tone += 2.4 * spark;
 #endif
+    // What the wind could not take is packed hard: darker, and combed along its way. What it has brought is soft and bright.
+    tone += min(1.0, 1.6 * moved.x) * (4.2 * (0.5 - movedLane) - 1.5) - 1.2 * moved.w;
+    tone = mix(tone, 5.6 + 0.5 * (soft.b - 0.5) + 1.8 * clamp(facing, -0.8, 0.45), 0.8 * smoothstep(0.02, 0.3, moved.y));
     vec3 color = blend(SNOW, tone);
-    float loose = driftAt(p);
-    color = loose > 0.0 ? mix(color, vec3(1.0), 0.6 * loose) : color;
+#if DETAIL > 0
+    color = landVeil > 0.0 ? mix(color, vec3(1.0), 0.5 * landVeil) : color;
+    vec2 run = runAt(p, uSnowMoved.y * (1.0 - landThaw));
+    color = mix(color * (1.0 - vec3(0.13, 0.1, 0.05) * run.y), vec3(0.985, 0.99, 1.0), 0.8 * run.x);
+#endif
     // Only snow that melts is grey and glassy at its edge.
     float slushy = max(landThaw, 0.8 * mud) * (1.0 - smoothstep(0.03, 0.13 + 0.14 * mud, s.over));
     return Ground(slushy > 0.0 ? mix(color, slushAt(p, s.over, mud), slushy) : color, vec3(-s.slope.x, 0.0, -s.slope.y), 0.06 + 0.5 * slushy, min(s.high, 14.0));

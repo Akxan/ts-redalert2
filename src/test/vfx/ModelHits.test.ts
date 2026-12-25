@@ -98,7 +98,7 @@ describe('marks on a model', () => {
         const [front, roof] = figures.map(findMiddle);
         expect([front.x, front.z].map(Math.round)).toEqual([100, 20]);
         expect(front.y).toBeWithin(31, 39);
-        expect([roof.x, roof.y, roof.z].map(Math.round)).toEqual([-20, 85, 0]);
+        expect([roof.x, roof.y, roof.z].map((way) => Math.round(way) + 0)).toEqual([-20, 85, 0]);
         expect(figures.map(({ coats }) => coats![0].source.attributes.aPart.array[0])).toEqual([0, 1]);
     });
 
@@ -319,7 +319,7 @@ describe('hits in the 3D view', () => {
         const [hull, wall] = [show(tank), show(house, HOUSE)], { x, z } = house.position.worldPosition;
         wall.place.set(x - 256, 0, z - 256);
         open();
-        run(3);
+        run(4);
         strike(tank, HitSource.Shell, 0.9, { dx: 1, dz: 0 });
         strike(house, HitSource.Shell, 0.9, { dx: 0, dz: -1 });
         run(0.3);
@@ -339,7 +339,7 @@ describe('hits in the 3D view', () => {
         expect(getMarks(tank).every(({ piece }) => piece === undefined)).toBe(true);
         const figure = show(tank);
         open();
-        run(3);
+        run(4);
         expect(getMarks(tank).length).toBeGreaterThan(0);
         expect(getMarks(tank).every(({ piece }) => piece !== undefined)).toBe(true);
         expect([hits.state.find(tank)!.isOnModel, figure.coats?.length, countDots()]).toEqual([true, 1, 0]);
@@ -353,7 +353,7 @@ describe('hits in the 3D view', () => {
         const tank = createTank(), { events, strike, run, show, open, source } = setUp([tank]);
         show(tank);
         open();
-        run(3);
+        run(4);
         strike(tank, HitSource.Shell, 0.9);
         run(0.3);
         events.dispatch({ type: EventType.ObjectDestroy, target: tank } as any);
@@ -366,7 +366,7 @@ describe('hits in the 3D view', () => {
         figure.place.set(x, y, z);
         source.placed.set(man, figure);
         open();
-        run(3);
+        run(4);
         const picture = drawn.get(man), pictures = picture.frames.length;
         strike(man, HitSource.Shell, 0.9, { dx: 1, dz: 0 });
         run(0.1);

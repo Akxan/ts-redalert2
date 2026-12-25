@@ -57,7 +57,7 @@ export class Windows {
             if (pull > BURSTING ? random.chance(WHIRL_RATE * pull * dt) : size < HAIL_MOST && random.chance(HAIL_RATE * weather.hail * dt)) {
                 this.smash(house);
             }
-            this.swing(house, Math.max(pull, air.galeAt(x, z)), dt);
+            this.swing(house, Math.max(pull, air.galeOver(x, z)), dt);
             for (const { x: column, y: row } of house.memory.broken) {
                 this.stage.stick(this.types.house.pane, (column + row) % this.types.house.pane.variants, house.facade.place(column, row, spot), ON_WALL);
             }

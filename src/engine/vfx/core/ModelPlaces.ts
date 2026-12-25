@@ -1,4 +1,5 @@
 import type * as THREE from "three";
+import type { Outfit } from "@/engine/view3d/garrison/Outfit";
 import type { Figure } from "@/engine/view3d/model/Figure";
 import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { BladesDef } from "@/engine/view3d/model/ModelPack";
@@ -6,6 +7,15 @@ import type { Body } from "@/engine/view3d/things/Body";
 import type { Cover } from "@/engine/view3d/things/Cover";
 import type { Site } from "@/engine/view3d/things/site/Site";
 import type { SolidStage } from "@/engine/view3d/things/StoneField";
+import type { HitMark } from "../hits/HitState";
+/** What hits have done to a thing. Its wreck still shows it. */
+export interface Wounds {
+    readonly marks: readonly HitMark[];
+    /** Numbers of the parts of its model that it has lost: tracks. */
+    readonly lost: readonly number[];
+    /** World units above its foot at which something slender was hit last: there it breaks. */
+    readonly struckAt?: number;
+}
 /** The model that stands for a thing of the match in the 3D view. */
 export interface PlacedModel {
     /** Its origin in the world, and how much larger it is shown than the match counts it. */
@@ -67,6 +77,8 @@ export interface ModelSource {
     make(name: string, color?: number): Figure | undefined;
     takeBody(thing: object): Body | undefined;
     makeBody(name: string, color: number | undefined, angle: number): Body | undefined;
+    /** @returns Whether the building is there. It keeps the outfit until it gets another one or none */
+    furnish(building: object, outfit?: Outfit): boolean;
     remove(figure: Figure): void;
     /** The model itself, undefined as long as its pack is on its way. */
     get(name: string): LoadedModel | undefined;
@@ -88,6 +100,12 @@ export class ModelPlaces {
     hangings?: EdgeHangings;
     /** Counts how often the view has changed. Models that were made before are gone. */
     version = 0;
+    /** What hits have done to something that is shown right now. Undefined as long as nobody keeps account of it. */
+    findWounds?: (thing: object) => Wounds | undefined;
+    /** Lets something that stands on one foot swing away from a blow. False if it is not shown as a model. @param strength 1 = the shell of a tank */
+    shake?: (thing: object, dirX: number, dirZ: number, strength: number) => boolean;
+    /** Pieces of broken things, and the traces of hits that were on the whole. Whoever paints those looks here. */
+    readonly scarred = new Map<Figure, readonly HitMark[]>();
     get source(): ModelSource | undefined {
         return this.current;
     }
@@ -135,6 +153,10 @@ export class ModelPlaces {
     /** The same for somebody who was not on the map. @param angle Direction he looks to, see `Figure.face()` */
     makeBody(name: string, color: number | undefined, angle: number): Body | undefined {
         return this.current?.makeBody(name, color, angle);
+    }
+    /** Doors, windows and whoever stands there change with it. Leave the outfit out to take it off again. False in the classic view. */
+    furnish(building: object, outfit?: Outfit): boolean {
+        return !!this.current?.furnish(building, outfit);
     }
     /** @param version Of the time when it was made */
     remove(figure: Figure, version = this.version): void {

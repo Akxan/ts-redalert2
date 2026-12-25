@@ -3,12 +3,14 @@ import type { BodyType } from "../../core/BodyPool";
 import { PIXEL_RISE, type SpriteBatch } from "../../core/SpriteBatch";
 import type { SpriteRef } from "../../core/SpriteBank";
 import type { VfxContext } from "../../core/VfxContext";
-import type { Material } from "../../core/VfxSignals";
+import type { Material, Thing } from "../../core/VfxSignals";
 import type { DebrisTypes } from "./DebrisTypes";
 import type { PieceGroup } from "./LargePieces";
 import { floorBelow, liftOverMap, snapTurn } from "./motion";
 const MAX_SLABS = 72;
 const FLAT = 1.25;
+/** What a part of a wall is, for those who hear it land. */
+const PANELS: Partial<Record<Material, Thing>> = { stone: "slab", metal: "sheet", wood: "plank", glass: "window" };
 export interface SlabOptions {
     sprite: SpriteRef;
     image: number;
@@ -84,7 +86,7 @@ export class FallingSlabs implements PieceGroup {
             return;
         }
         this.debris.puff(x, floor, z, width);
-        signals.clatter.emit({ x, y: floor, z, speed: -vy / PACE, material: slab.material, surface: ground.surfaceAt(x, z, floor) });
+        signals.clatter.emit({ x, y: floor, z, speed: -vy / PACE, material: slab.material, surface: ground.surfaceAt(x, z, floor), thing: PANELS[slab.material] });
         for (let i = fragments ? this.ctx.amount(width / 13) : 0; i > 0; i--) {
             const reach = width * 3;
             bodies.spawn(fragments!, x + random.spread(reach), floor + random.range(10, 60), z + random.spread(reach),

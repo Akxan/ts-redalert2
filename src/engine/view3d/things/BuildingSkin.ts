@@ -4,6 +4,7 @@ import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
 import { sweptRuins } from '@/engine/vfx/core/sweptRuins';
 import { Coords } from '@/game/Coords';
 import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
+import type { Outfit } from '../garrison/Outfit';
 import type { Figure } from '../model/Figure';
 import type { ModelDef } from '../model/ModelPack';
 import { getSurface } from '../model/ModelSurface';
@@ -45,6 +46,9 @@ const MOST_LAMPS = 5;
 const LOWEST_TARGET = 40;
 const place = new THREE.Vector3();
 export class BuildingSkin extends FigureSkin {
+    /** What people have done to it. */
+    outfit?: Outfit;
+    private outfitVersion = -1;
     private readonly wear: Wear;
     private readonly scorch: Scorch;
     private readonly cover: Cover;
@@ -87,6 +91,11 @@ export class BuildingSkin extends FigureSkin {
     }
     override update(moment: Moment): void {
         this.work.read(moment);
+        const { figure, outfit } = this, model = outfit?.model ?? figure?.model.whole;
+        if (figure && model && model !== figure.model && model.name === figure.model.name) {
+            this.exchange(model);
+            this.isPosed = false;
+        }
         super.update(moment);
         this.work.dropVehicle();
     }
@@ -123,6 +132,11 @@ export class BuildingSkin extends FigureSkin {
         }
         this.isPosed = false;
     }
+    /** Whatever goes up, comes down or lets something out is looked after in every frame. */
+    protected override canWait(figure: Figure): boolean {
+        const { unit, drawn, built, work } = this;
+        return built === 1 && !work.site && this.isPosed && unit.factoryTrait?.status !== FactoryStatus.Delivering && !unit.isDestroyed && this.isFar(figure, drawn);
+    }
     protected dress(figure: Figure, moment: Moment): void {
         const { unit, drawn } = this, { model: { def } } = figure;
         const damage: DamageType = drawn.computeDamageType(unit.healthTrait.health);
@@ -131,12 +145,12 @@ export class BuildingSkin extends FigureSkin {
         if (!figure.isVisible) {
             return;
         }
-        figure.state = isRuin ? 'ruin' : damage !== DamageType.NORMAL ? 'damaged' : unit.garrisonTrait?.isOccupied() ? 'occupied' : '';
+        figure.state = isRuin ? 'ruin' : damage !== DamageType.NORMAL ? 'damaged' : unit.garrisonTrait?.isOccupied() && !this.outfit ? 'occupied' : '';
         figure.opacity = unit.warpedOutTrait.isActive() || unit.cloakableTrait?.isCloaked() ? 0.5 : 1;
         figure.team = this.wardrobe.figures.team(this.color);
         // Around a shipyard there is only water: neither snow nor earth piles up against it.
         figure.isAfloat = !!unit.rules.waterBound;
-        figure.hasPower = drawn.powered && !isRuin;
+        figure.hasPower = drawn.powered && !isRuin && !this.outfit?.isDark;
         this.wear.update(figure, isRuin ? 30 : unit.healthTrait.health, moment, this.cover);
         this.scorch.update(figure, moment.dt, unit.healthTrait.health);
         drawn.poseObj.updateWorldMatrix(true, false);
@@ -146,7 +160,7 @@ export class BuildingSkin extends FigureSkin {
         this.cover.update(moment.dt, { isSheltered: this.built < 1, warmth: isRuin ? 0 : figure.state === 'damaged' ? 0.3 : figure.hasPower && !unit.owner.isNeutral ? 0.1 : 0 });
         this.cover.apply(figure);
         this.move(figure, moment, isRuin);
-        this.light(figure, moment, isRuin);
+        this.light(figure);
         this.aging.update(figure, moment, unit.healthTrait.health);
     }
     /** Puts it up piece by piece. */
@@ -164,14 +178,15 @@ export class BuildingSkin extends FigureSkin {
         figure.hasPower &&= work.isLit;
     }
     private move(figure: Figure, moment: Moment, isRuin: boolean): void {
-        const { unit, drawn } = this, { model: { def, tops }, pose } = figure, { time, dt } = moment;
+        const { unit, drawn, outfit } = this, { model: { def, tops }, pose } = figure, { time, dt } = moment;
         const factory = unit.factoryTrait, isDelivering = factory?.status === FactoryStatus.Delivering, flies = !!factory?.deliveringUnit?.rules.consideredAircraft;
         this.door = approach(this.door, isDelivering && !flies ? 1 : 0, dt / DOOR_TIME);
         this.roof = approach(this.roof, isDelivering && flies ? 1 : 0, dt / DOOR_TIME);
         this.lid = approach(this.lid, drawn.lastSuperWeaponAlmostCharged ? 1 : 0, dt / LID_TIME);
-        const isManned = !isRuin && !!unit.garrisonTrait?.isOccupied();
-        if (isManned !== this.isManned) {
+        const isManned = !isRuin && !outfit && !!unit.garrisonTrait?.isOccupied(), version = outfit?.version ?? -1;
+        if (isManned !== this.isManned || version !== this.outfitVersion) {
             this.isManned = isManned;
+            this.outfitVersion = version;
             this.isPosed = false;
         }
         const isMoving = !!def.anims || !!unit.turretTrait || this.built < 1;
@@ -201,6 +216,7 @@ export class BuildingSkin extends FigureSkin {
                 }
             });
         }
+        outfit?.pose(pose);
         if (this.built < 1 && !this.work.pose()) {
             pose.raise(tops, this.built);
         }
@@ -230,8 +246,8 @@ export class BuildingSkin extends FigureSkin {
             }
         }
     }
-    /** Lamps when it is dark, and the fires of a damaged building at any time. */
-    private light(figure: Figure, { time }: Moment, isRuin: boolean): void {
+    /** Lamps when it is dark. The fires of a damaged building bring their own light, see `HouseFires`. */
+    private light(figure: Figure): void {
         const { wardrobe: { lamps, night }, built } = this;
         if (!figure.isInView || built < 1) {
             return;
@@ -244,15 +260,6 @@ export class BuildingSkin extends FigureSkin {
                     if (figure.locate(name, place, i)) {
                         lamps.add(place.x, place.y + 6, place.z, reach, color, strength * night);
                     }
-                }
-            }
-        }
-        if (figure.state === 'damaged' && !isRuin) {
-            const count = Math.min(3, points?.fire?.at.length ?? 0);
-            for (let i = 0; i < count; i++) {
-                if (figure.locate('fire', place, i)) {
-                    const flicker = 0.75 + 0.25 * Math.sin(time * 11 + i * 2.1) * Math.sin(time * 7.3 + i);
-                    lamps.add(place.x, place.y + 20, place.z, 330, 0xff8a34, 0.8 * flicker);
                 }
             }
         }

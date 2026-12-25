@@ -1,0 +1,280 @@
+import * as THREE from "three";
+import { GRAVITY } from "@/engine/view3d/things/proportions";
+import type { Wind } from "../../core/ParticlePool";
+import { viewFrame } from "../../core/ViewFrame";
+import { GRAIN_FRAGMENT_SHADER, GRAIN_NUMBERS, GRAIN_VERTEX_SHADER, HOLES, KINDS, SEEDS, STRETCH_STEPS, type Grain } from "./grainShader";
+/** How all grains of one sort fly and land. */
+export interface GrainType {
+    readonly looks: Grain;
+    /** Share of its speed that the air takes per second. Never 0. */
+    readonly drag: number;
+    /** Share of its speed with which it hops where it lands. */
+    readonly hop: number;
+    /** Seconds it lies there. Water has none. */
+    readonly rest: number;
+    /** How many times longer than wide it gets at 500 world units per second, up to 1.8. */
+    readonly stretch: number;
+    /** Share of the wind that it follows. */
+    readonly wind: number;
+}
+/** Grains that share the time after which their places are free again. */
+const BLOCK = 32;
+/** When only so much of the places is left, everything lies there for a shorter time. */
+const CROWDED = 0.5;
+const SHORTEST = 0.12;
+const LEAST_SHARE = 0.11;
+/** Behind smoke and fire, in front of the ground and what lies on it. */
+const RENDER_ORDER = 0.4;
+const MAX_RANGES = 8;
+/** After so many seconds the clock starts anew as soon as nothing flies, so that its numbers stay exact. */
+const LONG_AGO = 600;
+const viewport = new THREE.Vector4();
+/**
+ * Earth, stones, snow and water in the air: thousands of grains that cost nothing once they fly, because the graphics card works out where
+ * they are. Only for the 3D view.
+ */
+export class GrainField {
+    /** Seconds. */
+    time = 0;
+    /** Share of the places that nothing needs, a moment ago. */
+    room = 1;
+    private readonly meshes: THREE.Mesh[];
+    private readonly geometry = new THREE.InstancedBufferGeometry();
+    private readonly uniforms: Record<string, THREE.IUniform>;
+    private readonly holes = Array.from({ length: HOLES }, () => new THREE.Vector4(0, 0, 0, -1));
+    private data = new Float32Array(0);
+    private buffer?: THREE.InstancedInterleavedBuffer;
+    /** When the last grain of a block is gone. */
+    private ends = new Float64Array(0);
+    /** The next free place, at the start of a block somebody has to look for a free one. */
+    private next = 0;
+    /** All blocks before this one are taken. */
+    private lowest = 0;
+    private nextHole = 0;
+    private lastEnd = 0;
+    /** Places that changed since the last frame. */
+    private from = Infinity;
+    private to = -1;
+    constructor(private root: THREE.Object3D, private wind: Wind) {
+        this.geometry.setAttribute("corner", new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), 2));
+        this.geometry.setIndex([0, 1, 2, 2, 1, 3]);
+        this.uniforms = { uTime: { value: 0 }, uPixel: { value: 1 }, uHoles: { value: this.holes }, uSunSeen: viewFrame.uniforms.uSunSeen };
+        this.meshes = [0, 1].map((soft) => {
+            const material = new THREE.RawShaderMaterial({
+                glslVersion: THREE.GLSL3, vertexShader: GRAIN_VERTEX_SHADER, fragmentShader: GRAIN_FRAGMENT_SHADER, uniforms: this.uniforms, defines: { SOFT: soft },
+                transparent: true, depthWrite: !soft, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+                // The canvas has to stay opaque.
+                blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
+            });
+            const mesh = new THREE.Mesh(this.geometry, material);
+            mesh.renderOrder = RENDER_ORDER + soft * 0.05;
+            mesh.frustumCulled = false;
+            mesh.matrixAutoUpdate = false;
+            mesh.raycast = () => { };
+            mesh.onBeforeRender = (renderer, _scene, camera) => this.prepare(renderer, camera, material);
+            Object.defineProperty(mesh, "visible", { get: () => viewFrame.isSolid && this.isAlive });
+            root.add(mesh);
+            return mesh;
+        });
+    }
+    get capacity(): number {
+        return this.ends.length * BLOCK;
+    }
+    get isAlive(): boolean {
+        return this.lastEnd > this.time;
+    }
+    /** Share of the usual number of grains that a hit gets: fewer when many fly already. */
+    get share(): number {
+        return LEAST_SHARE + (1 - LEAST_SHARE) * Math.min(1, this.room / CROWDED);
+    }
+    /** @param capacity Grains at once. What flies is gone when it changes */
+    setCapacity(capacity: number): void {
+        const blocks = Math.ceil(capacity / BLOCK);
+        if (blocks === this.ends.length) {
+            return;
+        }
+        this.ends = new Float64Array(blocks);
+        this.data = new Float32Array(blocks * BLOCK * GRAIN_NUMBERS);
+        this.next = this.lowest = this.lastEnd = 0;
+        this.from = Infinity;
+        this.to = -1;
+        // A buffer cannot grow, so the old one has to go.
+        this.geometry.dispose();
+        this.buffer = new THREE.InstancedInterleavedBuffer(this.data, GRAIN_NUMBERS, 1).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedInterleavedBuffer;
+        ["aStart", "aSpeed", "aLand", "aLook"].forEach((name, i) =>
+            this.geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer!, 4, i * 4)));
+        this.geometry.instanceCount = 0;
+    }
+    /**
+     * @param flight Seconds in the air
+     * @param delay Seconds until it leaves
+     * @param size Half its width in world units
+     * @param color 0xRRGGBB
+     * @param seed 0 to 1
+     * @param rest Share of the usual time that it lies there
+     */
+    add(type: GrainType, x: number, y: number, z: number, vx: number, vy: number, vz: number, flight: number, delay: number, size: number,
+        color: number, seed: number, rest: number = 1): void {
+        const index = this.take();
+        if (index < 0) {
+            return;
+        }
+        const { data, wind } = this, i = index * GRAIN_NUMBERS;
+        const lies = type.rest * rest * (this.room > CROWDED ? 1 : SHORTEST + ((1 - SHORTEST) * this.room) / CROWDED);
+        data[i] = x;
+        data[i + 1] = y;
+        data[i + 2] = z;
+        data[i + 3] = this.time + delay;
+        data[i + 4] = vx;
+        data[i + 5] = vy;
+        data[i + 6] = vz;
+        data[i + 7] = type.drag;
+        data[i + 8] = flight;
+        data[i + 9] = lies;
+        data[i + 10] = type.hop;
+        data[i + 11] = size;
+        data[i + 12] = color;
+        data[i + 13] = type.looks + KINDS * (Math.floor(seed * (SEEDS - 1)) + SEEDS * Math.round(type.stretch * STRETCH_STEPS));
+        data[i + 14] = wind.x * type.wind;
+        data[i + 15] = wind.z * type.wind;
+        const end = this.time + delay + flight + lies, block = Math.floor(index / BLOCK);
+        this.ends[block] = Math.max(this.ends[block], end);
+        this.lastEnd = Math.max(this.lastEnd, end);
+        this.from = Math.min(this.from, index);
+        this.to = Math.max(this.to, index);
+    }
+    /** The ground was torn up here: what lay on it is gone. */
+    clear(x: number, z: number, radius: number): void {
+        this.holes[this.nextHole].set(x, z, radius, this.time);
+        this.nextHole = (this.nextHole + 1) % HOLES;
+    }
+    update(dt: number): void {
+        this.time += dt;
+        this.uniforms.uTime.value = this.time;
+        this.lowest = 0;
+        if (!this.isAlive) {
+            this.room = 1;
+            if (this.time > LONG_AGO) {
+                this.time = this.lastEnd = 0;
+                this.ends.fill(0);
+                this.holes.forEach((hole) => (hole.w = -1));
+            }
+            return;
+        }
+        let taken = 0, last = 0;
+        for (let block = 0; block < this.ends.length; block++) {
+            if (this.ends[block] > this.time) {
+                taken++;
+                last = block;
+            }
+        }
+        this.room = 1 - taken / this.ends.length;
+        // Few grains are always at the beginning, so little has to be drawn for them.
+        this.geometry.instanceCount = (last + 1) * BLOCK;
+        this.upload();
+    }
+    dispose(): void {
+        for (const mesh of this.meshes) {
+            this.root.remove(mesh);
+            (mesh.material as THREE.Material).dispose();
+        }
+        this.geometry.dispose();
+    }
+    /** A free place, -1 if there is none. */
+    private take(): number {
+        const { ends } = this;
+        if (this.next % BLOCK === 0) {
+            while (this.lowest < ends.length && ends[this.lowest] > this.time) {
+                this.lowest++;
+            }
+            if (this.lowest === ends.length) {
+                return -1;
+            }
+            this.next = this.lowest * BLOCK;
+            ends[this.lowest] = 0;
+        }
+        return this.next++;
+    }
+    private upload(): void {
+        const { buffer, from, to } = this;
+        if (!buffer || to < from) {
+            return;
+        }
+        // Ranges pile up while nothing is drawn.
+        if (buffer.updateRanges.length >= MAX_RANGES) {
+            buffer.clearUpdateRanges();
+            buffer.addUpdateRange(0, this.data.length);
+        }
+        else {
+            buffer.addUpdateRange(from * GRAIN_NUMBERS, (to - from + 1) * GRAIN_NUMBERS);
+        }
+        buffer.needsUpdate = true;
+        this.from = Infinity;
+        this.to = -1;
+    }
+    private prepare(renderer: THREE.WebGLRenderer, camera: THREE.Camera, material: THREE.RawShaderMaterial): void {
+        renderer.getCurrentViewport(viewport);
+        this.uniforms.uPixel.value = 2 / Math.max(1e-6, viewport.z * camera.projectionMatrix.elements[0]);
+        material.uniformsNeedUpdate = true;
+    }
+}
+/** How fast something has to leave the ground to get to a height although the air slows it down, and when it is down again. */
+export interface Throw {
+    speed: number;
+    seconds: number;
+}
+const HEIGHT_STEPS = 128;
+/** World units, enough for the column of a bomb. */
+const HIGHEST = 2400;
+const PER_ROOT = (HEIGHT_STEPS - 2) / Math.sqrt(HIGHEST);
+/** Speeds and seconds for all heights, by the share of its speed that the air takes per second. */
+const throws = new Map<number, Float32Array>();
+/** @param out Is overwritten and returned */
+export function getThrow(height: number, drag: number, out: Throw): Throw {
+    let table = throws.get(drag);
+    if (!table) {
+        table = new Float32Array(HEIGHT_STEPS * 2);
+        for (let i = 1; i < HEIGHT_STEPS; i++) {
+            const speed = getSpeedFor((i / PER_ROOT) ** 2, drag);
+            table[i * 2] = speed;
+            table[i * 2 + 1] = getFlightSeconds(speed, 0, drag, (2 * speed) / GRAVITY);
+        }
+        throws.set(drag, table);
+    }
+    const place = Math.sqrt(Math.min(HIGHEST, height)) * PER_ROOT, step = Math.floor(place), share = place - step, i = step * 2;
+    out.speed = table[i] + (table[i + 2] - table[i]) * share;
+    out.seconds = table[i + 1] + (table[i + 3] - table[i + 1]) * share;
+    return out;
+}
+/**
+ * Seconds until something is down again.
+ * @param fall World units from where it starts down to where it lands
+ * @param drag Share of its speed that the air takes per second
+ * @param guess Seconds that it would need if it landed as high as it starts
+ */
+export function getFlightSeconds(vy: number, fall: number, drag: number, guess: number): number {
+    const steady = -GRAVITY / drag;
+    // What falls deep for its height gets much faster on the way.
+    let t = fall > 0 ? Math.max(guess, (vy + Math.sqrt(vy * vy + 2 * GRAVITY * fall)) / GRAVITY) : guess;
+    for (let i = 0; i < 5; i++) {
+        const slowed = Math.exp(-drag * t), speed = steady + (vy - steady) * slowed;
+        if (speed > -20) {
+            break;
+        }
+        const step = (fall + steady * t + ((vy - steady) * (1 - slowed)) / drag) / speed;
+        t = Math.max(0.01, t - step);
+        if (Math.abs(step) < 0.01) {
+            break;
+        }
+    }
+    return Math.max(0.03, t);
+}
+/** Speed upwards with which something gets that high although the air slows it down. */
+export function getSpeedFor(height: number, drag: number): number {
+    let speed = Math.sqrt(2 * GRAVITY * height) * (1 + 0.5 * drag * Math.sqrt((2 * height) / GRAVITY));
+    for (let i = 0; i < 3; i++) {
+        const more = 1 + (speed * drag) / GRAVITY;
+        speed -= ((speed / drag - (GRAVITY / (drag * drag)) * Math.log(more) - height) * GRAVITY * more) / speed;
+    }
+    return speed;
+}

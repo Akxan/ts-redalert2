@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { LAND_FRAGMENT_SHADER, LAND_VERTEX_SHADER, WALL_FRAGMENT_SHADER, WALL_VERTEX_SHADER } from '@/engine/view3d/ground/landShader';
 import { WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from '@/engine/view3d/ground/waterShader';
 import { LIGHT_SHADER } from '@/engine/view3d/light/lightShader';
@@ -61,6 +63,14 @@ function countTextures(text: string): number {
     return [...text.matchAll(/uniform\s+(?:\w+p\s+)?[iu]?sampler\w+\s+\w+\s*(?:\[\s*(\d+)\s*\])?/g)].reduce((sum, [, count]) => sum + Number(count ?? 1), 0);
 }
 
+/** Words that GLSL keeps for itself. A shader that names something like that is refused, and what it draws is just missing. */
+const RESERVED = /(?:^|[,(]|\b[biu]?vec[234]|\bfloat|\bu?int|\bbool|\bmat[234])\s*(half|fixed|input|output|sample|filter|common|active|partition|patch|goto|union|class|enum|extern|external|interface|long|short|double|unsigned|template|this|resource|cast|using|namespace|volatile|public|static|inline|noinline|asm|typedef|subroutine|superp)\s*(?=[=,;)[]|$)/g;
+/** Everything of the kind that is declared in a text, which may be a whole file with shaders in it. */
+function getReserved(text: string): string[] {
+    const bare = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+    return [...bare.matchAll(/\b(?:[biu]?vec[234]|float|u?int|bool|mat[234])\s+\w[^;{}`]*/g)].flatMap(([declared]) => [...declared.matchAll(RESERVED)].map((found) => found[1]));
+}
+
 /** All that a map can ask for on top of the usual. */
 const SHORES: [string, Defines][] = [['', {}], [' with a shore', { SHORE: '', BEACH_DETAIL: 3 }], [' with a shore in winter', { SHORE: '', BEACH_DETAIL: 3, BED_FROST: '' }], [' in winter', { BED_FROST: '' }]];
 const WATERS: [string, Defines][] = [['', {}], [' that runs', { WATER_STREAM: '' }], [' that freezes', { WATER_ICE: 1, BED_FROST: '' }], [' that runs and freezes', { WATER_STREAM: '', WATER_ICE: 1, BED_FROST: '' }]];
@@ -94,5 +104,14 @@ describe('shaders of the 3D view', () => {
         const text = preprocess('uniform highp sampler2D uMany[17];\nfloat dead = 0.0;\n#if LEVEL > 1\nfloat dead = 1.0;\n#endif\nfloat at(vec2 p) { return dead; }\nfloat at(vec3 p) { return dead; }', { LEVEL: 2 });
         expect(countTextures(text)).toBe(17);
         expect(getDefinitions(text)).toEqual(['uMany', 'dead', 'dead', 'at(vec2)', 'at(vec3)']);
+    });
+    test('no shader of the engine names something with a word that GLSL keeps for itself', () => {
+        expect(getReserved('float deep = sqrt(core), half = deep * 2.0;')).toEqual(['half']);
+        expect(getReserved('vec3 mixAt(vec2 p, float sample) { return vec3(p, 0.0); }')).toEqual(['sample']);
+        expect(getReserved('float halfway = 0.5; // half = 1')).toEqual([]);
+        const folder = join(import.meta.dir, '../../engine');
+        const faults = readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.ts'))
+            .flatMap((name) => getReserved(readFileSync(join(folder, name), 'utf8')).map((word) => `${name}: ${word}`));
+        expect(faults).toEqual([]);
     });
 });

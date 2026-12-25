@@ -6,10 +6,15 @@ import type { Struck } from "../HitSurfaces";
 import type { HitTools } from "../HitTools";
 import type { HitTarget } from "../matchTypes";
 import type { Shell } from "./HullModel";
+import type { SpriteRef } from "../../core/SpriteBank";
+import { definePartSprites } from "../../wreck/sprites/partSprites";
 /** Per second, for all holes of a hull together. */
 const HOT_PLUMES = 5;
 const PLUMES = 5;
 const FLAMES = 7;
+/** The same of a hull that burning fuel sticks to, and of a leak that has caught fire. */
+const BURNING_FLAMES = 20;
+const BURNING_DROPS = 0.45;
 const SHOCK_SPARKS = 16;
 const LAMP_FLASHES = 9;
 const DROPS = 7;
@@ -33,6 +38,12 @@ const SHIP_LIST = 0.11;
 const LEAK_SECONDS = 45;
 const DROPS_PER_SPILL = 15;
 const SPILL = 0.12;
+/** One drop in so many leaves a spot on the way of a vehicle that drives on, for so many seconds. */
+const DROPS_PER_SPOT = 4;
+const SPOT_SECONDS = 45;
+/** Seconds between two calls to everybody who listens for fires, and its size then, 1 = a tank. */
+const CRACKLING = 6;
+const FIRE_SIZE = 0.44;
 /** Middle of the engine: shares of the length behind the middle and of the height. */
 const ENGINE_BACK = 0.3;
 const ENGINE_UP = 0.8;
@@ -41,16 +52,21 @@ const LAMP_UP = 0.45;
 const LAMP_ASIDE = 0.7;
 /** What a damaged vehicle, ship or aircraft does between the hits: steam, smoke out of its holes, leaks, an engine that coughs. */
 export class HullDecay {
-    constructor(private tools: HitTools) { }
+    private readonly spot: SpriteRef;
+    /** When a burning vehicle was heard last, by its state. */
+    private readonly heard = new WeakMap<TargetState, number>();
+    constructor(private tools: HitTools) {
+        this.spot = definePartSprites(tools.ctx.sprites).drop;
+    }
     /** Call it once per frame, also while nothing happens: it holds the hull in its place. */
     update(target: HitTarget, state: TargetState, dt: number): void {
-        const { health } = state;
+        const { health, loose } = state;
         const { ctx: { random }, hits, motion } = this.tools;
         const uneven = target.isMoving && health < WOBBLING && target.zone === ZoneType.Ground ? WOBBLE * worse(health, WOBBLING) : 0;
         const id = target.id ?? 0;
         const beat = hits.now * WOBBLE_PACE + id;
         const flooded = target.rules?.naval ? SHIP_LIST * worse(health, WOBBLING) * (id % 2 ? 1 : -1) : 0;
-        motion.list(target, state.listFront + uneven * Math.sin(beat) + flooded * 0.3, state.listRight + uneven * Math.sin(beat * 0.61) + flooded,
+        motion.list(target, state.listFront + (loose?.listFront ?? 0) + uneven * Math.sin(beat) + flooded * 0.3, state.listRight + (loose?.listRight ?? 0) + uneven * Math.sin(beat * 0.61) + flooded,
             DEEPER * (1 - health / 100) ** 2);
         if (dt <= 0) {
             return;
@@ -114,7 +130,8 @@ export class HullDecay {
         const isHot = mark.heat > 0.3 && hits.now - mark.born < 2.5;
         const crackles = state.shocked > 0 && random.chance(dt * SHOCK_SPARKS * Math.min(1, state.shocked));
         const smokes = random.chance(share * dt * (isHot ? HOT_PLUMES * mark.heat : isOpen && condition >= Condition.Damaged ? PLUMES : 0));
-        const burns = isOpen && condition === Condition.Dying && random.chance(share * dt * FLAMES);
+        const isAlight = state.burning > 0 && (mark.kind === MarkKind.Scorch || mark.kind === MarkKind.Blister);
+        const burns = isAlight ? random.chance(share * dt * BURNING_FLAMES * Math.min(1, state.burning)) : isOpen && condition === Condition.Dying && random.chance(share * dt * FLAMES);
         const drips = mark.kind === MarkKind.Leak && hits.now - mark.born < LEAK_SECONDS && random.chance(share * dt * DROPS);
         const struck = crackles || smokes || burns || drips ? this.tools.surfaces.show(target, mark) : undefined;
         if (!struck) {
@@ -129,18 +146,51 @@ export class HullDecay {
             particles.spawn(types.plume, x, y + 4, z, outX * 40, 70, outZ * 40);
         }
         if (burns) {
-            particles.spawn(types.lick, x, y + 2, z, outX * 30, 60, outZ * 30);
+            particles.spawn(types.lick, x + (isAlight ? random.spread(12) : 0), y + 2, z + (isAlight ? random.spread(12) : 0), outX * 30, 60, outZ * 30);
+            if (isAlight) {
+                this.blaze(state, struck);
+            }
         }
         if (drips) {
-            this.leak(target, struck);
+            // Fuel that runs out over a hot hull does not stay oil for long.
+            this.leak(target, struck, condition === Condition.Dying && random.chance(state.burning > 0 ? 0.9 : BURNING_DROPS));
         }
     }
-    /** Fuel and oil run down the hull and make a puddle below a vehicle that stands. */
-    private leak(target: HitTarget, { x, y, z, outX, outZ }: Struck): void {
-        const { ctx: { random, particles, terrain }, types } = this.tools;
+    /** Napalm on the plates: larger flames now and then, light, and somebody who hears it. */
+    private blaze(state: TargetState, { x, y, z, outX, outZ }: Struck): void {
+        const { ctx: { random, particles, kit, signals }, hits } = this.tools;
+        if (random.chance(0.4)) {
+            particles.spawn(kit.flame, x + outX * 6, y + 4, z + outZ * 6, outX * 25, random.range(40, 90), outZ * 25, 1, -1, 0.45);
+            kit.flash(x + outX * 14, y + 10, z + outZ * 14, 190, "fire", 0.16, 0.5);
+        }
+        if (hits.now - (this.heard.get(state) ?? -CRACKLING) >= CRACKLING) {
+            this.heard.set(state, hits.now);
+            signals.fire.emit({ x, y, z, seconds: Math.min(CRACKLING, state.burning), size: FIRE_SIZE, isOily: true });
+        }
+    }
+    /** Fuel and oil run down the hull. They make a puddle below a vehicle that stands, and a trail behind one that drives. */
+    private leak(target: HitTarget, { x, y, z, outX, outZ }: Struck, isBurning: boolean): void {
+        const { ctx: { random, particles, terrain, kit }, types } = this.tools;
+        if (isBurning) {
+            particles.spawn(types.lick, x, y - 4, z, outX * 20, -70, outZ * 20);
+            particles.spawn(kit.ember, x, y, z, outX * 40 + random.spread(20), 30, outZ * 40 + random.spread(20));
+        }
         particles.spawn(types.oil, x, y, z, outX * 35 + random.spread(14), -20, outZ * 35 + random.spread(14));
-        if (!target.isMoving && target.zone === ZoneType.Ground && random.chance(1 / DROPS_PER_SPILL)) {
+        if (target.zone !== ZoneType.Ground) {
+            return;
+        }
+        if (!target.isMoving && random.chance(1 / DROPS_PER_SPILL)) {
             terrain.spill(Fluid.Oil, x + outX * 12, z + outZ * 12, SPILL);
+        }
+        else if (target.isMoving && random.chance(1 / DROPS_PER_SPOT)) {
+            this.stain(x + outX * 10, y, z + outZ * 10);
+        }
+    }
+    private stain(x: number, y: number, z: number): void {
+        const { ctx: { random, decals, ground, palette, weather } } = this.tools, floor = ground.floorY(x, z, y), { spot } = this;
+        // Marks do not show on the deck of a high bridge.
+        if (floor === ground.groundY(x, z) && !ground.isWater(x, z)) {
+            decals.add({ sprite: spot, image: random.int(0, spot.variants - 1), palette: palette.row("master"), x, y: floor, z, seconds: SPOT_SECONDS * (1 - 0.7 * weather.wetness) });
         }
     }
     private findEngine(target: HitTarget): Struck | undefined {

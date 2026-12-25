@@ -62,3 +62,51 @@ export function measureWay(a: Float64Array, i: number, b: Float64Array, n: numbe
     out[2] = way > TINY ? z / way : 0;
     return way - a[i + 6] - b[n + 6];
 }
+/** The pieces of others that `findClose` has found last: whose they are, and where their numbers begin. */
+export const closeSolids: Solid[] = [];
+export const closePieces: number[] = [];
+/**
+ * Finds the pieces of other bodies that may be this close to any piece of a body, so that nobody has to compare all with all.
+ * @returns How many there are
+ */
+export function findClose(own: Float64Array, others: readonly Solid[], distance: number): number {
+    closeSolids.length = closePieces.length = 0;
+    if (!others.length) {
+        return 0;
+    }
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = 0; i < own.length; i += PIECE) {
+        const reach = own[i + 6] + distance;
+        if (own[i + 6]) {
+            x0 = Math.min(x0, own[i] - reach, own[i + 3] - reach);
+            y0 = Math.min(y0, own[i + 1] - reach, own[i + 4] - reach);
+            z0 = Math.min(z0, own[i + 2] - reach, own[i + 5] - reach);
+            x1 = Math.max(x1, own[i] + reach, own[i + 3] + reach);
+            y1 = Math.max(y1, own[i + 1] + reach, own[i + 4] + reach);
+            z1 = Math.max(z1, own[i + 2] + reach, own[i + 5] + reach);
+        }
+    }
+    for (const other of others) {
+        const { pieces } = other;
+        for (let n = 0; n < pieces.length; n += PIECE) {
+            const r = pieces[n + 6];
+            if (r && Math.max(pieces[n], pieces[n + 3]) + r > x0 && Math.min(pieces[n], pieces[n + 3]) - r < x1 && Math.max(pieces[n + 1], pieces[n + 4]) + r > y0 &&
+                Math.min(pieces[n + 1], pieces[n + 4]) - r < y1 && Math.max(pieces[n + 2], pieces[n + 5]) + r > z0 && Math.min(pieces[n + 2], pieces[n + 5]) - r < z1) {
+                closeSolids.push(other);
+                closePieces.push(n);
+            }
+        }
+    }
+    return closeSolids.length;
+}
+/** Told by the boxes around them: two pieces are certainly not closer than this to each other. */
+export function isApart(a: Float64Array, i: number, b: Float64Array, n: number, distance: number): boolean {
+    const reach = a[i + 6] + b[n + 6] + distance;
+    for (let axis = 0; axis < 3; axis++) {
+        const a0 = a[i + axis], a1 = a[i + axis + 3], b0 = b[n + axis], b1 = b[n + axis + 3];
+        if (Math.min(a0, a1) - Math.max(b0, b1) >= reach || Math.min(b0, b1) - Math.max(a0, a1) >= reach) {
+            return true;
+        }
+    }
+    return false;
+}

@@ -4,6 +4,7 @@ import { GRAVITY } from "@/engine/view3d/things/proportions";
 import { LoosePiece } from "../../core/pieces/LoosePiece";
 import { PIXEL_RISE, type SpriteBatch } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
+import type { HitMark } from "../../hits/HitState";
 import type { TreeArt } from "../art/treeArt";
 import type { Point } from "../match/matchTypes";
 import { cutTree, type CutTree } from "../skin/cutTree";
@@ -24,6 +25,10 @@ export interface TreeFallOptions {
     row: number;
     /** The model that stood there in the 3D view. */
     figure?: Figure;
+    /** Height at which it breaks, in the units of its model, left out for its foot. */
+    struckAt?: number;
+    /** Traces of the hits on it. */
+    scars?: readonly HitMark[];
     /** Foot of the trunk. */
     x: number;
     y: number;
@@ -61,13 +66,16 @@ export class FallingTrees implements PieceGroup {
     get count(): number {
         return this.falls.length;
     }
-    fell(options: TreeFallOptions): void {
+    /** @returns Seconds until it hits the ground, 0 if there are too many of them */
+    fell(options: TreeFallOptions): number {
         if (this.falls.length < MAX_TREES) {
-            const { art, push, figure } = options, trunk = figure && this.saw(figure);
+            const { art, push, figure } = options, trunk = figure && this.saw(figure, options);
             const motion = trunk ? new Toppling(trunk.tree.height * trunk.figure.scale, push, findRest(trunk.tree, options.isTorn ? RUBBLE : this.findSlope(options, trunk)), SPRING)
                 : new Toppling(art.height * PIXEL_RISE, push);
             this.falls.push({ ...options, motion, trunk, sunk: 0, sinking: 0 });
+            return motion.secondsLeft;
         }
+        return 0;
     }
     update(dt: number): void {
         for (let i = this.falls.length - 1; i >= 0; i--) {
@@ -106,10 +114,10 @@ export class FallingTrees implements PieceGroup {
         fall.y -= down;
         fall.sunk += down;
     }
-    /** Cuts the model of a tree above its roots. */
-    private saw(figure: Figure): Trunk | undefined {
-        const { models, random } = this.ctx, tree = cutTree(figure.model), { scale, rust, soot } = figure;
-        const piece = LoosePiece.create(models, { model: tree.model, state: "top", size: scale, rust, soot, isExact: true, cover: figure }, random);
+    /** Cuts the model of a tree above its roots, or where it was hit. */
+    private saw(figure: Figure, { struckAt, scars }: TreeFallOptions): Trunk | undefined {
+        const { models, random } = this.ctx, tree = cutTree(figure.model, struckAt), { scale, rust, soot } = figure;
+        const piece = LoosePiece.create(models, { model: tree.model, state: "top", size: scale, rust, soot, isExact: true, cover: figure, scars }, random);
         return piece && { piece, figure, tree };
     }
     /** Of the ground on which it will lie, upwards. */

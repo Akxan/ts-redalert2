@@ -42,6 +42,8 @@ export class WoundCoats {
     isFine = true;
     private version = -1;
     private left = 0;
+    /** There was no time in this frame for the last wounds that were asked for. */
+    isLate = false;
     constructor(private readonly models: ModelPlaces, private readonly picture: MarkPicture) { }
     /** Call it once per frame. */
     begin(): void {
@@ -60,7 +62,12 @@ export class WoundCoats {
         for (const mark of marks) {
             content = (Math.imul(content, 131) + this.describe(mark, now, model) + 1) | 0;
         }
-        if ((this.shown.get(figure) === content && this.worn.get(figure) === model) || !this.picture.isReady) {
+        this.isLate = false;
+        if (this.shown.get(figure) === content && this.worn.get(figure) === model) {
+            return;
+        }
+        this.isLate = true;
+        if (!this.picture.isReady) {
             return;
         }
         let known = this.coats.get(parts);
@@ -85,8 +92,10 @@ export class WoundCoats {
         figure.coats = coats.size ? [...coats] : undefined;
         this.shown.set(figure, content);
         this.worn.set(figure, model);
+        this.isLate = false;
     }
     hide(figure: Figure): void {
+        this.isLate = false;
         figure.coats = undefined;
         this.shown.delete(figure);
     }

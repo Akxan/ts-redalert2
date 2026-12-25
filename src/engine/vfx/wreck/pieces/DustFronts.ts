@@ -1,3 +1,5 @@
+import { dust } from "../../air/dust/Dust";
+import { Grain } from "../../air/dust/DustClouds";
 import type { VfxContext } from "../../core/VfxContext";
 import type { ParticleType } from "../../core/ParticlePool";
 import { hitsWall } from "./motion";
@@ -15,6 +17,10 @@ const AHEAD = 60;
 const DETOURS = [0.7, -0.7, 1.4, -1.4];
 /** World units of an explosion that pushes as much air, for the speed of the dust and the size of the place. */
 const BELLOWS = 0.0085;
+/** Clouds of the 3D view: radius of the least one and what a larger place adds, how thick they are, and share of them that wells up behind the front. */
+const HEAP = { least: 30, more: 2.3, thickness: 2.4, behind: 0.4 } as const;
+/** How far the dust lies on the ground afterwards, compared with the size of the place, and how much of it. */
+const FALLEN = { reach: 1.7, margin: 260, amount: 0.75 } as const;
 interface Front {
     x: number;
     z: number;
@@ -52,12 +58,27 @@ export class DustFronts {
         air.blast(x, ground.groundY(x, z) + 20, z, BELLOWS * speed * Math.sqrt(width + depth), 0.4);
         const start = random.next() * Math.PI * 2;
         const wanted = Math.min(amount(count), LIMITS[quality.tier] - this.fronts.length);
+        if (dust.isShown) {
+            this.roll({ x, z, width, depth, speed, count: wanted, size, row }, start);
+            return;
+        }
         for (let i = 0; i < wanted; i++) {
             const angle = start + ((i + random.spread(0.35)) / wanted) * Math.PI * 2;
             const dirX = Math.cos(angle);
             const dirZ = Math.sin(angle);
             this.fronts.push({ x: x + dirX * width, z: z + dirZ * depth, dirX, dirZ, speed: speed * random.range(0.6, 1.1), size, row, due: 0 });
         }
+    }
+    /** In the 3D view so much dust is heavier than the air: it runs out by its own weight, slides along walls and wells up behind the front. */
+    private roll({ x, z, width, depth, speed, count, row }: DustRing, start: number): void {
+        const { random, ground } = this.ctx, color = dust.colorOf(row), size = HEAP.least + HEAP.more * Math.sqrt(width + depth);
+        for (let i = 0; i < count; i++) {
+            const angle = start + ((i + random.spread(0.35)) / count) * Math.PI * 2, dirX = Math.cos(angle), dirZ = Math.sin(angle), isBehind = random.chance(HEAP.behind);
+            const pace = speed * random.range(0.6, 1.1) * (isBehind ? 0.45 : 1), wide = size * random.range(0.75, 1.3), far = isBehind ? 0.5 : 1;
+            const placeX = x + dirX * width * far, placeZ = z + dirZ * depth * far, y = ground.groundY(placeX, placeZ) + wide * (isBehind ? 0.9 : 0.3);
+            dust.raise(placeX, y, placeZ, dirX * pace, isBehind ? random.range(60, 160) : random.range(5, 45), dirZ * pace, wide, HEAP.thickness * random.range(0.6, 1.2), color, Grain.Rubble, true);
+        }
+        dust.strew(x, z, (width + depth) * FALLEN.reach + FALLEN.margin, FALLEN.amount * Math.min(1, count / 12), color);
     }
     update(dt: number): void {
         const { wind } = this.ctx;

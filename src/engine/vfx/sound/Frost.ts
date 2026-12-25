@@ -11,8 +11,10 @@ import { ramp } from "./WeatherSound";
 const NAMES = ["iceRain", "coldNight"] as const;
 /** Thickness from which on ice hangs down and carries weight. */
 const THICK = 0.35;
+/** Even a thin skin of ice breaks when a shell goes off on it. */
+const THIN = 0.12;
 /** What an explosion or a bough that carries too much brings down at once. */
-const SUDDEN: readonly SingleName[] = ["icicleShatter", "iceCrack", "boughBreak"];
+const SUDDEN: readonly SingleName[] = ["icicleShatter", "iceCrack", "iceBreak", "boughBreak"];
 /** Per second with thick ice: groans of the cover, icicles that fall by themselves. Wind breaks more of them. */
 const GROANS = 0.05;
 const FALLS = 0.035;
@@ -67,6 +69,10 @@ export class Frost {
     /** The wave of an explosion takes the icicles down. */
     blast({ x, y, z, power }: Blast): void {
         const { voices, ctx: { random, ground, weather: { ice } } } = this.tools;
+        if (ice < THIN) {
+            return;
+        }
+        voices.play(power > 0.5 ? "iceBreak" : "iceCrack", { x, y, z }, Math.min(1.1, 0.45 + 0.3 * power) * Math.min(1, 0.4 + ice), { delay: random.range(0.03, 0.08), pitch: 1.25 - 0.3 * ice });
         if (ice < THICK) {
             return;
         }
@@ -75,7 +81,6 @@ export class Frost {
         if (ground.hasRoof(place.x, place.z)) {
             voices.play("icicleShatter", place, Math.min(1.2, 0.6 + 0.3 * power) * ice, { delay: random.range(0.15, 0.6) });
         }
-        voices.play("iceCrack", { x, y, z }, Math.min(1, 0.4 + 0.2 * power) * ice, { delay: random.range(0.05, 0.25) });
     }
     private dropIcicle(loudness: number): void {
         const { voices, ctx, ctx: { random } } = this.tools;

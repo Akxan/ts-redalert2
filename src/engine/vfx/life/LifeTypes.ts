@@ -85,7 +85,7 @@ export class LifeTypes {
         });
         this.haze = new ParticleType({
             sprite: sprites.haze, palettes: [row("dust")], life: [0.6, 1.2], drag: 2.6, wind: 0.6, jitter: 30, nearer: 2,
-            coverage: [0.8, 0.75, 0.55, 0.25], priority: 0,
+            coverage: [0.8, 0.75, 0.55, 0.25], priority: 0, dust: { radius: 28, thickness: 0.6 },
         });
         this.steamJet = new ParticleType({
             sprite: sprites.plume, palettes: [vapor], life: [0.45, 0.9], gravity: -60, drag: 3.2, wind: 0.6, jitter: 60, nearer: 6,

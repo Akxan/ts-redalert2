@@ -3,6 +3,7 @@ import { Surface } from "../../core/GroundModel";
 import { viewFrame } from "../../core/ViewFrame";
 import type { ViewWindow } from "../../core/ViewWindow";
 import { landCovers } from "../../terrain/paint/LandCovers";
+import { MARK_PLACE } from "../../terrain/paint/LandSheet";
 import { GroundLayer } from "./GroundLayer";
 import { toGlsl, type Uniforms } from "./WeatherLayer";
 const ICE = [[0.13, 0.19, 0.23], [0.29, 0.39, 0.45], [0.48, 0.59, 0.65], [0.72, 0.82, 0.86], [0.96, 0.985, 1]] as const;
@@ -10,6 +11,7 @@ const FROST = [[0.4, 0.52, 0.48], [0.68, 0.79, 0.77], [0.94, 0.98, 0.98]] as con
 const FRAGMENT_SHADER = `
 uniform sampler2D uMarks;
 uniform vec2 uTileCount;
+${MARK_PLACE}
 uniform float uIce;
 uniform float uTime;
 const vec3 ICE[5] = vec3[5](${toGlsl(ICE)});
@@ -69,7 +71,7 @@ void iceOnWater(float depth, float frozen, float broken, vec4 lumps, float rough
 }
 void main() {
     locate();
-    float broken = textureLod(uMarks, tile / uTileCount, 0.0).r;
+    float broken = textureLod(uMarks, markPlace(tile, uTileCount), 0.0).r;
     float rough = grain();
     vec4 lumps = textureLod(uNoise, tile / 9.0, 0.0);
     float frozen = uIce * uIce * 60.0 + (lumps.r - 0.45) * 5.0 * uIce;

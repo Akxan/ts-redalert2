@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { RAIN_AIR, rainAir } from "../../air/wet/RainAir";
+import { createSquallShader, squall } from "../../air/wet/Squall";
 import { DROP_BURST } from "../../core/dropShader";
 import { PIXEL_RISE } from "../../core/SpriteBatch";
 import { Surface } from "../../core/GroundModel";
@@ -37,6 +39,13 @@ const FINER = 1.35;
 const CYCLES = 1024;
 /** Share of the drops that is missing between the gusts of the strongest wind. */
 const GAPS = 0.6;
+/** The same between the sheets that a gale drives over the land. */
+const SHEET_GAPS = 0.72;
+/** Tiles against the wind where something can keep the rain off a place, and tiles that it has to come along for one tile down before that is looked at. */
+const SHADOWS = [0.7, 1.5, 2.6] as const;
+const SLANTING = 0.3;
+/** Pixels of height that make a tile. */
+const TILE_HEIGHT = 256 / PIXEL_RISE;
 const VERTEX_SHADER = `
 uniform float uTime;
 uniform vec2 uWind;
@@ -49,12 +58,15 @@ uniform sampler2D uNoise;
 uniform sampler2D uPuddles;
 uniform highp sampler2D uFaces;
 uniform vec2 uPuddleCorner;
+uniform sampler2D uLandNoise;
 in vec2 corner;
 out vec2 vAt;
 flat out vec4 vShape;
 flat out vec4 vColor;
 ${MAP_PIXELS}
 ${MAP_PLACES}
+${RAIN_AIR}
+${createSquallShader("uLandNoise")}
 ${CELLS}
 ${STROKE_SHAPE}
 ${GUST_FRONTS}
@@ -86,16 +98,30 @@ void main() {
     float height = map.r * ${HEIGHT_RANGE.toFixed(1)};
     // A gust drives the rain together, it comes in waves then.
     float gust = gustAt(place);
-    if (landing < 0.5 || fract(chance.z * 61.0) > 1.0 - uGustiness * ${GAPS} * (1.0 - smoothstep(0.08, 0.5, gust))) {
+    float sheet = uSquall.w > 0.0 ? sheetAt(place * 256.0) : 0.5;
+    if (landing < 0.5 || fract(chance.z * 61.0) > (1.0 - uGustiness * ${GAPS} * (1.0 - smoothstep(0.08, 0.5, gust))) * (1.0 - uSquall.w * ${SHEET_GAPS} * (1.0 - sheet))) {
         return;
     }
-    vec2 wind = uWind * (1.0 + uGustiness * (gust - 0.2));
+    vec2 wind = uWind * ((uSolid > 0.5 ? windShare(place * 256.0) : 1.0 + uGustiness * (gust - 0.2)) + 0.5 * uSquall.w * (sheet - 0.4));
     vec2 spot = floor(toClassic(at) / vec2(${PUDDLE_CELL_WIDTH}.0, ${PUDDLE_CELL_HEIGHT}.0));
     bool isKnown = spot == clamp(spot, uPuddleCorner, uPuddleCorner + ${PUDDLE_CELLS - 1}.0);
     if (isKnown && landing < 2.5 && map.r <= map.a + 0.02) {
         vec2 dug = texelFetch(uPuddles, ivec2(spot) & ${PUDDLE_CELLS - 1}, 0).rg;
         landing = dug.r > ${RING_DEPTH.toFixed(4)} ? ${Landing.Water}.0 : landing;
         height += uSolid * min(0.0, dug.g * 255.0 - ${BARE}.0) / ${PIXEL_RISE.toFixed(5)};
+    }
+    // Slanting rain does not get to the ground behind a house or below a cliff that stands in its way.
+    vec2 lean = toTile(uWind) * ${TILE_HEIGHT.toFixed(3)} / uSpeed;
+    float slant = length(lean);
+    if (uSolid > 0.5 && slant > ${SLANTING}) {
+        for (int i = 0; i < 3; i++) {
+            float way = i == 0 ? ${SHADOWS[0]} : i == 1 ? ${SHADOWS[1]} : ${SHADOWS[2]};
+            ivec2 upwind = ivec2(floor(place - lean / slant * way));
+            if (upwind.x >= 0 && upwind.y >= 0 && upwind.x < int(uTileCount.x) && upwind.y < int(uTileCount.y)
+                && texelFetch(uTiles, upwind, 0).r * ${HEIGHT_RANGE.toFixed(1)} > height + 3.0 + way / slant * ${TILE_HEIGHT.toFixed(3)}) {
+                return;
+            }
+        }
     }
     // One in twelve falls close to the eye, a third is fine drizzle far behind the rest.
     bool isNear = own % 12u == 0u;
@@ -118,6 +144,23 @@ void main() {
             vColor = mix(vColor, vec4(1.0, 0.96, 0.78, 1.0), step(0.4, fract(chance.x * 31.0 + seconds * 9.0)));
         }
         nearer = isNear ? 400.0 : 4.0;
+        if (uSolid > 0.5 && uStirred > 0.5) {
+            // Its way is no straight line here: it is drawn from where it was a moment ago.
+            float shown = 1.0, before = 1.0, moment = size / speed;
+            vec3 now = carryDrop(toWorld(at, height), left, 0.0, chance, shown);
+            vec2 seen = toSeen(now);
+            vec2 back = toSeen(carryDrop(toWorld(at - wind * moment, height + speed * moment), left + moment, moment, chance, before)) - seen;
+            if (shown < 0.04) {
+                return;
+            }
+            width *= clamp(1.3 / uPixel, 0.28, 1.0);
+            back *= min(1.0, 4.0 * size / max(length(back), 0.001));
+            pixel = toStroke(corner, back, width, vAt);
+            vShape = vec4(0.0, length(back), width, -2.0);
+            vColor = vec4(vColor.rgb * uLight, min(1.0, vColor.a * shown));
+            gl_Position = vec4(toClip(seen + pixel), toDepth(fromTile(now.xz / 256.0), now.y / ${PIXEL_RISE.toFixed(5)}, nearer), 1.0);
+            return;
+        }
         if (uSolid > 0.5) {
             vec2 back = -flight * size / speed;
             width *= clamp(1.3 / uPixel, 0.28, 1.0);
@@ -136,6 +179,32 @@ void main() {
     }
     else {
         float age = seconds - falling;
+        if (uSolid > 0.5 && uStirred > 0.5) {
+            float shown = 1.0;
+            vec3 place3 = toWorld(at, height);
+            carryDrop(place3, 0.0, 0.0, chance, shown);
+            vec2 skim = skimAt(place3.xz);
+            float rush = length(skim);
+            if (shown < 0.5) {
+                return;
+            }
+            if (rush > 260.0) {
+                // The wash of a rotor does not let it land: it runs over the ground, a hand above it, until it is spent.
+                float spent = age / SKIM_SECONDS;
+                if (spent >= 1.0 || isNear) {
+                    return;
+                }
+                float gone = SKIM_SECONDS * (1.0 - exp(-2.2 * spent)) / 2.2;
+                vec3 now = place3 + vec3(skim.x * gone, 7.0 + 60.0 * chance.y * spent * (1.0 - 0.6 * spent), skim.y * gone);
+                vec2 seen = toSeen(now), back = toSeen(now - vec3(skim.x, 14.0, skim.y) * 0.026 * (1.0 - 0.6 * spent)) - seen;
+                float width = clamp(1.3 / uPixel, 0.28, 1.0);
+                pixel = toStroke(corner, back, width, vAt);
+                vShape = vec4(0.0, length(back), width, -2.0);
+                vColor = vec4(vec3(0.8, 0.87, 0.91) * uLight, 0.75 * min(1.0, rush / 700.0) * (1.0 - spent * spent));
+                gl_Position = vec4(toClip(seen + pixel), toDepth(fromTile(now.xz / 256.0), now.y / ${PIXEL_RISE.toFixed(5)}, nearer), 1.0);
+                return;
+            }
+        }
         if (uSolid > 0.5) {
             float seed = chance.x * 97.0 + chance.y * 31.0;
             if (landing < 1.5) {
@@ -240,6 +309,8 @@ export class RainLayer extends QuadLayer {
                 uGustiness: { value: 0 },
                 uSpeed: { value: 1 },
                 uGlitter: { value: 0 },
+                ...rainAir.uniforms,
+                ...squall.uniforms,
             },
             renderOrder,
         });

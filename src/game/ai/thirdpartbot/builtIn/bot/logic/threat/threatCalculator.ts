@@ -1,7 +1,6 @@
 import {
     GameApi,
     GameMath,
-    GameObjectData,
     MovementZone,
     ObjectType,
     PlayerData,
@@ -13,33 +12,31 @@ import { GlobalThreat } from "./threat";
 import { getCachedTechnoRules } from "../common/rulesCache";
 
 export function calculateGlobalThreat(game: GameApi, playerData: PlayerData, visibleAreaPercent: number): GlobalThreat {
-    let groundUnits = game.getVisibleUnits(
-        playerData.name,
-        "enemy",
-        (r) => r.type == ObjectType.Vehicle || r.type == ObjectType.Infantry,
-    );
-    let airUnits = game.getVisibleUnits(playerData.name, "enemy", (r) => r.movementZone == MovementZone.Fly);
-    let groundDefence = game
-        .getVisibleUnits(playerData.name, "enemy", (r) => r.type == ObjectType.Building)
-        .filter((unitId) => isAntiGround(game, unitId));
-    let antiAirPower = game
-        .getVisibleUnits(playerData.name, "enemy", (r) => r.type != ObjectType.Building)
-        .filter((unitId) => isAntiAir(game, unitId));
+    // look once, then sort what was seen
+    const enemies = game.getVisibleUnits(playerData.name, "enemy");
+    const ours = game.getVisibleUnits(playerData.name, "self");
+    const select = (unitIds: any[], filter: (r: any) => boolean) =>
+        unitIds.filter((unitId) => filter(game.peekObject(unitId).rules));
 
-    let ourAntiGroundUnits = game
-        .getVisibleUnits(playerData.name, "self", (r) => r.isSelectableCombatant)
-        .filter((unitId) => isAntiGround(game, unitId));
-    let ourAntiAirUnits = game
-        .getVisibleUnits(playerData.name, "self", (r) => r.isSelectableCombatant || r.type === ObjectType.Building)
-        .filter((unitId) => isAntiAir(game, unitId));
-    let ourGroundDefence = game
-        .getVisibleUnits(playerData.name, "self", (r) => r.type === ObjectType.Building)
-        .filter((unitId) => isAntiGround(game, unitId));
-    let ourAirUnits = game.getVisibleUnits(
-        playerData.name,
-        "self",
-        (r) => r.movementZone == MovementZone.Fly && r.isSelectableCombatant,
+    let groundUnits = select(enemies, (r) => r.type == ObjectType.Vehicle || r.type == ObjectType.Infantry);
+    let airUnits = select(enemies, (r) => r.movementZone == MovementZone.Fly);
+    let groundDefence = select(enemies, (r) => r.type == ObjectType.Building).filter((unitId) =>
+        isAntiGround(game, unitId),
     );
+    let antiAirPower = select(enemies, (r) => r.type != ObjectType.Building).filter((unitId) =>
+        isAntiAir(game, unitId),
+    );
+
+    let ourAntiGroundUnits = select(ours, (r) => r.isSelectableCombatant).filter((unitId) =>
+        isAntiGround(game, unitId),
+    );
+    let ourAntiAirUnits = select(ours, (r) => r.isSelectableCombatant || r.type === ObjectType.Building).filter(
+        (unitId) => isAntiAir(game, unitId),
+    );
+    let ourGroundDefence = select(ours, (r) => r.type === ObjectType.Building).filter((unitId) =>
+        isAntiGround(game, unitId),
+    );
+    let ourAirUnits = select(ours, (r) => r.movementZone == MovementZone.Fly && r.isSelectableCombatant);
 
     let observedGroundThreat = calculateFirepowerForUnits(game, groundUnits);
     let observedAirThreat = calculateFirepowerForUnits(game, airUnits);
@@ -99,13 +96,14 @@ function getProjectileRules(gameApi: GameApi, weapon: WeaponRules | null): Proje
     return primaryProjectile;
 }
 
-function calculateFirepowerForUnit(gameApi: GameApi, gameObjectData: GameObjectData): number {
-    const rules = getCachedTechnoRules(gameApi, gameObjectData.id);
+function calculateFirepowerForUnit(gameApi: GameApi, unitId: any): number {
+    const rules = getCachedTechnoRules(gameApi, unitId);
     if (!rules) {
         return 0;
     }
-    const currentHp = gameObjectData?.hitPoints || 0;
-    const maxHp = gameObjectData?.maxHitPoints || 0;
+    const health = gameApi.peekObject(unitId).healthTrait;
+    const currentHp = health?.getHitPoints() || 0;
+    const maxHp = health?.maxHitPoints || 0;
     let threat = 0;
     const hpRatio = currentHp / Math.max(1, maxHp);
 
@@ -123,10 +121,7 @@ function calculateFirepowerForUnit(gameApi: GameApi, gameObjectData: GameObjectD
 function calculateFirepowerForUnits(game: GameApi, unitIds: any[]) {
     let threat = 0;
     unitIds.forEach((unitId) => {
-        const gameObjectData = game.getGameObjectData(unitId);
-        if (gameObjectData) {
-            threat += calculateFirepowerForUnit(game, gameObjectData);
-        }
+        threat += calculateFirepowerForUnit(game, unitId);
     });
     return threat;
 }

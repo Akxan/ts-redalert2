@@ -7,6 +7,7 @@ import { getHitRise } from "../energy/weaponEnergy";
 import { classifyBlast, estimateDamage, getCraterRadius, type BlastClass } from "./blastClass";
 import type { CombatModule } from "./CombatModule";
 import { EndingShots } from "./EndingShots";
+import { getCalibre, getLoad, getSteepness, Load, type Arrival } from "./ground/arrival";
 import type { Flight, Hit, HitFinder } from "./HitFinder";
 import { HitMaterial } from "./ImpactFx";
 import {
@@ -27,6 +28,13 @@ const FLYING_HEIGHT = 80;
 const GLANCES_OFF = 0.9;
 /** Bullets of one shot that are seen to hit. */
 const BULLETS: Partial<Record<WeaponClass, number>> = { [WeaponClass.Rifle]: 2, [WeaponClass.MachineGun]: 3 };
+/** How much they throw up, 1 = the bullet of a rifle. */
+const SIZES: Partial<Record<WeaponClass, number>> = { [WeaponClass.MachineGun]: 1.5, [WeaponClass.Sniper]: 1.7 };
+/** Height of a weapon above the place of whoever fires it. */
+const SHOULDER = 70;
+/** Angles of what nobody followed, in radians. */
+const FROM_ABOVE = 1.2;
+const FLAT = 0.6;
 /** Shows what the shots of a match hit and what explodes. */
 export class MatchHits {
     private ending: EndingShots;
@@ -140,10 +148,15 @@ export class MatchHits {
         }
         const from = projectile!.fromObject?.position.worldPosition ?? at;
         const seconds = getTracerSeconds(Math.hypot(from.x - hit.x, from.y - hit.y, from.z - hit.z));
+        const steep = Math.atan2(Math.max(0, from.y + SHOULDER - hit.y), Math.max(1, Math.hypot(from.x - hit.x, from.z - hit.z)));
         let count = BULLETS[weaponClass] ?? 1;
         if (hit.rock) {
             combat.impacts.hitRock(hit.rock, () => this.hits.find(flight).rock, dx, dz, count, seconds);
             return;
+        }
+        if (combat.ground.isShown && count > 1) {
+            // One more makes a row of them.
+            count++;
         }
         if (target?.isInfantry() && hit.material === HitMaterial.Ground) {
             // The first one hits the man, the others the ground behind him.
@@ -154,7 +167,7 @@ export class MatchHits {
         if (hit.tree) {
             combat.impacts.hitTree(hit.x, hit.y, hit.z, dx, dz, count);
         }
-        combat.impacts.hitRepeatedly(hit, dx, dz, count, seconds);
+        combat.impacts.hitRepeatedly(hit, dx, dz, count, seconds, steep, SIZES[weaponClass]);
     }
     private showBlast(event: MatchDetonation, at: Readonly<Point>, projectile: MatchProjectile | undefined): void {
         const { combat } = this;
@@ -176,10 +189,17 @@ export class MatchHits {
             }
             return;
         }
-        combat.explode(hit.x, hit.y, hit.z, power, kind, hit.material);
+        combat.explode(hit.x, hit.y, hit.z, power, kind, hit.material, this.describeArrival(flight, projectile, power));
         if (hit.tree && combat.isWatched && this.world.isRevealed(hit.x, hit.z)) {
             combat.impacts.hitTree(hit.x, hit.y, hit.z, dx, dz, 4 + Math.round(power * 4));
         }
+    }
+    /** How it comes down. What nobody followed came from above. */
+    private describeArrival({ dx, dz, fromAbove, way }: Flight, projectile: MatchProjectile | undefined, power: number): Arrival {
+        const weapon = projectile?.fromWeapon;
+        const load = weapon ? getLoad(weapon, classifyWeapon(weapon, projectile!.fromObject)) : fromAbove && !projectile ? Load.Rocket : Load.Charge;
+        const steep = load === Load.Charge ? Math.PI / 2 : getSteepness(way, fromAbove ? FROM_ABOVE : FLAT);
+        return { dx, dz, steep, load, calibre: getCalibre(weapon?.rules.name, power) };
     }
     private describeFlight(at: Readonly<Point>, projectile: MatchProjectile | undefined): Flight {
         if (!projectile) {

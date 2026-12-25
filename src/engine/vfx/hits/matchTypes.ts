@@ -14,6 +14,9 @@ export type HitTarget = CombatObject & WreckObject & {
     readonly warpedOutTrait?: { isActive(): boolean };
     readonly wallTrait?: { readonly wallType: number };
     readonly buildStatus?: BuildStatus;
+    readonly poweredTrait?: { isPoweredOn?(): boolean };
+    /** Overlays know it. */
+    isBridge?(): boolean;
     /** Only oil wells earn money by themselves. */
     readonly rules?: { readonly produceCashAmount?: number };
 };

@@ -33,15 +33,29 @@ export interface Machine {
 const UNMANNED = new Set(["DRON", "ROBO", "CAOS", "DEATHDUMMY"]);
 const AIRSHIP_CREW = 8;
 const MOST_SAILORS = 8;
-/** From these hit points on there is one more in a tank, in a light vehicle and in an aircraft. */
-const LARGE_TANK = 350;
+/** Driver, gunner and commander. */
+const TANK_CREW = 3;
+/** From these hit points on there is one more in a light vehicle and in an aircraft. */
 const LARGE_CAR = 150;
 const LARGE_PLANE = 200;
+/** Those whose crew does not follow from what the rules say. */
+const CREWS: Record<string, number> = {
+    // Helicopters have two seats, whatever they can take.
+    SHAD: 2, HIND: 2, SCHP: 2, SCHD: 2, SCHO: 2,
+    // One driver, the loader and the machine do the rest.
+    CMIN: 1, CMON: 1, HARV: 2, HORV: 2, SMIN: 2,
+    // Large transport planes, and one man alone in the sky.
+    PDPLANE: 4, CARGOPLANE: 4, SPYP: 1, FALC: 1, ORCA: 1, HORNET: 1, BEAG: 1,
+    CAR: 1, TAXI: 1, YCAB: 1, BCAB: 1, EUROC: 1, STANG: 1, TRACTOR: 1, CONA: 1,
+};
 /** How many people drive, load and shoot. Passengers of transports do not count, the match knows them one by one. */
 export function countCrew({ name, rules = {}, isAircraft }: Machine, random: VfxRandom): number {
     const { armor, strength = 0 } = rules;
     if (rules.missileSpawn || rules.organic || armor === ArmorType.Special_1 || UNMANNED.has(name.toUpperCase())) {
         return 0;
+    }
+    if (CREWS[name.toUpperCase()]) {
+        return CREWS[name.toUpperCase()];
     }
     if (rules.balloonHover) {
         return AIRSHIP_CREW;
@@ -56,7 +70,7 @@ export function countCrew({ name, rules = {}, isAircraft }: Machine, random: Vfx
         return 2;
     }
     if (armor === ArmorType.Medium || armor === ArmorType.Heavy) {
-        return strength >= LARGE_TANK ? 4 : 3;
+        return TANK_CREW;
     }
     return strength >= LARGE_CAR ? 2 : 1 + (random.chance(0.35) ? 1 : 0);
 }

@@ -18,6 +18,8 @@ const HOP = 9;
 const HEAVY_SHARE = 0.22;
 /** How wind and tornado rock a hull on its springs. */
 export class Rocking {
+    /** It may be looked after a little less often than in every frame. */
+    readonly canRest: boolean = true;
     private leanX = 0;
     private leanZ = 0;
     private speedX = 0;

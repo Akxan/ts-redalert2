@@ -3,7 +3,7 @@ import { EffectsQuality, type QualityProfile } from "@/performance/quality/Visua
 import { CloudKind, Shine } from "../../core/cloudShader";
 import { Animation, GroundRule, ParticleType, type ParticleOptions } from "../../core/ParticlePool";
 import { BatchMode } from "../../core/SpriteBatch";
-import type { SpriteRef } from "../../core/SpriteBank";
+import { createBlankSprite, type SpriteRef } from "../../core/SpriteBank";
 import type { Footing } from "../Footing";
 import { getAngle } from "../Prints";
 import { Smear } from "../Soles";
@@ -44,6 +44,8 @@ export class SplashKit {
     readonly bubble: ParticleType;
     readonly froth: ParticleType;
     readonly haze: ParticleType;
+    /** The 3D view: the fine spray that stands behind something fast until the wind has taken it away. */
+    readonly plume: ParticleType;
     readonly powder: ParticleType;
     readonly flurry: ParticleType;
     readonly roll: ParticleType;
@@ -74,6 +76,10 @@ export class SplashKit {
         this.haze = new ParticleType({
             sprite: sprites.haze, palettes: [tones.water], life: [0.7, 1.3], drag: 2.4, wind: 0.85, gravity: 16, nearer: -5, priority: 0,
             mode: BatchMode.Glow, lit: true, coverage: [QUARTER],
+        });
+        this.plume = new ParticleType({
+            sprite: createBlankSprite("splash:plume", 29, 17), palettes: [ctx.palette.row("steam")], life: [1, 2], drag: 1.5, wind: 0.92, gravity: 8, nearer: -5, priority: 0,
+            cloud: CloudKind.Puff, coverage: [0.05, 0.27, 0.19, 0.09, 0],
         });
         const snow: Omit<ParticleOptions, "sprite" | "life"> = { palettes: [ctx.palette.row("snow")], priority: 0 };
         const airborne = { ...snow, drag: 2.6, wind: 0.8, gravity: 14, jitter: 60 };

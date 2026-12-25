@@ -11,6 +11,8 @@ export class SceneScan {
     readonly infantry: any[] = [];
     readonly aircraft: any[] = [];
     readonly buildings: any[] = [];
+    /** Grows with every look: as long as it stays the same, the lists do too. */
+    version = 0;
     private clock = SECONDS;
     constructor(private getAllObjects: () => any[], private view: ViewWindow,
         private isRevealed: (x: number, z: number) => boolean) { }
@@ -23,6 +25,7 @@ export class SceneScan {
     }
     refresh(): void {
         const { vehicles, infantry, aircraft, buildings } = this;
+        this.version++;
         vehicles.length = infantry.length = aircraft.length = buildings.length = 0;
         for (const object of this.getAllObjects()) {
             if (!object.isTechno() || !object.isSpawned) {

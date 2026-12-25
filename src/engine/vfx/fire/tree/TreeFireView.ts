@@ -1,10 +1,12 @@
 import { readLean } from "@/engine/gfx/sway/sway";
+import { flameWind } from "../../air/FlameWind";
 import { CloudKind } from "../../core/cloudShader";
 import type { VfxContext } from "../../core/VfxContext";
 import { waver } from "../../core/fireLight";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
 import type { ParticleType } from "../../core/ParticlePool";
 import { createCloudLook, PIXEL_RISE } from "../../core/SpriteBatch";
+import { viewFrame } from "../../core/ViewFrame";
 import { toPlace, type Place } from "../../weather/places";
 import { liftOverMap } from "../../wreck/pieces/motion";
 import { TreePose } from "../../wreck/pieces/TreePose";
@@ -115,8 +117,18 @@ export class TreeFireView {
             pose.place(spot.x, spot.y - 2 - size * 2, point);
             look.seed = (i * 31) & 255;
             look.time = (time + phase * 3 + i * 0.7) % LONGEST_TIME;
+            let x = tree.x + point.x, y = tree.y + point.y, z = tree.z + point.z, turn = this.tilt;
+            look.length = 1;
+            if (viewFrame.isSolid) {
+                const flame = flameWind.lean(x, y, z, sprite.lift * PIXEL_RISE, look.seed);
+                x += flame.x;
+                y += flame.y;
+                z += flame.z;
+                turn = flame.turn;
+                look.length = flame.length;
+            }
             stage.flames.addCloud(sprite, ((i * 7) % sprite.variants) * FLAME_FRAMES, time * FPS + (phase + i * 0.37) * FLAME_FRAMES, true, kit.fireRow,
-                tree.x + point.x, tree.y + point.y, tree.z + point.z, 1, this.tilt, 1, NEUTRAL_TINT, nearer + (spot.isBehind ? -8 : 2 + size * 2), look);
+                x, y, z, 1, turn, 1, NEUTRAL_TINT, nearer + (spot.isBehind ? -8 : 2 + size * 2), look);
         }
     }
     /** Warm light on the ground. */

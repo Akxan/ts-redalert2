@@ -44,6 +44,9 @@ export class GameApi {
     isPlayerDefeated(playerName: string): boolean {
         return this.game.getPlayerByName(playerName).defeated;
     }
+    isCombatant(playerName: string): boolean {
+        return this.game.getPlayerByName(playerName).isCombatant();
+    }
     areAlliedPlayers(playerName1: string, playerName2: string): boolean {
         const player1 = this.game.getPlayerByName(playerName1);
         if (!player1)
@@ -92,7 +95,7 @@ export class GameApi {
         return {
             name: player.name,
             country: player.country,
-            startLocation: this.mapApi.getStartingLocations()[player.startLocation ?? 0],
+            startLocation: this.mapApi.getStartingLocation(player.startLocation ?? 0),
             isObserver: player.isObserver,
             isAi: player.isAi,
             isCombatant: player.isCombatant(),
@@ -136,36 +139,60 @@ export class GameApi {
         if (!player)
             throw new Error(`Player "${playerName}" doesn't exist`);
         if (type === "self") {
-            return player
-                .getOwnedObjects()
-                .filter((obj: any) => filter(obj.rules))
-                .map((obj: any) => obj.id);
+            return player.findOwnedObjectIds(filter);
         }
-        let visibilityFilter: (obj: any) => boolean;
+        let isOwnerMeant: (owner: any) => boolean;
+        let playerShroud: any;
+        const mustBeSeen = type !== "allied";
         if (type === "allied") {
-            visibilityFilter = (obj: any) => obj.owner === player ||
-                this.game.alliances.areAllied(obj.owner, player);
+            isOwnerMeant = (owner: any) => owner === player ||
+                this.game.alliances.areAllied(owner, player);
         }
         else if (type === "hostile" || type === "enemy") {
-            const playerShroud = this.game.mapShroudTrait.getPlayerShroud(player);
-            visibilityFilter = (obj: any) => this.game.map.tileOccupation
-                .calculateTilesForGameObject(obj.tile, obj)
-                .some((tile: any) => !playerShroud?.isShrouded(tile, obj.tileElevation)) &&
-                obj.owner !== player &&
-                !this.game.alliances.areAllied(obj.owner, player) &&
-                (type !== "enemy" || obj.owner.isCombatant());
+            playerShroud = this.game.mapShroudTrait.getPlayerShroud(player);
+            isOwnerMeant = (owner: any) => owner !== player &&
+                !this.game.alliances.areAllied(owner, player) &&
+                (type !== "enemy" || owner.isCombatant());
         }
         else {
             throw new Error("Unexpected type " + type);
         }
-        return this.game
-            .getWorld()
-            .getAllObjects()
-            .filter((obj: any) => obj.isTechno() &&
-            !obj.isDestroyed &&
-            visibilityFilter(obj) &&
-            filter(obj.rules))
-            .map((obj: any) => obj.id);
+        // Whose things are meant is asked once for every owner, and what is hidden only for theirs
+        const isMeantByOwner = new Map<any, boolean>();
+        const ids: any[] = [];
+        for (const obj of this.game.getWorld().getTechnos()) {
+            const { owner } = obj;
+            let isMeant = isMeantByOwner.get(owner);
+            if (isMeant === undefined) {
+                isMeantByOwner.set(owner, isMeant = isOwnerMeant(owner));
+            }
+            if (isMeant &&
+                !obj.isDestroyed &&
+                (!mustBeSeen || this.isSeen(obj, playerShroud)) &&
+                filter(obj.rules)) {
+                ids.push(obj.id);
+            }
+        }
+        return ids;
+    }
+    /** Whether at least one of its tiles is not under the shroud. */
+    private isSeen(obj: any, shroud: any): boolean {
+        const { tile, tileElevation } = obj;
+        const { width, height } = obj.getFoundation();
+        const { tiles } = this.game.map;
+        for (let dx = 0; dx < width; dx++) {
+            for (let dy = 0; dy < height; dy++) {
+                const other = tiles.getByMapCoords(tile.rx + dx, tile.ry + dy);
+                if (other && !shroud?.isShrouded(other, tileElevation)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    /** The object itself, for reading only: getGameObjectData without its copies, for whoever asks for many things many times a second. */
+    peekObject(objectId: any): any {
+        return this.game.getWorld().findObject(objectId);
     }
     getGameObjectData(objectId: any): GameObjectData | undefined {
         if (this.game.getWorld().hasObjectId(objectId)) {

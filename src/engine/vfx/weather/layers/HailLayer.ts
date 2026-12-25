@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { RAIN_AIR, rainAir } from "../../air/wet/RainAir";
 import { DROP_BURST } from "../../core/dropShader";
 import { Surface } from "../../core/GroundModel";
 import { PIXEL_RISE } from "../../core/SpriteBatch";
@@ -35,6 +36,8 @@ const FLASH_SECONDS = 0.07;
  */
 const FINER = 1.7;
 const SOLID_PACE = 0.7;
+/** How much further than usual a gust carries them there. */
+const GUSTY = 1.8;
 const SOLID_GRAVITY = 72;
 /** Seconds of its flight that are seen at once, that a puff of ice dust hangs over the hit, and that rings run over the water. */
 const BLUR = 0.011;
@@ -71,6 +74,7 @@ flat out vec4 vShape;
 flat out vec4 vColor;
 ${MAP_PIXELS}
 ${MAP_PLACES}
+${RAIN_AIR}
 ${CELLS}
 ${STROKE_SHAPE}
 ${GUST_FRONTS}
@@ -91,14 +95,25 @@ void hailSolid(int part, float seconds, vec2 at, float height, float landing, fl
     float radius = (0.75 + 0.36 * size) * point;
     float falling = ${FALL_HEIGHT}.0 / speed;
     vec3 ice = uLight * vec3(0.95, 0.98, 1.0);
+    vec2 wind = uWind * windShare(toTile(at) * 256.0);
+    if (uStirred > 0.5) {
+        // Rotors and explosions push the stones aside, but less than drops: they are heavy.
+        float shown = 1.0, high = max(0.0, falling - seconds);
+        vec3 still = toWorld(at - wind * high, height + speed * high), moved = (carryDrop(still, high, 0.0, more, shown) - still) * 0.45;
+        if (shown < 0.5) {
+            return;
+        }
+        at += fromTile(moved.xz / 256.0);
+        height += high > 0.0 ? moved.y / ${PIXEL_RISE.toFixed(5)} : 0.0;
+    }
     if (seconds < falling) {
         if (part > 0) {
             return;
         }
         float left = falling - seconds;
-        at -= uWind * left;
+        at -= wind * left;
         height += speed * left;
-        vec2 back = -vec2(uWind.x, speed * uRise + uWind.y) * ${BLUR.toFixed(4)};
+        vec2 back = -vec2(wind.x, speed * uRise + wind.y) * ${BLUR.toFixed(4)};
         radius *= 0.8;
         vec2 pixel = toStroke(corner, back, radius * 2.0, vAt);
         vShape = vec4(radius, length(back), 0.0, ${Shape.Stroke}.0);
@@ -169,7 +184,7 @@ void hailSolid(int part, float seconds, vec2 at, float height, float landing, fl
         along *= 0.62;
     }
     float heading = more.x * 6.2832;
-    at += fromTile(vec2(cos(heading), sin(heading)) / ${TILE_WAY}.0 * way) + uWind * 0.05 * min(age, 0.7);
+    at += fromTile(vec2(cos(heading), sin(heading)) / ${TILE_WAY}.0 * way) + wind * 0.012 * min(age, 0.7);
     // It melts away, in the grass it is gone at once.
     float left = min((${PERIOD.toFixed(2)} - seconds) * 3.5, isSoft ? 1.0 - rest * (1.0 + 6.0 * more.y) : 1.0);
     if (left <= 0.0) {
@@ -441,6 +456,7 @@ export class HailLayer extends QuadLayer {
                 ...cells.uniforms,
                 uTime: { value: 0 },
                 uWind: { value: new THREE.Vector2() },
+                ...rainAir.uniforms,
             },
             renderOrder,
         });
@@ -459,8 +475,8 @@ export class HailLayer extends QuadLayer {
         }
         uniforms.uTime.value = this.time;
         uniforms.uWind.value.set(windX, windY);
-        // What is seen falling lands further down and further along with the wind.
-        const { uSolid: { value: isSolid } } = viewFrame.uniforms, longest = FALL_HEIGHT / SLOWEST / (isSolid ? SOLID_PACE : 1);
+        // What is seen falling lands further down and further along with the wind, in a gust as well.
+        const { uSolid: { value: isSolid } } = viewFrame.uniforms, longest = (FALL_HEIGHT / SLOWEST) * (isSolid ? GUSTY / SOLID_PACE : 1);
         cells.begin();
         cells.add({
             left: view.centerX - view.halfWidth - MARGIN + Math.min(0, windX * longest),

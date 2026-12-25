@@ -6,22 +6,22 @@ export function calculateSectorThreat(startX: number, startY: number, sectorSize
 
     let threat = 0;
     for (const unitId of unitsInArea) {
-        const unit = gameApi.getGameObjectData(unitId);
-        if (!unit || !unit.owner) {
+        const unit = gameApi.peekObject(unitId);
+        const ownerName = unit?.owner?.name;
+        if (!ownerName) {
             continue;
         }
-        if (unit.owner === playerData.name) {
-            threat -= unit.maxHitPoints ?? 1;
+        if (ownerName === playerData.name) {
+            threat -= unit.healthTrait?.maxHitPoints ?? 1;
             continue;
         }
-        if (gameApi.areAlliedPlayers(playerData.name, unit.owner)) {
+        if (gameApi.areAlliedPlayers(playerData.name, ownerName)) {
             continue;
         }
-        const owner = gameApi.getPlayerData(unit.owner);
-        if (!owner.isCombatant) {
+        if (!gameApi.isCombatant(ownerName)) {
             continue;
         }
-        threat += unit.maxHitPoints ?? 1;
+        threat += unit.healthTrait?.maxHitPoints ?? 1;
     }
     return threat;
 }
@@ -38,8 +38,5 @@ export function calculateDiffuseSectorThreat(sector: Sector, neighbours: SectorA
 }
 
 export function calculateMoney(startX: number, startY: number, size: number, mapApi: MapApi) {
-    return mapApi
-        .getTilesInRect({ x: startX, y: startY, width: size, height: size})
-        .map((t) => mapApi.getTileResourceData(t)).map((t) => t ? t.gems + t.ore : 0)
-        .reduce((pV, cV) => pV + cV, 0);
+    return mapApi.getResourceAmountInRect({ x: startX, y: startY, width: size, height: size });
 }

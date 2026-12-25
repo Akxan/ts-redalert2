@@ -2,10 +2,10 @@ import { PACE } from "@/engine/view3d/things/proportions";
 import type { BodyType } from "../../../core/BodyPool";
 import type { VfxRandom } from "../../../core/VfxRandom";
 import type { PieceModel } from "../../../core/pieces/LoosePiece";
-import type { BlastKind } from "../../../core/VfxSignals";
+import type { BlastKind, Thrown } from "../../../core/VfxSignals";
 import type { MachineArt, OwnWheel } from "../../art/machineArt";
 import type { Member, Piece } from "../../solid/Piece";
-import type { Part, Place, Solid } from "../../solid/Solid";
+import { scar, type Part, type Place, type Solid } from "../../solid/Solid";
 import { cutSolid, kindle, openHole, separate, shatterSolid, type Cut } from "../../solid/carve";
 import { fromDirection, fromTurn, multiply, rotateBy, tilt, turnVector, yaw, type Rotation } from "../../solid/rotation";
 import { createPartTest, findTrack } from "../../skin/machineSkin";
@@ -61,6 +61,8 @@ export class MachineScene {
     protected body: Member;
     private turret?: Member;
     private gun?: Member;
+    /** The turret after it has come off, for those who sat in it. */
+    thrown?: Thrown;
     /** How far the turret is turned on the hull and the gun has sunk, in degrees. */
     private turned: number;
     private sag = 0;
@@ -85,8 +87,12 @@ export class MachineScene {
     }
     /** Builds the vehicle out of its solids exactly where the match showed it. Undefined if there is no room for it. */
     static create(tools: WreckTools, art: MachineArt, row: number, end: MachineEnd): MachineScene | undefined {
-        const hull = buildHull(tools, art, row, end);
-        return hull && new MachineScene(tools, art, row, end, hull);
+        const hull = buildHull(tools, art, row, end), scene = hull && new MachineScene(tools, art, row, end, hull), { lost = [] } = end.look?.wounds ?? {};
+        if (lost.length) {
+            // What was shot off before does not come back.
+            scene?.strip(lost);
+        }
+        return scene;
     }
     /** 1 = a tank. */
     get size(): number {
@@ -213,6 +219,9 @@ export class MachineScene {
         const solid = wreck.solid as SkinnedSolid, isLost = createPartTest(solid, lost);
         const rest = lost.size ? separate(solid, (voxel) => !isLost(voxel))[0] : { solid: solid.clone(), center: { x: 0, y: 0, z: 0 } };
         if (rest) {
+            if (rest.solid.skin) {
+                rest.solid.skin.scars = body.solid.skin?.scars;
+            }
             this.isWhole = false;
             const { center } = wreck;
             Object.assign(body, {
@@ -240,12 +249,14 @@ export class MachineScene {
         const axis = random.next() * TAU;
         solids.palette.share(this.row);
         solids.makeRoom(1);
-        return solids.add({
+        const piece = solids.add({
             ...options, row: this.row, y: options.y + 8, vx: (options.vx ?? 0) + Math.cos(angle) * out * PACE, vy: up * PACE,
             vz: (options.vz ?? 0) + Math.sin(angle) * out * PACE,
             wx: Math.cos(axis) * turn * PACE, wy: random.spread(4) * PACE, wz: Math.sin(axis) * turn * PACE, burn: random.range(4, 9), soot: 0.55, bounce: 0.3,
             keep: getKeep(options.members[0], random),
         });
+        this.thrown = piece && watch(piece);
+        return piece;
     }
     /** What is needed to make a piece of its own from something that is attached to the hull, together with others. The gun goes with its turret. */
     protected takeOff(member: Member, others: readonly Member[] = []): ReturnType<Piece["detach"]> {
@@ -468,8 +479,9 @@ export class MachineScene {
     }
     /** People who get out at the last moment, burning. */
     bailOut(chance: number, isBurning = true): void {
-        const { crew, ctx: { random } } = this.tools;
-        for (let n = 0; n < 2; n++) {
+        const { crew, ctx: { random, models } } = this.tools;
+        // In the 3D view those who really sat in it get out, see `gore/crew/ends`.
+        for (let n = 0; n < 2 && !models.isShown; n++) {
             if (isBurning && random.chance(chance / (n + 1))) {
                 this.after(0.25 + n * 0.35 + random.next() * 0.3, () => {
                     const angle = random.next() * TAU;
@@ -580,9 +592,10 @@ export function buildHull(tools: WreckTools, art: MachineArt, row: number, end: 
     const { solids, ctx: { random } } = tools;
     const { hull: { solid, center }, turret, gun, rotors, legs } = art;
     const figure = end.look?.figure;
-    const members: Member[] = [{ solid: solid.clone(), x: 0, y: 0, z: 0 }];
+    const scars = end.look?.wounds?.marks, keep = (part: Solid) => scars?.length ? scar(part, scars) : part;
+    const members: Member[] = [{ solid: scar(solid, scars), x: 0, y: 0, z: 0 }];
     if (turret) {
-        const own: Member = { solid: turret.solid, x: 0, y: 0, z: 0 }, barrel: Member | undefined = gun && { solid: gun.part.solid, x: 0, y: 0, z: 0 };
+        const own: Member = { solid: keep(turret.solid), x: 0, y: 0, z: 0 }, barrel: Member | undefined = gun && { solid: keep(gun.part.solid), x: 0, y: 0, z: 0 };
         placeTurret(art, getPivot(art, end), getTurretTurn(end), 0, center, own, barrel);
         members.push(own, ...(barrel ? [barrel] : []));
     }
@@ -594,6 +607,17 @@ export function buildHull(tools: WreckTools, art: MachineArt, row: number, end: 
         members, row, rotation, x: end.x + place.x * VOXEL, y: end.y + place.y * VOXEL, z: end.z + place.z * VOXEL,
         vx: end.vx, vz: end.vz, isHeld: true, soot: figure?.soot ?? 0.12, rust: figure?.rust, mud: figure?.mud, cover: figure, keep: getKeep(members[0], random),
     });
+}
+function watch(piece: Piece): Thrown {
+    return {
+        get isGone() {
+            return piece.isGone;
+        },
+        get isResting() {
+            return piece.isLanded && piece.body.isAsleep;
+        },
+        locate: (up) => piece.locate(0, 0, up * piece.members[0].solid.half[2]),
+    };
 }
 function getKeep({ solid }: Pick<Member, "solid">, random: VfxRandom): number {
     return (solid.skin ? SKIN_HULL_SECONDS : HULL_SECONDS) + random.range(-4, 12);

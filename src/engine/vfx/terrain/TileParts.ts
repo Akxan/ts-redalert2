@@ -19,9 +19,6 @@ const EXPECTED = 0.7;
 const ROAD = 2;
 /** A kind that covers less of a picture than this is noise in it. */
 const LEAST_SHARE = 0.02;
-/** Half the width and height of the window in which the pixels of a picture vote. */
-const VOTE_X = 2;
-const VOTE_Y = 1;
 /**
  * Names of tile sets, the first match counts. Rubble, bridges and tunnels are pictures of something:
  * like roads they must stay visible.
@@ -34,6 +31,8 @@ const NAMES: [RegExp, Surface][] = [
     [/rock/i, Surface.Rock],
     [/snow/i, Surface.Snow],
 ];
+/** What the name of a tile set says, `null` if nothing. */
+const kindByName = new Map<string, Surface | null>();
 interface MapTile {
     rx: number;
     ry: number;
@@ -87,6 +86,7 @@ interface Picture {
     pixels: Uint8Array;
     places: Uint16Array;
     counts: Float64Array;
+    colors: number[];
     expected: Float64Array;
     isWet: boolean;
     kind: Surface;
@@ -121,7 +121,7 @@ export function breakParts({ kinds, numbers }: TileParts, ground: GroundModel, c
 export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pictures: TilePictures, palette: Colors): TileParts {
     const { width, height } = ground;
     const usual = findUsual(ground, tiles, pictures);
-    const byImage = new Map<any, Map<string, Picture>>();
+    const byImage = new Map<any, (Picture | undefined)[]>();
     const byTile = new Map<number, Picture>();
     const kinds = new Uint8Array(width * height).fill(Surface.Rock);
     for (const { rx, ry, tileNum, subTile, terrainType } of tiles) {
@@ -135,16 +135,12 @@ export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pi
         }
         const isWet = terrainType === undefined ? surface === Surface.Water : terrainType === TerrainType.Water;
         const isBroken = isWet || surface === Surface.Rock || terrainType === TerrainType.Shore || (terrainType === undefined && surface === Surface.Sand);
-        const key = `${surface}${isBroken}`;
+        const key = surface * 2 + Number(isBroken);
         let known = byImage.get(image);
         if (!known) {
-            byImage.set(image, (known = new Map()));
+            byImage.set(image, (known = []));
         }
-        let picture = known.get(key);
-        if (!picture) {
-            picture = readPicture(image, getExpectation(surface, isBroken, ground.isSnowy), isWet);
-            known.set(key, picture);
-        }
+        const picture = known[key] ??= readPicture(image, getExpectation(surface, isBroken, ground.isSnowy), isWet);
         byTile.set(index, picture);
     }
     const all = [...new Set(byTile.values())];
@@ -154,7 +150,7 @@ export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pi
     for (const picture of all) {
         const mask = createMask(picture, colors.judge(picture));
         if (mask) {
-            const key = mask.join("");
+            const key = String.fromCharCode(...mask);
             let number = known.get(key);
             if (number === undefined) {
                 number = masks.length < MAX_MASKS ? masks.push(mask) : 0;
@@ -186,7 +182,12 @@ function findUsual(ground: GroundModel, tiles: readonly MapTile[], pictures: Til
     return counts.indexOf(Math.max(...counts));
 }
 function findNamed(setName: string): Surface | undefined {
-    return NAMES.find(([pattern]) => pattern.test(setName))?.[1];
+    let named = kindByName.get(setName);
+    if (named === undefined) {
+        named = NAMES.find(([pattern]) => pattern.test(setName))?.[1] ?? null;
+        kindByName.set(setName, named);
+    }
+    return named ?? undefined;
 }
 function expect(terrainType: number, setName: string, usual: Surface): Surface {
     switch (terrainType) {
@@ -247,14 +248,20 @@ function readPicture(image: any, expected: Float64Array, isWet: boolean): Pictur
         pixels[place] = color;
         counts[color]++;
     }
-    return { pixels, places, counts, expected, isWet, kind: Surface.Rock, mask: 0 };
+    const colors: number[] = [];
+    for (let color = 1; color < 256; color++) {
+        if (counts[color]) {
+            colors.push(color);
+        }
+    }
+    return { pixels, places, counts, colors, expected, isWet, kind: Surface.Rock, mask: 0 };
 }
 /** Finds the kind of ground of a picture, and the mask if there is more than one. */
 function createMask(picture: Picture, judged: Float64Array): Uint8Array | undefined {
-    const { counts, expected, isWet } = picture;
+    const { counts, colors, expected, isWet } = picture;
     const found = new Float64Array(KINDS);
-    for (let color = 1; color < 256; color++) {
-        for (let kind = 0; kind < KINDS && counts[color]; kind++) {
+    for (const color of colors) {
+        for (let kind = 0; kind < KINDS; kind++) {
             found[kind] += judged[color * KINDS + kind] * counts[color];
         }
     }
@@ -282,55 +289,84 @@ function createMask(picture: Picture, judged: Float64Array): Uint8Array | undefi
 function vote({ pixels, places }: Picture, judged: Float64Array, kinds: number[]): Uint8Array {
     const mask = new Uint8Array(places.length);
     const best = new Float32Array(places.length).fill(-1);
+    const votes = new Float32Array(pixels.length), spare = new Float32Array(pixels.length);
     for (const kind of kinds) {
-        const votes = Float32Array.from(pixels, (color) => (color ? judged[color * KINDS + kind] : 0));
-        for (let pass = 0; pass < 2; pass++) {
-            blur(votes, 1, VOTE_X);
-            blur(votes, WIDTH, VOTE_Y);
+        for (let i = 0; i < pixels.length; i++) {
+            votes[i] = pixels[i] ? judged[pixels[i] * KINDS + kind] : 0;
         }
-        places.forEach((place, cell) => {
-            if (votes[place] > best[cell]) {
-                best[cell] = votes[place];
+        for (let pass = 0; pass < 2; pass++) {
+            blurRows(votes, spare);
+            blurColumns(spare, votes);
+        }
+        for (let cell = 0; cell < places.length; cell++) {
+            const found = votes[places[cell]];
+            if (found > best[cell]) {
+                best[cell] = found;
                 mask[cell] = kind;
             }
-        });
+        }
     }
     return mask;
 }
-/** Sum over the pixels up to `reach` steps away. Outside of the picture there is nothing to add. */
-function blur(values: Float32Array, step: number, reach: number): void {
-    const source = values.slice();
-    const rows = values.length / WIDTH;
-    for (let y = 0; y < rows; y++) {
-        for (let x = 0; x < WIDTH; x++) {
-            const place = step === 1 ? x : y;
-            const last = step === 1 ? WIDTH - 1 : rows - 1;
-            let sum = 0;
-            for (let way = Math.max(-reach, -place); way <= Math.min(reach, last - place); way++) {
-                sum += source[x + y * WIDTH + way * step];
-            }
-            values[x + y * WIDTH] = sum;
+/** Sum over the pixels up to two steps to the left and right. Outside of the picture there is nothing to add. */
+function blurRows(from: Float32Array, to: Float32Array): void {
+    for (let start = 0; start < from.length; start += WIDTH) {
+        const last = start + WIDTH - 1;
+        to[start] = from[start] + from[start + 1] + from[start + 2];
+        to[start + 1] = from[start] + from[start + 1] + from[start + 2] + from[start + 3];
+        for (let i = start + 2; i < last - 1; i++) {
+            to[i] = from[i - 2] + from[i - 1] + from[i] + from[i + 1] + from[i + 2];
         }
+        to[last - 1] = from[last - 3] + from[last - 2] + from[last - 1] + from[last];
+        to[last] = from[last - 2] + from[last - 1] + from[last];
+    }
+}
+/** The same for one step up and down. */
+function blurColumns(from: Float32Array, to: Float32Array): void {
+    const below = from.length - WIDTH;
+    for (let i = 0; i < WIDTH; i++) {
+        to[i] = from[i] + from[i + WIDTH];
+        to[below + i] = from[below + i - WIDTH] + from[below + i];
+    }
+    for (let i = WIDTH; i < below; i++) {
+        to[i] = from[i - WIDTH] + from[i] + from[i + WIDTH];
     }
 }
 /** Single cells go with their neighbours. */
 function smooth(rough: Uint8Array): Uint8Array {
-    const votes = new Uint8Array(KINDS);
-    return rough.map((part, index) => {
-        const column = index % PART_CELLS;
-        const row = Math.floor(index / PART_CELLS);
-        votes.fill(0);
-        let best = part;
-        for (let r = Math.max(0, row - 1); r <= Math.min(PART_CELLS - 1, row + 1); r++) {
-            for (let c = Math.max(0, column - 1); c <= Math.min(PART_CELLS - 1, column + 1); c++) {
-                const other = rough[c + r * PART_CELLS];
-                if (++votes[other] > votes[best]) {
-                    best = other;
+    const votes = new Uint8Array(KINDS), result = rough.slice();
+    for (let row = 0, index = 0; row < PART_CELLS; row++) {
+        const top = Math.max(0, row - 1), bottom = Math.min(PART_CELLS - 1, row + 1);
+        for (let column = 0; column < PART_CELLS; column++, index++) {
+            const left = Math.max(0, column - 1), right = Math.min(PART_CELLS - 1, column + 1);
+            if (isAlike(rough, left, right, top, bottom)) {
+                continue;
+            }
+            votes.fill(0);
+            let best = rough[index];
+            for (let r = top; r <= bottom; r++) {
+                for (let c = left; c <= right; c++) {
+                    const other = rough[c + r * PART_CELLS];
+                    if (++votes[other] > votes[best]) {
+                        best = other;
+                    }
                 }
             }
+            result[index] = best;
         }
-        return best;
-    });
+    }
+    return result;
+}
+function isAlike(cells: Uint8Array, left: number, right: number, top: number, bottom: number): boolean {
+    const first = cells[left + top * PART_CELLS];
+    for (let r = top; r <= bottom; r++) {
+        for (let c = left; c <= right; c++) {
+            if (cells[c + r * PART_CELLS] !== first) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 function join(masks: Uint8Array[]): { masks: Uint8Array; height: number } {
     const height = Math.max(1, Math.ceil(masks.length / PART_COLUMNS)) * PART_CELLS;

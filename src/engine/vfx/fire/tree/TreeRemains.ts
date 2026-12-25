@@ -12,6 +12,8 @@ import type { TreeModels } from "./TreeModels";
 const STAY = [170, 240] as const;
 /** World units per second with which the trunk hits the ground. */
 const IMPACT = 520;
+/** Of a usual tree, in pixels of its picture. */
+const USUAL_HEIGHT = 45;
 /** Shares of the burning time after which the ground around the foot gets blacker, how far and with how many patches. */
 const RINGS = [[0.08, 0, 1], [0.24, 55, 3], [0.44, 95, 5]] as const;
 /** What is left of one in the 3D view: its foot, and what the fire has not eaten. */
@@ -41,6 +43,7 @@ export class TreeRemains {
         const { x, y, z } = tree;
         const { stump } = kit.remains;
         this.ctx.terrain.scorch(x, z, 120, 0.3);
+        ctx.signals.downfall.emit({ x, y, z, what: "tree", fabric: "wood", size: tree.height / USUAL_HEIGHT, seconds: tree.secondsLeft });
         decals.add({ sprite: stump, image: random.int(0, stump.variants - 1), palette: kit.masterRow, x, y, z, seconds: random.range(...STAY), models: foot ? [foot.look] : STUMPS, turn: foot?.angle });
         ctx.kit.burst(ctx.kit.spark, ctx.amount(12), x, y + 30, z, 260, 420);
         ctx.kit.burst(kit.leaf, ctx.amount(8), x, y + 40, z, 160, 260);
@@ -64,7 +67,7 @@ export class TreeRemains {
             return { x, y: ground.floorY(x, z, tree.y), z };
         };
         const middle = at(0.6);
-        ctx.signals.clatter.emit({ ...middle, speed: IMPACT, material: "wood", surface: ground.surfaceAt(middle.x, middle.z, middle.y) });
+        ctx.signals.clatter.emit({ ...middle, speed: IMPACT, material: "wood", surface: ground.surfaceAt(middle.x, middle.z, middle.y), size: 3 });
         const { charcoal, ash } = kit.remains;
         for (let n = ctx.amount(tree.height / 13); n > 0; n--) {
             const { x, y, z } = at(random.range(0.15, 1));

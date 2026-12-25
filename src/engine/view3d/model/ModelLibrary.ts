@@ -18,6 +18,8 @@ export interface LoadedPack {
     findColor?(x: number, y: number): number;
     /** The first size of the picture. Only of what is cut up in the middle of a match and needs the paint for its broken sides, see `cutRock`. */
     finest?: { readonly data: Uint8Array; readonly width: number };
+    /** Reads its picture once more, for who has to know in the middle of a match what is painted where. Only of packs that come from a file. */
+    readPaint?(): Promise<Paint>;
     /** Vertices of all models. */
     attributes: Record<string, THREE.BufferAttribute>;
     index: THREE.BufferAttribute;
@@ -25,6 +27,13 @@ export interface LoadedPack {
     base?: LoadedPack;
     /** The same for a whole model that was made from one of that pack: it is drawn just like the others. */
     twin?: LoadedPack;
+}
+/** Palette index and shade of every texel. @param shrink Its width in texels of the full one */
+export interface Paint {
+    readonly data: Uint8Array;
+    readonly width: number;
+    readonly height: number;
+    readonly shrink: number;
 }
 export interface PictureSizes {
     /** Width of the first size in texels of the full one. */
@@ -46,6 +55,8 @@ export interface LoadedModel {
     readonly tops: Float32Array;
     /** Every state of it is shown by one figure at most, and nothing on it moves: a piece that broke off something. */
     readonly isUnique?: boolean;
+    /** The model this one was cut out of. It has the same parts, and maybe more behind them. */
+    readonly whole?: LoadedModel;
 }
 interface ListedPack {
     name: string;
@@ -154,6 +165,12 @@ export class ModelLibrary {
     }
     private keep(listed: ListedPack, pack: PackData): void {
         const source = preparePack(pack);
+        if (this.listed.has(listed.name)) {
+            source.readPaint = async () => {
+                const { index: { atlas }, picture: { width, height, levels: [data] } } = await this.read(listed);
+                return { data, width, height, shrink: width / atlas[0] };
+            };
+        }
         this.loaded.set(listed.name, source);
         this.fresh.push(source.picture);
         for (const [id, def] of Object.entries(pack.index.models)) {

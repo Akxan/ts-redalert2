@@ -29,7 +29,7 @@ function look(): ViewArea {
 }
 function setup(models = [createTank()]) {
     const palette = { team: () => 0, texture: new THREE.DataTexture(), surfaces: { value: null } } as unknown as PaletteTexture;
-    const field = new FigureField(palette, {} as ViewUniforms), area = look();
+    const field = new FigureField(palette, { uTime: { value: 0 } } as ViewUniforms), area = look();
     open.push(field);
     models.forEach((model) => field.show(model));
     const draw = (zoom: number, sharpness = SHARP) => {

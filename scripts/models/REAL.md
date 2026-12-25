@@ -1,7 +1,7 @@
 # REAL.md: the second pass of all models
 
 Read this whole file, then `scripts/models/README.md` (tools), then the sources you take over. Where this file and the README
-differ, this file wins. `$S` = /private/tmp/claude-501/s/340308472179/scratchpad.
+differ, this file wins. `$S` = $SCRATCH.
 
 ## 1. What the player asked for
 

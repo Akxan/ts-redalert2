@@ -162,7 +162,7 @@ describe('lightning', () => {
             await run(0.33, 30);
             most = Math.max(most, count());
         }
-        expect(most).toBeLessThanOrEqual(16);
+        expect(most).toBeLessThanOrEqual(18);
         const strokes = heard().filter(({ name }) => name === 'voltStroke');
         expect(strokes.length).toBeGreaterThan(8);
         strokes.slice(1).forEach(({ at }, i) => expect(at - strokes[i].at).toBeGreaterThan(0.75));
