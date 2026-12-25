@@ -20,12 +20,14 @@ import { StorageKey } from '@/LocalPrefs';
 import { VirtualFile } from '@/data/vfs/VirtualFile';
 import { LanMeshSession, type LanMeshChatEntry, type LanMeshNotice } from '@/network/lan/LanMeshSession';
 import { LanRoomSession, type LanRoomSnapshot } from '@/network/lan/LanRoomSession';
+import { CODE_LENGTH, showRoomCode } from '@/network/lan/roomCode';
+import { RoomDoor } from '@/network/lan/RoomDoor';
 import { computeFingerprint, createMapLibrary } from '@/network/online/browserClient';
 import { choiceOf } from '@/network/online/gameOptions';
 import { getMapTitle } from '@/gui/mapTitle';
 import type { OnlineMatch } from '@/network/online/OnlineClient';
 import { MAX_CHAT_LENGTH, type OnlineErrorCode, type RoomState } from '@/network/online/protocol';
-import { CodeReading, describeLanError, type ReadingWay } from './CodeReading';
+import { describeLanError } from './lanFaults';
 import { createEntrancePage, createJoinPage, createReceivingPage, createWaitingPage } from './lanPages';
 
 interface RootController {
@@ -93,7 +95,10 @@ export class LanSetupScreen extends MainMenuScreen {
     private page?: LanPage;
     private isJoining = false;
     private isInviting = false;
-    private isRenewing = false;
+    /** On the way into the room of somebody else. */
+    private isEntering = false;
+    private typed = '';
+    private fault?: string;
     private chosenPlay?: string;
     private lookedAt?: string;
     private messages: readonly RoomMessage[] = [];
@@ -105,7 +110,7 @@ export class LanSetupScreen extends MainMenuScreen {
     private readonly meshSession = new LanMeshSession();
     private readonly roomSession: LanRoomSession;
     private pregameController: PregameController;
-    private readonly reading: CodeReading;
+    private readonly door: RoomDoor;
     private readonly photos: MapPhotos;
 
     constructor(
@@ -126,15 +131,13 @@ export class LanSetupScreen extends MainMenuScreen {
         this.photos = new MapPhotos(this.mapFileLoader, () => this.refreshSoon());
         this.pregameController = this.createPregameController();
         this.roomSession = new LanRoomSession(this.meshSession, createMapLibrary(this.mapFileLoader), computeFingerprint);
-        this.reading = new CodeReading(strings, async (code) => {
-            await this.meshSession.importPayload(code);
-            // The one who was let in is on his way, the chat tells when he is there.
-            this.isInviting = false;
-        }, () => this.refreshSoon());
+        this.door = new RoomDoor(this.meshSession, () => this.refreshSoon());
         // What is said while the player looks at another page is there when he comes back.
         this.meshSession.onNotice.subscribe(this.handleNotice);
         this.meshSession.onChat.subscribe(this.handleChat);
         this.roomSession.onError.subscribe(this.handleError);
+        // Others can come in as long as there is a room, whatever its host is looking at.
+        this.roomSession.onSnapshotChange.subscribe(this.keepDoor);
     }
 
     onEnter(): void {
@@ -146,7 +149,7 @@ export class LanSetupScreen extends MainMenuScreen {
         this.page = undefined;
         this.roomSession.onSnapshotChange.unsubscribe(this.handleRoomSnapshot);
         this.roomSession.onMatch.unsubscribe(this.handleMatch);
-        this.reading.reset(this.reading.state.way);
+        this.stopEntering();
         if (this.frame !== undefined) {
             cancelAnimationFrame(this.frame);
             this.frame = undefined;
@@ -166,7 +169,9 @@ export class LanSetupScreen extends MainMenuScreen {
 
     /** Leaving the screen keeps the room; this gives it up as well. */
     dispose(): void {
+        this.door.leave();
         this.meshSession.leaveRoom();
+        this.door.keep(undefined);
     }
 
     private show(): void {
@@ -179,9 +184,7 @@ export class LanSetupScreen extends MainMenuScreen {
 
     private findPage(): LanPage {
         const { mesh, room } = this.roomSession.getSnapshot();
-        // His code is on its way into the invitation of a room, or waits there for the host.
-        const isAnswering = !room && mesh.isInRoom && !mesh.directPeerCount;
-        return isAnswering ? 'join' : room || mesh.isInRoom ? 'room' : this.isJoining ? 'join' : 'entrance';
+        return !room && this.isEntering ? 'join' : room || mesh.isInRoom ? 'room' : this.isJoining ? 'join' : 'entrance';
     }
 
     /** Many things can change at once, the page is made only once for them. */
@@ -213,7 +216,7 @@ export class LanSetupScreen extends MainMenuScreen {
             this.showEntrance();
         }
         else if (next === 'join') {
-            this.controller.setPage(this.createJoin(snapshot));
+            this.controller.setPage(this.createJoin());
         }
         else if (snapshot.room) {
             this.showRoom(snapshot, snapshot.room);
@@ -246,7 +249,7 @@ export class LanSetupScreen extends MainMenuScreen {
                 this.refresh();
             },
             onCreate: () => void this.handleCreateRoom(),
-            onJoin: (way) => this.openJoin(way),
+            onJoin: () => this.openJoin(),
             onBack: () => controller.goToScreen(MainMenuScreenType.Home),
         }));
         // Beside the battlefield of an old match his own flag would only be in the way.
@@ -255,13 +258,23 @@ export class LanSetupScreen extends MainMenuScreen {
         controller.world.light(nation ? [{ id: nation, side: nations[nation].side }] : []);
     }
 
-    private createJoin({ mesh }: LanRoomSnapshot): MenuPage {
+    private createJoin(): MenuPage {
         return createJoinPage({
             strings: this.strings,
-            reading: this.reading,
-            reply: mesh.activeQrPayloadKind === 'join-response' ? mesh.activeQrPayloadText : '',
-            back: { label: this.title, onClick: () => this.leaveJoin(false) },
-            onRepeat: () => this.leaveJoin(true),
+            code: this.typed,
+            isBusy: this.isEntering,
+            error: this.fault,
+            onChange: (code) => {
+                const isNew = code !== this.typed;
+                this.typed = code;
+                this.fault = isNew ? undefined : this.fault;
+                this.refresh();
+                if (isNew && code.length === CODE_LENGTH) {
+                    void this.enterRoom();
+                }
+            },
+            onSubmit: () => void this.enterRoom(),
+            back: { label: this.title, onClick: () => this.leaveJoin() },
         });
     }
 
@@ -277,12 +290,12 @@ export class LanSetupScreen extends MainMenuScreen {
             obstacle: obstacles[0],
             title: this.title,
             mode: strings.get(this.gameModes.getById(options.gameMode).label),
-            code: mesh.roomId ?? '',
+            code: showRoomCode(mesh.roomId ?? ''),
             photo: roomSession.map.state !== 'ready' ? undefined
                 : this.photos.get(options.mapDigest, async () => VirtualFile.fromBytes(await roomSession.map.load(), options.mapName)),
             notes: describeRoom(strings, room, mesh.self.id, roomSession.map, true),
-            invite: { hint: strings.get('STT:LanInvite'), disabled: !canInvite, why: strings.get(isBusy ? 'TS:NetStart:playing' : 'STT:LanInviteFull'), onClick: () => this.openInvite() },
-            invitation: this.isInviting ? { code: mesh.activeQrPayloadText, isBusy: this.isRenewing, reading: this.reading, onRenew: () => void this.renewInvite(), onClose: () => this.closeInvite() } : undefined,
+            invite: { hint: strings.get('STT:LanInvite'), disabled: !canInvite, why: strings.get(isBusy ? 'TS:NetStart:playing' : 'STT:LanInviteFull'), onClick: () => this.turnInvite(true) },
+            invitation: this.isInviting ? { code: mesh.roomId ?? '', page: this.door.page ?? location.origin + location.pathname, isOpen: this.door.isOpen, onClose: () => this.turnInvite(false) } : undefined,
             messages: this.messages,
             maxLength: MAX_CHAT_LENGTH,
             lookedAt: this.lookedAt,
@@ -342,12 +355,7 @@ export class LanSetupScreen extends MainMenuScreen {
         }
         if (this.page && !this.roomSession.getSnapshot().room) {
             // There is no chat yet that could say it.
-            if (notice.kind === 'no-answer') {
-                this.messageBoxApi.show(text, this.strings.get('GUI:Ok'));
-            }
-            else {
-                this.controller.say(text);
-            }
+            this.controller.say(text);
         }
     };
 
@@ -426,42 +434,54 @@ export class LanSetupScreen extends MainMenuScreen {
         });
     }
 
-    private openJoin(way: ReadingWay): void {
+    private readonly keepDoor = ({ mesh, isHost, canInvite }: LanRoomSnapshot): void => this.door.keep(isHost && canInvite ? mesh.roomId : undefined);
+
+    private openJoin(): void {
         this.isJoining = true;
-        this.reading.reset(way);
+        this.typed = '';
+        this.fault = undefined;
+        this.refresh();
     }
 
-    /** Back to the entrance, or to the first step with another invitation. */
-    private leaveJoin(isRepeated: boolean): void {
-        this.isJoining = isRepeated;
-        this.reading.reset(this.reading.state.way);
-        this.meshSession.leaveRoom();
+    private leaveJoin(): void {
+        this.stopEntering();
+        this.isJoining = false;
         this.refreshSoon();
     }
 
-    private openInvite(): void {
-        this.isInviting = true;
-        this.reading.reset('scan');
-        void this.renewInvite();
+    private stopEntering(): void {
+        this.door.leave();
+        if (this.isEntering) {
+            this.isEntering = false;
+            this.meshSession.leaveRoom();
+        }
     }
 
-    private closeInvite(): void {
-        this.isInviting = false;
-        this.reading.reset('scan');
-    }
-
-    private async renewInvite(): Promise<void> {
-        this.isRenewing = true;
+    private async enterRoom(): Promise<void> {
+        const { typed } = this;
+        if (this.isEntering || typed.length !== CODE_LENGTH) {
+            return;
+        }
+        this.isEntering = true;
+        this.fault = undefined;
+        this.refreshSoon();
         try {
-            await this.meshSession.createRoomInvite();
+            await this.door.enter(typed);
+            this.isEntering = false;
         }
         catch (error) {
-            this.reading.fail(describeLanError(this.strings, error));
+            // Whoever has gone back does not want to know any more.
+            if ((error as Error)?.name !== 'AbortError') {
+                this.isEntering = false;
+                this.fault = describeLanError(this.strings, error);
+            }
         }
-        finally {
-            this.isRenewing = false;
-            this.refreshSoon();
-        }
+        this.refreshSoon();
+    }
+
+    private turnInvite(isOn: boolean): void {
+        this.isInviting = isOn;
+        this.refresh();
     }
 
     private async leaveRoom(): Promise<void> {

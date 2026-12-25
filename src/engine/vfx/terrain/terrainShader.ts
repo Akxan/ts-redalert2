@@ -6,6 +6,7 @@ import { PUDDLE_DEPTH } from "./TerrainFlow";
 import { Tone, TONE_STEPS } from "./terrainTones";
 import { Surface } from "../core/GroundModel";
 import { BREAK_BITS, LAND_KINDS, PLAIN_BIT } from "./paint/landKinds";
+import { FROST } from "./paint/frost";
 import { LAND_PAINTER } from "./paint/landPainter";
 import { RAIN_RINGS } from "./paint/rainRings";
 import { CELL, PAGE, PAGE_SIZE, STRIDE } from "./TerrainPage";
@@ -94,6 +95,7 @@ ${LAND_KINDS}
 #if PAINTED > 0
 ${TURF_MAP}
 ${LAND_PAINTER}
+${FROST}
 #else
 uniform highp sampler2D uNoise;
 uniform float uTime;
@@ -333,7 +335,7 @@ void main() {
     float oil = m.g * BLOOD;
     float cover = min(1.0, m.b * COVER);
     float red = max(0.0, m.b * 255.0 - ${COVER_FULL + 1}.0) / ${RED_SCALE}.0;
-    float wet = uWeather.x;
+    float frost = frozenAt(p), wet = uWeather.x;
     // Only what a hit has moved comes from somewhere, not what wheels have pressed down.
     vec4 dug = pit(p);
     bool pitted = dug.g > ${LEAST_GRIT / 2} && (dug.r > 0.02 || relief < -5.0);
@@ -342,7 +344,7 @@ void main() {
     // Snow that has fallen, or what is left of the snow of a winter map: how much more than needed lies here.
     float lies = -1.0;
     float drifts = 0.0;
-    if (surface != ${Surface.Rock} && (water < 0.6 || (uFrozen > 0.5 && !sea)) && !isIdle) {
+    if (surface != ${Surface.Rock} && (water < 0.6 || (frost > 0.5 && !sea)) && !isIdle) {
         float amount = cover * (surface == ${Surface.Snow} ? 1.0 : uWeather.y);
         if (amount > 0.02) {
             vec4 noise = textureLod(uNoise, p / 4096.0, 0.0);
@@ -354,7 +356,7 @@ void main() {
             lies -= pitted ? smoothstep(0.55, 1.1, length(slope - vSlope)) * (relief < -5.0 ? 0.9 : 0.25) : 0.0;
         }
     }
-    bool isSlushy = PAINTED == 0 && uFrozen < 0.5 && lies < 0.07 + 0.2 * mud && red < 0.05;
+    bool isSlushy = PAINTED == 0 && frost < 0.5 && lies < 0.07 + 0.2 * mud && red < 0.05;
     float rough = grain - 0.5;
     // Clods and tufts: natural edges, not a regular pattern.
     float clump = isIdle ? 0.0 : textureLod(uNoise, p / 1330.0, 0.0).g * 0.7 + grain * 0.3;
@@ -368,7 +370,7 @@ void main() {
     landRise = clamp(dot(slope, uView), -0.4, 0.8);
     landShade = shadeOf(light - change, change);
     landCrust = crust;
-    landFrost = uFrozen;
+    landFrost = frost;
     landRain = uWeather.w;
     vec2 edge = place - vec2(tile) * 256.0 + 256.0 * vec2(equal(ivec2(code) & ivec2(${BREAK_BITS[0]}, ${BREAK_BITS[2]}), ivec2(0)));
     landVerge = 1.0 - smoothstep(0.0, 110.0, min(edge.x, edge.y));
@@ -509,7 +511,7 @@ void main() {
         float shine;
         float strength = 1.0;
         float murky = 0.0;
-        if (uFrozen > 0.5 && !sea) {
+        if (frost > 0.5 && !sea) {
             pool = mixed > 0.12 + threshold * 0.4 ? ${Tone.IceRed} : ${Tone.Ice};
             shine = drawIce(p, cell, dug, pool) - mixed * 1.5;
         }
@@ -545,7 +547,7 @@ void main() {
         float rounding = deep ? 0.5 : threshold;
         vec3 color = pick(pool, shine + rounding);
 #if PAINTED > 0
-        if (uFrozen < 0.5 && share < 1.0 && !deep) {
+        if (frost < 0.5 && share < 1.0 && !deep) {
             color = poolColor(p, water * 0.05, clamp(max(g.b, mud), 0.0, 1.0), shine - 2.9);
         }
 #endif
@@ -570,7 +572,7 @@ void main() {
 #endif
         film = blood > 0.13 ? vec4(pick(${Tone.Blood}, 4.0 + rough), 1.0) : vec4(0.0);
     }
-    if (red > 0.015 && surface != ${Surface.Rock} && (water < 0.6 || (uFrozen > 0.5 && !sea))) {
+    if (red > 0.015 && surface != ${Surface.Rock} && (water < 0.6 || (frost > 0.5 && !sea))) {
         // Fresh and deep in the middle, pink where the snow has drawn it outwards.
         float strength = floor((1.0 - exp(-red * 5.0)) * 7.0 + clump) / 7.0;
         film = layOver(film, mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6)), min(0.93, strength));

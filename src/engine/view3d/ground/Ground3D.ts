@@ -12,7 +12,8 @@ import { EffectsQuality, type QualityProfile } from '@/performance/quality/Visua
 import type { ViewArea } from '../camera/ViewArea';
 import { createSolidMesh, SolidMaterial } from '../material/SolidMaterial';
 import type { ViewUniforms } from '../pipeline/ViewUniforms';
-import { createLandGeometry, createWallGeometry, createWaterGeometry, moveLand, type LandGeometry } from './groundMesh';
+import { CURTAIN_FRAGMENT_SHADER, CURTAIN_MARGIN, CURTAIN_VERTEX_SHADER } from './curtainShader';
+import { coverLand, createLandGeometry, createWallGeometry, createWaterGeometry, moveLand, type LandGeometry } from './groundMesh';
 import { LAND_FRAGMENT_SHADER, LAND_VERTEX_SHADER, WALL_FRAGMENT_SHADER, WALL_VERTEX_SHADER } from './landShader';
 import type { LiveOreField } from './ore/LiveOreField';
 import { LotPicture } from './ore/LotPicture';
@@ -37,6 +38,8 @@ interface Piece {
     readonly dug: THREE.Mesh;
     readonly walls: THREE.Mesh;
     tops: LandGeometry;
+    /** Takes the place of the land below the shroud. */
+    readonly curtain: THREE.Mesh;
     readonly left: number;
     readonly top: number;
     /** Cells that have moved and their neighbours, whose shade depends on them. */
@@ -71,6 +74,7 @@ export class Ground3D {
     private readonly land: SolidMaterial;
     private readonly dugLand: SolidMaterial;
     private readonly wall: SolidMaterial;
+    private readonly curtain = new SolidMaterial({ vertex: CURTAIN_VERTEX_SHADER, fragment: CURTAIN_FRAGMENT_SHADER, uniforms: {} });
     private readonly water?: SolidMaterial;
     private readonly geometries = new Set<THREE.BufferGeometry>();
     private readonly pieces: Piece[] = [];
@@ -79,6 +83,8 @@ export class Ground3D {
     /** The ground has another shape and is not on its way there. */
     private hasNews = false;
     private leaveShore?: () => void;
+    /** How far each cell is from the next one that the player has seen, see `ShroudPicture`. */
+    private unseen?: Uint8Array;
     /** The shader for dug land has been drawn with. */
     private isDugReady = false;
     readonly lots: LotPicture;
@@ -130,7 +136,12 @@ export class Ground3D {
                     picture.noteUpload();
                     this.isDugReady = true;
                 };
-                this.pieces.push({ land, dug, walls, tops, left, top, moving: new Set(), hasOldEdges: false });
+                const curtain = createSolidMesh(tops.covered, this.curtain, false);
+                curtain.renderOrder = -1;
+                curtain.visible = false;
+                this.geometries.add(tops.covered);
+                this.group.add(curtain);
+                this.pieces.push({ land, dug, walls, curtain, tops, left, top, moving: new Set(), hasOldEdges: false });
             }
         }
         if (layer && shore) {
@@ -198,6 +209,20 @@ export class Ground3D {
             dug.visible = !this.isDugReady || this.terrain.picture.hasPits(left, top, CHUNK);
         }
     }
+    /** The player has seen more of the map, or less. @param unseen Stays the same field for good */
+    cover(unseen: Uint8Array): void {
+        this.unseen = unseen;
+        this.pieces.forEach((piece) => this.coverPiece(piece));
+    }
+    private coverPiece({ tops, land, curtain }: Piece): void {
+        const { unseen } = this;
+        if (unseen) {
+            coverLand(tops, (index) => unseen[index] > CURTAIN_MARGIN);
+            curtain.visible = tops.hidden.size > 0;
+            curtain.geometry.boundingSphere = land.geometry.boundingSphere;
+            curtain.frustumCulled = true;
+        }
+    }
     /** Only what has changed since would be sent otherwise. */
     handleContextRestored(): void {
         this.lots.invalidate();
@@ -217,7 +242,7 @@ export class Ground3D {
         landCovers.clear();
         this.group.clear();
         this.geometries.forEach((geometry) => geometry.dispose());
-        [this.land, this.dugLand, this.wall, this.water].forEach((material) => material?.dispose());
+        [this.land, this.dugLand, this.wall, this.curtain, this.water].forEach((material) => material?.dispose());
     }
     private readonly handleReshape = (cells: readonly number[]): void => {
         this.rocks.handleReshape(cells);
@@ -274,7 +299,11 @@ export class Ground3D {
         this.geometries.delete(old);
         old.dispose();
         this.geometries.add(land.geometry = dug.geometry = tops.geometry);
+        this.geometries.delete(piece.tops.covered);
+        piece.tops.covered.dispose();
+        this.geometries.add(piece.curtain.geometry = tops.covered);
         piece.tops = tops;
+        this.coverPiece(piece);
         piece.hasOldEdges = false;
     }
     /** Gives pieces their new walls, a few in each frame: a wall that rises has no height as long as nothing moves. */

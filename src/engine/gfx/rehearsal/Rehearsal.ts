@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Cue } from './cues';
-import { programOf, type Program } from './programOf';
-import { castStandIns, drawWith, type StandIn } from './standIns';
+import { isBroken, programOf, type Program } from './programOf';
+import { castStandIns, drawAlone, type StandIn } from './standIns';
 /** What is going to be shown. */
 export interface Stage {
     /** All scenes that make up the picture. */
@@ -9,15 +9,17 @@ export interface Stage {
     readonly camera: THREE.Camera;
     /** Puts everything in its place, as before every picture. */
     update(): void;
-    /** Asks for the shaders of all that is drawn between the scenes. */
-    requestShaders(): void;
+    /** @returns What asks for the shaders of all that is drawn between the scenes, piece by piece */
+    listShaders(): (() => void)[];
     /** Draws a whole picture. */
     draw(): void;
 }
-/** Things that are drawn in the first go. As long as the card already knows them, it gets twice as many in the next one. */
-const FEW = 4;
 /** Milliseconds for one go that nobody minds who looks at a loading screen. */
 const SHORT = 40;
+/** Shaders that take longer are told by name. */
+const SLOW_MILLIS = 8000;
+/** Shaders that are built side by side: half of the computer for them, the other half for everything else that goes on. */
+const countAtOnce = (): number => Math.min(8, Math.max(2, (navigator.hardwareConcurrency || 4) >> 1));
 /** Share of the whole that is done when all shaders are there. */
 const HALF = 0.5;
 /**
@@ -28,6 +30,7 @@ export class Rehearsal {
     private readonly steps: Iterator<number>;
     private share = 0;
     private fence?: WebGLSync;
+    private _isBuilding = true;
     constructor(private readonly renderer: THREE.WebGLRenderer, private readonly stage: Stage) {
         this.steps = this.perform();
     }
@@ -42,6 +45,13 @@ export class Rehearsal {
         }
         return this.share;
     }
+    /**
+     * The driver still builds shaders. Whoever draws with one of them now waits for it, and on Windows all tabs of the browser with him: they
+     * share one process for the graphics card.
+     */
+    get isBuilding(): boolean {
+        return this._isBuilding;
+    }
     /** Nobody goes on with it. */
     dispose(): void {
         this.dropFence();
@@ -51,40 +61,83 @@ export class Rehearsal {
         stage.update();
         this.find<() => void>('prepare').forEach((prepare) => prepare());
         stage.update();
-        this.requestShaders();
-        // The driver builds them side by side, and meanwhile the loading screen goes on.
-        for (let ready = 0, all = 1; ready < all;) {
-            const programs = renderer.info.programs as unknown as Program[];
-            all = programs.length;
-            ready = programs.filter((program) => program.isReady()).length;
-            yield HALF * ready / all;
-        }
+        yield* this.build();
+        this._isBuilding = false;
         stage.update();
         for (const cue of this.find<Cue>('cue')) {
             this.draw(() => cue(renderer));
             yield HALF;
         }
-        this.draw(() => stage.draw());
-        yield HALF;
+        // Each kind of thing by itself and the whole picture last. With that one first, all of them would come at once.
         const standIns = this.cast((material) => programOf(renderer, material));
-        for (let next = 0, size = FEW; next < standIns.length;) {
+        for (let next = 0, size = 0, quickest = Infinity; next < standIns.length;) {
             const start = performance.now(), now = standIns.slice(next, next += size);
-            this.draw(() => drawWith(now, () => stage.draw()));
+            this.draw(() => drawAlone(now, stage.scenes, () => stage.draw()));
             yield HALF + (1 - HALF) * Math.min(next, standIns.length) / (standIns.length + 1);
-            size = performance.now() - start < SHORT ? size * 2 : Math.ceil(size / 2);
+            // Compared with a picture without anything new, which an old machine needs long for as well.
+            const millis = performance.now() - start;
+            quickest = Math.min(quickest, millis);
+            size = Math.max(1, millis - quickest < SHORT ? size * 2 : size >> 1);
         }
+        this.draw(() => stage.draw());
+        yield HALF + (1 - HALF) * standIns.length / (standIns.length + 1);
     }
     private cast(shaderOf: (material: THREE.Material) => unknown): StandIn[] {
         return castStandIns(this.stage.scenes, this.stage.camera, shaderOf);
     }
-    private requestShaders(): void {
-        const { renderer, stage: { scenes, camera } } = this, standIns = this.cast(() => undefined);
-        for (const scene of scenes) {
-            const group = new THREE.Group();
-            group.children = standIns.filter((standIn) => standIn.scene === scene).map(({ object }) => object);
-            renderer.compile(group, camera, scene as THREE.Scene);
+    /**
+     * Has all shaders built, a few at the same time, and lets a frame pass after each few. The driver may need a minute or two for all of them
+     * together: with everything at once the whole browser would stand still for so long, because all pages share one process for the card.
+     */
+    private *build(): Generator<number, void> {
+        const { renderer } = this, requests = this.listRequests();
+        // Without this the driver cannot be asked whether it is through, one can only wait for it.
+        const canAsk = renderer.extensions.has('KHR_parallel_shader_compile');
+        const known = new Set<Program>(), open = new Map<Program, number>(), most = countAtOnce();
+        for (let next = 0; next < requests.length || open.size;) {
+            const now = performance.now();
+            for (const [program, since] of open) {
+                if (program.isReady()) {
+                    open.delete(program);
+                    this.tell(program, now - since);
+                }
+            }
+            while (next < requests.length && open.size < most && performance.now() - now < SHORT) {
+                requests[next++]();
+                for (const program of renderer.info.programs as unknown as Program[]) {
+                    if (known.has(program)) {
+                        continue;
+                    }
+                    known.add(program);
+                    if (canAsk) {
+                        open.set(program, now);
+                    }
+                    else {
+                        const start = performance.now();
+                        isBroken(renderer, program);
+                        this.tell(program, performance.now() - start);
+                    }
+                }
+            }
+            yield HALF * Math.max(0, next - open.size) / requests.length;
         }
-        this.stage.requestShaders();
+    }
+    /** Each of them asks for a shader or two, or for one that is already there. */
+    private listRequests(): (() => void)[] {
+        const { renderer, stage: { scenes, camera } } = this, groups = new Map(scenes.map((scene) => [scene, new THREE.Group()]));
+        return [
+            ...this.cast(() => undefined).map(({ scene, object }) => () => {
+                const group = groups.get(scene)!;
+                group.children = [object];
+                renderer.compile(group, camera, scene as THREE.Scene);
+            }),
+            ...this.stage.listShaders(),
+        ];
+    }
+    private tell({ name, type }: Program, millis: number): void {
+        if (millis > SLOW_MILLIS) {
+            console.info(`[Rehearsal] ${name || type || 'a shader'} was ready after ${(millis / 1000).toFixed(1)} s`);
+        }
     }
     /** What the objects have to say to this, see `cues.ts`. */
     private find<T>(name: 'cue' | 'prepare'): T[] {

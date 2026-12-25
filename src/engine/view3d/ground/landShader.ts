@@ -6,6 +6,7 @@ import { LAND_KINDS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
 import { LAND_AIR } from '@/engine/vfx/terrain/paint/LandAir';
 import { POISON_UNIFORMS } from '@/engine/vfx/terrain/paint/LandPoison';
 import { TONE_ROWS } from '@/engine/vfx/terrain/paint/landTones';
+import { FROST } from '@/engine/vfx/terrain/paint/frost';
 import { LAND_PAINTER } from '@/engine/vfx/terrain/paint/landPainter';
 import { SCAR_PAINTER, SCAR_UNIFORMS } from '@/engine/vfx/terrain/paint/LandScars';
 import { PUDDLE_DEPTH } from '@/engine/vfx/terrain/TerrainFlow';
@@ -158,6 +159,7 @@ vec2 pressAt(vec2 p) {
 ${LAND_PAINTER}
 ${LAND_AIR}
 ${PAGES}
+${FROST}
 ${SAND_COVER}
 ${PIT_PAINTER}
 ${SCAR_PAINTER}
@@ -333,9 +335,10 @@ void main() {
     bool isDeep = isPitted && relief < -7.0;
     landDug = isPitted;
     landRise = clamp(dot(isPitted ? slope : vSlope, uView), -0.4, 0.8);
-    landWet = uWeather.x * (1.0 - uFrozen);
+    float frost = frozenAt(p);
+    landWet = uWeather.x * (1.0 - frost);
     landCrust = crust;
-    landFrost = uFrozen;
+    landFrost = frost;
     landRain = uWeather.w;
     survey(p);
 #ifdef SHORE
@@ -345,14 +348,14 @@ void main() {
     // Ice of freezing rain grows patch by patch. Where something has driven it is broken.
     float iced = uCovers.y > 0.0 ? clamp((uCovers.y + (landFine.r - 0.5) * 0.5) * 2.2 - 0.12, 0.0, 1.0) : 0.0;
     float broken = iced > 0.0 && uTrailed > 0.0 ? trailAt(p).r : 0.0;
-    bool isFrozen = uFrozen > 0.5 || (iced > 0.0 && water < uCovers.y * uCovers.y * 60.0 + (landFine.b - 0.45) * 5.0 * uCovers.y);
+    bool isFrozen = frost > 0.5 || (iced > 0.0 && water < uCovers.y * uCovers.y * 60.0 + (landFine.b - 0.45) * 5.0 * uCovers.y);
     landIced = iced * (1.0 - 0.8 * broken);
     landParched = uCovers.z;
     landBeaten = uCovers.x;
     vec4 poison = uPoisoned > 0.0 ? poisonAt(p) : vec4(0.0);
     landKilled = poison.g > 0.0 ? witheredAt(p, poison) : 0.0;
     vec3 seeping = vec3(0.0);
-    landDrops = uSunny * min(1.0, 2.0 * uWeather.x) * (1.0 - uFrozen);
+    landDrops = uSunny * min(1.0, 2.0 * uWeather.x) * (1.0 - frost);
     bool isSea = isDeep && water > 0.6 && isSeaWater(p);
     isFrozen = isFrozen && !isSea;
     vec2 ragged = frayed * 70.0;
@@ -591,6 +594,10 @@ void main() {
             // The rim, frozen to the ground, is white.
             color = mix(color, vec3(0.86, 0.93, 0.96), 0.55 * (1.0 - smoothstep(0.4, 1.6, water)));
             color = mix(color, vec3(0.62, 0.13, 0.12) * (0.5 + 0.6 * color.g), mixed * 0.75);
+            // Before it breaks up it gets thin and grey, and water stands on it.
+            float rotten = iced > 0.0 ? 0.0 : 1.0 - smoothstep(0.5, 0.95, frost);
+            color = mix(color, color * vec3(0.5, 0.6, 0.66), rotten);
+            gloss = mix(gloss, 0.9, rotten);
         }
         else if (isDeep && g.g > 0.004) {
             // Stirred up by a hit it is brown, later the silt settles.
@@ -652,7 +659,7 @@ void main() {
     else if (iced > 0.04 && !stands) {
         glaze(p, kind, iced, broken, color, normal, gloss);
     }
-    if (red > 0.015 && surface != ${Surface.Rock} && (water < 0.6 || (uFrozen > 0.5 && !isSea))) {
+    if (red > 0.015 && surface != ${Surface.Rock} && (water < 0.6 || (frost > 0.5 && !isSea))) {
         float strength = (1.0 - exp(-red * 5.0)) * (0.8 + 0.4 * clump);
         color = mix(color, mix(vec3(0.86, 0.3, 0.27), vec3(0.6, 0.06, 0.05), min(1.0, red * 1.6)), min(0.93, strength));
     }

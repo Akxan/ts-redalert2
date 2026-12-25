@@ -177,7 +177,7 @@ test('compiles the shaders of a scene once, before it is drawn for the first tim
 
 test('keeps every shader that can come back, but not without limit', () => {
     const { programs, renderer } = setup();
-    const program = (type: string, usedTimes = 1) => ({ type, usedTimes });
+    const program = (type: string, usedTimes = 1) => ({ type, usedTimes, isReady: () => false });
     const [sprites, smoke, models] = [program('PaletteBasicMaterial'), program('RawShaderMaterial'), program('PalettePhongMaterial', 3)];
     programs.push(sprites, smoke, models);
     renderer.render();

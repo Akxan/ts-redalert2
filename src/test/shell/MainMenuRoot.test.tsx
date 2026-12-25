@@ -105,7 +105,7 @@ describe('the menu from the first key to a match and back', () => {
     test('opens every page from the main menu with the keyboard only, and Esc leads back to where one was', async () => {
         const pages: [string, number, string[], string?][] = [
             // Its ways into a room are large entries on the map, like those of the main menu.
-            ['LAN Game', MainMenuScreenType.LanSetup, ['Create Room', 'Join Room', 'Enter by Hand'], '.shell-menu .th-title, .shell-menu button:not(.first) > span'],
+            ['LAN Game', MainMenuScreenType.LanSetup, ['Create Room', 'Join Room'], '.shell-menu .th-title, .shell-menu button:not(.first) > span'],
             // Its list is fetched first, and there is nothing in it.
             ['Replays', MainMenuScreenType.ReplaySelection, ['Import...', 'Play']],
             ['Options', MainMenuScreenType.Options, ['General', 'Graphics', 'Sound', 'Keyboard', 'Storage'], '.shell-wide .th-tab'],

@@ -32,7 +32,7 @@ export const ResultPage: React.FC<ResultPageProps> = ({ summary: { result, point
     const { text, tone } = localPlayer ? resultWord(result) : { text: 'TS:ReplayFinished', tone: 'plain' as const }, word = strings.get(text);
     const columns = showsRank ? COLUMNS + RANK : COLUMNS, { px } = useScale();
     const renderRow = ({ player, color, country, winner, report, values: own }: ScoreRow, index: number) => (<Row key={`${index} ${player.name}`} own={player === localPlayer} shut={player.defeated}>
-        <Cell strong className="result-who" hint={winner ? strings.get('TS:ScoreWinner') : player.defeated ? strings.get('TS:ScoreDefeated') : undefined}>
+        <Cell strong className={player.isAi ? 'result-who computer' : 'result-who'} hint={winner ? strings.get('TS:ScoreWinner') : player.defeated ? strings.get('TS:ScoreDefeated') : undefined}>
           <i style={{ background: color }}/>
           <span>{player.isAi ? strings.get(aiUiNames.get(player.aiDifficulty!) ?? 'GUI:AIDummy') : player.name}</span>
           {winner ? <Icon name="star"/> : player.defeated && <Icon name="skull"/>}

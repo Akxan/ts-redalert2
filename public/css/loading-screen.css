@@ -327,6 +327,11 @@
     animation: loading-tip 40s infinite;
 }
 
+#ra2web-root .loading-tips-list p.loading-note {
+    opacity: 1;
+    animation: none;
+}
+
 @keyframes loading-tip {
     0% {
         opacity: 0;

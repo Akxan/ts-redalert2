@@ -1,3 +1,4 @@
+import { ScreenRate } from '@/engine/gfx/ScreenRate';
 import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 /** Sizes of the pixels that the battlefield is painted with, in pixels of the canvas. */
 export interface PixelSizes {
@@ -8,27 +9,24 @@ export interface PixelSizes {
 }
 /** Share of the time between two pictures of the screen that the graphics card may need. */
 const LIMIT_SHARE = 0.96;
+/** Milliseconds between two pictures of the fastest screen that counts: sharpness is worth more than the 144th picture. */
+const FASTEST_SCREEN = 8.3;
 /**
- * No screen counts as faster than this, in milliseconds between two pictures: sharpness is worth more than the 144th picture. None is
- * slower than the second one: if all pictures take longer, the graphics card is to blame.
+ * Milliseconds per frame up to which the things stay sharp on a fast screen. They are what the player looks at, but who has bought
+ * such a screen sees at once when a match runs at 60. The land gives way before.
  */
-const FASTEST_SCREEN = 8.3, SLOWEST_SCREEN = 20;
-/**
- * Milliseconds per frame up to which the things stay sharp on a fast screen. They are what the player looks at, and are worth more
- * than the hundredth picture per second. The land gives way before.
- */
-const STEADY = 13;
+const STEADY = 10;
 /** Work of the graphics card per frame that does not depend on the sizes, and that of the things and of the land in the finest picture. */
 const FIXED_WORK = 0.12, THINGS_WORK = 0.41, LAND_WORK = 0.47;
 /** Frames that are judged together, and those after a change that do not count. */
 const WINDOW = 45;
 const SETTLE = 20;
-/** Frames whose gaps are compared, and the share of them that is taken for the shortest. */
-const SCREEN_FRAMES = 120, SHORT_GAPS = 0.2;
 /** A gap that is longer than this many usual ones has lost a picture. */
 const LOST = 1.45;
 /** Share of lost pictures that shows that the card does not keep up, and that shows that it does. */
 const MANY_LOST = 0.05, FEW_LOST = 0.03;
+/** Share of a gap between two frames from which the graphics card counts as its reason. */
+const BUSY_SHARE = 0.7;
 /** Milliseconds that everything has to run well before a finer picture is tried, before one that seems to be too much or was it once, and at most. */
 const CALM = 700, DOUBTFUL_CALM = 10000, LONGEST_CALM = 160000;
 /** What a finer picture seems to need, as a share of the limit, before it counts as doubtful and before it is not even tried. */
@@ -57,8 +55,9 @@ export class Sharpness {
     /** How often each step was too much. */
     private failures: number[] = [];
     private lastTime?: number;
-    private readonly gaps: number[] = [];
     private usualGap = 1000 / 60;
+    /** @param screen Has watched the menus already, where the graphics card has little to do */
+    constructor(private readonly screen: ScreenRate = new ScreenRate()) { }
     /**
      * Once per frame.
      * @param pixelScale Canvas pixels per game pixel
@@ -67,7 +66,7 @@ export class Sharpness {
      * @param isCareful The card has given up before: nothing is tried, and nothing is drawn finer than the pixels of the game
      */
     find(tier: QualityTier, pixelScale: number, gpuTime: number | undefined, now: number, isCareful = false): PixelSizes {
-        const gap = this.watchScreen(now);
+        const gap = this.watchScreen(now, gpuTime);
         if (pixelScale !== this.pixelScale) {
             this.pixelScale = pixelScale;
             this.steps = listSteps(pixelScale);
@@ -89,21 +88,13 @@ export class Sharpness {
         }
         return this.steps[this.at];
     }
-    /**
-     * A screen shows a new picture at least as often as the shortest gaps between frames tell.
-     * @returns Milliseconds since the last frame, 0 if the match has stood still
-     */
-    private watchScreen(now: number): number {
-        const { gaps } = this, gap = now - (this.lastTime ?? now);
+    /** @returns Milliseconds since the last frame, 0 if the match has stood still */
+    private watchScreen(now: number, gpuTime?: number): number {
+        const { screen } = this, gap = now - (this.lastTime ?? now);
         this.lastTime = now;
-        if (gap <= 0 || gap > 250) {
-            return 0;
-        }
-        if (gaps.push(gap) === SCREEN_FRAMES) {
-            this.usualGap = Math.min(SLOWEST_SCREEN, Math.max(FASTEST_SCREEN, gaps.sort((a, b) => a - b)[Math.floor(SCREEN_FRAMES * SHORT_GAPS)]));
-            gaps.length = 0;
-        }
-        return gap;
+        screen.addFrame(now, gpuTime !== undefined && gpuTime > BUSY_SHARE * gap);
+        this.usualGap = Math.max(FASTEST_SCREEN, screen.gap ?? this.usualGap);
+        return gap <= 0 || gap > 250 ? 0 : gap;
     }
     /** The most time a step may need before the next coarser one takes over. */
     private limitOf(step: number): number {
@@ -167,7 +158,9 @@ function listSteps(pixelScale: number): PixelSizes[] {
             steps.push({ things, land: things * 2 });
         }
     }
-    return steps.sort((a, b) => rateWork(b) - rateWork(a)).filter((step, i, all) => all.slice(0, i).every((other) => step.things >= other.things && step.land >= other.land));
+    const coarser = steps.sort((a, b) => rateWork(b) - rateWork(a)).filter((step, i, all) => all.slice(0, i).every((other) => step.things >= other.things && step.land >= other.land));
+    // From one canvas pixel to two everything looks four times as coarse at once. Screens with 125 or 150 % show no more than this anyway.
+    return pixelScale > 1 ? [...coarser, { things: 1.5, land: 1.5 }].sort((a, b) => rateWork(b) - rateWork(a)) : coarser;
 }
 function rateWork({ things, land }: PixelSizes): number {
     return FIXED_WORK + THINGS_WORK / things ** 2 + LAND_WORK / land ** 2;

@@ -26,6 +26,13 @@ export interface LandGeometry {
     readonly corners: ReadonlyMap<number, number>;
     /** Cells with a ragged edge have more vertices after their corners. */
     readonly frayed?: FrayedCells;
+    /** The same tops, but only those that the player cannot see at all, see `coverLand`. */
+    readonly covered: THREE.BufferGeometry;
+    /** The indices in the order of the cells, and where those of a cell begin and how many there are. */
+    readonly triangles: ArrayLike<number>;
+    readonly spans: ReadonlyMap<number, readonly [number, number]>;
+    /** Cells below the shroud right now. */
+    readonly hidden: Set<number>;
 }
 /**
  * Tops of the tiles in a square of the map, as high as they are shown right now.
@@ -34,19 +41,20 @@ export interface LandGeometry {
  */
 export function createLandGeometry(ground: GroundModel, left: number, top: number, size: number, rim?: RockRim): LandGeometry {
     const tiles: number[] = [], indices: number[] = [], corners = new Map<number, number>(), frayed = rim && new FrayedCells(rim);
+    const spans = new Map<number, readonly [number, number]>();
     for (let ry = top; ry < Math.min(top + size, ground.height); ry++) {
         for (let rx = left; rx < Math.min(left + size, ground.width); rx++) {
-            const index = rx + ry * ground.width, first = tiles.length / 2;
+            const index = rx + ry * ground.width, first = tiles.length / 2, start = indices.length;
             if (!ground.contains(index)) {
                 continue;
             }
             corners.set(index, first);
             CORNERS.forEach(() => tiles.push(rx, ry));
-            if (frayed?.add(index, tiles, indices)) {
-                continue;
+            if (!frayed?.add(index, tiles, indices)) {
+                // The same diagonal as the game: from the back corner to the front one.
+                indices.push(first + 1, first, first + 3, first + 1, first + 3, first + 2);
             }
-            // The same diagonal as the game: from the back corner to the front one.
-            indices.push(first + 1, first, first + 3, first + 1, first + 3, first + 2);
+            spans.set(index, [start, indices.length - start]);
         }
     }
     const count = tiles.length / 2, geometry = new THREE.BufferGeometry();
@@ -55,9 +63,40 @@ export function createLandGeometry(ground: GroundModel, left: number, top: numbe
     geometry.setAttribute('aSlope', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
     geometry.setIndex(indices);
     frayed?.finish(geometry);
-    const land = { geometry, corners, frayed };
+    const covered = new THREE.BufferGeometry();
+    covered.setAttribute('position', geometry.getAttribute('position'));
+    covered.setIndex(geometry.index);
+    covered.setDrawRange(0, 0);
+    const land: LandGeometry = { geometry, corners, frayed, covered, triangles: indices, spans, hidden: new Set() };
     moveLand(land, ground, corners.keys());
     return land;
+}
+/**
+ * Sorts the triangles: first the cells that are painted, then those that nobody can see. Painting the ground is the dearest part
+ * of the picture, and what is dark in the end needs none of it.
+ */
+export function coverLand({ geometry, covered, triangles, spans, hidden }: LandGeometry, isHidden: (index: number) => boolean): void {
+    let hasChanged = false;
+    for (const index of spans.keys()) {
+        if (isHidden(index) !== hidden.has(index)) {
+            hasChanged = true;
+            hidden.has(index) ? hidden.delete(index) : hidden.add(index);
+        }
+    }
+    if (!hasChanged) {
+        return;
+    }
+    const index = geometry.index!, { array } = index;
+    let open = 0, dark = triangles.length;
+    for (const [cell, [start, count]] of spans) {
+        const to = hidden.has(cell) ? dark -= count : (open += count) - count;
+        for (let i = 0; i < count; i++) {
+            array[to + i] = triangles[start + i];
+        }
+    }
+    index.needsUpdate = true;
+    geometry.setDrawRange(0, open);
+    covered.setDrawRange(open, triangles.length - open);
 }
 const heights = [0, 0, 0, 0], slope = { x: 0, y: 0 };
 /** Puts the tops of some cells where the ground is shown now. Their number and their triangles never change, only so much is sent to the graphics card. */

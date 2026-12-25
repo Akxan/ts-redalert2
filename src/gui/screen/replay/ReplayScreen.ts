@@ -1,3 +1,4 @@
+import { tellRehearsal } from '@/gui/screen/game/loadingScreen/tellRehearsal';
 import { Engine } from '@/engine/Engine';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { DevToolsApi } from '@/tools/DevToolsApi';
@@ -71,7 +72,7 @@ interface Strings {
 interface Renderer {
     removeScene(scene: any): void;
     addScene(scene: any): void;
-    rehearse(scene: any, onProgress: (share: number) => void): Promise<void>;
+    rehearse(scene: any, onProgress: (share: number, isBuilding: boolean) => void): Promise<void>;
     stopRehearsal(): void;
 }
 interface UiScene {
@@ -346,7 +347,7 @@ export class ReplayScreen extends RootScreen {
         this.disposables.add(() => gameTurnMgr.onReplayEvent.unsubscribe(handleReplayEvent));
         // Behind the loading screen: in the match the picture would stand still for it.
         this.disposables.add(() => this.renderer.stopRehearsal());
-        await this.renderer.rehearse(worldScene, (share) => loadingScreenApi.onLoadProgress(95 + share * 5));
+        await this.renderer.rehearse(worldScene, tellRehearsal(loadingScreenApi, this.strings));
         if (this.worldView !== worldView) {
             return;
         }

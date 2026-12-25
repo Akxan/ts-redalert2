@@ -57,6 +57,10 @@ export class LanLoadingScreenApi implements LoadingScreenApi {
         this.screen.dispose();
     }
 
+    onNote(note?: string): void {
+        this.screen.tell(note);
+    }
+
     updateViewport(): void {
         this.screen.updateViewport();
     }

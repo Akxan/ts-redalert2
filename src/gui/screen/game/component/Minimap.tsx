@@ -92,6 +92,8 @@ const REDRAW_INTERVALS = new Map<EffectsQuality, number>([
     [EffectsQuality.Medium, 125],
 ]);
 const DEFAULT_REDRAW_INTERVAL = 100;
+/** The whole picture goes to the graphics card for each tile that is uncovered: that stops the card, so the land may lag behind the marks. */
+const PICTURE_INTERVAL = 300;
 const { ink } = PixelRamps;
 export class Minimap extends UiObject {
     private game: any;
@@ -126,6 +128,7 @@ export class Minimap extends UiObject {
     private mapTileIntersectHelper?: MapTileIntersectHelper;
     private minimapRenderer?: MinimapRenderer;
     private lastRedraw?: number;
+    private lastPicture?: number;
     private stopWaiting?: () => void;
     private hasFailed = false;
     private revealStart?: number;
@@ -327,7 +330,7 @@ export class Minimap extends UiObject {
         this.tilesForRecalc.clear();
         this.tilesForRedraw.clear();
         this.lastViewport = undefined;
-        this.lastRedraw = undefined;
+        this.lastRedraw = this.lastPicture = undefined;
     }
     /** Everything above the map picture, from the bottom up: blips, sweep line, view marks, frame. */
     private createOverlays(width: number, height: number): void {
@@ -416,7 +419,10 @@ export class Minimap extends UiObject {
         const isRedrawDue = this.lastRedraw === undefined || time - this.lastRedraw >= interval;
         if (isRedrawDue) {
             this.lastRedraw = time;
-            this.redrawTiles();
+            if (this.needsFullRedraw || this.lastPicture === undefined || time - this.lastPicture >= PICTURE_INTERVAL) {
+                this.lastPicture = time;
+                this.redrawTiles();
+            }
         }
         this.updateHover();
         if (this.hasFailed) {

@@ -7,7 +7,7 @@ A player waits for the menu, not for the battle. So the menu comes first, and ev
 | First page | `index.html`, style sheets, the program parts `libraries` and `menu`, and at the same time `config.ini`, `general.csf`, the texts and `ra2cd.mix` | 0.9 MB |
 | Menu is there | the program part `match` | 0.4 MB |
 | Match program is there | the packs of `public/res/models`, one after the other, what every match shows first, with progress at the lower edge; a match stops them at once and fetches what it needs itself | 100 MB, of which a match needs about 15 |
-| Only when used | testers, 7z, ffmpeg, QR codes | |
+| Only when used | testers, 7z, ffmpeg | |
 
 Until the program has arrived, a bar moves that needs only the style sheets (`#root:empty` in [`pixel-theme.css`](../public/css/pixel-theme.css)). Over 3 Mbit/s the page would otherwise be dark for more than two seconds.
 

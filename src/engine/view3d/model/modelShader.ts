@@ -11,13 +11,14 @@ import { PHASE_CORNER, PHASE_LOOK, PHASE_VERTEX } from '../phase/phase.glsl';
 import { RAMP_START } from './MasterPalette';
 import { EVEN_SOOT, FIRE_SHADES, FIRE_WAYS } from './figureNumbers';
 import { POSITION_STEP } from './ModelPack';
+import { MOST_MUD } from './mud';
 import { SICKNESS, WITHERING } from './sicknessShader';
 /**
  * One instance = one thing on the map. Its parts are placed by matrices of three texels each in `uPoses`.
  * aPart   number of the part, material (weathering in the lower three bits, surface above them), how far it sways, see PIECE
  * aPlace  place in the world, scale
  * aTurn   rotation as a quaternion
- * aWear   rust, soot (see `packSoot`), mud, snow and ice (see `packShares`, below 0 = as on everything around)
+ * aWear   rust, soot (see `packSoot`), mud up to MOST_MUD, snow and ice (see `packShares`, below 0 = as on everything around)
  * aLook   row of the player's colour, number for the outline, white flash, share that is built (1 = finished)
  * aMore   share that can be seen, power + 2 * share of crystals in the ore that it carries, 0..31, + how sick it is / 64 (see `packSickness`: what withers does not rust, its share stands there), number of the first part in the poses, water and dust
  *
@@ -166,7 +167,7 @@ ${PHASE_CORNER}
     vNormal = vec3(0.0, 1.0, 0.0);
 #else
     vNormal = turned(aTurn, normalize(vec3(dot(a.xyz, aNormal), dot(b.xyz, aNormal), dot(c.xyz, aNormal))));
-    vMarks.x = four(vec4(aWear.x, sootOn(vNormal), aWear.z, aLook.z));
+    vMarks.x = four(vec4(aWear.x, sootOn(vNormal), aWear.z / ${MOST_MUD.toFixed(1)}, aLook.z));
     vMarks.y = four(vec4(unpack(aWear.w, vec2(uClimate.x, uFrost.x)) * vec2(0.5, 1.0), unpack(aMore.w, vec2(uClimate.y, uFrost.y))));
     vMarks.w = four(vec4(folded(turned(aTurn, vec3(a.x, b.x, c.x))), folded(turned(aTurn, vec3(a.y, b.y, c.y)))));
 #endif
@@ -397,6 +398,7 @@ void main() {
     more = texelFetch(uPalette, ivec2(index, 1), 0);
 #endif
     vec4 wear = bytes(vMarks.x);
+    wear.z *= ${MOST_MUD.toFixed(1)};
 #ifdef IRON
     if (isBall(index)) {
 #ifdef COAT

@@ -24,6 +24,9 @@ export class SpLoadingScreenApi implements LoadingScreenApi {
     dispose(): void {
         this.screen.dispose();
     }
+    onNote(note?: string): void {
+        this.screen.tell(note);
+    }
     updateViewport(): void {
         this.screen.updateViewport();
     }

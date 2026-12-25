@@ -41,7 +41,7 @@ class FakeRenderer {
     failure?: Error;
     extensions = { has: (_name: string) => true };
     properties = { get: () => ({ currentProgram: { isReady: () => true } }) };
-    getContext = () => ({ isContextLost: () => false });
+    getContext = () => ({ isContextLost: () => false, getProgramParameter: () => true });
     compile(): void { }
     getRenderTarget = () => null;
     setRenderTarget(): void { }

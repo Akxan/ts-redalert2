@@ -108,6 +108,9 @@ export class Battlefield3D {
         pipeline.solids.add(this.stones.group);
         this.shroud = new ShroudPicture(ground.width, ground.height, game.map.tiles.getAll(), shroud);
         pipeline.setShroud(this.shroud.texture, ground.width, ground.height);
+        this.shroud.onChange = () => this.ground.cover(this.shroud.unseen);
+        this.shroud.onChange();
+        pipeline.area.isDark = (x, z, reach) => this.shroud.isDark(x, z, reach);
         ground.onReshape.subscribe(this.shroud.expire);
         pipeline.uniforms.uWind = terrain.picture.uniforms.uWind as typeof pipeline.uniforms.uWind;
         this.wardrobe = new Wardrobe(view.figures, view.library, pipeline.lamps, shore?.shallows ?? ctx.terrain, this.ground.press, view.rotors, ctx.traction, ground);

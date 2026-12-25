@@ -168,7 +168,8 @@ void main() {
     ivec2 p = clamp(ivec2(floor(at)), ivec2(0), ivec2(size) - 1);
     vec3 color = texelFetch(uPicture, p, 0).rgb;
 #ifdef SMOOTH
-    color = smoothEdges(p, color, size);
+    // One and a half pixels of the canvas cannot be squares of one size.
+    color = fract(uPixel) > 0.01 ? textureLod(uPicture, at / size, 0.0).rgb : smoothEdges(p, color, size);
 #endif
     if (uBloom > 0.0) {
         vec3 glow = texture(uGlow, (vec2(p) + 0.5) / size).rgb * uBloom;

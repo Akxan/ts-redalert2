@@ -23,6 +23,8 @@ import { TreeShaker } from "./TreeShaker";
 /** Higher than this above the water an aircraft has not reached it yet. */
 const AIR_HEIGHT = 150;
 const USUAL_LENGTH = 34;
+/** Percent of health from which on the game shows the broken picture of a bridge. */
+const HALF_BROKEN = 50;
 /** Turns the events of a match into calls of the module. */
 export class MatchWatch {
     private damage: DamageWatch;
@@ -38,8 +40,12 @@ export class MatchWatch {
         this.damage = new DamageWatch(world, tools, module.damage);
         world.on(EventType.ObjectDestroy, ({ target, attackerInfo }: { target: MatchObject; attackerInfo?: Attacker }) => this.destroy(target, attackerInfo));
         world.on(EventType.ObjectCrashing, ({ gameObject }: { gameObject: MatchObject }) => this.crash(gameObject));
-        world.on(EventType.InflictDamage, ({ target, currentHealth, prevHealth }: { target: MatchObject; currentHealth: number; prevHealth: number }) =>
-            this.damage.strike(target, currentHealth, prevHealth));
+        world.on(EventType.InflictDamage, ({ target, currentHealth, prevHealth }: { target: MatchObject; currentHealth: number; prevHealth: number }) => {
+            this.damage.strike(target, currentHealth, prevHealth);
+            if (currentHealth > 0 && currentHealth <= HALF_BROKEN && prevHealth > HALF_BROKEN && (target as Partial<MatchBridge>).isBridge?.()) {
+                this.crackBridge(target as MatchBridge);
+            }
+        });
         this.felled = new FelledTrees(world, tools.ctx, (felled) => this.fell(felled));
         this.debris = new MatchDebris(world, tools);
         new RuinSweep(world, tools);
@@ -51,6 +57,13 @@ export class MatchWatch {
         this.damage.update(dt, realDt);
         this.felled.update();
         this.debris.update(dt);
+    }
+    /** Its model has holes from the next frame on, and what was there falls. */
+    private crackBridge(bridge: MatchBridge): void {
+        const { x, z } = bridge.position.worldPosition;
+        if (this.isRevealed(x, z)) {
+            this.module.crackDeck(see(this.tools.ctx, bridge, describeBridge(bridge)));
+        }
     }
     private destroy(target: MatchObject, attacker: Attacker | undefined): void {
         const { module, tools: { ctx } } = this;

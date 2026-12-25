@@ -231,7 +231,8 @@ export class FigureField {
     private isSeen(figure: Figure, { centre, radius, height }: ModelEntry, area: ViewArea): boolean {
         const { scale } = figure;
         const middle = this.centre.copy(centre).multiplyScalar(scale).applyQuaternion(figure.turn).add(figure.place);
-        return area.isNear(middle, (radius + height * SHADOW_REACH) * scale);
+        const reach = (radius + height * SHADOW_REACH) * scale;
+        return area.isNear(middle, reach) && !area.isDark?.(middle.x, middle.z, reach);
     }
     private findLevel({ isNear }: ModelEntry): Level {
         const { finest } = this;

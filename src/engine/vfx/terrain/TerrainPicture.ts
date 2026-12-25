@@ -8,6 +8,7 @@ import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
 import type { ViewWindow } from "../core/ViewWindow";
 import { PitLayer } from "./crater/PitLayer";
 import { BREAK_BITS, PLAIN_BIT } from "./paint/landKinds";
+import { moveFrost } from "./paint/frost";
 import { createLandMap, getLandReach, LAND_REACH, writeLandMap, type TileBox } from "./paint/landMap";
 import { createLandTones } from "./paint/landTones";
 import { LandWind } from "./paint/LandWind";
@@ -126,6 +127,9 @@ export class TerrainPicture {
     private entriesOutdated = false;
     private cursor = 0;
     private clock = 0;
+    /** Share of the land that looks frozen, and seconds of the match at the last frame. */
+    private frost = 0;
+    private lastUpdate?: number;
     private frame = -1;
     constructor(private grid: TerrainGrid, private ground: GroundModel, private light: LightGrid, private view: ViewWindow, private detail: PictureDetail) {
         const { width, height } = ground;
@@ -347,7 +351,8 @@ export class TerrainPicture {
         const { uWeather, uMud, uFrozen, uParched, uTime, uWaves, uAmbient } = this.uniforms;
         uWeather.value.set(climate.wetness * (1 - climate.snow), climate.snow, getPuddleLevel(climate), climate.rain);
         uMud.value = (climate as Muddy).mud ?? 0;
-        uFrozen.value = climate.frozen ? 1 : 0;
+        uFrozen.value = this.frost = this.lastUpdate === undefined ? Number(climate.frozen) : moveFrost(this.frost, climate.frozen, time - this.lastUpdate);
+        this.lastUpdate = time;
         uParched.value = climate.parched;
         // Small numbers keep the animation smooth in the shader.
         uTime.value = time % 2048;

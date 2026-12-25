@@ -62,12 +62,13 @@ const Seat: React.FC<SeatProps> = ({ form, slot, seat, label, onUpload }) => {
     const { strings, lobbyType, activeSlotIndex } = form, isAlone = lobbyType === LobbyType.Singleplayer, choice = seatChoice(form, seat, onUpload);
     const isPerson = slot.occupation === SlotOccupation.Occupied && slot.type !== SlotType.Ai, mark = slot.status === PlayerStatus.Host && isPerson ? <Icon name="host"/> : undefined;
     const delay = isPerson && slot.ping !== undefined && seat !== activeSlotIndex ? strings.get('TS:PingValue', Math.round(slot.ping)) : undefined;
+    const kind = delay ? 'delayed' : slot.occupation === SlotOccupation.Occupied && !isPerson ? 'computer' : undefined;
     if (!choice) {
-        return <Cell strong={isPerson} idle={slot.occupation !== SlotOccupation.Occupied} aside={delay}>{mark}{nameOf(form, slot)}</Cell>;
+        return <Cell strong={isPerson} idle={slot.occupation !== SlotOccupation.Occupied} aside={delay} className={kind}>{mark}{nameOf(form, slot)}</Cell>;
     }
     const options = choice.options.map((option) => ({ ...option, mark: isAction(option.value) ? <Icon name={onUpload ? 'load' : 'next'} className="lobby-act"/> : option.value === choice.value ? mark : undefined }));
     return (<div className="lobby-seat">
-      <Select label={label} hint={isPerson ? undefined : strings.get(isAlone ? 'STT:SkirmishComboAiPlayer' : 'STT:HostComboPlayer')} value={choice.value} options={options} onChange={choice.choose} className={delay ? 'delayed' : undefined}/>
+      <Select label={label} hint={isPerson ? undefined : strings.get(isAlone ? 'STT:SkirmishComboAiPlayer' : 'STT:HostComboPlayer')} value={choice.value} options={options} onChange={choice.choose} className={kind}/>
       {delay && <small>{delay}</small>}
     </div>);
 };

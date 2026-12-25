@@ -9,6 +9,7 @@ import { PixelEnlarger } from './PixelEnlarger';
 import { hearRefusal } from './recovery/askForContext';
 import { getFlightRecorder } from './recovery/FlightRecorder';
 import { getGraphicsHealth, type GraphicsHealth } from './recovery/GraphicsHealth';
+import { isBroken, type Program } from './rehearsal/programOf';
 import { Rehearsal } from './rehearsal/Rehearsal';
 import { rememberUnpackState } from './unpackState';
 /** More than the game uses. Protects old graphics cards should a mod or effect create new shaders all the time. */
@@ -17,8 +18,10 @@ const MAX_KEPT_PROGRAMS = 96;
 const RENUMBERED_MATERIALS = /ShaderMaterial$/;
 /** Milliseconds between two looks at a graphics card that is away. */
 const CHECK_INTERVAL = 500;
-/** Milliseconds that nobody has to wait longer for a rehearsal, and between two looks whether somebody still watches. */
-const LONGEST_REHEARSAL = 20000, REHEARSAL_CHECK = 250;
+/** Milliseconds that nobody has to wait longer for one step of a rehearsal, and between two looks whether somebody still watches. */
+const LONGEST_STEP = 40000, REHEARSAL_CHECK = 250;
+/** Milliseconds for all of it. Direct3D may need minutes when it sees the shaders for the first time, later it has kept them. */
+const LONGEST_REHEARSAL = 200000;
 interface ShaderProgram {
     /** Type of the materials that use it. */
     type: string;
@@ -54,7 +57,7 @@ export interface ScenePipeline {
     /** What it draws besides the scene that it belongs to. */
     readonly scenes?: readonly THREE.Object3D[];
     /** Asks for all its shaders before the first one is needed, so that the card builds them side by side. */
-    requestShaders?(renderer: THREE.WebGLRenderer): void;
+    listShaders?(renderer: THREE.WebGLRenderer): (() => void)[];
     handleContextRestored?(): void;
     dispose(): void;
 }
@@ -95,7 +98,7 @@ export class Renderer {
     /** Scenes whose shaders exist, whether or not they are visible yet. */
     private preparedScenes = new WeakSet<object>();
     private keptPrograms = new Set<ShaderProgram>();
-    private rehearsal?: { play: Rehearsal; onProgress?(share: number): void; end(): void };
+    private rehearsal?: { play: Rehearsal; onProgress(share: number): void; end(): void };
     private stats?: Stats;
     private gpuClock?: GpuClock;
     private readonly recorder = getFlightRecorder();
@@ -216,6 +219,8 @@ export class Renderer {
         renderer.autoClear = false;
         renderer.autoClearDepth = false;
         renderer.info.autoReset = false;
+        // See `isBroken`.
+        renderer.debug.checkShaderErrors = false;
         renderer.shadowMap.enabled = true;
         renderer.localClippingEnabled = true;
         renderer.toneMapping = THREE.NoToneMapping;
@@ -271,7 +276,7 @@ export class Renderer {
     /**
      * Has the graphics card get ready for everything that a scene can show, while something else is on the canvas. Whoever calls `render()`
      * all the time meanwhile keeps it going.
-     * @param onProgress Hears how much of it is done, 0 to 1
+     * @param onProgress Hears how much of it is done, 0 to 1, and whether the driver still builds shaders
      * @returns when it is done, or when it takes too long. The scene can be added then
      */
     rehearse(scene: any, onProgress?: (share: number) => void): Promise<void> {
@@ -285,13 +290,28 @@ export class Renderer {
                 scenes: [scene.scene, ...scene.pipeline?.scenes ?? []],
                 camera: scene.camera,
                 update: () => scene.update(performance.now(), 1),
-                requestShaders: () => scene.pipeline?.requestShaders?.(this.renderer),
+                listShaders: () => scene.pipeline?.listShaders?.(this.renderer) ?? [],
                 draw: () => this.drawUnseen(scene),
             });
-            // In a hidden page nothing is drawn, and the match must not wait for that.
-            const watch = setInterval(() => (document.hidden || performance.now() - start > LONGEST_REHEARSAL) && this.stopRehearsal(), REHEARSAL_CHECK);
+            let since = start, last = -1;
+            const watch = setInterval(() => {
+                const now = performance.now();
+                // Whether shaders are there can be asked in a hidden page too, but nothing is drawn in it, and the match must not wait for that.
+                if (document.hidden && !play.isBuilding || now - since > LONGEST_STEP || now - start > LONGEST_REHEARSAL) {
+                    this.stopRehearsal();
+                }
+                else if (document.hidden && this.rehearsal) {
+                    this.continueRehearsal(this.rehearsal);
+                }
+            }, REHEARSAL_CHECK);
             this.rehearsal = {
-                play, onProgress, end: () => {
+                play, onProgress: (share) => {
+                    if (share !== last) {
+                        last = share;
+                        since = performance.now();
+                    }
+                    onProgress?.(share);
+                }, end: () => {
                     clearInterval(watch);
                     this.rehearsal = undefined;
                     play.dispose();
@@ -311,7 +331,7 @@ export class Renderer {
     private continueRehearsal({ play, onProgress, end }: NonNullable<Renderer['rehearsal']>): void {
         try {
             const share = play.advance();
-            onProgress?.(share);
+            onProgress(share);
             if (share === 1) {
                 end();
             }
@@ -437,8 +457,9 @@ export class Renderer {
      * compile it again, and that stops the picture for up to half a second on an old machine.
      */
     private keepPrograms(): void {
-        const { keptPrograms } = this;
-        for (const program of this.renderer.info.programs as unknown as ShaderProgram[]) {
+        const { keptPrograms, renderer } = this;
+        for (const program of renderer.info.programs as unknown as (ShaderProgram & Program)[]) {
+            program.isReady() && isBroken(renderer, program);
             if (!keptPrograms.has(program) && keptPrograms.size < MAX_KEPT_PROGRAMS && !RENUMBERED_MATERIALS.test(program.type)) {
                 keptPrograms.add(program);
                 program.usedTimes++;

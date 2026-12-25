@@ -236,6 +236,8 @@ interface TileOccupation {
 /** Share of its damage that a shot at a tree does at least. What was made against soldiers or armour hardly scratches a wooden house, but it splinters a trunk. */
 const MIN_TREE_DAMAGE_BULLET = 0.25;
 const MIN_TREE_DAMAGE_SHELL = 0.5;
+/** A bridge that is bombed falls when the original one only had holes in its road. */
+const BRIDGE_DAMAGE = 2;
 export class Warhead {
     static readonly SPECIAL_WARHEAD_NAME = "Special";
     static readonly HE_WARHEAD_NAME = "HE";
@@ -314,6 +316,7 @@ export class Warhead {
                 else if (bridgeType === OverlayBridgeType.Concrete) {
                     armorType = ArmorType.Concrete;
                 }
+                damage *= damage > 0 ? BRIDGE_DAMAGE : 1;
             }
             if (!(isWeatherStorm && target.isOverlay() && (target.isBridge() || target.rules.wall))) {
                 damage *= this.rules.verses.get(armorType);

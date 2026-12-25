@@ -11,6 +11,7 @@ import { LIGHT_SHADER } from '../light/lightShader';
 import { Sun, SUN_DIRECTION } from '../light/Sun';
 import { BLUR_SHADER, BRIGHT_SHADER, LAY_SHADER, PRESENT_SHADER } from './finishShader';
 import { FullScreen } from './FullScreen';
+import { getScreenRate } from '@/engine/gfx/ScreenRate';
 import { Sharpness, type PixelSizes } from './Sharpness';
 import { beginTarget, forget, Targets } from './Targets';
 import { createViewUniforms, type ViewUniforms } from './ViewUniforms';
@@ -79,7 +80,7 @@ export class ViewPipeline implements ScenePipeline {
     private readonly blur: FullScreen;
     private readonly present: FullScreen;
     private tier: QualityTier = EffectsQuality.Medium;
-    private readonly sharpness = new Sharpness();
+    private readonly sharpness = new Sharpness(getScreenRate());
     private readonly recorder = getFlightRecorder();
     private pixels?: PixelSizes;
     private bloom = 0;
@@ -164,7 +165,7 @@ export class ViewPipeline implements ScenePipeline {
     }
     render(renderer: THREE.WebGLRenderer, viewport: Readonly<Area>, pixelScale: number, gpuTime?: number): void {
         const { targets, land, solids, sun, view } = this;
-        this.requestShaders(renderer);
+        this.listShaders(renderer).forEach((request) => request());
         this.uploadPictures(renderer);
         if (this.isEmpty) {
             return;
@@ -198,17 +199,19 @@ export class ViewPipeline implements ScenePipeline {
         this.show(renderer, viewport, pixel);
     }
     /**
-     * Asks for all shaders before the first one is needed, so that the card builds them side by side. Each at its first use,
+     * What asks for all shaders before the first one is needed, so that the card builds them side by side. Each at its first use,
      * one after the other, they take twice as long. A card that has given up once is not burdened with that.
      */
-    requestShaders(renderer: THREE.WebGLRenderer): void {
+    listShaders(renderer: THREE.WebGLRenderer): (() => void)[] {
         if (!this.hasNewShaders || this.isCareful) {
-            return;
+            return [];
         }
         this.hasNewShaders = false;
-        this.sun.requestShaders(renderer, this.land, this.solids);
-        this.scenes.forEach((scene) => renderer.compile(scene, this.camera));
-        [this.lay, this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].forEach((pass) => pass.requestShader(renderer));
+        return [
+            ...this.sun.listShaders(renderer, this.land, this.solids),
+            ...this.scenes.map((scene) => () => void renderer.compile(scene, this.camera)),
+            ...[this.lay, this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].map((pass) => () => pass.requestShader(renderer)),
+        ];
     }
     /**
      * All of them behind the loading screen, later a few per frame so that nobody notices. A card that has given up once

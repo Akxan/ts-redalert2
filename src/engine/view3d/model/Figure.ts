@@ -23,6 +23,7 @@ export class Figure implements PlacedModel {
     team: number;
     /** All 0..1, and `rust` too. */
     soot = 0;
+    /** 1 is as high as the wheels of a truck, see MOST_MUD. */
     mud = 0;
     /** More soot on one side: how much, 0..1, and the way along the ground to where the fire was, `Math.atan2(z, x)`. */
     seared = 0;
