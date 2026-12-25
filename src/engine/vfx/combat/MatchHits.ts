@@ -1,8 +1,10 @@
 import { EventType } from "@/game/event/EventType";
 import { WeaponType } from "@/game/WeaponType";
+import { RAZING_POWER } from "../core/GroundZeros";
 import type { VfxContext, VfxWorld } from "../core/VfxContext";
+import { ironclad } from "../iron/ironclad";
 import { getHitRise } from "../energy/weaponEnergy";
-import { NUKE_POWER, classifyBlast, estimateDamage, type BlastClass } from "./blastClass";
+import { classifyBlast, estimateDamage, getCraterRadius, type BlastClass } from "./blastClass";
 import type { CombatModule } from "./CombatModule";
 import { EndingShots } from "./EndingShots";
 import type { Flight, Hit, HitFinder } from "./HitFinder";
@@ -21,6 +23,8 @@ const VIEW_MARGIN = 60;
 const SCATTER = 32;
 /** Bullets at a man who flies higher than this do not hit the ground. */
 const FLYING_HEIGHT = 80;
+/** What is not stronger than this glances off the iron of the curtain and does not blow up. */
+const GLANCES_OFF = 0.9;
 /** Bullets of one shot that are seen to hit. */
 const BULLETS: Partial<Record<WeaponClass, number>> = { [WeaponClass.Rifle]: 2, [WeaponClass.MachineGun]: 3 };
 /** Shows what the shots of a match hit and what explodes. */
@@ -30,7 +34,10 @@ export class MatchHits {
     private causes = new WeakMap<MatchDetonation, { projectile?: MatchProjectile }>();
     constructor(private ctx: VfxContext, private world: VfxWorld, private combat: CombatModule, private hits: HitFinder) {
         this.ending = new EndingShots(world.game);
-        world.on(EventType.ObjectDestroy, ({ target }: { target: MatchObject }) => this.ending.add(target));
+        world.on(EventType.ObjectDestroy, ({ target }: { target: MatchObject }) => {
+            this.ending.add(target);
+            this.announce(target);
+        });
         world.on(EventType.WarheadDetonate, (event: MatchDetonation) => this.handleDetonation(event));
         this.guide(world.explosions, world.renderableManager);
     }
@@ -45,6 +52,20 @@ export class MatchHits {
             drawings.locateGround = world.guard((place) => hits.bringNearer({ x: place.x, y: hits.findGroundY(place), z: place.z }));
             drawings.isPainted = isPainted;
             world.onDispose(() => (drawings.locateGround = drawings.isPainted = undefined));
+        }
+    }
+    /**
+     * Whatever dies of one of the strongest explosions is reported before it, but the missile ends before all of that,
+     * and so does whatever blows itself up.
+     */
+    private announce(target: MatchObject): void {
+        const projectile: MatchProjectile | undefined = target.isProjectile() ? target : undefined;
+        const weapon = projectile ? projectile.fromWeapon : target.explodes ? target.armedTrait?.deathWeapon : undefined;
+        const warhead = weapon?.warhead?.rules;
+        const damage = projectile || !weapon ? undefined : weapon.rules.damage * (target.rules?.deathWeaponDamageModifier ?? 1);
+        const blast = warhead && classifyBlast(warhead, damage ?? getDamage(warhead, projectile, undefined));
+        if (blast?.kind === "nuke" && blast.power >= RAZING_POWER) {
+            this.ctx.zeros.expect(getShownPlace(target.position.worldPosition, this.ctx.ground), blast.power, getCraterRadius(blast.power, blast.kind));
         }
     }
     private locate(event: MatchDetonation): Readonly<Point> {
@@ -109,6 +130,9 @@ export class MatchHits {
         const flight = this.describeFlight(at, projectile!);
         const { dx, dz } = flight;
         const hit = this.hits.findOnce(projectile!, flight);
+        if (ironclad.has(target) && hit.material !== HitMaterial.Ground) {
+            hit.material = HitMaterial.Metal;
+        }
         // The match knows no craters: whoever stands in one is at the height of the map.
         const floor = ctx.ground.floorY(at.x, at.z, at.y) - ctx.terrain.reliefAt(at.x, at.z);
         if (hit.material === HitMaterial.Ground && at.y > floor + FLYING_HEIGHT) {
@@ -117,6 +141,10 @@ export class MatchHits {
         const from = projectile!.fromObject?.position.worldPosition ?? at;
         const seconds = getTracerSeconds(Math.hypot(from.x - hit.x, from.y - hit.y, from.z - hit.z));
         let count = BULLETS[weaponClass] ?? 1;
+        if (hit.rock) {
+            combat.impacts.hitRock(hit.rock, () => this.hits.find(flight).rock, dx, dz, count, seconds);
+            return;
+        }
         if (target?.isInfantry() && hit.material === HitMaterial.Ground) {
             // The first one hits the man, the others the ground behind him.
             count--;
@@ -142,6 +170,12 @@ export class MatchHits {
         const flight = this.describeFlight(at, projectile);
         const { dx, dz } = flight;
         const hit = this.hits.findOnce(projectile ?? event, flight);
+        if (power < GLANCES_OFF && hit.material !== HitMaterial.Ground && ironclad.has(projectile?.target?.obj)) {
+            if (combat.isWatched && this.world.isRevealed(hit.x, hit.z)) {
+                combat.impacts.hit(hit.x, hit.y, hit.z, HitMaterial.Metal, dx, dz);
+            }
+            return;
+        }
         combat.explode(hit.x, hit.y, hit.z, power, kind, hit.material);
         if (hit.tree && combat.isWatched && this.world.isRevealed(hit.x, hit.z)) {
             combat.impacts.hitTree(hit.x, hit.y, hit.z, dx, dz, 4 + Math.round(power * 4));
@@ -156,6 +190,7 @@ export class MatchHits {
         const weaponClass = weapon && classifyWeapon(weapon, projectile.fromObject);
         return {
             at, ...getFlight(projectile), fromAbove: weaponClass === WeaponClass.Bomb || weaponClass === WeaponClass.Artillery,
+            isBullet: weapon?.warhead?.rules?.bullets,
             // A torpedo hits below the water line and throws up the water beside the ship.
             target: weaponClass === WeaponClass.Torpedo ? undefined : projectile.target?.obj,
             way: this.combat.flight.getWay(projectile),
@@ -172,7 +207,7 @@ export function getFlight({ fromObject, direction = 0, position }: MatchProjecti
 }
 /** The cloud of a nuclear missile outlasts the building it hits, and whatever blows itself up stands on the ground. */
 function isOnGround(blast: BlastClass | undefined, projectile: MatchProjectile | undefined): boolean {
-    return (blast?.power ?? 0) >= NUKE_POWER || projectile?.fromWeapon?.type === WeaponType.DeathWeapon;
+    return (blast?.power ?? 0) >= RAZING_POWER && blast!.kind === "nuke" || projectile?.fromWeapon?.type === WeaponType.DeathWeapon;
 }
 function classify({ target, explodeAnim }: MatchDetonation, projectile: MatchProjectile | undefined): BlastClass | undefined {
     const warhead = target?.rules;

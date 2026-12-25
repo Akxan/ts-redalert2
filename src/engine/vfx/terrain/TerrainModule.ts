@@ -1,18 +1,25 @@
 import * as THREE from "three";
+import { dugGround } from "@/engine/gfx/material/dugGround";
 import { snowCover } from "@/engine/gfx/material/snowCover";
+import { setSpare } from "@/engine/gfx/rehearsal/cues";
+import { BrokenGround } from "@/engine/renderable/entity/map/BrokenGround";
 import { EventType } from "@/game/event/EventType";
+import type { TerrainBreachEvent } from "@/game/event/TerrainBreachEvent";
+import { RoadBed } from "../breach/road/RoadBed";
 import { Surface, type GroundObject, type OccupationChange } from "../core/GroundModel";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
+import { rockMap } from "../breach/RockMap";
 import { EffectsQuality, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { PitFx } from "./crater/PitFx";
+import { StrikeCraters } from "./crater/StrikeCraters";
 import { GroundCanvas } from "./GroundCanvas";
 import { GroundLook } from "./GroundLook";
+import { Levelling } from "./Levelling";
 import { MapCraters } from "./MapCraters";
-import { MudClimate } from "./MudClimate";
-import { landAir } from "./paint/LandAir";
+import { getSunshine, MudClimate } from "./MudClimate";
 import { TerrainGrid } from "./TerrainGrid";
 import { TerrainPicture, type PictureDetail } from "./TerrainPicture";
-import { getTileParts } from "./TileParts";
+import { breakParts, getTileParts, type TileParts } from "./TileParts";
 import { LivingWater } from "./water/LivingWater";
 interface Detail {
     pages: number;
@@ -46,10 +53,17 @@ export class TerrainModule implements VfxModule {
     private canvas!: GroundCanvas;
     water!: LivingWater;
     private craters?: MapCraters;
+    /** Broken ground in the classic view. */
+    private broken?: BrokenGround;
+    /** A match in which ground can break, until `broken` is there. */
+    private world?: VfxWorld;
     private mud!: MudClimate;
     private renderer?: { getWebGLRenderer?(): THREE.WebGLRenderer };
     private pitFx!: PitFx;
+    private strikes!: StrikeCraters;
+    private parts?: TileParts;
     private detail!: Detail;
+    private levelling!: Levelling;
     private lastWeather = "";
     private lastLight = 0;
     /** The 3D view draws the ground. */
@@ -60,16 +74,19 @@ export class TerrainModule implements VfxModule {
         this.mud = new MudClimate(ctx.ground.isSnowy);
         this.grid = new TerrainGrid(ctx.ground, ctx.random, this.detail.pages);
         this.picture = new TerrainPicture(this.grid, ctx.ground, ctx.light, ctx.view, this.getPictureDetail(ctx.quality));
+        this.levelling = new Levelling(this.grid, ctx.models);
         this.grid.onPage = (page, exists) => {
             this.picture.addPage(page, exists);
-            if (!exists) {
+            if (!exists && !this.grid.isKept(page)) {
                 this.craters?.restore(page);
             }
         };
-        this.grid.onBlast = (x, z, radius) => landAir.blast(x, z, radius);
+        this.grid.isNear = this.picture.isNear;
         this.updateDepth();
         this.pitFx = new PitFx(ctx, this.grid);
         this.grid.slides.onSlide = this.pitFx.slide;
+        this.strikes = new StrikeCraters(ctx, this.grid);
+        ctx.zeros.onStrike.on((zero) => this.strikes.start(zero));
         ctx.ground.relief = (x, z) => this.grid.reliefAt(x, z);
         ctx.ground.pool = (x, z) => this.grid.waterAt(x, z);
         ctx.terrain.install(this.grid);
@@ -83,13 +100,14 @@ export class TerrainModule implements VfxModule {
     connect(world: VfxWorld): void {
         const { tileSets, isoPalette } = world.theater;
         try {
-            const parts = getTileParts(this.ctx.ground, world.game.map.tiles.getAll(), tileSets, isoPalette);
+            const parts = this.parts = getTileParts(this.ctx.ground, world.game.map.tiles.getAll(), tileSets, isoPalette);
             this.picture.setParts(parts);
             this.water.connect(world, parts);
             const look = new GroundLook(this.ctx.ground, this.ctx.source.map.tiles, this.ctx.ground.isSnowy);
             look.setArt(world.theater);
             this.grid.look = look;
             this.grid.setParts(parts);
+            this.connectRoad(world);
         }
         catch (error) {
             // The map only tells what most of a tile is, so roads and coasts get straight edges then.
@@ -103,8 +121,18 @@ export class TerrainModule implements VfxModule {
         });
         this.renderer = world.renderer;
         this.watchScene(world);
+        this.world = world.game.breachTrait ? world : undefined;
+    }
+    /** In matches where rock breaks, the ground that has moved gets a floor of its own. */
+    private connectRoad(world: VfxWorld): void {
+        const { game: { breachTrait } } = world, { ctx: { ground }, grid } = this;
+        if (breachTrait) {
+            const road = grid.road = new RoadBed(grid, ground, breachTrait);
+            world.on(EventType.TerrainBreach, ({ cause, cells }: TerrainBreachEvent) => road.move(cells.map(({ tile: { rx, ry } }) => rx + ry * ground.width), cause));
+        }
     }
     onContextRestored(): void {
+        this.grid.turf.invalidate();
         this.picture.invalidate();
         this.canvas.release();
     }
@@ -113,15 +141,27 @@ export class TerrainModule implements VfxModule {
         this.mud.soak(mud);
     }
     update({ dt, time, realDt }: VfxFrame): void {
+        const { turned } = this.ctx.ground.motion;
+        if (turned.length) {
+            this.turn(turned);
+        }
         this.readWeather(dt);
+        this.levelling.update();
         this.craters?.update(time);
         this.water.update(dt, time);
         if (dt > 0) {
             this.pitFx.update(dt);
             this.grid.update(dt, this.detail.work, this.picture.isVisible);
+            this.strikes.update(dt, this.detail.work);
         }
+        this.grid.recall();
+        this.grid.turf.send(realDt, this.picture.isVisible);
         this.picture.updateShader(this.renderer?.getWebGLRenderer?.());
         this.picture.wind.update(this.ctx.wind, dt);
+        this.showBroken();
+        if (this.ctx.ground.motion.touched.length || turned.length) {
+            this.canvas.expire();
+        }
         this.picture.update(time, realDt, this.water.isShown ? 0 : this.detail.waves, this.detail.uploads);
         this.canvas.advance(realDt);
         if (this.lastLight !== this.ctx.light.version) {
@@ -137,6 +177,10 @@ export class TerrainModule implements VfxModule {
     /** Leaves the drawing to the 3D view. The picture and the water go on working out what it needs. */
     set isDrawnIn3D(isDrawnIn3D: boolean) {
         this.picture.isDrawnIn3D = this.water.isDrawnIn3D = this.isHidden = isDrawnIn3D;
+        [this.ground, this.canvas.cover].forEach((object) => setSpare(object, isDrawnIn3D));
+        if (this.broken) {
+            this.broken.isDrawnIn3D = isDrawnIn3D;
+        }
         this.updateDepth();
     }
     /** At the lowest levels the classic picture only shades its craters, but the 3D view digs them at every level. */
@@ -149,11 +193,18 @@ export class TerrainModule implements VfxModule {
         ctx.terrain.install();
         ctx.ground.relief = ctx.ground.pool = undefined;
         snowCover.value = 0;
+        dugGround.dugSoaked.value = 0;
         ctx.root.remove(this.ground, this.canvas.cover);
         this.craters?.dispose();
+        this.strikes?.clear();
+        if (this.broken) {
+            ctx.root.remove(this.broken.root);
+            this.broken.dispose();
+        }
         this.water.dispose();
         this.canvas.dispose();
         this.picture.dispose();
+        this.grid.turf.dispose();
     }
     /** Another camera than that of the match, like the one of the 3D view, sees the ground without the canvas. */
     private watchScene({ worldScene, guard, onDispose }: VfxWorld): void {
@@ -167,6 +218,31 @@ export class TerrainModule implements VfxModule {
             onDispose(() => (scene.onBeforeRender = original));
         }
     }
+    rehearse(): void {
+        this.showBroken();
+    }
+    private showBroken(): void {
+        const { world, ctx: { ground, light, root }, picture } = this, { tileLayer, mapSurface } = world?.mapRenderable ?? {};
+        // The pictures of the map are made for its first frame.
+        if (world && tileLayer?.atlas) {
+            this.world = undefined;
+            const { game: { map: { tiles } }, theater } = world, loose = ground.findLoose();
+            // Whoever comes into a running match finds ground that has broken before.
+            if (loose.length) {
+                this.turn(loose);
+            }
+            try {
+                this.broken = new BrokenGround(ground, light, picture, rockMap.uniforms, tileLayer, mapSurface, theater.isoPalette, (rx, ry) => tiles.getByMapCoords(rx, ry));
+                this.broken.isDrawnIn3D = this.isHidden;
+                this.broken.show(loose);
+                root.add(this.broken.root);
+            }
+            catch (error) {
+                console.warn("The classic view cannot show how the ground breaks", error);
+            }
+        }
+        this.broken?.update();
+    }
     private getPictureDetail({ paintedGround }: QualityProfile): PictureDetail {
         const { steps, painted } = this.detail;
         return { steps, painted: paintedGround ? painted : 0 };
@@ -175,11 +251,18 @@ export class TerrainModule implements VfxModule {
         const { weather, wind } = this.ctx;
         const { rain, snowfall, wetness, snow, heat, parched, gale } = weather;
         const { climate } = this.grid;
-        this.mud.update(dt, weather, Math.hypot(wind.x, wind.z));
+        if (weather.soil) {
+            this.mud.copy(weather.soil);
+        }
+        else {
+            this.mud.update(dt, weather, Math.hypot(wind.x, wind.z));
+        }
         Object.assign(climate, { rain, snowfall, wetness, snow, heat, parched, gale });
+        this.grid.turf.sun = getSunshine(weather.kind) * (1 - rain) * (1 - snowfall);
         snowCover.value = snow;
         climate.mud = this.mud.mud;
         climate.frozen = this.mud.frozen;
+        dugGround.dugSoaked.value = Math.max(0.55 * wetness, climate.mud);
         // Pages at rest have to notice that something changes.
         const state = [rain > 0.01, snowfall > 0.01, climate.frozen, Math.round(wetness * 8), Math.round(snow * 8), Math.round(climate.mud * 8)].join();
         if (state !== this.lastWeather) {
@@ -187,11 +270,20 @@ export class TerrainModule implements VfxModule {
             this.grid.wake();
         }
     }
+    /** Ground has broken: other earth lies there from now on, without the marks of the old one. */
+    private turn(cells: readonly number[]): void {
+        if (this.parts) {
+            breakParts(this.parts, this.ctx.ground, cells);
+        }
+        this.picture.turn(cells);
+        this.grid.reshape(cells);
+        this.water.turn(cells);
+    }
     private handleOccupation = ({ type, tiles, object }: OccupationChange): void => {
         if (type === "added" && object.isBuilding()) {
             for (const { rx, ry } of tiles) {
                 if (this.ctx.ground.surfaceAt((rx + 0.5) * 256, (ry + 0.5) * 256) !== Surface.Water) {
-                    this.grid.level(rx, ry);
+                    this.levelling.add(rx, ry, object);
                 }
             }
         }

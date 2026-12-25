@@ -47,7 +47,7 @@ const VEHICLES: Record<string, number> = {
 /** On the ground they have to fit on their pads. In the air they are closer to the eye and as large as they should be. */
 const AIRCRAFT: Record<string, readonly [grounded: number, flying: number]> = {
     FALC: [1.05, 1.5], BEAG: [1.05, 1.5], HORNET: [1, 1.5], ASW: [1, 1.5], ZEP: [1.35, 1.5], SHAD: [1.1, 1.4], HIND: [1.1, 1.4],
-    SCHP: [1.05, 1.4], SCHD: [1.05, 1.4], PDPLANE: [1.7, 1.7], CARGOPLANE: [1.7, 1.7], SPYP: [1.7, 1.7], BPLN: [1, 1.5], DISK: [1.2, 1.4],
+    SCHP: [1.05, 1.4], SCHD: [1.05, 1.4], PDPLANE: [1.7, 1.7], V3ROCKET: [1.2, 1.4], DMISL: [1.22, 1.4], CARGOPLANE: [1.7, 1.7], SPYP: [1.7, 1.7], BPLN: [1, 1.5], DISK: [1.2, 1.4],
 };
 /** Height in world units at which an aircraft has its full size. */
 const CRUISE = 700;
@@ -64,3 +64,6 @@ export function findAircraftScale({ name, def }: Sized, height: number): number 
 }
 /** Trees are as tall as real ones of middle age. */
 export const TREE_SCALE = 1.12;
+export function findTreeScale({ def }: Pick<Sized, 'def'>): number {
+    return def.real ? 1 : TREE_SCALE;
+}

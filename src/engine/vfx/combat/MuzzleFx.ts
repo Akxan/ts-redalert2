@@ -1,3 +1,4 @@
+import { blowBack, blowMuzzle } from "../air/guns";
 import { PIXEL_RISE } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
 import { viewFrame } from "../core/ViewFrame";
@@ -75,6 +76,7 @@ export class MuzzleFx {
         }
         this.smoke(shot, look);
         this.pressGround(shot, look.pressure);
+        blowMuzzle(this.ctx.air, shot, look.pressure);
     }
     /** Bright line of a bullet that the match does not show. */
     trace(shot: Shot): void {
@@ -163,9 +165,9 @@ export class MuzzleFx {
             return;
         }
         if (matter.isFlooded(x, z, shot.y)) {
-            const level = matter.getWaterY(x, z, shot.y);
-            kit.burst(kit.droplet, ctx.amount(10 * pressure), x, level + 4, z, 260, 240);
-            particles.spawn(kit.wideRipple, x, level, z);
+            const level = matter.getWaterY(x, z, shot.y), row = kit.waterRow(x, z);
+            kit.burst(kit.droplet, ctx.amount(10 * pressure), x, level + 4, z, 260, 240, 1, row);
+            particles.spawn(kit.wideRipple, x, level, z, 0, 0, 0, 1, row);
             return;
         }
         const surface = ground.surfaceAt(x, z, shot.y);
@@ -197,6 +199,7 @@ export class MuzzleFx {
                 rear.dx * speed + random.spread(spread), random.range(-30, 60), rear.dz * speed + random.spread(spread));
         }
         this.pressGround(rear, 0.4);
+        blowBack(ctx.air, rear, !!shot.byHand);
     }
     private spray(shot: Shot): void {
         const { random, particles, kit, weather } = this.ctx;

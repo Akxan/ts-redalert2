@@ -2,7 +2,9 @@ function resolveUiNameText(uiName: string | undefined, strings: any): string | u
     let resolved: string | undefined;
     if (uiName !== undefined && uiName !== '') {
         if (uiName.includes('{')) {
-            resolved = uiName.replace(/\{([^}]+)\}/g, (_match, key) => strings.get(key));
+            const names = [...uiName.matchAll(/\{([^}]+)\}/g)].map(([, key]) => strings.get(key));
+            // What rides in it, then the vehicle. The table knows the order of the language.
+            resolved = names.length === 2 ? strings.get('TS:VehicleWithPassenger', ...names) : names.join(' ');
         }
         else if (strings.has(uiName) || uiName.match(/^NOSTR:/i)) {
             resolved = strings.get(uiName);

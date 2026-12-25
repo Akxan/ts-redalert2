@@ -16,7 +16,19 @@ const LIGHT_SCALE = 0.17;
  * Red: big soft shapes. Green: heaped lumps, like banks of fog seen from above.
  * Blue: light from the upper left on these lumps, 0.5 is flat. Alpha: streaks along x.
  */
-export function createNoiseTexture(random: VfxRandom = VfxRandom.fromName("weather")): THREE.DataTexture {
+export function createNoiseTexture(random?: VfxRandom): THREE.DataTexture {
+    const data = random ? createNoise(random) : (common ??= createNoise(VfxRandom.fromName("weather")));
+    const texture = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = false;
+    texture.colorSpace = THREE.NoColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+}
+/** The same for everybody who does not bring a random number of their own. */
+let common: Uint8Array<ArrayBuffer> | undefined;
+function createNoise(random: VfxRandom): Uint8Array<ArrayBuffer> {
     const soft = createWaves(random, [[3, 3, 1], [7, 7, 0.5], [15, 15, 0.27], [31, 31, 0.14]]);
     const lumps = createLumps(random);
     const streaks = createWaves(random, [[2, 22, 1], [5, 53, 0.8], [11, 115, 0.6]]);
@@ -30,13 +42,7 @@ export function createNoiseTexture(random: VfxRandom = VfxRandom.fromName("weath
         data[i * 4 + 2] = Math.min(255, Math.max(0, (0.5 + (lumps[wrap(i, 1, 1)] - lumps[wrap(i, -1, -1)]) * LIGHT_SCALE) * 255));
         data[i * 4 + 3] = alpha[i];
     }
-    const texture = new THREE.DataTexture(data, NOISE_SIZE, NOISE_SIZE, THREE.RGBAFormat, THREE.UnsignedByteType);
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.minFilter = texture.magFilter = THREE.LinearFilter;
-    texture.generateMipmaps = false;
-    texture.colorSpace = THREE.NoColorSpace;
-    texture.needsUpdate = true;
-    return texture;
+    return data;
 }
 /** Index of the neighbour `dx, dy` texels away, going round at the edges. */
 function wrap(index: number, dx: number, dy: number): number {

@@ -31,6 +31,8 @@ const LESS_ROOM = 0.35;
 const LESS_THROTTLE = 0.6;
 /** Share of the room for a slide to the side. */
 const SIDE_ROOM = 0.5;
+/** World units per second at most that the sides turn against each other while it swings around. */
+const SWINGING = 40;
 /** Pull of the engine at full speed as a share of the weight, of a car and of a heavy tank. */
 const LIGHT_POWER = 0.5;
 const HEAVY_POWER = 0.3;
@@ -125,6 +127,10 @@ export class Traction {
     /** Share of its way that the tracks roll along, 0 = the brakes are locked. */
     private roll = 1;
     private lean = 0;
+    /** Where the crew wants to have it, see `wander`, and how fast its right side runs ahead for that. */
+    private goal = 0;
+    private aim = 0;
+    private swinging = 0;
     /** Radians per second at which its way bends upwards. */
     private bend = 0;
     /** The present blow at its strongest, below 0 for an edge, and whether it has been counted. */
@@ -156,7 +162,18 @@ export class Traction {
      */
     unroll(way: number, dt: number, side = 0): number {
         const spin = Math.max(0, this.spin);
-        return way * this.roll + spin * (1 + side * this.side * UNEVEN) * dt;
+        return way * this.roll + (spin * (1 + side * this.side * UNEVEN) + side * this.swinging) * dt;
+    }
+    /**
+     * Whoever digs creeps to and fro and swings around while it stands on one place of the match.
+     * @param goal World units ahead of its place, below 0 behind it
+     * @param aim Radians to the left. Change both only a little from frame to frame
+     * @param gauge Distance of a track from the middle
+     */
+    wander(goal: number, aim: number, gauge = 0, dt = 1): void {
+        this.swinging = clamp(((aim - this.aim) * gauge) / dt, SWINGING);
+        this.goal = goal;
+        this.aim = aim;
     }
     private get room(): number {
         return this.widest * (1 - LESS_ROOM * this.bed.care);
@@ -168,6 +185,7 @@ export class Traction {
         this.effort = this.slip = this.slide = this.slideSpeed = this.drift = this.driftSpeed = this.yaw = this.trackL = this.trackR = 0;
         this.edge = this.impact = this.bite = this.rough = this.pace = this.gain = this.spin = this.spinning = this.holding = 0;
         this.still = this.lean = this.bend = this.blow = this.bed.slope = this.bed.ahead = 0;
+        this.goal = this.aim = this.swinging = 0;
         this.hold = this.roll = 1;
     }
     /**
@@ -252,7 +270,7 @@ export class Traction {
         const speed = this.pace + this.slideSpeed;
         const resistance = drag * clamp(speed / 60, 1);
         const isAtEdge = ahead < -0.3 && slope > -0.12 && this.pace > 100;
-        const wish = clamp((-pull * this.slide - DAMPING * this.slideSpeed) / weight, MOST_WISH) - (isAtEdge ? CAUTION : 0);
+        const wish = clamp((-pull * (this.slide - this.goal) - DAMPING * this.slideSpeed) / weight, MOST_WISH) - (isAtEdge ? CAUTION : 0);
         const wanted = gain + wish + slope * level + resistance;
         const load = slope > DOWNHILL ? wanted : this.slide > rolling ? -clamp((pull * (this.slide - rolling)) / weight, MOST_WISH) : Math.max(0, wanted);
         const engine = (this.power * health * full) / Math.max(full / LOW_GEAR, Math.abs(speed));
@@ -295,7 +313,7 @@ export class Traction {
     /** It creeps back to its place, and there the brakes hold it on any slope. */
     private park(dt: number): void {
         const weight = this.full / REACTION;
-        const wish = clamp((-this.pull * this.slide - DAMPING * this.slideSpeed) / weight, MOST_WISH);
+        const wish = clamp((-this.pull * (this.slide - this.goal) - DAMPING * this.slideSpeed) / weight, MOST_WISH);
         this.spinning = 0;
         this.slideSpeed += wish * weight * dt;
         this.slide += this.slideSpeed * dt;
@@ -304,7 +322,7 @@ export class Traction {
     private rev(dt: number, spin: number, throttle: number): void {
         this.spin += (spin - this.spin) * (1 - Math.exp(-dt / SPIN_UP));
         this.effort += (throttle - this.effort) * (1 - Math.exp(-dt / THROTTLE_SECONDS));
-        this.yaw += (this.side * SWING * Math.max(0, this.spin / this.full) - this.yaw) * (1 - Math.exp(-dt / SWING_SECONDS));
+        this.yaw += (this.aim + this.side * SWING * Math.max(0, this.spin / this.full) - this.yaw) * (1 - Math.exp(-dt / SWING_SECONDS));
     }
     /** What the ground cannot hold in a curve slides on to the outside. */
     private corner(dt: number, turning: number): void {

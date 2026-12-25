@@ -123,7 +123,7 @@ interface Origins {
 }
 /** Reads the triangles of a model and cuts the large ones until they are small. */
 export function* cutSkin(model: LoadedModel, { frame, state = "", isPlain = false, pick, edge, most, pose: move }: SkinOptions): Steps<SkinMesh> {
-    const { def, source: { attributes, index, picture } } = model;
+    const { def, source } = model, { attributes, index } = source;
     const pose = new Pose(def);
     if (move) {
         move(pose);
@@ -133,10 +133,8 @@ export function* cutSkin(model: LoadedModel, { frame, state = "", isPlain = fals
     const isPicked = def.parts.map(({ name }, i) => (matrices[i * 12] || matrices[i * 12 + 1] || matrices[i * 12 + 2]) && (!pick || pick(name)));
     const [first, length] = model.range(state, isPlain ? 'core' : 'detail');
     const positions = attributes.position.array, partOf = attributes.aPart.array, normalOf = attributes.aNormal.array, texelOf = attributes.aTexel.array;
-    const { data, width } = picture.image as unknown as { data: Uint8Array; width: number };
     // Whatever is in the picture in the middle of a triangle.
-    const findColor = ({ texels: t }: TriangleList, i: number) =>
-        data[(Math.floor((t[i * 6 + 1] + t[i * 6 + 3] + t[i * 6 + 5]) / 3) * width + Math.floor((t[i * 6] + t[i * 6 + 2] + t[i * 6 + 4]) / 3)) * 2];
+    const findColor = ({ texels: t }: TriangleList, i: number) => source.findColor?.((t[i * 6] + t[i * 6 + 2] + t[i * 6 + 4]) / 3, (t[i * 6 + 1] + t[i * 6 + 3] + t[i * 6 + 5]) / 3) ?? 0;
     const corners = new Corners(frame, length);
     const triangles = new TriangleList(length / 3);
     const kinds = new Uint8Array(length / 3), parts = new Uint8Array(length / 3);

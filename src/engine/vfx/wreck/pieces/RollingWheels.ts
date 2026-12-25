@@ -52,10 +52,10 @@ export class RollingWheels implements PieceGroup {
     get count(): number {
         return this.wheels.length;
     }
-    /** @param look What it is in the 3D view */
-    add(kind: WheelKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, look = MODELS[kind]): void {
+    /** @param look What it is in the 3D view, and what the way and the weather had left on it */
+    add(kind: WheelKind, x: number, y: number, z: number, vx: number, vy: number, vz: number, look?: Partial<PieceLook>): void {
         const { models, bodies, random } = this.ctx;
-        const piece = LoosePiece.create(models, look, random);
+        const piece = LoosePiece.create(models, { ...MODELS[kind], ...look }, random);
         if (piece) {
             piece.roll(vx, vz);
             bodies.spawn(this.debris.fallenWheel, x, y, z, vx, vy, vz, kind, -1, piece);
@@ -132,7 +132,7 @@ export class RollingWheels implements PieceGroup {
         wheel.vx = (vx * Math.cos(bend) - vz * Math.sin(bend)) * keep - this.slope.x * GRAVITY * 0.5 * dt;
         wheel.vz = (vx * Math.sin(bend) + vz * Math.cos(bend)) * keep - this.slope.y * GRAVITY * 0.5 * dt;
         if (isWading) {
-            kit.burst(kit.droplet, this.ctx.amount((dt * speed) / 14), x, floor + pool, z, 90, 260);
+            kit.burst(kit.droplet, this.ctx.amount((dt * speed) / 14), x, floor + pool, z, 90, 260, 1, kit.waterRow(x, z));
         }
         else if (surface !== Surface.Hard && speed > 200 * PACE && random.chance(dt * 11 * (1 - weather.wetness)) && this.ctx.amount(1)) {
             particles.spawn(kit.wisp, x, floor + 6, z, 0, 20, 0, 1, kit.surfaceRow(surface));

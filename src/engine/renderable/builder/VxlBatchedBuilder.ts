@@ -10,6 +10,10 @@ import { Palette } from "@/data/Palette";
 import * as THREE from "three";
 /** Share of the height of a model that splashes of mud reach at most. The top stays clean. */
 const DIRT_REACH = 0.8;
+/** For all units of a player at once, whatever their colour. */
+export function createVoxelMaterial(palette: THREE.Texture, paletteCount: number): PalettePhongMaterial {
+    return new PalettePhongMaterial({ palette, paletteCount, vertexColors: true, transparent: true });
+}
 export class VxlBatchedBuilder extends VxlBuilder {
     private static materialCache = new Map<THREE.Texture, {
         material: PalettePhongMaterial;
@@ -69,12 +73,7 @@ export class VxlBatchedBuilder extends VxlBuilder {
             cached.usages++;
         }
         else {
-            material = new PalettePhongMaterial({
-                palette: texture,
-                paletteCount: this.palettes.length,
-                vertexColors: true,
-                transparent: true
-            });
+            material = createVoxelMaterial(texture, this.palettes.length);
             cached = { material, usages: 1 };
             VxlBatchedBuilder.materialCache.set(texture, cached);
         }

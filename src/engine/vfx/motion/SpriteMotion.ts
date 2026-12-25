@@ -9,6 +9,7 @@ import { clearPose, lowerMarks, PIXEL_DOWN, PIXEL_RIGHT, setHeight, setLean, typ
 import type { MotionStage } from "./MotionStage";
 import { Scramble } from "./Scramble";
 import type { Shot } from "./Shot";
+import { Sidestep } from "./Sidestep";
 import { MOST_LEAN, Stoop, UPRIGHT } from "./Stoop";
 import { Swing } from "./Swing";
 /** Pixels a soldier is moved by the recoil of his weapon, by a hit and at most. */
@@ -44,6 +45,7 @@ export class SpriteMotion implements Motion {
     private readonly jolt: Swing;
     private readonly lamp: HitFlash;
     private readonly scramble = new Scramble();
+    private readonly sidestep = new Sidestep();
     private readonly phase: number;
     private readonly stoop = new Stoop();
     /** Pixels it stands below the untouched ground. */
@@ -97,6 +99,9 @@ export class SpriteMotion implements Motion {
         const weather = weatherPoses.get(unit.id) ?? CALM;
         const aloft = airborne || unit.onBridge;
         if (viewFrame.isSolid) {
+            if (unit.isInfantry() && !aloft && !falling) {
+                this.sidestep.update(terrain, x, z, stage.dt);
+            }
             this.pose(stage, weather, right, up, aloft || falling, isLong ? STEEPEST : MOST_LEAN);
             return;
         }
@@ -135,6 +140,7 @@ export class SpriteMotion implements Motion {
     }
     reset(): void {
         this.scramble.reset();
+        this.sidestep.reset();
         this.drawn.stepPace = 1;
         this.jolt.reset();
         this.stand(0, 0, 0);
@@ -169,16 +175,17 @@ export class SpriteMotion implements Motion {
      */
     private pose({ ctx: { terrain } }: MotionStage, { leanX, leanZ, duck, wayX, wayZ }: Readonly<WeatherPose>, right: number, up: number, isAloft: boolean,
         mostLean: number): void {
-        const { unit, drawn, jolt, scramble } = this;
+        const { unit, drawn, jolt, scramble, sidestep } = this;
         const { poseObj } = drawn;
         const { position } = poseObj;
         const { x, z } = drawn.getPosition();
-        position.x = right * PIXEL_RIGHT + jolt.y * PIXEL_DOWN + this.asideX + scramble.x + wayX;
-        position.z = jolt.y * PIXEL_DOWN - right * PIXEL_RIGHT + this.asideZ + scramble.z + wayZ;
+        position.x = right * PIXEL_RIGHT + jolt.y * PIXEL_DOWN + this.asideX + scramble.x + sidestep.x + wayX;
+        position.z = jolt.y * PIXEL_DOWN - right * PIXEL_RIGHT + this.asideZ + scramble.z + sidestep.z + wayZ;
         const jump = up * PIXEL_RISE + this.aloft;
         const floats = isAloft || unit.zone === ZoneType.Water;
         const rise = floats ? jump : Math.max(0, jump) - MUD_DEPTH * terrain.mudAt(x + position.x, z + position.z);
-        position.y = rise + (floats ? 0 : Math.min(0, terrain.reliefAt(x + position.x, z + position.z)));
+        // Down into a hole and up on its rim, and over the humps of broken ground.
+        position.y = rise + (floats ? 0 : terrain.reliefAt(x + position.x, z + position.z));
         const lean = [-mostLean, mostLean] as const;
         setLean(poseObj.quaternion, clamp(leanX + scramble.leanX, lean), clamp(leanZ + scramble.leanZ, lean));
         poseObj.updateMatrix();

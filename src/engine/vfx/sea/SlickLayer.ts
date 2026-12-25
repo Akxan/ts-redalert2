@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { setCue } from "@/engine/gfx/rehearsal/cues";
 import { Film } from "../core/OpenWater";
 import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
@@ -99,6 +100,7 @@ export class SlickLayer {
         this.mesh.visible = false;
         this.mesh.raycast = () => { };
         this.mesh.onBeforeRender = (renderer, _scene, camera) => this.updateUniforms(renderer, camera);
+        setCue(this.mesh, (renderer) => this.rehearse(renderer));
         ctx.root.add(this.mesh);
     }
     update(slicks: readonly Slick[], realDt: number, time: number, renderer: THREE.WebGLRenderer): void {
@@ -223,6 +225,13 @@ export class SlickLayer {
         });
         this.shore.needsUpdate = true;
         return slot;
+    }
+    /** With one patch that has no size. */
+    private rehearse(renderer: THREE.WebGLRenderer): void {
+        const { geometry } = this.patches, { instanceCount } = geometry;
+        geometry.instanceCount = 1;
+        this.melt(renderer);
+        geometry.instanceCount = instanceCount;
     }
     private melt(renderer: THREE.WebGLRenderer): void {
         const { z: width, w: height } = this.patchMaterial.uniforms.uWindow.value as THREE.Vector4;

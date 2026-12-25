@@ -29,15 +29,15 @@ const FREE_OF_ICE: ReadonlySet<Underfoot> = new Set<Underfoot>(["water", "snow",
 /** No two steps are equally strong. */
 const EFFORT = [0.65, 1.15] as const;
 const PAWS: Record<Underfoot, SingleName> = {
-    earth: "pawSoft", grass: "pawSoft", sand: "pawSoft", paved: "pawHard", rock: "pawHard", wood: "pawHard", metal: "pawHard",
+    earth: "pawSoft", grass: "pawSoft", sand: "pawSoft", gravel: "pawHard", paved: "pawHard", rock: "pawHard", wood: "pawHard", metal: "pawHard",
     mud: "pawMud", blood: "pawMud", puddle: "pawWater", water: "pawWater", snow: "pawSnow", slush: "pawSnow",
 };
 const BOOTS: Record<Underfoot, SingleName> = {
-    earth: "stepEarth", grass: "stepGrass", sand: "stepSand", paved: "stepPaved", rock: "stepRock", wood: "stepWood", metal: "stepMetal",
+    earth: "stepEarth", grass: "stepGrass", sand: "stepSand", gravel: "stepGravel", paved: "stepPaved", rock: "stepRock", wood: "stepWood", metal: "stepMetal",
     mud: "stepMud", blood: "stepBlood", puddle: "stepPuddle", water: "stepWater", snow: "stepSnow", slush: "stepSlush",
 };
 const MACHINES: Record<Underfoot, SingleName> = {
-    earth: "mechSoft", grass: "mechSoft", sand: "mechSoft", paved: "mechHard", rock: "mechHard", wood: "mechHard", metal: "mechHard",
+    earth: "mechSoft", grass: "mechSoft", sand: "mechSoft", gravel: "mechHard", paved: "mechHard", rock: "mechHard", wood: "mechHard", metal: "mechHard",
     mud: "mechSoft", blood: "mechHard", puddle: "mechWater", water: "mechWater", snow: "mechSnow", slush: "mechSnow",
 };
 interface Step extends Footfall {

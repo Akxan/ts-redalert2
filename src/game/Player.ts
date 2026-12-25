@@ -19,6 +19,8 @@ export class Player {
     public readonly startLocation: any;
     public readonly color: Color;
     public isAi: boolean = false;
+    /** The dead: no base, no money, nobody who thinks for them but `HordeTrait`. */
+    public isHorde: boolean = false;
     public defeated: boolean = false;
     public resigned: boolean = false;
     public dropped: boolean = false;

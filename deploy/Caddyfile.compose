@@ -1,0 +1,10 @@
+# For compose.yaml; the domain comes from the file .env. Without HTTP/3, see Caddyfile.
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$DOMAIN} {
+	reverse_proxy game:8080
+}

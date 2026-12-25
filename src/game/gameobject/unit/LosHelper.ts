@@ -1,9 +1,11 @@
 import { bresenham } from '@/util/bresenham';
 import { LandType } from '@/game/type/LandType';
+import type { BrokenGround } from '@/game/map/TileCollection';
 interface TileOccupation {
     getBridgeOnTile(tile: any): any;
 }
 interface Tiles {
+    brokenGround?: BrokenGround;
     getByMapCoords(x: number, y: number): any;
 }
 interface GameObject {
@@ -53,12 +55,18 @@ export class LosHelper {
             if (checkCliffs && this.hasPosition(source) && source.isUnit() && source.onBridge) {
                 sourceZ += this.tileOccupation.getBridgeOnTile(sourceTile)?.tileElevation ?? 0;
             }
+            const brokenGround = checkCliffs ? this.tiles.brokenGround : undefined;
+            let lastTile = sourceTile;
             for (const { x, y } of bresenham(sourceTile.rx, sourceTile.ry, targetTile.rx, targetTile.ry)) {
                 const tile = this.tiles.getByMapCoords(x, y);
                 if (!tile)
                     return false;
                 if (!ignoreWalls && tile.landType === LandType.Wall)
                     return false;
+                // Where ground has broken away no picture says that there is a cliff.
+                if (brokenGround && tile.z > sourceZ && brokenGround.isWallBetween(lastTile, tile))
+                    return false;
+                lastTile = tile;
                 if (checkCliffs) {
                     if (tile.landType === LandType.Cliff) {
                         if (tile.z > sourceZ)

@@ -1,4 +1,5 @@
 import type { VfxContext } from "../../core/VfxContext";
+import { landAir, type Flow } from "../../terrain/paint/LandAir";
 /** Knots along a plume. */
 export const KNOTS = 22;
 /** Seconds between two knots, and until the smoke has lost its shape. */
@@ -31,6 +32,11 @@ const GROWTH = 1.6;
 /** World units up to which an explosion as strong as that of a tank pushes smoke aside, and how fast. */
 const PUSH_REACH = 760;
 const PUSH_SPEED = 620;
+/** World units above the ground to which smoke can be pressed down. */
+const LOWEST = 30;
+/** Share of the speed of the air below a rotor that carries smoke away. More of it would tear the column apart. */
+const WASHED = 0.45;
+const flow: Flow = { x: 0, y: 0, z: 0 };
 /** What a plume rises from. */
 export interface SmokeSource {
     x: number;
@@ -165,6 +171,9 @@ export class Plume {
             x[i] += vx[i] * dt;
             y[i] += vy[i] * dt;
             z[i] += vz[i] * dt;
+            if (landAir.isBlowing) {
+                this.wash(i, dt);
+            }
         }
         if (this.isBurning) {
             const take = Math.min(1, GROWTH * dt);
@@ -172,6 +181,16 @@ export class Plume {
             girth[0] += (source.size - girth[0]) * take;
             soot[0] += (source.soot - soot[0]) * take;
             y[0] += (Math.max(source.y, ground.groundY(source.x, source.z)) - y[0]) * take;
+        }
+    }
+    /** Below a rotor the smoke is pressed down, and runs away over the ground. */
+    private wash(i: number, dt: number): void {
+        const { x, y, z, ctx: { ground } } = this;
+        flow.x = flow.y = flow.z = 0;
+        if (landAir.blow(x[i], y[i], z[i], flow)) {
+            x[i] += flow.x * WASHED * dt;
+            z[i] += flow.z * WASHED * dt;
+            y[i] = Math.max(y[i] + flow.y * WASHED * dt, Math.min(y[i], ground.groundY(x[i], z[i]) + LOWEST));
         }
     }
     /** The knot at the fire sets off, and a new one takes its place. */

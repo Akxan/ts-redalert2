@@ -5,14 +5,18 @@ import type { Cover, Exposure } from "@/engine/view3d/things/Cover";
 import type { ModelPlaces } from "../ModelPlaces";
 import type { Fallen } from "../WeatherCover";
 import type { VfxRandom } from "../VfxRandom";
-import { measureShape } from "./PieceShape";
+import { getMuddy } from "./mire";
+import { measureShape, type PieceShape } from "./PieceShape";
 import { Tumbler } from "./Tumbler";
 /** Name of a model, or more about it. */
 export type PieceModel = string | PieceLook;
 /** The model that stands for a picture in the 3D view. */
-export interface PieceLook {
+export interface PieceLook extends PieceWear {
     /** Name of the model, or the model itself if it was cut out of another one. */
     model: string | LoadedModel;
+}
+/** Everything about it but the model. */
+export interface PieceWear {
     /** How the model looks then, such as "wreck". As it was built if left out. */
     state?: string;
     /** 1 if left out. */
@@ -21,6 +25,8 @@ export interface PieceLook {
     rust?: number;
     /** 0..1, about. */
     soot?: number;
+    /** Earth that stuck to it before. */
+    mud?: number;
     /** Rust and soot are exactly these, because it was seen before. */
     isExact?: boolean;
     /** What the weather had left on it before it broke off. Clean if left out. */
@@ -43,24 +49,30 @@ export class LoosePiece {
     mud = 0;
     private figure?: Figure;
     /** What the weather has left on it since it broke off. */
-    private cover?: Cover;
+    protected cover?: Cover;
     /** Of the view that the figure belongs to. */
-    private version = -1;
+    protected version = -1;
     private readonly rust: number;
     private readonly soot: number;
     private readonly state: string;
-    private readonly worn?: Readonly<Fallen>;
+    protected worn?: Readonly<Fallen>;
     private readonly isFine: boolean;
     /** Of its middle, when it was shown last. */
     readonly place = new THREE.Vector3();
-    private constructor(private readonly models: ModelPlaces, private readonly model: LoadedModel,
-        { state = "", size = 1, rust = RUST, soot = 0, isExact = false, cover, isFine = false }: PieceLook, private readonly color: number | undefined, random: VfxRandom) {
-        this.tumbler = new Tumbler(measureShape(model, state), size);
+    /** @param model Undefined if somebody else draws it, then he has to tell its shape */
+    protected constructor(protected readonly models: ModelPlaces, private readonly model: LoadedModel | undefined,
+        { state = "", size = 1, rust = RUST, soot = 0, mud = 0, isExact = false, cover, isFine = false }: PieceWear, private readonly color: number | undefined, random: VfxRandom, shape?: PieceShape) {
+        this.tumbler = new Tumbler(shape ?? measureShape(model!, state), size);
         this.state = state;
         this.isFine = isFine;
         this.rust = isExact ? rust : rust * random.next();
         this.soot = isExact ? soot : Math.min(1, soot * random.range(0.75, 1.2) + random.next() * 0.12);
+        this.wear(cover, mud);
+    }
+    /** What the weather and the ground had left on whoever or whatever it was a part of. Has to be known before it is shown. */
+    wear(cover: Readonly<Fallen> | undefined, mud: number): void {
         this.worn = cover && { snow: cover.snow, ice: cover.ice, wet: cover.wet, dust: cover.dust };
+        this.mud = mud;
     }
     /**
      * @param color Of the owner, 0xRRGGBB
@@ -106,7 +118,12 @@ export class LoosePiece {
         if (cover && figure) {
             cover.update(dt, exposure);
             cover.apply(figure);
+            figure.mud = this.mud;
         }
+    }
+    /** It has lain in soft earth for so many seconds. @param softness 0 firm .. 1 liquid */
+    lieIn(softness: number, dt: number): void {
+        this.mud = getMuddy(this.mud, softness, dt);
     }
     /** A knock. @param share Of the snow and dust on it that falls off */
     shake(share: number): void {
@@ -115,6 +132,10 @@ export class LoosePiece {
     /** Share of it that has disappeared below fresh snow, 0..1. */
     get buried(): number {
         return Math.max(0, (this.cover?.snow ?? 0) - 1) / (MOST_SNOW - 1);
+    }
+    /** Of its model. */
+    get name(): string {
+        return this.model?.name ?? "";
     }
     /** How much larger than its model it is. */
     get scale(): number {
@@ -148,10 +169,8 @@ export class LoosePiece {
         this.place.set(x, y, z);
         if (this.version !== models.version) {
             this.version = models.version;
-            this.figure = models.show(this.model, this.color);
-            const before = this.cover ?? this.worn;
-            this.cover = models.expose(MOST_SNOW);
-            before && this.cover?.take(before);
+            this.figure = this.model && models.show(this.model, this.color);
+            this.cover = this.beginCover();
             this.figure && this.cover?.apply(this.figure);
         }
         const { figure } = this;
@@ -166,6 +185,11 @@ export class LoosePiece {
             figure.soot = this.soot;
             figure.mud = this.mud;
         }
+    }
+    /** In a new view it goes on with what lay on it before. */
+    protected beginCover(): Cover | undefined {
+        const before = this.cover ?? this.worn, cover = this.models.expose(MOST_SNOW);
+        return before && cover ? cover.take(before) : cover;
     }
     /** Bends down the grass on which it lies. Small things disappear between the blades. */
     press(x: number, z: number): void {

@@ -109,7 +109,10 @@ export class Landmarks {
         });
     }
     update(dt: number): void {
-        const { all, visible, ctx: { view } } = this;
+        const { all, visible, ctx: { view, ground } } = this;
+        if (ground.motion.touched.length) {
+            all.forEach((landmark) => ground.carry(landmark));
+        }
         this.clock -= dt;
         if (this.clock <= 0) {
             this.clock = CHECK_SECONDS;

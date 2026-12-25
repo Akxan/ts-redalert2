@@ -1,18 +1,19 @@
-/* 8-bit field console: loading screen
+/* Loading page: a painting that fills the window, with the texts on its darkest tone.
  *
- * A picture that fills the window, with the texts on its darkest tone. LoadingScreen.tsx sets the colours of the picture
- * (--ink, --accent, --bright, --text), the size of one pixel of the picture (--unit) and the text size, from which all
- * other measures follow. Loaded after pixel-theme.css.
+ * LoadingScreen.tsx sets the colours of the picture (--ink, --accent, --bright, --text), the size of one of its pixels (--unit)
+ * and the letters. They are as large as the rem of the menus, so that the line and the tip lie exactly where the foot of the
+ * menus has them (.shell-foot and .shell-words in shell.css) and only the map seems to change into the painting.
  */
 
 #ra2web-root .loading-screen {
     position: absolute;
     overflow: hidden;
     container: loading / inline-size;
-    line-height: 1.45;
+    line-height: 1.4;
     color: var(--text);
     background: var(--ink);
-    font-family: var(--fc-font-body, sans-serif);
+    font-family: var(--face, sans-serif);
+    font-weight: 500;
 }
 
 /* ---------------------------------------------------------------- Picture */
@@ -48,9 +49,14 @@
 
 /* ------------------------------------------------------------------ Texts */
 
+#ra2web-root :is(.loading-panel, .loading-tips) {
+    --edge: clamp(1.75em, 3.6cqw, 3.4em);
+}
+
+/* The gauge at its end is 36 pixels of the picture high, and the line is the 28th of them. */
 #ra2web-root .loading-panel {
     position: absolute;
-    inset: auto 3.4em 1.5em;
+    inset: auto var(--edge) calc(4.6em - var(--unit) * 9);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0 3em;
@@ -97,21 +103,20 @@
     text-shadow: 0 1px 2px var(--ink);
 }
 
-/* A room of players stands on a plate with a frame one pixel of the picture wide and open corners. */
+/* A room of players stands on a plate like those of the menus: dark, with one line on its upper edge whose first part is lit. */
 #ra2web-root .loading-match.room {
     position: relative;
-    padding: .5em 1em .55em;
-    background: color-mix(in srgb, var(--ink) 84%, transparent);
+    padding: .7em 1.2em .6em;
+    background: color-mix(in srgb, var(--ink) 88%, transparent);
     text-shadow: none;
 }
 
 #ra2web-root .loading-match.room::before {
     content: "";
     position: absolute;
-    inset: calc(var(--unit) * -1);
-    border: var(--unit) solid color-mix(in srgb, var(--text) 38%, var(--ink));
-    clip-path: polygon(var(--unit) 0, calc(100% - var(--unit)) 0, calc(100% - var(--unit)) var(--unit), 100% var(--unit), 100% calc(100% - var(--unit)), calc(100% - var(--unit)) calc(100% - var(--unit)), calc(100% - var(--unit)) 100%, var(--unit) 100%, var(--unit) calc(100% - var(--unit)), 0 calc(100% - var(--unit)), 0 var(--unit), var(--unit) var(--unit));
-    pointer-events: none;
+    inset: 0 0 auto;
+    height: var(--px, 2px);
+    background: linear-gradient(90deg, var(--amber, #f5b548) 3.4em, color-mix(in srgb, var(--text) 38%, var(--ink)) 3.4em);
 }
 
 #ra2web-root .loading-head {
@@ -119,7 +124,7 @@
     justify-content: flex-end;
     align-items: baseline;
     gap: 1.4em;
-    margin-bottom: .35em;
+    margin-bottom: .4em;
 }
 
 #ra2web-root .room .loading-head {
@@ -167,10 +172,9 @@
     content: "";
     order: -1;
     flex: none;
-    width: .3em;
-    height: 1.15em;
+    width: calc(var(--px, 2px) * 2);
+    height: 1.2em;
     background: var(--player);
-    box-shadow: 0 0 0 1px var(--ink);
 }
 
 #ra2web-root .room .player-name {
@@ -191,12 +195,18 @@
 #ra2web-root .loading-screen .player-team {
     flex: none;
     width: 3.4em;
+    white-space: nowrap;
+}
+
+/* "Equipo A" is longer than "A队" and "Team A"; in two lines it would lie on the next player. */
+#ra2web-root .loading-screen:lang(es) .player-team {
+    width: 4.5em;
 }
 
 #ra2web-root .player-bar {
     flex: none;
     width: 7em;
-    height: .36em;
+    height: calc(var(--px, 2px) * 2);
     background: color-mix(in srgb, var(--text) 24%, var(--ink));
 }
 
@@ -221,35 +231,59 @@
 }
 
 #ra2web-root .player-status.ready .player-load {
-    color: var(--fc-green4, #7ee06a);
+    color: var(--green, #7bd873);
 }
 
 #ra2web-root .player-status.trouble .player-load {
-    color: var(--fc-amber3, #ffb42a);
+    color: var(--amber, #f5b548);
 }
 
 #ra2web-root .player-status.lost .player-load {
-    color: var(--fc-red5, #ff8f62);
+    color: var(--red, #f0604a);
 }
 
 #ra2web-root .player-status.lost :is(.player-bar, .player-flag, .player-country-icon, .player-name) {
     opacity: .5;
 }
 
+/* Chrome before 111, Firefox before 113 and Safari before 16.2 cannot mix colours. */
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+    #ra2web-root .loading-match.room {
+        background: var(--ink);
+    }
+
+    #ra2web-root .loading-match.room::before {
+        border-color: var(--text);
+        opacity: .38;
+    }
+
+    #ra2web-root .player-bar {
+        background: rgba(255, 255, 255, .2);
+    }
+}
+
 /* Two columns of players and the text of the country need more width than a square window has. */
 @container loading (max-width: 88em) {
-    #ra2web-root .loading-panel:has(.many) {
+    #ra2web-root .loading-panel.crowded {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    #ra2web-root .loading-match.room:has(.many) {
+    #ra2web-root .loading-match.crowded {
         grid-row: 1;
         justify-self: stretch;
         margin-bottom: .9em;
     }
 
+    /* Both columns have the same width, long names give way. */
     #ra2web-root .loading-players.many {
-        justify-content: space-between;
+        grid-auto-columns: minmax(0, 1fr);
+        gap: 0 1.6em;
+    }
+
+    #ra2web-root .many .player-name {
+        flex: 1 1 7.5em;
+        width: auto;
+        min-width: 0;
     }
 }
 
@@ -265,19 +299,25 @@
 
 /* Five tips share one place and take turns, eight seconds each. LoadingTips shifts their starts. */
 #ra2web-root .loading-tips {
-    grid-column: 1 / -1;
+    position: absolute;
+    inset: auto var(--edge) .45em;
+    height: 2.6em;
     display: flex;
-    gap: .9em;
+    align-items: center;
+    gap: 1em;
+    line-height: 1.3;
 }
 
 #ra2web-root .loading-tips-title {
     flex: none;
-    color: var(--accent);
+    font-weight: 600;
+    color: var(--amber, #f5b548);
 }
 
 #ra2web-root .loading-tips-list {
     flex: 1 1 0;
     display: grid;
+    align-items: center;
 }
 
 #ra2web-root .loading-tips-list p {
@@ -299,5 +339,30 @@
     20%, 100% {
         opacity: 0;
         transform: none;
+    }
+}
+
+/* For weak devices and for players who ask for less motion. Every state is reached at once. */
+#ra2web-root[data-ui-motion="off"] .loading-screen *,
+#ra2web-root[data-ui-motion="off"] .loading-screen *::before,
+#ra2web-root[data-ui-motion="off"] .loading-screen *::after {
+    animation: none !important;
+    transition: none !important;
+}
+
+#ra2web-root[data-ui-motion="off"] .loading-tips-list p:first-child {
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #ra2web-root .loading-screen *,
+    #ra2web-root .loading-screen *::before,
+    #ra2web-root .loading-screen *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+
+    #ra2web-root .loading-tips-list p:first-child {
+        opacity: 1;
     }
 }

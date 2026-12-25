@@ -1,0 +1,8 @@
+/* Mods: details of the chosen one and what can be done with it. */
+#ra2web-root .mods-words p { margin: 0 0 .7rem; white-space: pre-line; }
+#ra2web-root .mods-words .th-setting > span:last-child { justify-self: end; color: var(--bright); text-align: right; overflow-wrap: anywhere; }
+#ra2web-root .mods-words a { color: var(--amber2); }
+#ra2web-root .mods-acts { display: flex; flex-wrap: wrap; gap: .7rem; }
+#ra2web-root .mods-acts:empty { display: none; }
+#ra2web-root .mods-acts > .th-button { flex: 1 1 auto; }
+#ra2web-root .mods-list .th-count { padding: 0 1rem 0 .75rem; }

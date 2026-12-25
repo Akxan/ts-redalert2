@@ -76,20 +76,14 @@ export class UiScene extends UiObject {
             this.meshBatchManager.updateMeshes();
         }
     }
+    /** The menus fill all of it. */
     get menuViewport(): {
         x: number;
         y: number;
         width: number;
         height: number;
     } {
-        const menuWidth = 800;
-        const menuHeight = 600;
-        return {
-            x: Math.max(0, (this.viewport.width - menuWidth) / 2),
-            y: Math.max(0, (this.viewport.height - menuHeight) / 2),
-            width: menuWidth,
-            height: menuHeight,
-        };
+        return { x: 0, y: 0, width: this.viewport.width, height: this.viewport.height };
     }
     getScene(): THREE.Scene {
         return this.scene;

@@ -6,8 +6,6 @@ export { GameScreen } from './screen/game/GameScreen';
 export { ScreenType as GameMenuScreenType } from './screen/game/gameMenu/ScreenType';
 export { GameMenuHomeScreen } from './screen/game/gameMenu/GameMenuHomeScreen';
 export { DiploScreen } from './screen/game/gameMenu/DiploScreen';
-export { ConnectionInfoScreen } from './screen/game/gameMenu/ConnectionInfoScreen';
-export { QuitConfirmScreen } from './screen/game/gameMenu/QuitConfirmScreen';
 export { ReplayScreen } from './screen/replay/ReplayScreen';
 export { VxlGeometryPool } from '../engine/renderable/builder/vxlGeometry/VxlGeometryPool';
 export { VxlGeometryCache } from '../engine/gfx/geometry/VxlGeometryCache';

@@ -1,18 +1,22 @@
 import { EventType } from "@/game/event/EventType";
 import { DeathType } from "@/game/gameobject/common/DeathType";
 import { getWorldPlace } from "../../core/drawnPlace";
+import { Ring } from "../../core/GroundZeros";
 import type { VfxWorld } from "../../core/VfxContext";
 import type { WreckModule } from "../WreckModule";
 import type { WreckTools } from "../WreckTools";
+import { getRazing, type Blow } from "../death/blow";
+import { BrokenScenery, describeBoxes, isBoxes } from "./BrokenScenery";
 import { DamageWatch } from "./DamageWatch";
 import { classifyDeath, DeathKind } from "./deathKind";
 import {
-    describeBlow, describeBridge, describeBuilding, describeSmallThing, describeTree, describeVehicle, getHeading, getPush, getVehicleLook, getVehicleSize,
+    describeBlow, describeBridge, describeBuilding, describeFootprint, describeSmallThing, describeTree, describeVehicle, getHeading, getPlace, getVehicleLook, getVehicleSize,
 } from "./describe";
 import { describeCraft } from "./describeCraft";
 import { type FelledTree, FelledTrees } from "./FelledTrees";
 import { MatchDebris } from "./MatchDebris";
 import type { Attacker, MatchBridge, MatchObject } from "./matchTypes";
+import { RuinSweep } from "./RuinSweep";
 import { see } from "./see";
 import { ShipReader } from "./ShipReader";
 import { TreeShaker } from "./TreeShaker";
@@ -38,6 +42,8 @@ export class MatchWatch {
             this.damage.strike(target, currentHealth, prevHealth));
         this.felled = new FelledTrees(world, tools.ctx, (felled) => this.fell(felled));
         this.debris = new MatchDebris(world, tools);
+        new RuinSweep(world, tools);
+        new BrokenScenery(world, tools.ctx, (death, { dirX, dirZ }) => module.crumble(death, dirX, dirZ));
     }
     update(dt: number, realDt: number): void {
         this.ships.showTo(this.module.ships);
@@ -60,7 +66,7 @@ export class MatchWatch {
         const turn = ctx.random.next() * Math.PI * 2;
         switch (kind) {
             case DeathKind.Vehicle: {
-                const death = { ...see(ctx, target, describeVehicle(target, fall)), blow: describeBlow(target, attacker, turn), isCrashed: !!target.isCrashing };
+                const death = { ...see(ctx, target, describeVehicle(target, fall)), blow: this.readBlow(target, attacker, turn), isCrashed: !!target.isCrashing };
                 if (ctx.ground.isWater(x, z, y) && y - ctx.ground.groundY(x, z) < AIR_HEIGHT) {
                     module.wreckShip(this.ships.describe(death, target, attacker));
                 }
@@ -77,24 +83,39 @@ export class MatchWatch {
                 break;
             case DeathKind.Building: {
                 const building = see(ctx, target, describeBuilding(target));
-                module.collapseBuilding({ ...building, blow: describeBlow(target, attacker, turn) });
+                const blow = this.readBlow(target, attacker, turn), load = !getRazing({ blow }) && ctx.zeros.holds?.(building) ? building : undefined;
+                load && ctx.zeros.burden(load);
+                module.collapseBuilding({ ...building, blow, load });
                 module.ships.docks.leave(building, this.ships.readCrew(target));
                 break;
             }
             case DeathKind.SmallThing: {
                 const isRunOver = target.deathType === DeathType.Crush && attacker?.obj;
-                const { dirX, dirZ } = isRunOver ? getHeading(attacker.obj!) : getPush(target, attacker, turn);
-                module.crumble({ ...see(ctx, target, describeSmallThing(target)), cause: isRunOver ? "crush" : describeBlow(target, attacker, turn).cause }, dirX, dirZ);
+                const blow = this.readBlow(target, attacker, turn), { dirX, dirZ } = isRunOver ? getHeading(attacker.obj!) : blow;
+                module.crumble({ ...see(ctx, target, describeSmallThing(target)), cause: isRunOver ? "crush" : blow.cause, blow }, dirX, dirZ);
                 break;
             }
             case DeathKind.Bridge:
                 module.dropDeck(see(ctx, target, describeBridge(target as MatchBridge)));
         }
     }
-    private fell({ tree, isHot, push, figure }: FelledTree): void {
+    /** What killed it. Near one of the strongest explosions it counts how near that was, and not where the missile came from. */
+    private readBlow(target: MatchObject, attacker: Attacker | undefined, turn: number): Blow {
+        const { x, z, width, depth } = describeFootprint(target), middleX = x + width / 2, middleZ = z + depth / 2;
+        const blow = describeBlow(target, attacker, turn), zero = this.tools.ctx.zeros.findFresh(middleX, middleZ);
+        const ring = zero?.ringAt(middleX, middleZ) ?? Ring.None;
+        return zero ? { ...blow, ...zero.pushAt(middleX, middleZ, turn), cause: ring === Ring.Edge ? blow.cause : "nuke", zero, ring } : blow;
+    }
+    private fell({ tree, isHot, push, figure, zero, ring, tornAt }: FelledTree): void {
         const { x, z } = tree.position.worldPosition;
-        if (!isHot && this.isRevealed(x, z)) {
-            const death = describeTree(tree, push), { look } = death;
+        if (zero && ring === Ring.Core) {
+            this.isRevealed(x, z) && this.module.tearTree(getPlace(tree), zero);
+        }
+        else if (isBoxes(tree)) {
+            !isHot && this.isRevealed(x, z) && this.module.crumble(describeBoxes(tree, figure), push.dirX, push.dirZ);
+        }
+        else if (!isHot && this.isRevealed(x, z)) {
+            const seen = describeTree(tree, push), { look } = seen, death = tornAt === undefined ? seen : { ...seen, y: tornAt, isTorn: true };
             // Its model has left the view by now.
             this.module.fellTree(look && figure ? { ...death, look: { ...look, figure } } : death);
         }

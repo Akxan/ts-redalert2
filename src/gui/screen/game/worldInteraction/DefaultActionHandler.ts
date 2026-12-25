@@ -10,6 +10,12 @@ import { Target } from '@/game/Target';
 import { AttackMoveOrder } from '@/game/order/AttackMoveOrder';
 import { OrderFeedbackType } from '@/game/order/OrderFeedbackType';
 import { GuardAreaOrder } from '@/game/order/GuardAreaOrder';
+import { isQueueing } from './ArmedOrder';
+import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
+/** Whether an order to move turns the building back into a vehicle, like the construction yard. */
+export function isPackable(gameObject: any): boolean {
+    return !!(gameObject.isBuilding?.() && gameObject.rules.undeploysInto && !gameObject.rallyTrait?.getRallyPoint());
+}
 class SelectAction {
     private force = false;
     private allowTypeSelect = false;
@@ -89,6 +95,8 @@ export class DefaultActionHandler {
     private forceAttackAction?: any;
     private attackMoveAction?: any;
     private guardAreaAction?: any;
+    /** Tells whether a forced attack on a tile breaks rock there. */
+    private isRock: (tile: any) => boolean = () => false;
     private defaultActions: any[] = [];
     private specialActions: any[] = [];
     private currentTarget?: any;
@@ -113,6 +121,7 @@ export class DefaultActionHandler {
             handler.forceAttackAction = new AttackOrder(game, { forceAttack: true });
             handler.attackMoveAction = new AttackMoveOrder(game, map);
             handler.guardAreaAction = new GuardAreaOrder(game, true);
+            handler.isRock = (tile) => !!game.breachTrait?.describe(tile);
             handler.specialActions = [
                 handler.selectToggleAction,
                 handler.forceMoveAction,
@@ -159,11 +168,14 @@ export class DefaultActionHandler {
                 ? selectAction
                 : undefined;
         }
-        if (filter !== ActionFilter.NoSelect &&
+        // Shift takes one more unit of the player along or leaves one behind. A click on anything else is one more order.
+        const isToggling = filter !== ActionFilter.NoSelect &&
             !minimap &&
             keyboardEvent?.shiftKey &&
             !keyboardEvent?.ctrlKey &&
-            this.selectToggleAction?.isValidTarget(hoveredObject)) {
+            this.selectToggleAction?.isValidTarget(hoveredObject) &&
+            (filter === ActionFilter.SelectOnly || hoveredObject.owner === this.currentPlayer);
+        if (isToggling && (filter === ActionFilter.SelectOnly || hoveredObject.isUnit())) {
             return this.selectToggleAction;
         }
         if (filter === ActionFilter.SelectOnly) {
@@ -200,6 +212,9 @@ export class DefaultActionHandler {
         }
         for (const action of this.defaultActions) {
             if (action instanceof SelectAction) {
+                if (isToggling) {
+                    return this.selectToggleAction;
+                }
                 if (filter !== ActionFilter.NoSelect && !minimap && action.setForce(force).setTypeSelect(false).isValidTarget(hoveredObject)) {
                     return action;
                 }
@@ -258,12 +273,19 @@ export class DefaultActionHandler {
                 : best;
         }, undefined);
     }
+    /** Undefined while a click would select something or do nothing. */
+    getOrderType(): any {
+        return this.mostSignificantAction instanceof SelectAction ? undefined : this.mostSignificantAction?.orderType;
+    }
     getPointerType(minimap: boolean): PointerType {
         if (this.mostSignificantAction instanceof SelectAction) {
             return this.mostSignificantAction.getPointerType();
         }
         if (!this.currentSelected || !this.mostSignificantAction) {
             return minimap ? PointerType.Mini : PointerType.Default;
+        }
+        if (!minimap && this.packsUp && this.mostSignificantAction.isAllowed()) {
+            return PointerType.Deploy;
         }
         if (!this.mostSignificantAction.isAllowed()) {
             const sourceObject = this.mostSignificantAction.sourceObject;
@@ -283,7 +305,20 @@ export class DefaultActionHandler {
         }
         return this.mostSignificantAction.getPointerType(minimap, this.currentSelected);
     }
+    /** A building only leaves its place by turning into a vehicle again. */
+    private get packsUp(): boolean {
+        return this.mostSignificantAction instanceof MoveOrder && this.currentSelected!.every(isPackable);
+    }
+    /** An attack move leads to the ground below a friend or a house, where nobody would attack. */
+    private findPlace(hover: any, selected: any[], keyboardEvent: any): any {
+        const isAttackMove = keyboardEvent?.ctrlKey && keyboardEvent.shiftKey && this.attackMoveAction && hover?.gameObject?.isTechno?.();
+        if (!isAttackMove || selected.some((unit) => this.attackMoveAction.set(unit, this.createTargetForAction(hover, unit, this.attackMoveAction)).isValid())) {
+            return hover;
+        }
+        return { ...hover, gameObject: undefined, entity: undefined };
+    }
     update(hover: any, selected: any[], rightClickMove: boolean, keyboardEvent: any, minimap: boolean = false): void {
+        hover = this.findPlace(hover, selected, keyboardEvent);
         this.currentHover = hover;
         this.currentSelected = selected;
         this.mostSignificantAction = this.updateMostSignificantAction(selected, hover, ActionFilter.All, rightClickMove, false, keyboardEvent, minimap);
@@ -292,6 +327,7 @@ export class DefaultActionHandler {
             : this.mostSignificantAction?.target ?? this.createOrderTarget(hover);
     }
     execute(hover: any, selected: any[], filter: ActionFilter, force: boolean, allowTypeSelect: boolean, keyboardEvent: any, minimap: boolean = false): boolean {
+        hover = this.findPlace(hover, selected, keyboardEvent);
         this.currentHover = hover;
         this.currentSelected = selected;
         this.mostSignificantAction = this.updateMostSignificantAction(selected, hover, filter, force, allowTypeSelect, keyboardEvent, minimap);
@@ -302,6 +338,9 @@ export class DefaultActionHandler {
             ? this.createOrderTarget(hover)
             : this.mostSignificantAction.target);
         const allowed = this.mostSignificantAction.isAllowed();
+        if (allowed && this.mostSignificantAction === this.forceAttackAction && this.isRock(target.tile)) {
+            controlLessons.learn(Lesson.Breach);
+        }
         if (allowed) {
             if (this.mostSignificantAction instanceof MoveOrder ||
                 (this.mostSignificantAction instanceof AttackMoveOrder && !target.obj?.isTechno?.()) ||
@@ -325,6 +364,7 @@ export class DefaultActionHandler {
                 feedbackType: allowed ? this.mostSignificantAction.feedbackType : OrderFeedbackType.None,
                 feedbackUnit: allowed ? this.mostSignificantAction.sourceObject : undefined,
                 target,
+                isQueued: isQueueing(keyboardEvent),
             });
         }
         return true;

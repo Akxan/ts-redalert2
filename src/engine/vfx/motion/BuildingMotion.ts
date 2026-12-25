@@ -39,6 +39,7 @@ export class BuildingMotion implements Motion {
         if (drawn.turretRot && this.unit.turretTrait && this.unit.rules.turretAnimIsVoxel) {
             this.gun.follow(this.unit.turretTrait.facing, stage);
             this.recoil.step(stage.dt);
+            drawn.recoil = this.recoil.offset;
             if (this.gun.behind !== 0 || this.recoil.offset !== 0 || this.aimed) {
                 this.aim();
             }

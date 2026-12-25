@@ -1,4 +1,5 @@
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
+import { Coords } from "@/game/Coords";
 import { EventType } from "@/game/event/EventType";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import { BurntGround } from "./BurntGround";
@@ -15,6 +16,7 @@ import { MapPictures } from "./match/MapPictures";
 import { Meadows } from "./match/Meadows";
 import { TreeWatch } from "./match/TreeWatch";
 import { createBurnPainter } from "./tree/burnPainter";
+import { SplitTrees } from "./tree/SplitTrees";
 import { type TreeFigure, TreeFires } from "./tree/TreeFires";
 import { TreeFireView } from "./tree/TreeFireView";
 import { TreeModels } from "./tree/TreeModels";
@@ -38,6 +40,7 @@ export class FireModule implements VfxModule {
     private trees!: TreeFires;
     private treeView!: TreeFireView;
     private treeModels!: TreeModels;
+    private splits!: SplitTrees;
     private remains!: TreeRemains;
     private field!: GrassField;
     private grass!: GrassFires;
@@ -63,6 +66,7 @@ export class FireModule implements VfxModule {
             landed: (figure) => this.whereSeen(figure, () => this.remains.crash(figure)),
         });
         this.treeView = new TreeFireView(ctx, kit, this.stage, this.treeModels);
+        this.splits = new SplitTrees(ctx, this.trees, this.treeModels);
         this.grass = new GrassFires(ctx, this.field, {
             isFree: (x, z) => this.isRevealed(x, z) && !this.footsteps?.has(this.field.cellAt(x, z)),
             hasGrass: (x, z) => this.meadows?.hasGrass(x, z),
@@ -70,6 +74,7 @@ export class FireModule implements VfxModule {
         this.grassView = new GrassFireView(ctx, kit, this.stage, this.burnt, this.glow, this.grass);
         this.signals = new GrassSignals(ctx, this.grass);
         this.state = new FireState(this.trees, this.field);
+        ctx.zeros.onClear.on(({ x, z, radius }) => this.trees.sweep(x, z, radius));
     }
     connect(world: VfxWorld): void {
         this.isRevealed = world.isRevealed;
@@ -78,7 +83,8 @@ export class FireModule implements VfxModule {
         this.footsteps = new Footsteps(this.field, world.scan);
         this.meadows = new Meadows(world);
         world.on(EventType.WarheadDetonate, ({ target, position: { x, z } }) => {
-            if (target?.rules.bullets) {
+            // On a boulder a bullet is flattened, it does not get into the grass.
+            if (target?.rules.bullets && !isOnRock(world, x, z)) {
                 this.signals.trace(x, z);
             }
         });
@@ -87,13 +93,21 @@ export class FireModule implements VfxModule {
         const { wind } = this.ctx;
         const lean = Math.min(MOST_LEAN, Math.max(-MOST_LEAN, (wind.x - wind.z) / LEANING_WIND));
         const tilt = Math.round(lean * LEAN_STEPS) / LEAN_STEPS;
-        this.watch?.update();
+        this.watch?.update(dt);
+        const { ground } = this.ctx;
+        for (const { tree } of ground.motion.touched.length ? this.trees.all : []) {
+            ground.carry(tree);
+        }
+        if (ground.motion.turned.length) {
+            this.grass.breakUp();
+        }
         if (dt > 0) {
             this.advance(dt);
         }
         this.stage.begin();
+        this.splits.update();
         this.treeModels.update(this.trees.all, dt, ({ tree }) => this.isRevealed(tree.x, tree.z));
-        this.treeView.begin(dt, tilt);
+        this.treeView.begin(tilt);
         for (const figure of this.trees.all) {
             this.showTree(figure, dt, time);
         }
@@ -134,7 +148,7 @@ export class FireModule implements VfxModule {
         else if (tree.isBare) {
             this.pictures.hide(object, "shadow");
         }
-        if (figure.isElsewhere || !this.isRevealed(tree.x, tree.z)) {
+        if (figure.isElsewhere || (figure.isTorn && !this.treeModels.has(figure)) || !this.isRevealed(tree.x, tree.z)) {
             return;
         }
         this.treeView.draw(figure, dt, time);
@@ -155,4 +169,8 @@ export class FireModule implements VfxModule {
             show();
         }
     }
+}
+function isOnRock({ game: { map } }: VfxWorld, x: number, z: number): boolean {
+    const tile = map.tiles.getByMapCoords(Math.floor(x / Coords.LEPTONS_PER_TILE), Math.floor(z / Coords.LEPTONS_PER_TILE));
+    return !!tile && map.tileOccupation.getObjectsOnTile(tile).some((thing: any) => thing.isOverlay() && thing.rules.isARock);
 }

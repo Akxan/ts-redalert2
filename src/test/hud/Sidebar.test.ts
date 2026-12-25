@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fitBanner, getCameoKey, getSweepTable, isCameoViewEmpty, MAX_QUANTITY, READY_PULSE_FRAMES, readCameoView, SWEEP_STEPS, type CameoView } from "@/gui/screen/game/component/hud/CameoOverlay";
+import { fitBanner, getCameoKey, isCameoViewEmpty, MAX_QUANTITY, READY_PULSE_FRAMES, readCameoView, SWEEP_STEPS, type CameoView } from "@/gui/screen/game/component/hud/CameoOverlay";
 import { countDigits, quantizeCounter, readWheel, WHEEL_STEPS } from "@/gui/screen/game/component/hud/CounterPainter";
 import { CreditCounter } from "@/gui/screen/game/component/hud/CreditCounter";
 import { SheetCache } from "@/gui/screen/game/component/hud/SheetCache";
@@ -59,18 +59,6 @@ describe("build icons", () => {
         expect(fitBanner(44, 42, 5)).toEqual({ hasIcon: false, textWidth: 36 });
         expect(fitBanner(44, 48, 5)).toEqual({ hasIcon: true, textWidth: 0 });
         expect(fitBanner(44, 48, 0)).toEqual({ hasIcon: false, textWidth: 36 });
-    });
-    test("the clock runs clockwise from twelve", () => {
-        const columns = 30;
-        const rows = 24;
-        const table = getSweepTable(columns, rows);
-        const at = (column: number, row: number): number => table[row * columns + column];
-        expect(at(15, 0)).toBeLessThan(0.02);
-        expect(at(29, 11)).toBeCloseTo(0.25, 1);
-        expect(at(15, 23)).toBeCloseTo(0.5, 1);
-        expect(at(0, 11)).toBeCloseTo(0.75, 1);
-        expect(at(14, 0)).toBeGreaterThan(0.98);
-        expect(getSweepTable(columns, rows)).toBe(table);
     });
 });
 describe("credits", () => {

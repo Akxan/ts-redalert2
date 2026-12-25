@@ -82,7 +82,7 @@ describe('PowerFlicker', () => {
         });
 
     test('light stutters and goes out when the power fails, and comes back the same way', () => {
-        const flicker = new PowerFlicker(true);
+        const flicker = new PowerFlicker();
         expect(new Set(play(flicker, true, 1))).toEqual(new Set([1]));
         const failing = play(flicker, false, 2);
         expect(failing.filter((level, i) => i && level > failing[i - 1]).length).toBeGreaterThan(1);
@@ -93,7 +93,7 @@ describe('PowerFlicker', () => {
     });
 
     test('nothing flickers for a building that is dark from the start', () => {
-        expect(new Set(play(new PowerFlicker(false), false, 1))).toEqual(new Set([0]));
+        expect(new Set(play(new PowerFlicker(), false, 1))).toEqual(new Set([0]));
     });
 });
 
@@ -224,6 +224,33 @@ describe('signals in a match', () => {
         expect(promote({ disguiseTrait: { isDisguised: () => true } })).toEqual([]);
     });
 
+    test('the lights fail while the player looks on, a house that has long been without power is just dark', () => {
+        const owner = createPlayer({ isLow: true });
+        const { objects, run, life } = start(owner);
+        objects.push(createHouse(owner, { rules: { refinery: true } }));
+        const watch = () => new Set(Array.from({ length: 45 }, () => {
+            run(1 / 30);
+            return [...(life.running as any).tracked.values()][0]?.flicker.level ?? 0;
+        }));
+        expect(watch()).toEqual(new Set([0]));
+        expect(life.running.count).toBe(1);
+        owner.isLow = false;
+        expect(watch().size).toBeGreaterThan(2);
+        expect(watch()).toEqual(new Set([1]));
+        owner.isLow = true;
+        expect(watch().size).toBeGreaterThan(2);
+        expect(watch()).toEqual(new Set([0]));
+    });
+
+    test('the sign of a unit that dies at once stays where it stood', () => {
+        const { send, life } = start(me);
+        const tank = createTank(me);
+        send(EventType.UnitPromote, { target: tank });
+        tank.isSpawned = false;
+        const { base } = (life as any).emblems.emblems.find((sign: any) => sign.sprite.name === 'lifeChevron');
+        expect(base).toEqual(tank.position.worldPosition);
+    });
+
     test('nothing is shown in the shroud', () => {
         const { send, shroud, count, ctx, run, life, objects } = start(me);
         shroud.isDark = true;
@@ -236,6 +263,7 @@ describe('signals in a match', () => {
         send(EventType.UnitPromote, { target: createTank(enemy) });
         send(EventType.HealthChange, { target: createTank(enemy), currentHealth: 50, prevHealth: 40 });
         send(EventType.CratePickup, { target: { type: PowerupType.Money }, player: me, tile: { rx: 8, ry: 8 } });
+        send(EventType.RallyPointChange, { target: createHouse(me, { rallyTrait: { getRallyPoint: () => ({ rx: 5, ry: 5 }) } }) });
         run(1);
         expect(count()).toEqual({ signs: 0, waves: 0, jobs: 0, works: 0, running: 0 });
         expect(ctx.particles.count + ctx.bodies.count).toBe(0);

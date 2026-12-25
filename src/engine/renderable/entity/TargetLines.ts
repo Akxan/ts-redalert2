@@ -6,6 +6,7 @@ import { LineMark, PixelLines } from "@/engine/gfx/pixel/PixelLines";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
 import { reportFailure } from "@/engine/gfx/pixel/reportFailure";
 import { isUiMotionOn } from "@/engine/gfx/pixel/UiMotion";
+import { drawSteps, getOrderRoutes, getStepColor } from "@/engine/renderable/entity/orderRoutes";
 interface UnitLine {
     /** From the unit to its target. */
     nodes: THREE.Vector3[];
@@ -15,8 +16,8 @@ interface UnitLine {
     isShown?: boolean;
 }
 const VISIBLE_TIME = 1000;
-const BLINK_TIME = 180;
-const BLINK_INTERVAL = 45;
+/** Milliseconds at the end of it in which the lines fade. */
+const FADE_TIME = 220;
 const TRIM = 10;
 /** The marks are steady: the motion that answers a click belongs to the pointer. */
 const NORMAL_LOOK = { dash: 8, gap: 8, opacity: 1, outlineOpacity: 0.6, markRadius: 5 };
@@ -27,15 +28,25 @@ const moveColor = new THREE.Color(PixelRamps.green[3]);
 const moveMarkColor = new THREE.Color(PixelRamps.green[4]);
 const attackColor = new THREE.Color(PixelRamps.red[3]);
 const attackMarkColor = new THREE.Color(PixelRamps.red[4]);
-/** Shows for a moment where the selected units are going to and what they are going to attack. */
+/**
+ * Shows for a moment where the selected units are going to and what they are going to attack.
+ * On request also what they are going to do after that, as long as the player wants to see it.
+ */
 export class TargetLines {
+    /** Somebody else draws the same meanwhile. */
+    isSuspended = false;
     private obj?: THREE.Object3D;
     private lines?: PixelLines;
+    /** What comes after that. It stays strong even if an army is under way. */
+    private routeLines?: PixelLines;
     private readonly unitPaths = new Map<any, any>();
     private readonly unitLines = new Map<any, UnitLine>();
     private selectionHash?: string;
     private showStart?: number;
     private hasFailed = false;
+    private areRoutesWanted = false;
+    /** They disappear together with the lines, not before. */
+    private hasRoutes = false;
     constructor(private currentPlayer: any, private unitSelection: any, _camera: unknown, private debugPaths: any, private enabled: any) { }
     create3DObject(): void {
         if (this.obj) {
@@ -45,7 +56,8 @@ export class TargetLines {
         this.obj.name = "target_lines";
         this.obj.matrixAutoUpdate = false;
         this.lines = new PixelLines(32, { renderOrder: 1000000, trimStart: 6, trimEnd: TRIM });
-        this.obj.add(this.lines.mesh);
+        this.routeLines = new PixelLines(32, { ...NORMAL_LOOK, renderOrder: 1000001, trimStart: TRIM, trimEnd: TRIM });
+        this.obj.add(this.lines.mesh, this.routeLines.mesh);
     }
     get3DObject(): THREE.Object3D | undefined {
         return this.obj;
@@ -53,8 +65,12 @@ export class TargetLines {
     forceShow(): void {
         this.selectionHash = undefined;
     }
+    /** @param isWanted Whether to show everything that the selected units have to do, even if the lines are switched off otherwise */
+    showRoutes(isWanted: boolean): void {
+        this.areRoutesWanted = isWanted;
+    }
     update(now: number): void {
-        const isEnabled = this.enabled.value && !this.hasFailed;
+        const isEnabled = (this.enabled.value || this.areRoutesWanted || this.hasRoutes) && !this.isSuspended && !this.hasFailed;
         if (this.obj) {
             this.obj.visible = isEnabled;
         }
@@ -63,6 +79,11 @@ export class TargetLines {
         }
         try {
             this.updatePaths(now);
+            if (this.areRoutesWanted) {
+                this.hasRoutes = true;
+                this.showStart = now;
+                this.unitLines.forEach((line) => (line.isShown = true));
+            }
             this.draw(now);
         }
         catch (error) {
@@ -148,17 +169,21 @@ export class TargetLines {
         this.unitLines.forEach((line) => (line.isShown = false));
     }
     private draw(now: number): void {
-        const lines = this.lines;
-        if (!lines) {
+        const { lines, routeLines } = this;
+        if (!lines || !routeLines) {
             return;
         }
         if (this.showStart === undefined) {
-            lines.mesh.visible = false;
+            this.hasRoutes = false;
+        }
+        lines.mesh.visible = routeLines.mesh.visible = this.showStart !== undefined;
+        if (this.showStart === undefined) {
             return;
         }
         const isMoving = isUiMotionOn();
         const look = this.unitLines.size < CROWD_SIZE ? NORMAL_LOOK : CROWD_LOOK;
-        lines.setLook(look);
+        const strength = isMoving ? Math.min(1, Math.max(0, this.showStart + VISIBLE_TIME - now) / FADE_TIME) : 1;
+        lines.setLook({ ...look, opacity: look.opacity * strength });
         lines.begin();
         for (const [unit, line] of this.unitLines) {
             if (line.isShown) {
@@ -167,10 +192,22 @@ export class TargetLines {
         }
         lines.end();
         lines.animate(now, isMoving);
-        const timeLeft = this.showStart + VISIBLE_TIME - now;
-        if (isMoving && timeLeft < BLINK_TIME && Math.floor(timeLeft / BLINK_INTERVAL) % 2 === 0) {
-            lines.mesh.visible = false;
+        routeLines.setLook({ ...NORMAL_LOOK, opacity: strength });
+        routeLines.begin();
+        if (this.hasRoutes) {
+            this.addRoutes(routeLines);
         }
+        routeLines.end();
+        routeLines.animate(now, isMoving);
+    }
+    private addRoutes(lines: PixelLines): void {
+        const steps = getOrderRoutes(this.unitSelection.getSelectedUnits().filter((unit: any) => this.isRelevant(unit)));
+        for (const { position, next } of steps) {
+            if (next) {
+                lines.addLine(position, next.position, getStepColor(next.kind));
+            }
+        }
+        drawSteps(lines, steps, NORMAL_LOOK.markRadius);
     }
     private addUnitLine(lines: PixelLines, unit: any, { nodes, mark, lineColor, markColor }: UnitLine, markRadius: number): void {
         const targetPosition = unit.unitOrderTrait.targetLinesConfig?.target?.position.worldPosition;
@@ -189,5 +226,6 @@ export class TargetLines {
         this.unitPaths.clear();
         this.unitLines.clear();
         this.lines?.dispose();
+        this.routeLines?.dispose();
     }
 }

@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import type { VfxContext } from "../../core/VfxContext";
 import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
+import { TextureParts } from "@/engine/gfx/TextureParts";
+import { EventDispatcher } from "@/util/event";
 import { WeatherKind } from "../../WeatherInfo";
 import { BANK_REACH } from "../paint/waterBank";
 import { createBankTones, createWaterTones } from "../paint/waterTones";
 import { getTerrainNoise, NOISE_SIZE } from "../terrainNoise";
 import { createShade, type Coast } from "./Coast";
 import { Ripples } from "./Ripples";
-import { SHORE_SAMPLES, type ShoreField } from "./ShoreField";
+import { changeShore, SHORE_SAMPLES, type ShoreBox, type ShoreField } from "./ShoreField";
 import { WaterLight } from "./WaterLight";
 import { createMeshes, findTiles } from "./waterMesh";
 import { BANK_FRAGMENT_SHADER, WATER_FRAGMENT_SHADER, WATER_VERTEX_SHADER } from "./waterShader";
@@ -37,7 +39,14 @@ export class WaterLayer {
     /** The 3D view draws with them too. */
     readonly uniforms: Record<string, THREE.IUniform>;
     /** Numbers of the tiles that show water. */
-    readonly tiles: readonly number[];
+    tiles: readonly number[];
+    private banks: readonly number[];
+    private readonly shoreRows: TextureParts;
+    private readonly _onReshape = new EventDispatcher<WaterLayer, ShoreBox>();
+    /** Rock has fallen into the water: `field`, `tiles` and the picture of the shore have changed in a part of the map. */
+    get onReshape() {
+        return this._onReshape.asEvent();
+    }
     private materials: THREE.RawShaderMaterial[];
     private meshes: THREE.Mesh[];
     private rough = 0;
@@ -49,12 +58,14 @@ export class WaterLayer {
         const { ground } = ctx;
         const tiles = findTiles(ground, field, BANK_REACH);
         this.tiles = tiles.water;
+        this.banks = tiles.bank;
         this.light = new WaterLight(ground, ctx.light, Uint32Array.from(new Set([...tiles.water, ...tiles.bank])));
         this.noise = new THREE.DataTexture(getTerrainNoise(), NOISE_SIZE, NOISE_SIZE);
         this.noise.magFilter = this.noise.minFilter = THREE.LinearFilter;
         this.noise.wrapS = this.noise.wrapT = THREE.RepeatWrapping;
         this.noise.needsUpdate = true;
         this.shore = createShoreTexture(field);
+        this.shoreRows = new TextureParts(this.shore);
         const area = new THREE.Vector4(field.left, field.top, field.columns, field.rows).multiplyScalar(TILE);
         this.ripples = new Ripples(this.shore, area);
         this.uniforms = {
@@ -83,9 +94,44 @@ export class WaterLayer {
         this.meshes = [...createMeshes(ground, tiles.water, water, WATER_ORDER), ...createMeshes(ground, tiles.bank, bank, BANK_ORDER)];
         this.root.name = "vfx_water";
         this.root.matrixAutoUpdate = false;
+        this.showMeshes();
+    }
+    /** Broken rock lies in some cells that were water until now. */
+    reshape(cells: readonly number[]): void {
+        const { coast, field, ctx: { ground }, materials: [water, bank] } = this, dried = coast.dry(cells, field);
+        if (!dried.length) {
+            return;
+        }
+        const box = changeShore(coast, field, dried), near = findTiles(ground, field, BANK_REACH, box);
+        const isFar = (index: number) => {
+            const column = (index % ground.width) - box.left, row = Math.floor(index / ground.width) - box.top;
+            return column < 0 || row < 0 || column >= box.columns || row >= box.rows;
+        };
+        this.tiles = [...this.tiles.filter(isFar), ...near.water];
+        this.banks = [...this.banks.filter(isFar), ...near.bank];
+        this.meshes.forEach((mesh) => {
+            mesh.geometry.dispose();
+            this.root.remove(mesh);
+        });
+        this.meshes = [...createMeshes(ground, this.tiles, water, WATER_ORDER), ...createMeshes(ground, this.banks, bank, BANK_ORDER)];
+        this.showMeshes();
+        this.sendShore(box);
+        this._onReshape.dispatch(this, box);
+    }
+    private showMeshes(): void {
         for (const mesh of this.meshes) {
             mesh.onBeforeRender = (renderer, _scene, camera) => this.placeGrid(renderer, camera);
             this.root.add(mesh);
+        }
+    }
+    private sendShore(box: ShoreBox): void {
+        const { field } = this, data = this.shore.image.data as unknown as Uint16Array, stride = field.columns * SHORE_SAMPLES, left = (box.left - field.left) * SHORE_SAMPLES;
+        for (let row = (box.top - field.top) * SHORE_SAMPLES; row < (box.top - field.top + box.rows) * SHORE_SAMPLES; row++) {
+            const first = left + row * stride, count = box.columns * SHORE_SAMPLES;
+            for (let i = first; i < first + count; i++) {
+                writeShore(data, field, i);
+            }
+            this.shoreRows.add(first * 4, count * 4);
         }
     }
     /** @param detail See WATER_DETAIL of the painter, 3 shows the ripples too */
@@ -140,7 +186,7 @@ export class WaterLayer {
             const shade = createShade(this.field, bridges, this.coast.width);
             const data = this.shore.image.data as unknown as Uint16Array;
             shade.forEach((value, i) => (data[i * 4 + 2] = THREE.DataUtils.toHalfFloat(value)));
-            this.shore.needsUpdate = true;
+            this.shoreRows.sendAll();
         }
     }
     private createMaterial(fragmentShader: string): THREE.RawShaderMaterial {
@@ -178,15 +224,18 @@ function ease(value: number, target: number, share: number): number {
     return value + (target - value) * Math.min(1, share);
 }
 /** Distance, softness, shade, water in the picture. Half floats are smooth between the samples on every device. */
-function createShoreTexture({ columns, rows, distance, softness, picture }: ShoreField): THREE.DataTexture {
-    const data = new Uint16Array(distance.length * 4);
+function createShoreTexture(field: ShoreField): THREE.DataTexture {
+    const { columns, rows, distance } = field, data = new Uint16Array(distance.length * 4);
     for (let i = 0; i < distance.length; i++) {
-        data[i * 4] = THREE.DataUtils.toHalfFloat(distance[i]);
-        data[i * 4 + 1] = THREE.DataUtils.toHalfFloat(softness[i]);
-        data[i * 4 + 3] = THREE.DataUtils.toHalfFloat(picture[i]);
+        writeShore(data, field, i);
     }
     const texture = new THREE.DataTexture(data, columns * SHORE_SAMPLES, rows * SHORE_SAMPLES, THREE.RGBAFormat, THREE.HalfFloatType);
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return texture;
+}
+function writeShore(data: Uint16Array, { distance, softness, picture }: ShoreField, i: number): void {
+    data[i * 4] = THREE.DataUtils.toHalfFloat(distance[i]);
+    data[i * 4 + 1] = THREE.DataUtils.toHalfFloat(softness[i]);
+    data[i * 4 + 3] = THREE.DataUtils.toHalfFloat(picture[i]);
 }

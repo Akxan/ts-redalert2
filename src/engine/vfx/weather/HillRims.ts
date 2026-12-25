@@ -14,29 +14,39 @@ const STEP = Coords.tileHeightToWorld(1) / 2;
  */
 export class HillRims {
     readonly uniforms: Uniforms;
-    private texture: THREE.DataTexture;
+    /** Ground has broken since they were looked for. They are looked for again when it lies still and somebody wants to see them. */
+    isOld = false;
+    private texture!: THREE.DataTexture;
     private range = new THREE.Vector2();
     /** How many edges there are above each row of tiles. */
     private rows: Uint32Array;
     constructor(ground: GroundModel) {
         this.rows = new Uint32Array(ground.width + ground.height + 1);
-        const rims = this.find(ground);
-        const height = Math.max(1, Math.ceil(rims.length / 4 / RIM_COLUMNS));
-        const data = new Uint8Array(RIM_COLUMNS * height * 4);
-        data.set(rims);
-        this.texture = new THREE.DataTexture(data, RIM_COLUMNS, height, THREE.RGBAFormat, THREE.UnsignedByteType);
-        this.texture.needsUpdate = true;
-        this.uniforms = { uRims: { value: this.texture }, uRimRange: { value: this.range } };
+        this.uniforms = { uRims: { value: null }, uRimRange: { value: this.range } };
+        this.build(ground);
     }
     /** Shows those of the tiles between two rows. */
-    update(top: number, bottom: number): void {
+    update(ground: GroundModel, top: number, bottom: number): void {
         const { rows, range } = this;
+        if (this.isOld && bottom > top && !ground.motion.isMoving) {
+            this.texture.dispose();
+            this.build(ground);
+        }
         const last = rows.length - 1;
         const first = rows[Math.max(0, Math.min(last, top))];
         range.set(first, rows[Math.max(0, Math.min(last, bottom))] - first);
     }
     dispose(): void {
         this.texture.dispose();
+    }
+    private build(ground: GroundModel): void {
+        const rims = this.find(ground);
+        const height = Math.max(1, Math.ceil(rims.length / 4 / RIM_COLUMNS));
+        const data = new Uint8Array(RIM_COLUMNS * height * 4);
+        data.set(rims);
+        this.texture = this.uniforms.uRims.value = new THREE.DataTexture(data, RIM_COLUMNS, height, THREE.RGBAFormat, THREE.UnsignedByteType);
+        this.texture.needsUpdate = true;
+        this.isOld = false;
     }
     /** Goes from the back of the map to the front, so that those in the view lie next to each other. */
     private find(ground: GroundModel): number[] {

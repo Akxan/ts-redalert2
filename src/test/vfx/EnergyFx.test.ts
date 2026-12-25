@@ -10,6 +10,7 @@ import { SparkFx } from '@/engine/renderable/fx/SparkFx';
 import { TeslaFx } from '@/engine/renderable/fx/TeslaFx';
 import { TrailerSmokeFx } from '@/engine/renderable/fx/TrailerSmokeFx';
 import { VfxRandom } from '@/engine/vfx/core/VfxRandom';
+import { viewFrame } from '@/engine/vfx/core/ViewFrame';
 import { SonicFx } from '@/engine/vfx/energy/SonicFx';
 import { StrokeFx } from '@/engine/vfx/energy/StrokeFx';
 
@@ -58,7 +59,7 @@ describe('effects of a shot', () => {
         tesla: [() => new TeslaFx(FROM, TO, 0x80c0ff, 0.5, 4), 0.5],
         radiation: [() => new RadBeamFx(FROM, TO, 0x00ff00, 0.5, false), 0.5],
         chrono: [() => new RadBeamFx(FROM, TO, 0x80c8ff, 0.5, true), 0.5],
-        sparks: [() => new SparkFx(FROM, 0.6), 1.15],
+        sparks: [() => new SparkFx(FROM, 0.6), 1.55],
         'laser without a way': [() => new LaserFx(FROM, FROM, 0xff0000, 0.3, 1), 0.3],
         'tesla without time': [() => new TeslaFx(FROM, TO, 0x80c0ff, 0, 1), 0],
         'tesla with broken time': [() => new TeslaFx(FROM, TO, 0x80c0ff, NaN, 1), 0],
@@ -243,6 +244,24 @@ describe('smoke with the images of the game', () => {
         fx.enable();
         stage.run(3, 3.5);
         expect(stage.count).toBeGreaterThan(0);
+    });
+
+    test('the 3D view draws smoke of its own, and gets that of the pictures back with the classic view', () => {
+        const fx = new TrailerSmokeFx(new THREE.Vector3(), 1, createArt({ Rate: 600 }), createFile(), palette, speed);
+        const stage = start(fx);
+        try {
+            viewFrame.isSolid = true;
+            expect(stage.run(0, 1)).toBe(0);
+            viewFrame.isSolid = false;
+            expect(stage.run(1, 1.1)).toBeGreaterThan(3);
+            viewFrame.isSolid = true;
+            fx.finishAndRemove();
+            stage.run(1.1, 6);
+            expect(stage.log).toMatchObject({ removed: 1, disposed: 1 });
+        }
+        finally {
+            viewFrame.isSolid = false;
+        }
     });
 
     test('never holds more puffs than it can draw', () => {

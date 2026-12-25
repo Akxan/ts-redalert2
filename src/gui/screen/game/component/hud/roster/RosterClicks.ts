@@ -1,4 +1,5 @@
 import { QueryType, type UnitSelectionHandler } from "@/gui/screen/game/worldInteraction/UnitSelectionHandler";
+import { idleUnits } from "@/engine/renderable/entity/pip/idleUnits";
 import type { RosterCamera } from "./RosterCamera";
 import type { RosterKind } from "./UnitRoster";
 /** Milliseconds between two clicks that belong together, the same as for the keys of the groups. */
@@ -85,14 +86,15 @@ export class RosterClicks {
         const last = selected.length === 1 && units.includes(selected[0]) ? selected[0] : undefined;
         return this.tour = { name, last, visited: new Set(last && [last]), hash: 0 };
     }
-    /** From the middle of the view, or from the last one, always to the nearest that has not had its turn. */
+    /** From the middle of the view, or from the last one, always to the nearest that has not had its turn. Whoever does nothing comes first. */
     private findNext({ last, visited }: Tour, units: readonly any[]): any {
         let waiting = units.filter((unit) => !visited.has(unit));
         if (!waiting.length) {
             visited.clear();
             waiting = units.filter((unit) => unit !== last);
         }
-        return this.findNearest(waiting, last) ?? last;
+        const idle = waiting.filter((unit) => idleUnits.has(unit));
+        return this.findNearest(idle.length ? idle : waiting, last) ?? last;
     }
     private findNearest(units: readonly any[], from?: any): any {
         let nearest: any, shortest = Infinity;

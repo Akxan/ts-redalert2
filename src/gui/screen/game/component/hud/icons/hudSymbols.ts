@@ -86,6 +86,13 @@ export const hudSymbols = {
         ...soldier(9.5, 15.7), ...soldier(18.5, 15.7),
         line("light", 1.7, "M2 7V3h4 M22 3h4v4 M26 18.5v4h-4 M6 22.5H2v-4"),
     ),
+    attackMove: draw(
+        line("mid", 2.8, "M2.6 21.4l8.2-8.2"),
+        fill("mid", "M4.4 12.4h7.2v7.2Z"),
+        line("light", 2, "M15 3.6a5.4 5.4 0 1 1 0 10.8a5.4 5.4 0 1 1 0-10.8Z"),
+        line("light", 2, "M15 .8v4.6 M15 12.6v4.6 M6.8 9h4.6 M18.6 9h4.6"),
+        fill("light", circle(15, 9, 1.3)),
+    ),
     deploy: draw(
         line("mid", 2.2, "M2.6 14.5v6.3h18.8v-6.3"),
         fill("light", "M10 2h4v7.5h4.6L12 16.8 5.4 9.5H10Z"),

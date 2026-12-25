@@ -70,6 +70,8 @@ export interface RoomSummary {
     id: string;
     title: string;
     hostName: string;
+    /** File of the map: every player sees its title in his own language. A server from before does not tell it. */
+    mapName?: string;
     mapTitle: string;
     players: number;
     seats: number;

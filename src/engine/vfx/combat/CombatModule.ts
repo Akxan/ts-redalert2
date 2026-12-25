@@ -2,6 +2,7 @@ import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import type { VfxContext, VfxFrame, VfxModule, VfxWorld } from "../core/VfxContext";
 import type { BlastKind } from "../core/VfxSignals";
 import type { HitSurfaces } from "../hits/HitSurfaces";
+import { Aftermath } from "./Aftermath";
 import { BlastFx, type HitBlast } from "./BlastFx";
 import { Budget } from "./Budget";
 import { BuildingEntry } from "./BuildingEntry";
@@ -11,6 +12,7 @@ import { FlightFx } from "./FlightFx";
 import { GroundFire } from "./GroundFire";
 import { GroundMatter } from "./GroundMatter";
 import { HitFinder } from "./HitFinder";
+import { RockTargets } from "../breach/shots/RockTargets";
 import { ImpactFx, type HitMaterial } from "./ImpactFx";
 import { MatchHits } from "./MatchHits";
 import { MatchShots } from "./MatchShots";
@@ -39,6 +41,7 @@ export class CombatModule implements VfxModule {
     private muzzle!: MuzzleFx;
     private blasts!: BlastFx;
     private nuke!: NukeFx;
+    private aftermath!: Aftermath;
     private smoke!: SmokeSources;
     private timeline = new Timeline(MAX_PLANNED);
     private crowd = new Crowd();
@@ -64,6 +67,8 @@ export class CombatModule implements VfxModule {
         this.nuke = new NukeFx(ctx, types, this.timeline, this.fires, matter);
         this.blasts = new BlastFx(ctx, types, this.timeline, this.smoke, this.crowd, this.fires, this.nuke, matter);
         this.flight = new FlightFx(ctx, types, matter, MAX_FLYING, (x, z) => this.isRevealed(x, z));
+        this.aftermath = new Aftermath(ctx, types, this.timeline, this.fires, this.smoke);
+        ctx.zeros.onStrike.on((zero) => this.isRevealed(zero.x, zero.z) && this.aftermath.start(zero));
         this.onQualityChange(ctx.quality);
         ctx.signals.blast.on((blast) => {
             if (!this.closed) {
@@ -77,7 +82,8 @@ export class CombatModule implements VfxModule {
         this.ticks = this.readTicks();
         this.surfaces?.connect(world, this.ctx.models);
         const { ground, random } = this.ctx;
-        const hits = new HitFinder(ground, random, new StandingObjects(world, ground), world.imageFinder && new BuildingEntry(world), this.surfaces);
+        const hits = new HitFinder(ground, random, new StandingObjects(world, ground), world.imageFinder && new BuildingEntry(world), this.surfaces,
+            new RockTargets(world, ground, random, this.surfaces));
         new MatchShots(this.ctx, world, this, hits);
         new MatchHits(this.ctx, world, this, hits);
     }
@@ -105,6 +111,7 @@ export class CombatModule implements VfxModule {
         this.fires.update(dt);
         this.smoke.update(dt, this.ctx.amount(100) / 100);
         this.nuke.update(dt);
+        this.aftermath.update(dt);
     }
     /** Fires a weapon: flash, smoke, light, tracers. */
     fire(shot: Shot): void {
@@ -153,5 +160,6 @@ export class CombatModule implements VfxModule {
         this.fires?.clear();
         this.smoke?.clear();
         this.nuke?.dispose();
+        this.aftermath?.clear();
     }
 }

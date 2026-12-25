@@ -66,6 +66,11 @@ export function getPartKind({ numbers, masks }: TileParts, index: number, x: num
     const row = Math.floor((z / TILE - Math.floor(z / TILE)) * PART_CELLS) + Math.floor(mask / PART_COLUMNS) * PART_CELLS;
     return masks[column + row * PART_COLUMNS * PART_CELLS];
 }
+/** The same for a place of the map, undefined as long as nobody has read the pictures of the tiles. */
+export function kindShownAt(ground: GroundModel, x: number, z: number): Surface | undefined {
+    const parts = byGround.get(ground), index = Math.floor(x / TILE) + Math.floor(z / TILE) * ground.width;
+    return parts && (getPartKind(parts, index, x, z) ?? parts.kinds[index]);
+}
 /**
  * Where a picture shows the ground of its tile. A slope rises above the diamond, or it covers only the upper part.
  * Below it is the side of the hill then, which the next tile hides.
@@ -97,12 +102,25 @@ export function getTileParts(...sources: Parameters<typeof readTileParts>): Tile
     return parts;
 }
 /**
+ * Ground that has broken shows nothing of the old picture any more. Rock, roads and water have become bare earth. A meadow and a beach
+ * stay what they are, with nothing left of their cover where the ground has moved, see `RoadBed`: its border is no border of tiles.
+ */
+export function breakParts({ kinds, numbers }: TileParts, ground: GroundModel, cells: Iterable<number>): void {
+    for (const index of cells) {
+        if (ground.looseOf(index)) {
+            const kind = kinds[index];
+            kinds[index] = kind === Surface.Grass || kind === Surface.Sand ? kind : ground.isSnowy ? Surface.Snow : Surface.Soil;
+            numbers[index * 2] = numbers[index * 2 + 1] = 0;
+        }
+    }
+}
+/**
  * A tile is only one thing for the map, but its picture may show a road between meadows, a coast or
  * a dirt patch. This sorts the pixels of all pictures by their colours, see `GroundColors`.
  */
 export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pictures: TilePictures, palette: Colors): TileParts {
     const { width, height } = ground;
-    const usual = findUsual(ground, tiles);
+    const usual = findUsual(ground, tiles, pictures);
     const byImage = new Map<any, Map<string, Picture>>();
     const byTile = new Map<number, Picture>();
     const kinds = new Uint8Array(width * height).fill(Surface.Rock);
@@ -151,17 +169,24 @@ export function readTileParts(ground: GroundModel, tiles: readonly MapTile[], pi
         numbers[index * 2] = mask;
         numbers[index * 2 + 1] = mask >> 8;
     });
-    return { kinds, numbers, ...join(masks) };
+    const parts = { kinds, numbers, ...join(masks) };
+    breakParts(parts, ground, kinds.keys());
+    return parts;
 }
-/** What plain ground is on this map. */
-function findUsual(ground: GroundModel, tiles: readonly MapTile[]): Surface {
+/** What plain ground is on this map. Sand is open ground like a meadow for the map, only the name of the set tells: in a desert the slopes are sand too. */
+function findUsual(ground: GroundModel, tiles: readonly MapTile[], pictures: TilePictures): Surface {
     const counts = new Array<number>(KINDS).fill(0);
-    for (const { rx, ry, terrainType } of tiles) {
+    for (const { rx, ry, tileNum, terrainType } of tiles) {
         if (terrainType === undefined || terrainType === TerrainType.Clear || terrainType === TerrainType.Default || terrainType === TerrainType.Rough) {
-            counts[ground.surfaceOf(rx + ry * ground.width)]++;
+            const surface = ground.surfaceOf(rx + ry * ground.width);
+            const isSand = surface === Surface.Grass && findNamed(pictures.getTile(tileNum)?.owner?.setName ?? "") === Surface.Sand;
+            counts[isSand ? Surface.Sand : surface]++;
         }
     }
     return counts.indexOf(Math.max(...counts));
+}
+function findNamed(setName: string): Surface | undefined {
+    return NAMES.find(([pattern]) => pattern.test(setName))?.[1];
 }
 function expect(terrainType: number, setName: string, usual: Surface): Surface {
     switch (terrainType) {
@@ -175,9 +200,9 @@ function expect(terrainType: number, setName: string, usual: Surface): Surface {
         case TerrainType.Tunnel:
             return Surface.Rock;
     }
-    const named = NAMES.find(([pattern]) => pattern.test(setName));
-    if (named) {
-        return named[1];
+    const named = findNamed(setName);
+    if (named !== undefined) {
+        return named;
     }
     return terrainType === TerrainType.Pavement || terrainType === TerrainType.Railroad ? Surface.Hard
         : terrainType === TerrainType.Dirt ? Surface.Soil : usual;

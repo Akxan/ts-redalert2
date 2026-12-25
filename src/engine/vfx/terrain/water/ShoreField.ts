@@ -31,15 +31,17 @@ export interface ShoreField {
     /** Share of water that the pictures of the map show, 0..1. */
     picture: Float32Array;
 }
+/** Some cells of the map. */
+export type ShoreBox = Pick<ShoreField, "left" | "top" | "columns" | "rows">;
 /**
  * The coast of the map runs along the pixels of its tile pictures. Here it becomes a smooth line
  * with the distance to it. Returns nothing for a map without water.
  */
 export function createShoreField(source: ShoreSource): ShoreField | undefined {
     const box = findWater(source);
-    if (!box) {
-        return undefined;
-    }
+    return box && createField(source, box);
+}
+function createField(source: ShoreSource, box: ShoreBox): ShoreField {
     const width = box.columns * SHORE_SAMPLES;
     const height = box.rows * SHORE_SAMPLES;
     const { water, softness, land } = readCells(source, box, width, height);
@@ -72,6 +74,30 @@ export function createShoreField(source: ShoreSource): ShoreField | undefined {
     }
     return { ...box, distance, softness: soft, picture: water };
 }
+/** Cells around a new bank whose way to it can be another one now, and as many beyond them that have a say in that. */
+const SEEN_FROM = Math.ceil(REACH / TILE);
+/**
+ * Some water of the map has become land. Works the field out anew around it.
+ * @param cells Numbers of these cells
+ * @returns The part of the field that has changed, in cells of the map
+ */
+export function changeShore(source: ShoreSource, field: ShoreField, cells: readonly number[]): ShoreBox {
+    const right = field.left + field.columns, bottom = field.top + field.rows;
+    const boxAround = (reach: number): ShoreBox => {
+        const xs = cells.map((index) => index % source.width), ys = cells.map((index) => Math.floor(index / source.width));
+        const left = Math.max(field.left, Math.min(...xs) - reach), top = Math.max(field.top, Math.min(...ys) - reach);
+        return { left, top, columns: Math.min(right, Math.max(...xs) + reach + 1) - left, rows: Math.min(bottom, Math.max(...ys) + reach + 1) - top };
+    };
+    const changed = boxAround(SEEN_FROM), part = createField(source, boxAround(2 * SEEN_FROM));
+    for (const name of ["distance", "softness", "picture"] as const) {
+        for (let row = 0; row < changed.rows * SHORE_SAMPLES; row++) {
+            const from = (changed.left - part.left) * SHORE_SAMPLES + ((changed.top - part.top) * SHORE_SAMPLES + row) * part.columns * SHORE_SAMPLES;
+            const to = (changed.left - field.left) * SHORE_SAMPLES + ((changed.top - field.top) * SHORE_SAMPLES + row) * field.columns * SHORE_SAMPLES;
+            field[name].set(part[name].subarray(from, from + changed.columns * SHORE_SAMPLES), to);
+        }
+    }
+    return changed;
+}
 /** Distance to the bank at a place of the map, in world units. */
 export function shoreAt(field: ShoreField, x: number, z: number): number {
     return sampleAt(field, field.distance, x, z);
@@ -91,8 +117,7 @@ function sampleAt(field: ShoreField, values: Float32Array, x: number, z: number)
     return (values[at] * (1 - across) + values[at + 1] * across) * (1 - down) +
         (values[at + width] * (1 - across) + values[at + width + 1] * across) * down;
 }
-type Box = Pick<ShoreField, "left" | "top" | "columns" | "rows">;
-function findWater(source: ShoreSource): Box | undefined {
+function findWater(source: ShoreSource): ShoreBox | undefined {
     let left = Infinity;
     let top = Infinity;
     let right = -1;
@@ -129,7 +154,7 @@ function hasWater(source: ShoreSource, index: number): boolean {
     }
     return false;
 }
-function readCells(source: ShoreSource, { left, top }: Box, width: number, height: number) {
+function readCells(source: ShoreSource, { left, top }: ShoreBox, width: number, height: number) {
     const water = new Float32Array(width * height);
     const land = new Float32Array(width * height);
     const softness = new Float32Array(width * height);

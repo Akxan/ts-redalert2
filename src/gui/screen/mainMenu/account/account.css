@@ -1,0 +1,8 @@
+/* Login and new account: a question with fields. */
+#ra2web-root .account .th-scrolled > div > * + * { margin-top: .9rem; }
+#ra2web-root .account-region { display: flex; align-items: stretch; gap: .7rem; }
+#ra2web-root .account-region > .th-select { flex: 1; width: auto; }
+#ra2web-root .account-region > .th-button { flex: none; }
+#ra2web-root .account .account-trouble { color: var(--red); }
+#ra2web-root .account h3 { margin: 0 0 .2rem; color: var(--amber); font: 600 1rem/1.5 var(--face); }
+#ra2web-root .account section p { margin: 0; white-space: pre-line; }

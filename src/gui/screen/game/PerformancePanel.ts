@@ -2,16 +2,9 @@ import type { Strings } from '@/data/Strings';
 import { snapshotPerformanceTelemetry } from '@/performance/PerformanceRuntime';
 import { getOutputScale } from '@/engine/gfx/OutputScale';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
-import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
+import { TIER_LABELS } from '@/gui/recovery/QualityNotice';
 import type { BoxedVar } from '@/util/BoxedVar';
 const REFRESH_MILLIS = 500;
-const TIER_LABELS: Record<QualityTier, string> = {
-    [EffectsQuality.Minimal]: 'TS:GfxEffectsMinimal',
-    [EffectsQuality.Low]: 'TS:GfxQualityLow',
-    [EffectsQuality.Medium]: 'TS:GfxQualityMed',
-    [EffectsQuality.High]: 'TS:GfxQualityHigh',
-    [EffectsQuality.Ultra]: 'TS:GfxEffectsUltra',
-};
 /** How long the way to the other players takes. */
 export interface LineDelay {
     /** Milliseconds there and back, undefined while nothing has been measured. */

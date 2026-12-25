@@ -13,6 +13,8 @@ export interface PoseClock {
     way: number;
     wayLeft?: number;
     wayRight?: number;
+    /** Seconds of a clock that an animation has of its own, by its name. What does not run stays where its clock has stopped then. */
+    timeOf?(name: string): number;
 }
 /** Where the parts of one figure are. Set the movements, then `compute()` makes the matrices for the graphics card. */
 export class Pose {
@@ -23,15 +25,19 @@ export class Pose {
     private readonly count: number;
     private readonly turns: Float32Array;
     private readonly shifts: Float32Array;
+    /** Height of every part as a share of its real one. */
+    private readonly heights: Float32Array;
     private readonly shown: Uint8Array;
     private readonly anims: [string, AnimDef][];
     private kept?: { turns: Float32Array; shifts: Float32Array };
+    private ownBearing?: { turns: Float32Array; shift: Float32Array };
     constructor(private readonly def: ModelDef) {
         this.count = def.parts.length;
         this.anims = Object.entries(def.anims ?? {});
         this.matrices = new Float32Array(this.count * 12);
         this.turns = new Float32Array(this.count * 4);
         this.shifts = new Float32Array(this.count * 3);
+        this.heights = new Float32Array(this.count);
         this.shown = new Uint8Array(this.count);
         this.reset();
         this.compute();
@@ -40,6 +46,7 @@ export class Pose {
     reset(): void {
         this.turns.fill(0);
         this.shifts.fill(0);
+        this.heights.fill(1);
         for (let i = 0; i < this.count; i++) {
             this.turns[i * 4 + 3] = 1;
             this.show(i, !HIDDEN.test(this.def.parts[i].name));
@@ -49,6 +56,10 @@ export class Pose {
                 this.showOne(anim.parts, 0);
             }
         }
+    }
+    /** Turns of all parts and the shift of the first one, for whoever wants to change them between a movement and `compute()`. */
+    get bearing(): { readonly turns: Float32Array; readonly shift: Float32Array } {
+        return this.ownBearing ??= { turns: this.turns, shift: this.shifts.subarray(0, 3) };
     }
     part(name: string): number {
         return this.def.parts.findIndex((part) => part.name === name);
@@ -67,6 +78,10 @@ export class Pose {
         this.shifts[at + 1] = y;
         this.shifts[at + 2] = z;
     }
+    /** Lets a heap get lower: what is under its pivot rises, what is above it sinks. @param share 1 = as it was built */
+    flatten(part: number, share: number): void {
+        this.heights[part] = share;
+    }
     show(part: number, isShown: boolean): void {
         this.shown[part] = isShown ? 1 : 0;
     }
@@ -76,8 +91,9 @@ export class Pose {
      */
     animate(clock: PoseClock, isRunning?: (name: string) => boolean): void {
         for (const [name, anim] of this.anims) {
-            if (!isRunning || isRunning(name)) {
-                this.step(name, anim, clock);
+            const isLamp = anim.kind === 'frames' || anim.kind === 'blink';
+            if (!isRunning || isRunning(name) || clock.timeOf && !isLamp) {
+                this.step(name, anim, clock, clock.timeOf ? clock.timeOf(name) : clock.time);
             }
             else if (anim.kind === 'frames') {
                 anim.parts.forEach((part) => this.show(part, false));
@@ -162,17 +178,17 @@ export class Pose {
         }
     }
     compute(): void {
-        const { parts } = this.def, { matrices: m, turns, shifts, shown } = this;
+        const { parts } = this.def, { matrices: m, turns, shifts, heights, shown } = this;
         for (let i = 0; i < this.count; i++) {
             const { parent, pivot } = parts[i], q = i * 4, at = i * 12;
             if (!shown[i] || (parent >= 0 && !this.isShown(parent))) {
                 m.fill(0, at, at + 12);
                 continue;
             }
-            const x = turns[q], y = turns[q + 1], z = turns[q + 2], w = turns[q + 3];
-            const a = 1 - 2 * (y * y + z * z), b = 2 * (x * y - z * w), c = 2 * (x * z + y * w);
-            const d = 2 * (x * y + z * w), e = 1 - 2 * (x * x + z * z), f = 2 * (y * z - x * w);
-            const g = 2 * (x * z - y * w), h = 2 * (y * z + x * w), k = 1 - 2 * (x * x + y * y);
+            const x = turns[q], y = turns[q + 1], z = turns[q + 2], w = turns[q + 3], height = heights[i];
+            const a = 1 - 2 * (y * y + z * z), b = 2 * (x * y - z * w) * height, c = 2 * (x * z + y * w);
+            const d = 2 * (x * y + z * w), e = (1 - 2 * (x * x + z * z)) * height, f = 2 * (y * z - x * w);
+            const g = 2 * (x * z - y * w), h = 2 * (y * z + x * w) * height, k = 1 - 2 * (x * x + y * y);
             const tx = pivot[0] + shifts[i * 3], ty = pivot[1] + shifts[i * 3 + 1], tz = pivot[2] + shifts[i * 3 + 2];
             if (parent < 0) {
                 m[at] = a; m[at + 1] = b; m[at + 2] = c; m[at + 3] = tx;
@@ -203,7 +219,7 @@ export class Pose {
         target.y = m[i + 4] * at[0] + m[i + 5] * at[1] + m[i + 6] * at[2] + m[i + 7];
         target.z = m[i + 8] * at[0] + m[i + 9] * at[1] + m[i + 10] * at[2] + m[i + 11];
     }
-    private step(name: string, anim: AnimDef, { time, way, wayLeft = way, wayRight = way }: PoseClock): void {
+    private step(name: string, anim: AnimDef, { way, wayLeft = way, wayRight = way }: PoseClock, time: number): void {
         switch (anim.kind) {
             case 'frames':
                 this.showOne(anim.parts, Math.floor((time / anim.seconds) * anim.parts.length));
@@ -214,10 +230,10 @@ export class Pose {
                 break;
             }
             case 'spin':
-                this.turn(anim.part, ...unit(anim.axis), (time * anim.turnsPerSecond % 1) * FULL_TURN);
+                this.turnOn(anim.part, anim.axis, (time * anim.turnsPerSecond % 1) * FULL_TURN);
                 break;
             case 'swing':
-                this.turn(anim.part, ...unit(anim.axis), anim.angle * Math.sin((time / anim.seconds) * FULL_TURN));
+                this.turnOn(anim.part, anim.axis, anim.angle * Math.sin((time / anim.seconds) * FULL_TURN));
                 break;
             case 'slide': {
                 const share = 0.5 - 0.5 * Math.cos((time / anim.seconds) * FULL_TURN);
@@ -246,6 +262,16 @@ export class Pose {
             }
         }
     }
+    /** Turns a part from where it is already: a crane can have one movement for its work and another one for its rest. */
+    private turnOn(part: number, axis: readonly [number, number, number], angle: number): void {
+        const { turns } = this, at = part * 4, [ax, ay, az] = axis, sin = Math.sin(angle / 2) / (Math.hypot(ax, ay, az) || 1);
+        const x = ax * sin, y = ay * sin, z = az * sin, w = Math.cos(angle / 2);
+        const fromX = turns[at], fromY = turns[at + 1], fromZ = turns[at + 2], fromW = turns[at + 3];
+        turns[at] = fromW * x + fromX * w + fromY * z - fromZ * y;
+        turns[at + 1] = fromW * y - fromX * z + fromY * w + fromZ * x;
+        turns[at + 2] = fromW * z + fromX * y - fromY * x + fromZ * w;
+        turns[at + 3] = fromW * w - fromX * x - fromY * y - fromZ * z;
+    }
     private showOne(parts: readonly number[], number: number): void {
         const chosen = ((number % parts.length) + parts.length) % parts.length;
         for (let i = 0; i < parts.length; i++) {
@@ -266,8 +292,4 @@ function mixTurns(from: ArrayLike<number>, a: number, to: ArrayLike<number>, b: 
 }
 function mix(from: number, to: number, share: number): number {
     return from + (to - from) * share;
-}
-function unit([x, y, z]: readonly [number, number, number]): [number, number, number] {
-    const length = Math.hypot(x, y, z) || 1;
-    return [x / length, y / length, z / length];
 }

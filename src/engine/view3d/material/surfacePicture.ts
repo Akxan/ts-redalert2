@@ -25,6 +25,8 @@ interface Spot {
     height: number;
     /** -1 dull .. 1 shiny, 0 = as the paint says. Of bricks: how much of the spot is mortar, 0..1. */
     gloss: number;
+    /** Two patterns of their own, 0..1, instead of the slopes of what is flat anyway. */
+    more?: readonly [number, number];
 }
 type Painter = (u: number, v: number) => Spot;
 interface Recipe {
@@ -295,7 +297,9 @@ const RECIPES: Record<SurfaceName, Recipe> = {
         span: 10, relief: 0,
         paint: () => (u, v) => {
             const bend = clouds(u, v, 5, 7, 221, 2) * 0.006, broad = clouds(u + bend, v, 23, 3, 222, 2), thin = clouds(u + bend, v, 60, 4, 223, 1);
-            return { tone: clouds(u, v, 4, 4, 224, 4) * 0.35, height: 0, gloss: broad * 0.75 + thin * 0.5 };
+            // Spots of moss, damp and flaking paint, and soft noise that crosses its middle along lines that wander: cracks.
+            const spots = lumps(u, v, 12, 12, 225) * 0.5 + lumps(u, v, 43, 43, 226) * 0.32 + lumps(u, v, 107, 107, 227) * 0.18, veins = lumps(u, v, 15, 15, 228) * 0.7 + lumps(u, v, 53, 53, 229) * 0.3;
+            return { tone: clouds(u, v, 4, 4, 224, 4) * 0.35, height: 0, gloss: broad * 0.75 + thin * 0.5, more: [spots, veins] };
         },
     },
 };
@@ -303,7 +307,7 @@ const RECIPES: Record<SurfaceName, Recipe> = {
 export const SURFACE_SPANS: readonly number[] = SURFACE_NAMES.map((name) => RECIPES[name].span);
 /** Four bytes per texel, one tile after the other: tone, slope along u and along v, gloss. 128 in the middle = nothing of it. */
 export function paintSurfaces(names: readonly SurfaceName[] = SURFACE_NAMES): Uint8Array {
-    const texels = TILE_SIZE * TILE_SIZE, result = new Uint8Array(texels * 4 * names.length), heights = new Float32Array(texels), tones = new Float32Array(texels);
+    const texels = TILE_SIZE * TILE_SIZE, result = new Uint8Array(texels * 4 * names.length), heights = new Float32Array(texels), tones = new Float32Array(texels), patterns: Spot['more'][] = [];
     const byte = (v: number): number => Math.round(127.5 + clamp(v, -1, 1) * 127);
     names.forEach((name, layer) => {
         const { span, relief, paint } = RECIPES[name], spotAt = paint(span), from = layer * texels * 4;
@@ -312,6 +316,7 @@ export function paintSurfaces(names: readonly SurfaceName[] = SURFACE_NAMES): Ui
             const spot = spotAt((i % TILE_SIZE + 0.5) / TILE_SIZE, (Math.floor(i / TILE_SIZE) + 0.5) / TILE_SIZE);
             sum += tones[i] = spot.tone;
             heights[i] = spot.height;
+            patterns[i] = spot.more;
             result[from + i * 4 + 3] = byte(spot.gloss);
         }
         // From afar, where only the mean is left, a surface has the colour its model gives it.
@@ -322,8 +327,9 @@ export function paintSurfaces(names: readonly SurfaceName[] = SURFACE_NAMES): Ui
                 const right = heights[row + (x + 1) % TILE_SIZE], left = heights[row + (x + TILE_SIZE - 1) % TILE_SIZE];
                 const above = heights[(y + 1) % TILE_SIZE * TILE_SIZE + x], below = heights[(y + TILE_SIZE - 1) % TILE_SIZE * TILE_SIZE + x];
                 result[at] = byte((tones[i] - mean) / TONE_RANGE);
-                result[at + 1] = byte((left - right) * slope / SLOPE_RANGE);
-                result[at + 2] = byte((below - above) * slope / SLOPE_RANGE);
+                const [first, second] = patterns[i] ?? [];
+                result[at + 1] = byte(first === undefined ? (left - right) * slope / SLOPE_RANGE : first * 2 - 1);
+                result[at + 2] = byte(second === undefined ? (below - above) * slope / SLOPE_RANGE : second * 2 - 1);
             }
         }
     });

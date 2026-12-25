@@ -10,7 +10,10 @@ export enum LandType {
     Water = 7,
     Wall = 8,
     Tiberium = 9,
-    Cliff = 10
+    Cliff = 10,
+    /** Loose ground of a match with breakable terrain, see `Rules.getLandRules`. */
+    Rubble = 11,
+    Gravel = 12
 }
 const terrainToLandTypeMap = new Map([
     [TerrainType.Default, LandType.Clear],
@@ -24,7 +27,9 @@ const terrainToLandTypeMap = new Map([
     [TerrainType.Pavement, LandType.Road],
     [TerrainType.Dirt, LandType.Road],
     [TerrainType.Rough, LandType.Rough],
-    [TerrainType.Cliff, LandType.Cliff]
+    [TerrainType.Cliff, LandType.Cliff],
+    [TerrainType.Rubble, LandType.Rubble],
+    [TerrainType.Gravel, LandType.Gravel]
 ]);
 export function getLandType(terrainType: TerrainType): LandType {
     if (!terrainToLandTypeMap.has(terrainType)) {

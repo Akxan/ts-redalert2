@@ -64,8 +64,8 @@ function getSheet(file: ShpFile, palette: Palette): Sheet {
     }
     return sheet;
 }
-/** @param texture All images of a file in one row. Without it the material only serves to prepare the shader. */
-export function createPuffMaterial(texture?: THREE.DataTexture, isFloor: boolean = false): THREE.RawShaderMaterial {
+/** @param texture All images of a file in one row */
+function createPuffMaterial(texture?: THREE.DataTexture, isFloor: boolean = false): THREE.RawShaderMaterial {
     return new THREE.RawShaderMaterial({
         glslVersion: THREE.GLSL3,
         vertexShader: VERTEX_SHADER,
@@ -79,6 +79,28 @@ export function createPuffMaterial(texture?: THREE.DataTexture, isFloor: boolean
         depthWrite: false,
     });
 }
+function createPuffGeometry(capacity: number) {
+    const geometry = new THREE.InstancedBufferGeometry();
+    const places = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+    const looks = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
+    places.setUsage(THREE.DynamicDrawUsage);
+    looks.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute("corner", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
+    geometry.setAttribute("aPlace", places);
+    geometry.setAttribute("aLook", looks);
+    geometry.setIndex([0, 1, 2, 2, 1, 3]);
+    geometry.instanceCount = 0;
+    return { geometry, places, looks };
+}
+/** Is never seen, but as long as it is in a scene the graphics card knows how to draw puffs before the first real ones come. */
+export function createPuffSample(isFloor: boolean): THREE.Mesh<THREE.BufferGeometry, THREE.Material> {
+    const mesh = new THREE.Mesh(createPuffGeometry(1).geometry, createPuffMaterial(undefined, isFloor));
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.visible = false;
+    mesh.raycast = () => { };
+    return mesh;
+}
 /** Frees the images of the files that belong to the current game data. */
 export function clearPuffSheets(): void {
     for (const { texture, materials } of sheets.values()) {
@@ -91,22 +113,15 @@ export function clearPuffSheets(): void {
 export class PixelPuffs {
     readonly mesh: THREE.Mesh;
     count = 0;
-    private geometry = new THREE.InstancedBufferGeometry();
+    private geometry: THREE.InstancedBufferGeometry;
     private places: THREE.InstancedBufferAttribute;
     private looks: THREE.InstancedBufferAttribute;
     /** @param isFloor For images on the ground or water that units stand on */
     constructor(readonly capacity: number, file: ShpFile, palette: Palette, renderOrder: number, isFloor: boolean) {
-        this.places = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
-        this.looks = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
-        this.places.setUsage(THREE.DynamicDrawUsage);
-        this.looks.setUsage(THREE.DynamicDrawUsage);
-        const { geometry } = this;
-        geometry.setAttribute("corner", new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
-        geometry.setAttribute("aPlace", this.places);
-        geometry.setAttribute("aLook", this.looks);
-        geometry.setIndex([0, 1, 2, 2, 1, 3]);
-        geometry.instanceCount = 0;
-        const { texture, materials } = getSheet(file, palette);
+        const { geometry, places, looks } = createPuffGeometry(capacity), { texture, materials } = getSheet(file, palette);
+        this.geometry = geometry;
+        this.places = places;
+        this.looks = looks;
         this.mesh = new THREE.Mesh(geometry, (materials[Number(isFloor)] ??= createPuffMaterial(texture, isFloor)));
         this.mesh.renderOrder = renderOrder;
         this.mesh.frustumCulled = false;

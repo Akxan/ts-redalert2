@@ -67,7 +67,9 @@ export class MotionModule implements VfxModule {
     private readonly remains: THREE.Object3D[] = [];
     init(ctx: VfxContext): void {
         this.stage = new MotionStage(ctx);
-        ctx.signals.blast.on(({ x, y, z, power }: Blast) => this.blast(x, y, z, power));
+        const push = ({ x, y, z, power }: Blast) => this.blast(x, y, z, power);
+        ctx.signals.blast.on(push);
+        ctx.signals.gust.on(push);
         ctx.signals.clatter.on((clatter) => this.trip(clatter));
     }
     connect(world: VfxWorld): void {

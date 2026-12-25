@@ -298,6 +298,43 @@ export class MapShroud {
             }
         }
     }
+    /**
+     * Tiles have a new height and with it another place in the shroud. What a player has seen he goes on seeing.
+     * @param before Heights that the tiles had
+     */
+    moveTiles(tiles: readonly Tile[], before: readonly number[], map: TileMap): void {
+        const coords: ShroudCoords[] = [];
+        const seen = tiles.map(({ rx, ry }, i) => this.getShroudTypeByTileCoords(rx, ry, before[i]));
+        tiles.forEach((tile, i) => {
+            const place = this.rxyzToSxy(tile.rx, tile.ry, tile.z), old = this.rxyzToSxy(tile.rx, tile.ry, before[i]);
+            if (place.sx === old.sx && place.sy === old.sy) {
+                return;
+            }
+            for (const spot of [old, place]) {
+                this.tileElevation[spot.sx + spot.sy * this.size.width] = this.findElevation(spot, map);
+            }
+            const index = place.sx + place.sy * this.size.width, type = this.tiles[index] & MapShroud.SHROUD_TYPE_MASK;
+            if (seen[i] > type) {
+                this.tiles[index] += seen[i] - type;
+                coords.push(place);
+            }
+        });
+        if (coords.length) {
+            this._onChange.dispatch(this, { type: "incremental", coords });
+        }
+    }
+    /** Height of the tallest of the tiles that share a place in the shroud, as in `fromTiles`. */
+    private findElevation({ sx, sy }: ShroudCoords, map: TileMap): number {
+        let elevation = 0;
+        for (let z = 0; z <= map.getMaxTileHeight() + 1; z += 2) {
+            const { rx, ry } = this.sxyzToRxy(sx, sy, z);
+            const tile = rx < 0 || ry < 0 ? undefined : map.getByMapCoords(rx, ry);
+            if (tile && tile.z + (tile.z % 2) === z) {
+                elevation = Math.max(elevation, tile.terrainType === TerrainType.Cliff && tile.z > 0 ? tile.z - 1 : tile.z);
+            }
+        }
+        return elevation;
+    }
     revealAll(): void {
         this.tiles.fill(ShroudType.Explored);
         this._onChange.dispatch(this, { type: "clear" });

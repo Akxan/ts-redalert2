@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { TextureParts } from "@/engine/gfx/TextureParts";
 import { Coords } from "@/game/Coords";
 import { Paving, Surface, type GroundModel } from "../core/GroundModel";
 import type { LightGrid } from "../core/LightGrid";
@@ -28,6 +29,7 @@ const UPLOAD_SECONDS = 0.1;
 const TILE_WIDTH = Coords.ISO_TILE_SIZE * 2;
 const ROW_HEIGHT = Coords.ISO_TILE_SIZE / 2;
 const place = { x: 0, z: 0 };
+const heights = [0, 0, 0, 0];
 /**
  * Shape and light of the ground for everything that is drawn on it, one texel per tile.
  * `uCorners`: heights at (x, z+1), (x, z), (x+1, z), (x+1, z+1) in eighths of a level.
@@ -41,6 +43,8 @@ export class GroundTiles {
     private parts: THREE.DataTexture;
     private grain: THREE.DataTexture;
     private rims: HillRims;
+    /** Changed corners for the graphics card. */
+    private sunk: TextureParts;
     private tileParts?: TileParts;
     private data: Uint8Array;
     private stamps: Uint32Array;
@@ -53,7 +57,11 @@ export class GroundTiles {
         const { width, height } = ground;
         this.data = new Uint8Array(width * height * 4).fill(128);
         this.stamps = new Uint32Array(width * height);
-        this.corners = createTable(this.createCorners(), width, height);
+        this.corners = createTable(new Uint8Array(width * height * 4), width, height);
+        this.sunk = new TextureParts(this.corners);
+        for (let index = 0; index < width * height; index++) {
+            this.writeCorners(index);
+        }
         this.faces = createTable(this.data, width, height);
         this.numbers = createTable(new Uint8Array(width * height * 2), width, height, THREE.RGFormat);
         this.parts = createTable(new Uint8Array(1), 1, 1, THREE.RedFormat);
@@ -93,15 +101,18 @@ export class GroundTiles {
     /** @param hasRims Whether the tiles are pictures, which reach a little over the edge of a hill */
     update(seconds: number, hasRims: boolean = true): void {
         const { ground, light, stamps, data } = this, view = this.view.classicBox;
-        if (this.version !== ground.version) {
-            this.version = ground.version;
+        if (this.version !== ground.builds) {
+            this.version = ground.builds;
             this.writeCodes();
             this.writeNumbers();
+        }
+        if (ground.motion.touched.length || ground.motion.turned.length) {
+            this.followGround();
         }
         const top = view.centerY - view.halfHeight;
         const bottom = view.centerY + view.halfHeight + this.highest;
         const first = Math.floor(top / ROW_HEIGHT) - 1;
-        this.rims.update(first, hasRims ? Math.ceil(bottom / ROW_HEIGHT) : first);
+        this.rims.update(ground, first, hasRims ? Math.ceil(bottom / ROW_HEIGHT) : first);
         const columns = Math.ceil((view.halfWidth * 2) / TILE_WIDTH) + 2;
         const rows = Math.ceil((bottom - top) / ROW_HEIGHT) + 2;
         for (let i = 0; i < CHECKS; i++) {
@@ -125,43 +136,70 @@ export class GroundTiles {
             this.faces.needsUpdate = true;
         }
     }
+    /** Call after the GL context was lost. */
+    invalidate(): void {
+        this.sunk.sendAll();
+    }
     dispose(): void {
         for (const table of [this.corners, this.faces, this.numbers, this.parts, this.grain, this.rims]) {
             table.dispose();
         }
     }
-    private createCorners(): Uint8Array {
+    private writeCorners(index: number): void {
         const { ground } = this;
-        const heights = new Uint8Array(ground.width * ground.height * 4);
-        const corners = [0, 0, 0, 0];
-        for (let index = 0; index < ground.width * ground.height; index++) {
-            if (ground.contains(index)) {
-                ground.corners(index, corners);
-                corners.forEach((y, corner) => (heights[index * 4 + corner] = Math.min(255, Math.round((y / LEVEL) * HEIGHT_STEPS))));
+        if (ground.contains(index)) {
+            ground.shownCorners(index, heights);
+            const data = this.corners.image.data as Uint8Array;
+            heights.forEach((y, corner) => (data[index * 4 + corner] = Math.min(255, Math.round((y / LEVEL) * HEIGHT_STEPS))));
+        }
+    }
+    /** Breaking ground takes along what the weather has put on it. Its new surface and the shelter of its walls show when it is halfway. */
+    private followGround(): void {
+        const { ground, sunk, rims } = this, { touched, turned } = ground.motion;
+        for (const cells of [touched, turned]) {
+            for (const index of cells) {
+                this.writeCorners(index);
+                sunk.add(index * 4, 4);
             }
         }
-        return heights;
+        if (turned.length) {
+            for (const index of turned) {
+                const rx = index % ground.width, ry = Math.floor(index / ground.width);
+                this.writeCode(index);
+                for (const other of [rx > 0 ? index - 1 : -1, rx < ground.width - 1 ? index + 1 : -1, index - ground.width, ry < ground.height - 1 ? index + ground.width : -1]) {
+                    if (other >= 0) {
+                        this.writeCode(other);
+                    }
+                }
+            }
+            this.changed = true;
+            this.writeNumbers();
+            rims.isOld = true;
+        }
     }
     private writeCodes(): void {
-        const { ground, data } = this;
-        const { width, height } = ground;
+        const { width, height } = this.ground;
         for (let index = 0; index < width * height; index++) {
-            let code = Face.Missing;
-            if (ground.contains(index)) {
-                const x = ((index % width) + 0.5) * TILE;
-                const z = (Math.floor(index / width) + 0.5) * TILE;
-                const own = ground.mapY(x, z);
-                const isBehind = (dx: number, dz: number) => ground.hasRoof(x + dx * TILE, z + dz * TILE) ||
-                    ground.mapY(x + dx * TILE, z + dz * TILE) > own + LEVEL * 1.4;
-                const kind = this.kindOf(index);
-                const isSheltered = kind !== Surface.Water &&
-                    (isBehind(-1, 0) || isBehind(0, -1) || isBehind(1, 0) || isBehind(0, 1));
-                code = kind | (ground.isRamp(index) ? Face.Ramp : 0) | (ground.hasRoof(x, z) ? Face.Built : 0) |
-                    (ground.pavingOf(index) === Paving.Yard ? Face.Yard : 0) | (isSheltered ? Face.Sheltered : 0);
-            }
-            data[index * 4 + 3] = code;
+            this.writeCode(index);
         }
         this.changed = true;
+    }
+    private writeCode(index: number): void {
+        const { ground, data } = this;
+        let code = Face.Missing;
+        if (ground.contains(index)) {
+            const x = ((index % ground.width) + 0.5) * TILE;
+            const z = (Math.floor(index / ground.width) + 0.5) * TILE;
+            const own = ground.levelY(x, z);
+            const isBehind = (dx: number, dz: number) => ground.hasRoof(x + dx * TILE, z + dz * TILE) ||
+                ground.levelY(x + dx * TILE, z + dz * TILE) > own + LEVEL * 1.4;
+            const kind = this.kindOf(index);
+            const isSheltered = kind !== Surface.Water &&
+                (isBehind(-1, 0) || isBehind(0, -1) || isBehind(1, 0) || isBehind(0, 1));
+            code = kind | (ground.isRamp(index) ? Face.Ramp : 0) | (ground.hasRoof(x, z) ? Face.Built : 0) |
+                (ground.pavingOf(index) === Paving.Yard ? Face.Yard : 0) | (isSheltered ? Face.Sheltered : 0);
+        }
+        data[index * 4 + 3] = code;
     }
     /** What most of a tile is. Its picture does not count below a bridge. */
     private kindOf(index: number): Surface {

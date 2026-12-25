@@ -43,6 +43,8 @@ interface GameAnimationLoopOptions {
     waitsForPicture?: boolean;
     onError?(error: Error, isRenderError?: boolean): void;
 }
+/** Where a turn is right before the next one, counted from its number. */
+const LATEST = 0.49;
 export class GameAnimationLoop {
     private localPlayer: LocalPlayer;
     private renderer: Renderer;
@@ -236,12 +238,13 @@ export class GameAnimationLoop {
         }
     }
     private updateDeltaGameFrames(timestamp: number): number {
-        const turnMillis = this.gameTurnMgr.getTurnMillis();
-        const turnMillisChanged = turnMillis !== this.lastGameTurnMillis;
+        const turnMillis = this.gameTurnMgr.getTurnMillis(), { startTime, lastGameTurnMillis } = this;
         this.lastGameTurnMillis = turnMillis;
-        if (turnMillisChanged) {
+        if (turnMillis !== lastGameTurnMillis) {
+            // The turn goes on where it was, otherwise everything that moves would jump at a change of speed and at a pause.
+            const turns = startTime && lastGameTurnMillis ? (timestamp - startTime) / lastGameTurnMillis - this.lastGameFrame : 0;
+            this.startTime = timestamp - Math.min(LATEST, Math.max(-0.5, turns)) * turnMillis;
             this.lastGameFrame = 0;
-            this.startTime = timestamp;
         }
         let deltaFrames = 0;
         if (this.startTime) {
@@ -257,7 +260,8 @@ export class GameAnimationLoop {
     }
     /** Share of the current turn that has passed. Turns begin half a turn before their number is reached. */
     private getTurnProgress(timestamp: number): number {
-        const turns = (timestamp - this.startTime!) / this.gameTurnMgr.getTurnMillis();
+        // A new length counts from the next frame on.
+        const turns = (timestamp - this.startTime!) / (this.lastGameTurnMillis ?? this.gameTurnMgr.getTurnMillis());
         return Math.min(1, Math.max(0, turns - this.lastGameFrame + 0.5));
     }
     private tickGame(timestamp: number): boolean {

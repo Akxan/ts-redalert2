@@ -1,0 +1,5 @@
+/* Main menu and start page: what is not in the frame. Sizes in rem, --px is one pixel of the map. */
+#ra2web-root .shell-menu .home-quiet { display: flex; align-items: center; gap: 2.4rem; }
+#ra2web-root .shell-menu .home-quiet button { width: auto; min-width: 42px; }
+#ra2web-root .home-wishes { display: flex; align-items: center; gap: 1.6rem; }
+#ra2web-root .home-wishes .home-language { width: auto; min-width: 11rem; }

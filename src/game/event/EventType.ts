@@ -30,6 +30,7 @@ export enum EventType {
     InflictDamage = 28,
     HealthChange = 29,
     WarheadDetonate = 30,
+    Conduction = 67,
     PlayerDefeated = 31,
     PlayerResigned = 32,
     PlayerDropped = 33,
@@ -63,5 +64,8 @@ export enum EventType {
     TriggerEva = 61,
     TriggerAnim = 62,
     TriggerText = 63,
-    TimerExpire = 64
+    TimerExpire = 64,
+    TerrainBreach = 65,
+    RockDamage = 66,
+    Horde = 67
 }

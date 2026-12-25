@@ -1,4 +1,6 @@
+import type { Doll } from "./doll/Doll";
 import type { Look, Picture } from "./SoldierArt";
+import type { Tipping } from "./tipping";
 export enum Pose {
     Lying = 0,
     /** Tips over where it stood. */
@@ -8,7 +10,7 @@ export enum Pose {
     Floating = 3,
     Sinking = 4
 }
-export interface Corpse {
+export interface Corpse extends Tipping {
     readonly look: Look;
     picture: Picture;
     image: number;
@@ -49,6 +51,20 @@ export interface Corpse {
     left: number;
     /** Whether the match still draws the same body above this one, which must not move then. Taken away afterwards. */
     isCovered?: () => boolean;
+    /** His 3D figure. As long as there is one, no picture of him is drawn. */
+    doll?: Doll;
+    /** It falls, slides or floats by itself, or has done so until a moment ago. */
+    isLimp?: boolean;
+    /** Height at which it came to rest. */
+    laid: number;
+    /** Nothing is left that would still look like somebody. */
+    isAsh?: boolean;
+    /** His figure turns to bones as soon as it lies there. */
+    isMelting?: boolean;
+    /** Seconds that his figure floats on open water. */
+    adrift?: number;
+    /** Rise of the ground below him along x and z. */
+    readonly slope: { x: number; y: number };
 }
 const SNOW_LEVELS = [0.25, 0.55, 0.85];
 export const MOST_SNOW = 2;

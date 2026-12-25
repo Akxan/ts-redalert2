@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en-US">
   <head>
     <meta charset="UTF-8" />
-    <title>ts-redalert2 · 红色警戒 2 网页版 | Red Alert 2 TypeScript RTS Engine</title>
-    <meta name="description" content="ts-redalert2 是基于 TypeScript、Three.js 和 WebGL 2 的开源网页红警引擎，支持红色警戒 2 遭遇战、录像回放和弹幕互动，尤里的复仇适配中。请自行导入游戏资源。" />
+    <title data-zh="ts-redalert2 · 红色警戒 2 网页版" data-en="ts-redalert2 · Red Alert 2 in the Browser" data-es="ts-redalert2 · Red Alert 2 en el navegador">ts-redalert2 · 红色警戒 2 网页版 | Red Alert 2 TypeScript RTS Engine</title>
+    <meta name="description" data-zh="ts-redalert2 是基于 TypeScript、Three.js 和 WebGL 2 的开源网页红警引擎，支持红色警戒 2 遭遇战、录像回放和弹幕互动，尤里的复仇适配中。请自行导入游戏资源。" data-en="Open-source browser RTS engine built with TypeScript, Three.js and WebGL 2. Play Red Alert 2 skirmishes, watch replays and let viewers of a live stream join in. Yuri's Revenge support is in development. Bring your own game files." data-es="Motor RTS de código abierto para el navegador, hecho con TypeScript, Three.js y WebGL 2. Juega escaramuzas de Red Alert 2, mira repeticiones y deja participar a los espectadores de tu directo. La compatibilidad con Yuri's Revenge está en desarrollo. Los archivos del juego los pones tú." content="ts-redalert2 是基于 TypeScript、Three.js 和 WebGL 2 的开源网页红警引擎，支持红色警戒 2 遭遇战、录像回放和弹幕互动，尤里的复仇适配中。请自行导入游戏资源。" />
+    <script src="/language.js"></script>
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ts-redalert2" />
     <meta property="og:title" content="ts-redalert2 · 红色警戒 2 / Red Alert 2" />
@@ -14,18 +15,41 @@
     <link rel="stylesheet" href="/css/main-legacy.css" />
     <link rel="stylesheet" href="/res/fonts/fonts.css" />
     <link rel="stylesheet" href="/css/pixel-theme.css" />
-    <link rel="stylesheet" href="/css/pixel-menu.css" />
     <link rel="stylesheet" href="/css/loading-screen.css" />
     <link rel="stylesheet" href="/css/pixel-hud.css" />
+    <link rel="stylesheet" href="/css/theatre.css" />
+    <link rel="stylesheet" href="/css/shell.css" />
   </head>
   <body>
     <noscript>
-      <h1>ts-redalert2 · 红色警戒 2 网页版</h1>
-      <p>启用 JavaScript 和 WebGL 2 后，按提示导入自己的游戏资源即可开始遭遇战。尤里的复仇适配中。</p>
-      <p lang="en">This Red Alert 2 engine requires JavaScript and WebGL 2.</p>
+      <h1>ts-redalert2 · 红色警戒 2 网页版 · Red Alert 2 in the Browser</h1>
+      <p lang="zh-CN">请启用 JavaScript 和 WebGL 2，然后重新加载页面。</p>
+      <p lang="en-US">This game needs JavaScript and WebGL 2. Turn them on, then reload the page.</p>
+      <p lang="es-ES">Este juego necesita JavaScript y WebGL 2. Actívalos y recarga la página.</p>
     </noscript>
     <div id="root"></div>
     <div id="ra2web-root"></div>
+    <!-- For a browser that cannot read the program, or when a part of it did not arrive. The program itself takes it away. -->
+    <div id="no-start" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; overflow: auto; background: #0b0e14; color: #cfd8e3; font: 16px/1.6 sans-serif; text-align: center">
+      <div style="max-width: 600px; margin: 0 auto; padding: 15vh 24px 24px">
+        <h1 style="margin: 0 0 24px; font-size: 24px">游戏打不开 / Cannot start / No se puede abrir</h1>
+        <p>可能是网络断了，请重新加载页面。如果还是这样，说明浏览器太旧：请更新到 Chrome 或 Edge 94、Firefox 100、Safari 15.4 以上的版本。</p>
+        <p lang="en">The connection may have been interrupted: reload the page. If that does not help, the browser is too old: the game needs Chrome or Edge 94, Firefox 100, Safari 15.4 or a later version.</p>
+        <p lang="es">Puede que se haya cortado la conexión: vuelve a cargar la página. Si no funciona, el navegador es demasiado antiguo: hace falta Chrome o Edge 94, Firefox 100, Safari 15.4 o una versión posterior.</p>
+      </div>
+    </div>
+    <script>
+      // In the oldest words there are, because it has to work where the game does not.
+      function tellNoStart(event) {
+        var page = document.getElementById('no-start'), target = event && event.target;
+        // Pictures and styles that are missing end up here too, but the game can do without them.
+        if (page && (!target || target === window || target.tagName === 'SCRIPT')) {
+          page.style.display = 'block';
+        }
+      }
+      window.addEventListener('error', tellNoStart, true);
+    </script>
+    <script nomodule>tellNoStart();</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

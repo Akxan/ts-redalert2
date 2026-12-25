@@ -2,6 +2,7 @@ import { ActivateSuperWeaponAction } from '@/game/action/ActivateSuperWeaponActi
 import { ActionType } from '@/game/action/ActionType';
 import { DebugAction } from '@/game/action/DebugAction';
 import { OrderUnitsAction } from '@/game/action/OrderUnitsAction';
+import { PickWeatherAction } from '@/game/action/PickWeatherAction';
 import { PingLocationAction } from '@/game/action/PingLocationAction';
 import { PlaceBuildingAction } from '@/game/action/PlaceBuildingAction';
 import { SelectUnitsAction } from '@/game/action/SelectUnitsAction';
@@ -70,6 +71,11 @@ export class ActionPayloadDecoder {
                 return {
                     type,
                     payload: PingLocationAction.decodePayload(data),
+                };
+            case ActionType.PickWeather:
+                return {
+                    type,
+                    payload: PickWeatherAction.decodePayload(data),
                 };
             default:
                 throw new Error('Unsupported action type ' + type);

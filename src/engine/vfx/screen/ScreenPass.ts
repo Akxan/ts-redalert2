@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { ViewportArea } from "@/engine/gfx/Renderer";
 import { LUT_SIZE } from "./PaletteLut";
 export const MAX_WAVES = 4;
 const VERTEX_SHADER = `
@@ -138,10 +139,16 @@ export class ScreenPass {
      * @param viewport In drawing buffer pixels, origin at the bottom left
      * @param pixelScale Drawing buffer pixels per game pixel
      */
-    render(renderer: THREE.WebGLRenderer, viewport: { x: number; y: number; width: number; height: number }, pixelScale: number): void {
+    render(renderer: THREE.WebGLRenderer, viewport: ViewportArea, pixelScale: number): void {
+        if (this.active) {
+            this.rehearse(renderer, viewport, pixelScale);
+        }
+    }
+    /** Draws the picture again, even if that changes nothing. */
+    rehearse(renderer: THREE.WebGLRenderer, viewport: ViewportArea, pixelScale: number): void {
         const width = Math.floor(viewport.width);
         const height = Math.floor(viewport.height);
-        if (!this.active || width < 1 || height < 1) {
+        if (width < 1 || height < 1) {
             return;
         }
         const { state } = this;

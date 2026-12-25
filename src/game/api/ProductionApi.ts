@@ -24,6 +24,8 @@ export class ProductionApi {
         items: Array<{
             rules: any;
             quantity: number;
+            /** Credits that are already paid for the first of them. */
+            spent: number;
         }>;
     } {
         const queueData = this.production.getQueue(queue);
@@ -34,7 +36,8 @@ export class ProductionApi {
             type: queueData.type,
             items: queueData.getAll().map(item => ({
                 rules: item.rules,
-                quantity: item.quantity
+                quantity: item.quantity,
+                spent: item.creditsSpent
             }))
         };
     }

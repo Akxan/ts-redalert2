@@ -58,14 +58,7 @@ export class TileMap {
         const { width, height } = ground;
         this.data = new Uint8Array(width * height * 4);
         this.gather = new Uint8Array(width * height);
-        const levels = new Float32Array(width * height);
-        let highest = 0;
-        for (let index = 0; index < levels.length; index++) {
-            levels[index] = ground.contains(index) ? getCenterY(ground, index) / LEVEL : NaN;
-            highest = Math.max(highest, levels[index] || 0);
-        }
-        this.highest = highest * LEVEL_PIXELS;
-        this.fillTerrain(levels);
+        this.highest = this.fillTerrain(0, 0, width - 1, height - 1) * LEVEL_PIXELS;
         this.texture = new THREE.DataTexture(this.data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
         this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
         this.texture.generateMipmaps = false;
@@ -78,8 +71,13 @@ export class TileMap {
      * @param isFoggy Whether craters matter
      */
     update(seconds: number, isFoggy: boolean): void {
-        const { ground } = this;
+        const { ground } = this, { turned } = ground.motion;
         this.clock += seconds;
+        if (turned.length) {
+            const columns = turned.map((index) => index % ground.width), rows = turned.map((index) => Math.floor(index / ground.width));
+            this.fillTerrain(Math.min(...columns), Math.min(...rows), Math.max(...columns), Math.max(...rows));
+            this.changed = true;
+        }
         if (this.row < ground.height) {
             this.fillCover(ROWS_PER_UPDATE);
         }
@@ -97,19 +95,37 @@ export class TileMap {
     dispose(): void {
         this.texture.dispose();
     }
-    private fillTerrain(levels: Float32Array): void {
+    /**
+     * Works out everything that depends on the shape of some tiles, first and last ones given.
+     * @returns The highest level that was seen
+     */
+    private fillTerrain(left: number, top: number, right: number, bottom: number): number {
         const { ground, data } = this;
-        const { width, height } = ground;
+        // Whoever is this far away from them still notices them, and what he sees comes from as far on the other side.
+        const reach = 2 * VALLEY_REACH, from = { x: Math.max(0, left - 2 * reach), y: Math.max(0, top - 2 * reach) };
+        const width = Math.min(ground.width - 1, right + 2 * reach) - from.x + 1, height = Math.min(ground.height - 1, bottom + 2 * reach) - from.y + 1;
+        const levels = new Float32Array(width * height), wet = new Float32Array(width * height);
+        let highest = 0;
+        for (let i = 0; i < levels.length; i++) {
+            const index = from.x + (i % width) + (from.y + Math.floor(i / width)) * ground.width;
+            const isThere = ground.contains(index);
+            levels[i] = isThere ? getCenterY(ground, index) / LEVEL : NaN;
+            wet[i] = isThere ? Number(ground.surfaceOf(index) === Surface.Water) : NaN;
+            highest = Math.max(highest, levels[i] || 0);
+        }
         // One tile more than the average takes in: the corner of a tile lies between four of them.
         const blanket = average(raise(levels, width, height, SMOOTH_REACH + 1), width, height, SMOOTH_REACH);
         const wide = average(average(levels, width, height, VALLEY_REACH), width, height, VALLEY_REACH);
-        const water = average(Float32Array.from(levels, (_, index) =>
-            ground.contains(index) ? Number(ground.surfaceOf(index) === Surface.Water) : NaN), width, height, SMOOTH_REACH);
-        for (let index = 0; index < levels.length; index++) {
-            const valley = (wide[index] - (levels[index] || 0)) / VALLEY_DEPTH;
-            data[index * 4 + 2] = this.gather[index] = toByte(0.45 + valley * 0.45 + water[index] * 0.35);
-            data[index * 4 + 3] = Math.min(255, Math.round(blanket[index] * HEIGHT_STEPS));
+        const water = average(wet, width, height, SMOOTH_REACH);
+        for (let ry = Math.max(0, top - reach); ry <= Math.min(ground.height - 1, bottom + reach); ry++) {
+            for (let rx = Math.max(0, left - reach); rx <= Math.min(ground.width - 1, right + reach); rx++) {
+                const i = rx - from.x + (ry - from.y) * width, index = rx + ry * ground.width;
+                const valley = (wide[i] - (levels[i] || 0)) / VALLEY_DEPTH;
+                data[index * 4 + 2] = this.gather[index] = toByte(0.45 + valley * 0.45 + water[i] * 0.35);
+                data[index * 4 + 3] = Math.min(255, Math.round(blanket[i] * HEIGHT_STEPS));
+            }
         }
+        return highest;
     }
     private fillCover(rows: number): void {
         const { ground } = this;
@@ -156,7 +172,7 @@ export class TileMap {
     }
 }
 function getCenterY(ground: GroundModel, index: number): number {
-    return ground.mapY(((index % ground.width) + 0.5) * TILE, (Math.floor(index / ground.width) + 0.5) * TILE);
+    return ground.levelY(((index % ground.width) + 0.5) * TILE, (Math.floor(index / ground.width) + 0.5) * TILE);
 }
 function toByte(value: number): number {
     return Math.round(Math.min(1, Math.max(0, value)) * 255);

@@ -11,8 +11,11 @@ interface Strings {
     get(key: string, ...args: any[]): string;
 }
 
-/** What a player in a room has to know besides the seats: why it does not start yet, and who has which trouble. */
-export function describeRoom(strings: Strings, room: RoomState, memberId: string, map: Pick<RoomMap, 'state' | 'percent'>): RoomNote[] {
+/**
+ * What a player in a room has to know besides the seats: why it does not start yet, and who has which trouble.
+ * @param isDirect Without a server: whoever is not online there has not reached everybody yet, and no seat waits for him
+ */
+export function describeRoom(strings: Strings, room: RoomState, memberId: string, map: Pick<RoomMap, 'state' | 'percent'>, isDirect = false): RoomNote[] {
     const list = (names: string[]) => names.join(strings.get('TS:ListSeparator'));
     const notes = [describeState(strings, room, memberId, list)];
     const advice = new Set<string>();
@@ -25,7 +28,7 @@ export function describeRoom(strings: Strings, room: RoomState, memberId: string
         if (isSelf && id !== room.hostId && room.phase === 'lobby') {
             notes.push({ tone: ready ? 'good' : 'warn', text: strings.get(ready ? 'TS:LanIsReady' : 'TS:LanNotReady') });
         }
-        if (!online) {
+        if (!online && !isDirect) {
             notes.push({ tone: 'bad', text: strings.get('TS:OnlineAway', name) });
         }
         if (isSelf && map.state === 'loading' && !isMapLost) {
@@ -35,11 +38,12 @@ export function describeRoom(strings: Strings, room: RoomState, memberId: string
             notes.push({ tone: 'warn', text: strings.get('TS:OnlineMapProgress', name, mapPercent) });
         }
         else if (isSelf ? map.state === 'missing' : online && hasMap === false && room.options.mapOfficial) {
-            notes.push({ tone: 'bad', text: strings.get('TS:OnlineMapMissing', name) });
+            notes.push({ tone: 'bad', text: isSelf ? strings.get('TS:OnlineMapMissingSelf') : strings.get('TS:OnlineMapMissing', name) });
             advice.add('TS:OnlineMapAdvice');
         }
         if (differences.length) {
-            notes.push({ tone: 'bad', text: strings.get('TS:NetDiffers', name, list(differences.map((part) => strings.get(`TS:NetPart:${part}`)))) });
+            const parts = list(differences.map((part) => strings.get(`TS:NetPart:${part}`)));
+            notes.push({ tone: 'bad', text: isSelf ? strings.get('TS:NetDiffersSelf', parts) : strings.get('TS:NetDiffers', name, parts) });
             advice.add(differences.includes('program') ? 'TS:OnlineReloadAdvice' : 'TS:OnlineFilesAdvice');
         }
     }

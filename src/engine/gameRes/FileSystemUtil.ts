@@ -45,11 +45,11 @@ export class FileSystemUtil {
         }
         return entries;
     }
-    static async showArchivePicker(fsAccessLib?: any): Promise<FileSystemFileHandle | null> {
+    static async showArchivePicker(fsAccessLib: any, description: string): Promise<FileSystemFileHandle | null> {
         const pickerOptions = {
             types: [
                 {
-                    description: "Archive Files",
+                    description,
                     accept: {
                         "application/zip": [".zip"],
                         "application/x-7z-compressed": [".7z"],

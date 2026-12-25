@@ -5,7 +5,7 @@ import { PixelIcons, type PixelIcon } from "@/engine/gfx/pixel/PixelIcons";
 import { drawPixelIcon } from "@/engine/gfx/pixel/PixelPainter";
 import { PixelRamps } from "@/engine/gfx/pixel/PixelRamps";
 import { getSidebarIcons } from "@/gui/screen/game/component/hud/icons/SidebarIcons";
-import { RosterBranch, type RosterKind } from "./UnitRoster";
+import { RosterBranch } from "./UnitRoster";
 const { ink, steel } = PixelRamps;
 /** For units that nobody can build, civilians for example. They have no icon. */
 const SIGNS: Record<RosterBranch, PixelIcon> = {
@@ -28,7 +28,8 @@ export interface CameoSource {
 export class RosterIcons {
     private readonly originals = new Map<number, HTMLCanvasElement>();
     constructor(private readonly cameos: CameoSource) { }
-    draw(ctx: CanvasRenderingContext2D, { cameo, branch }: Pick<RosterKind, "cameo" | "branch">, width: number, height: number): void {
+    /** Without a branch it is a building. */
+    draw(ctx: CanvasRenderingContext2D, { cameo, branch }: { cameo: string; branch?: RosterBranch }, width: number, height: number): void {
         const icons = getSidebarIcons(), icon = icons.find(cameo);
         const id = this.cameos.cameoNameToIdMap.get(cameo + ".shp");
         if (icon) {
@@ -38,7 +39,7 @@ export class RosterIcons {
             this.drawOriginal(ctx, id, width, height);
         }
         else {
-            drawSign(ctx, SIGNS[branch], width, height);
+            drawSign(ctx, branch === undefined ? PixelIcons.house : SIGNS[branch], width, height);
         }
     }
     private drawOriginal(ctx: CanvasRenderingContext2D, id: number, width: number, height: number): void {

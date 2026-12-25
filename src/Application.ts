@@ -6,10 +6,10 @@ import { IniFile } from './data/IniFile';
 import { IniSection } from './data/IniSection';
 import SplashScreenComponent from './gui/component/SplashScreen';
 import type { ComponentProps } from 'react';
-import { CsfFile, CsfLanguage, csfLocaleMap } from './data/CsfFile';
-import { Strings } from './data/Strings';
-import { VirtualFile } from './data/vfs/VirtualFile';
-import { DataStream } from './data/DataStream';
+import type { Strings } from './data/Strings';
+import { getEarlyText } from './language/earlyTexts';
+import { startLanguage, type Locale } from './language/languages';
+import { fetchTexts, loadStrings } from './language/loadStrings';
 import { version as appVersion } from './version';
 import { MixFile } from './data/MixFile';
 import { GameRes } from './engine/gameRes/GameRes';
@@ -19,9 +19,11 @@ import { LocalPrefs, StorageKey } from './LocalPrefs';
 import type { Viewport, ViewportRect } from './gui/Viewport';
 import { Gui, type MenuRoute } from './Gui';
 import { BasicErrorBoxApi } from './gui/component/BasicErrorBoxApi';
-import { isBlock } from './engine/gfx/recovery/askForContext';
-import { createBlockedBox, listWaysOut } from './gui/recovery/GraphicsNotice';
+import { showStopPage } from './gui/component/StopPage';
+import { askForContext, isBlock } from './engine/gfx/recovery/askForContext';
+import { listWaysOut, openWhenAllowed } from './gui/recovery/GraphicsNotice';
 import { MainMenuScreenType } from './gui/screen/ScreenType';
+import { RouteHelper } from './RouteHelper';
 import { TEST_MENU_ROUTE } from './gui/screen/mainMenu/main/testTools';
 import { Engine } from './engine/Engine';
 import { ResourceLoader } from './engine/ResourceLoader';
@@ -31,8 +33,10 @@ import { ConsoleVars } from './ConsoleVars';
 import { GeneralOptions } from './gui/screen/options/GeneralOptions';
 import { FullScreen } from './gui/FullScreen';
 import { browserFileSystemAccess } from './engine/gameRes/browserFileSystemAccess';
+import { findAlignment, findWholeScale, measureInGamePixels, watchPixelRatio } from './platform/wholePixels';
 import type { TestToolRuntimeContext } from './tools/TestToolSupport';
 import { attachPerformanceOptions, installPerformanceDebugApi } from './performance/PerformanceRuntime';
+import { getDeviceFacts } from './performance/quality/DeviceProbe';
 import { getVisualQuality } from './performance/quality/QualityManager';
 import { setupVisualQuality } from './performance/quality/setupVisualQuality';
 
@@ -44,6 +48,8 @@ const optionalDevModuleImporters = import.meta.glob<any>([
     './tools/TestToolSupport.ts',
 ]);
 
+/** As long as in shell.css. */
+const SPLASH_FADE_MS = 240;
 export type SplashScreenUpdateCallback = (props: ComponentProps<typeof SplashScreenComponent> | null) => void;
 class MockLocalPrefs extends LocalPrefs {
     constructor(storage: Storage) {
@@ -101,6 +107,7 @@ export class Application {
     private viewportAdapter: ViewportAdapter;
     public config!: Config;
     private strings!: Strings;
+    private readonly locale: Locale;
     private localPrefs: LocalPrefs;
     private rootEl: HTMLElement | null = null;
     private runtimeVars: MockConsoleVars;
@@ -108,7 +115,6 @@ export class Application {
     private generalOptions: GeneralOptions;
     public routing: Routing;
     private sentry: typeof mockSentry | undefined = mockSentry;
-    private currentLocale: string = 'en-US';
     private fsAccessLib: any;
     private gameResConfig: GameResConfig | undefined;
     private cdnResourceLoader: any;
@@ -119,7 +125,22 @@ export class Application {
         height: number;
     } | null;
     private hasLoadedGeneralOptionsFromStorage: boolean = false;
-    private readonly handleViewportEnvironmentChange = () => this.updateViewportSize();
+    private followsWindow = false;
+    private windowWidth = 0;
+    private readonly handleViewportEnvironmentChange = () => {
+        const field = document.activeElement;
+        const isTyping = field?.matches('textarea, input:not([type=range], [type=checkbox])');
+        if (field && isTyping && this.isMobileLayout() && window.innerWidth === this.windowWidth) {
+            // The keyboard on the screen. Making room for it would redraw the page and with it the field that was tapped.
+            field.addEventListener('blur', this.handleEndOfTyping, { once: true });
+            return;
+        }
+        this.updateViewportSize();
+    };
+    private readonly handleEndOfTyping = () => {
+        setTimeout(this.handleViewportEnvironmentChange, 500);
+    };
+    private stopWatchingRatio?: () => void;
     private readonly handlePreferredResolutionChange = (resolution?: {
         width: number;
         height: number;
@@ -137,6 +158,8 @@ export class Application {
         this.routing = new Routing();
         this.splashScreenUpdateCallback = splashScreenUpdateCallback;
         this.localPrefs = new MockLocalPrefs(localStorage);
+        this.locale = startLanguage(this.localPrefs);
+        document.title = getEarlyText('TS:PageTitle');
         this.runtimeVars = new MockConsoleVars();
         this.generalOptions = new GeneralOptions();
         this.loadGeneralOptions();
@@ -161,7 +184,6 @@ export class Application {
             this.config.load(iniFileInstance);
             console.log('[Application] config.ini loaded and parsed successfully.');
             console.log('[Application] Config object dump:', this.config);
-            console.log('[Application] Verification: Default Locale from config:', this.config.defaultLocale);
             console.log('[Application] Verification: Dev Mode from config:', this.config.devMode);
             console.log('[Application] Verification: Servers URL from config:', this.config.serversUrl);
         }
@@ -173,62 +195,11 @@ export class Application {
         }
     }
     private async loadTranslations(): Promise<void> {
-        const currentConfig = this.config;
-        if (!currentConfig) {
-            console.error("[Application] Config not loaded before loadTranslations. Skipping.");
-            this.strings = new Strings();
-            this.currentLocale = 'en-US';
-            return;
-        }
-        let csfFileValue = currentConfig.getGeneralData().get('csfFile') || 'ra2/general.csf';
-        const csfFileName = Array.isArray(csfFileValue) ? csfFileValue[0] : csfFileValue;
-        console.log(`[Application] Attempting to load CSF file: ${csfFileName}`);
-        try {
-            const csfResponse = await fetch(`/${csfFileName}`);
-            if (!csfResponse.ok) {
-                throw new Error(`Failed to fetch CSF file ${csfFileName}: ${csfResponse.status} ${csfResponse.statusText}`);
-            }
-            const arrayBuffer = await csfResponse.arrayBuffer();
-            const dataStream = new DataStream(arrayBuffer, 0, DataStream.LITTLE_ENDIAN);
-            dataStream.dynamicSize = false;
-            const virtualFile = new VirtualFile(dataStream, csfFileName);
-            const csfFileInstance = new CsfFile(virtualFile);
-            this.strings = new Strings(csfFileInstance);
-            this.currentLocale = csfFileInstance.getIsoLocale() || currentConfig.defaultLocale;
-            console.log(`[Application] CSF file "${csfFileName}" loaded. Detected/Set Locale: ${this.currentLocale}. Loaded ${Object.keys(this.strings.getKeys()).length} keys from CSF.`);
-        }
-        catch (error) {
-            console.error(`[Application] Failed to load or parse CSF file "${csfFileName}":`, error);
-            console.warn('[Application] Falling back to empty Strings object for CSF part.');
-            this.strings = new Strings();
-            this.currentLocale = currentConfig.defaultLocale;
-        }
-        const jsonLocaleFile = `res/locale/${this.currentLocale}.json?v=${this.getVersion()}`;
-        console.log(`[Application] Attempting to load JSON locale file: ${jsonLocaleFile}`);
-        try {
-            const jsonResponse = await fetch(`/${jsonLocaleFile}`);
-            if (!jsonResponse.ok) {
-                throw new Error(`Failed to fetch JSON locale ${jsonLocaleFile}: ${jsonResponse.status} ${jsonResponse.statusText}`);
-            }
-            const jsonData = await jsonResponse.json();
-            if (jsonData) {
-                this.strings.fromJson(jsonData);
-                console.log(`[Application] JSON locale file "${jsonLocaleFile}" loaded and merged. Total keys now: ${Object.keys(this.strings.getKeys()).length}.`);
-            }
-            else {
-                console.warn(`[Application] JSON locale file "${jsonLocaleFile}" parsed to null or undefined data.`);
-            }
-        }
-        catch (error) {
-            console.error(`[Application] Failed to load or parse JSON locale file "${jsonLocaleFile}":`, error);
-            console.warn(`[Application] Continuing without strings from ${jsonLocaleFile}.`);
-        }
-        this.strings.locale = this.currentLocale;
-        console.log('[Application] Translations loading finished. Final locale: ', this.currentLocale);
-        console.log('[Application] Sample string GUI:OKAY ->', this.strings.get('GUI:OKAY'));
-        console.log('[Application] Sample string GUI:Cancel ->', this.strings.get('GUI:Cancel'));
-        console.log('[Application] Sample string GUI:LoadingEx ->', this.strings.get('GUI:LoadingEx'));
-        console.log('[Application] First 20 keys in Strings:', this.strings.getKeys().slice(0, 20));
+        const csfFile = this.config.getGeneralData().getString('csfFile') || 'general.csf';
+        this.strings = await loadStrings(this.locale, fetchTexts(this.getVersion(), csfFile));
+        // English may have stepped in.
+        document.title = getEarlyText('TS:PageTitle');
+        console.log(`[Application] ${this.strings.getKeys().length} texts loaded in ${this.strings.locale}`);
     }
     private checkGlobalLibs(): void {
         console.log('[MVP] Skipping Application.checkGlobalLibs().');
@@ -360,10 +331,13 @@ export class Application {
     private computeViewportLayout(isFullScreen: boolean): ViewportRect {
         const availableSize = this.getAvailableDisplaySize();
         const mobileLayout = this.isMobileLayout();
+        const wholeScale = mobileLayout ? 1 : findWholeScale(window.devicePixelRatio, availableSize);
         // The keyboard of a phone takes a part of the screen: the page becomes smaller, but keeps the field it writes into.
         const isTyping = mobileLayout && Boolean(document.activeElement?.matches('input[type=text], input[type=password], textarea'));
-        const logicalSize = isTyping ? this.viewport.value : this.computeViewportSize(isFullScreen, availableSize, mobileLayout);
-        const scale = Math.min(1, availableSize.width / logicalSize.width, availableSize.height / logicalSize.height);
+        // A phone shows the picture smaller. A tablet has more room than that, and half of its screen would stay empty.
+        const { width, height } = Application.MOBILE_BASE_VIEWPORT, isTablet = mobileLayout && !this.getRequestedResolution() && availableSize.width >= width && availableSize.height >= height;
+        const logicalSize = isTyping ? this.viewport.value : this.computeViewportSize(isFullScreen || isTablet, measureInGamePixels(availableSize, wholeScale), mobileLayout);
+        const scale = Math.min(wholeScale, availableSize.width / logicalSize.width, availableSize.height / logicalSize.height);
         return {
             x: 0,
             y: 0,
@@ -382,9 +356,17 @@ export class Application {
         }
         this.rootEl.style.width = `${viewport.width}px`;
         this.rootEl.style.height = `${viewport.height}px`;
-        this.rootEl.style.transform = viewport.scale && viewport.scale < 1 ? `scale(${viewport.scale})` : '';
-        this.rootEl.style.transformOrigin = 'center center';
-        this.rootEl.style.willChange = 'transform';
+        const { scale = 1 } = viewport, { style } = this.rootEl, ratio = window.devicePixelRatio;
+        style.transform = scale === 1 ? '' : `scale(${scale})`;
+        style.transformOrigin = 'center center';
+        style.willChange = 'transform';
+        if (scale !== 1 && Number.isInteger(Number((scale * ratio).toFixed(3)))) {
+            // Every game pixel covers whole pixels of the screen, as long as the first one begins with one.
+            const { left, top } = this.rootEl.getBoundingClientRect();
+            style.transform = `translate(${findAlignment(left, ratio)}px, ${findAlignment(top, ratio)}px) scale(${scale})`;
+            // With this hint the browser would keep the letters at the size they have without the scale.
+            style.willChange = '';
+        }
         this.rootEl.dataset.mobileLayout = String(Boolean(viewport.isMobileLayout));
         this.rootEl.dataset.orientation = viewport.isPortrait ? 'portrait' : 'landscape';
         this.rootEl.dataset.compactLayout = String(viewport.height <= 640 || viewport.width <= 800);
@@ -395,9 +377,19 @@ export class Application {
         return width >= screen.width && height >= screen.height;
     }
     private updateViewportSize(isFullScreen: boolean = this.fullScreen.isFullScreen() || this.isNativeFullScreen()): void {
+        this.windowWidth = window.innerWidth;
         const nextViewport = this.computeViewportLayout(isFullScreen);
-        this.viewport.value = nextViewport;
+        // First the place on the page: whoever hears about the new size measures where the picture is.
         this.applyRootLayout(nextViewport);
+        const { width, height } = this.viewport.value;
+        if (nextViewport.width !== width || nextViewport.height !== height) {
+            this.viewport.value = nextViewport;
+        }
+        else {
+            // Only moved or scaled. Drawing everything again would take the focus from text fields.
+            Object.assign(this.viewport.value, nextViewport);
+            this.gui?.handleViewportScaled();
+        }
         console.log('[Application] updateViewportSize', {
             viewport: `${nextViewport.width}x${nextViewport.height}`,
             display: `${nextViewport.displayWidth}x${nextViewport.displayHeight}`,
@@ -427,18 +419,20 @@ export class Application {
         }
         this.viewportAdapter.rootElement = this.rootEl;
         this.applyRootLayout(this.viewport.value);
+        const facts = getDeviceFacts();
         setupVisualQuality({
             rootElement: this.rootEl,
             graphics: this.generalOptions.graphics,
             storage: this.localPrefs,
             hasSavedOptions: this.hasLoadedGeneralOptionsFromStorage,
+            facts,
         });
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback({
                 width: this.viewport.value.width,
                 height: this.viewport.value.height,
                 parentElement: this.rootEl,
-                loadingText: 'Initializing...'
+                loadingText: getEarlyText('TS:LoadingStart')
             });
         }
         try {
@@ -448,24 +442,23 @@ export class Application {
         }
         catch (e) {
             console.error("CRITICAL: Application.loadConfig() failed. See previous errors.", e);
-            if (this.rootEl)
-                this.rootEl.innerHTML = "<h1>Error</h1><p>Failed to load critical application configuration. Please check console.</p>";
-            return;
+            throw e;
         }
-        const locale = this.config.defaultLocale;
         if (this.splashScreenUpdateCallback) {
             this.splashScreenUpdateCallback({
                 width: this.viewport.value.width,
                 height: this.viewport.value.height,
                 parentElement: this.rootEl,
-                loadingText: 'Loading translations...'
+                loadingText: getEarlyText('TS:LoadingStart')
             });
         }
-        try {
-            await this.loadTranslations();
-        }
-        catch (e) {
-            console.error(`Missing translation ${locale}.`, e);
+        await this.loadTranslations();
+        // The probe may have failed by chance, for example while another page kept the graphics card busy.
+        const answer = facts.webgl2 ? undefined : askForContext();
+        if (answer && !answer.isGranted) {
+            // Better now than after hundreds of megabytes of game files.
+            this.splashScreenUpdateCallback?.(null);
+            this.showStartError(new RendererError('The browser has no WebGL 2', answer.reason));
             return;
         }
         if (this.splashScreenUpdateCallback) {
@@ -481,33 +474,27 @@ export class Application {
         }
         catch (e: any) {
             console.error("Global library check failed:", e);
-            const errorMsg = this.strings.get("TS:DownloadFailed");
-            const errorBox = new BasicErrorBoxApi(this.viewport, this.strings, this.rootEl!);
-            await errorBox.show(errorMsg, true);
+            this.showStop(`${this.strings.get("TS:import_load_files_failed")}\n\n${this.strings.get("TS:DownloadFailed")}`, { error: e });
             return;
         }
         this.runtimeVars = new MockConsoleVars();
         this.bindPerformanceRuntimeVars();
         MockDevToolsApi.registerVar("freecamera", this.runtimeVars.freeCamera);
         await this.initLogging();
-        this.fullScreen.init();
         this.fullScreen.onChange.subscribe((isFS: boolean) => {
             this.onFullScreenChange(isFS);
         });
-        this.runtimeVars.forceResolution.onChange.subscribe(this.handleForceResolutionChange);
-        if (typeof window !== 'undefined') {
-            window.addEventListener('resize', this.handleViewportEnvironmentChange);
-            window.addEventListener('orientationchange', this.handleViewportEnvironmentChange);
-            window.visualViewport?.addEventListener('resize', this.handleViewportEnvironmentChange);
-            this.generalOptions.graphics.resolution.onChange.subscribe(this.handlePreferredResolutionChange);
-            this.updateViewportSize();
-        }
+        this.followWindow();
         this.fsAccessLib = browserFileSystemAccess;
         const urlParams = new URLSearchParams(window.location.search);
         const modName = urlParams.get('mod');
+        if (urlParams.has('play')) {
+            // From play.html, which leaves a note if the browser lets it.
+            this.localPrefs.setItem(StorageKey.GameRes, String(GameResSource.Cdn));
+        }
         let gameResConfig = this.loadGameResConfig(this.localPrefs);
         try {
-            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.rootEl, this.createSplashScreenInterface(), this.viewportAdapter, this.config, "res/", this.sentry);
+            const gameRes = new GameRes(this.getVersion(), modName || undefined, this.fsAccessLib, this.localPrefs, this.strings, this.createSplashScreenInterface(), this.config, "res/", this.sentry);
             const { configToPersist, cdnResLoader } = await gameRes.init(gameResConfig, (error, strings) => this.handleGameResLoadError(error, strings), (error, strings) => this.handleGameResImportError(error, strings));
             if (configToPersist) {
                 if (configToPersist.isCdn()) {
@@ -546,9 +533,25 @@ export class Application {
             await this.handleGameResLoadError(e as Error, this.strings, true);
             return;
         }
+        // Without it the window would be empty until the first page stands.
+        this.rootEl.dataset.splash = 'over';
+        this.splashScreenUpdateCallback?.({
+            width: this.viewport.value.width,
+            height: this.viewport.value.height,
+            parentElement: this.rootEl,
+            loadingText: this.strings.get("gui:loadingex")
+        });
         this.initRouting();
-        if (this.splashScreenUpdateCallback) {
-            this.splashScreenUpdateCallback(null);
+    }
+    /** The first page stands behind it: it fades. */
+    private endSplash(): void {
+        const { dataset } = this.rootEl!;
+        if (dataset.splash === 'over') {
+            dataset.splash = 'end';
+            setTimeout(() => {
+                delete dataset.splash;
+                this.splashScreenUpdateCallback?.(null);
+            }, SPLASH_FADE_MS);
         }
     }
     private loadGameResConfig(prefs: LocalPrefs): GameResConfig | undefined {
@@ -584,14 +587,31 @@ export class Application {
             const isShutOut = isBlock(error.reason);
             if (isShutOut || this.localPrefs.getBool(StorageKey.HadPicture)) {
                 // The machine is good enough, so this is the end of an accident with the graphics card.
-                this.rootEl!.append(createBlockedBox(this.strings, [...listWaysOut(this.strings, isShutOut), this.strings.get('TS:GraphicsUpdate')]));
+                this.showStop(`${this.strings.get('TS:GraphicsBlocked')}\n\n${this.strings.get('TS:GraphicsBlockedWhy')}`, {
+                    // Chrome goes on refusing if the page reloads itself too early, see GraphicsNotice.ts.
+                    error, canReload: false, steps: [...isShutOut ? [this.strings.get('TS:GraphicsWaitPage')] : [], ...listWaysOut(this.strings, isShutOut), this.strings.get('TS:GraphicsUpdate')],
+                    onShown: isShutOut ? (page) => void openWhenAllowed(page.querySelector('.stop-what'), this.strings) : undefined,
+                });
                 return;
             }
+        }
+        else if (Engine.getActiveMod()) {
+            // Its name in the address would bring every new start to the same end.
+            void new BasicErrorBoxApi(this.strings).show(this.strings.get('TS:ModLoadError'), this.strings.get('GUI:UnloadMod')).then(() => {
+                const url = new URL(window.location.href);
+                url.searchParams.delete(RouteHelper.modQueryStringName);
+                window.location.href = url.href;
+            });
+            return;
         }
         const message = error instanceof RendererError
             ? `${this.strings.get('TS:RendererInitError')}\n\n${this.strings.get('TS:RendererInitHint')}`
             : this.strings.get('TS:StartFailed');
-        void new BasicErrorBoxApi(this.viewport, this.strings, this.rootEl!).show(message, true);
+        this.showStop(message, { error });
+    }
+    /** @returns when the player goes on without what is missing, if `other` offers that */
+    private showStop(message: string, more: Parameters<typeof showStopPage>[2]): Promise<void> {
+        return showStopPage(this.strings, message, { version: this.getVersion(), ...more });
     }
     private initRouting(): void {
         let currentHandler: any = null;
@@ -607,7 +627,7 @@ export class Application {
         });
         const openMenu = async (startRoute?: MenuRoute) => {
             console.log('[Application] Initializing main page');
-            this.applyRootLayout(this.viewport.value);
+            this.followWindow();
             this.gui = new Gui(this.getVersion(), this.strings, this.config, this.viewport, this.rootEl!, this.cdnResourceLoader, this.gameResConfig, this.runtimeVars, this.generalOptions, this.fullScreen);
             try {
                 await this.gui.init(startRoute);
@@ -616,14 +636,16 @@ export class Application {
                 this.sentry?.captureException(error);
                 this.showStartError(error);
             }
+            this.endSplash();
             currentHandler = this;
         };
         /** Opens a test page. It is the current one from the start: whoever leaves while it loads closes it. */
-        const openTester = async (name: string, run: (tester: any) => Promise<void>) => {
-            if (!Engine.vfs) {
+        const openTester = async (name: string, run: (tester: any) => Promise<void>, needsFiles = true) => {
+            if (needsFiles && !Engine.vfs) {
                 throw new Error("Original game files must be provided.");
             }
             console.log(`[Application] Initializing ${name}`);
+            this.endSplash();
             const ownVisit = visit, tester = (await this.importOptionalDevModule(`./tools/${name}`))[name];
             if (ownVisit === visit) {
                 currentHandler = tester;
@@ -633,7 +655,9 @@ export class Application {
         /** The models of units, buildings and pieces. */
         const openShowRoom = (page: string) => openTester('ShowRoomTester', (tester) => tester.main(page, this.runtimeVars, this.createTestToolContext()));
         this.routing.addRoute("/", () => openMenu());
-        this.routing.addRoute(TEST_MENU_ROUTE, ([group]) => openMenu({ screenType: MainMenuScreenType.TestEntry, params: { group } }));
+        this.routing.addRoute(TEST_MENU_ROUTE, ([group, sheet]) => (group === 'parts'
+            ? openTester('PartsTester', (tester) => tester.main(this.rootEl!, this.strings, sheet), false)
+            : openMenu({ screenType: MainMenuScreenType.TestEntry, params: { group } })));
         this.routing.addRoute("/vxltest", () => openShowRoom('vxl'));
         this.routing.addRoute("/buildtest", () => openShowRoom('building'));
         this.routing.addRoute("/inftest", () => openShowRoom('infantry'));
@@ -649,13 +673,28 @@ export class Application {
         this.routing.addRoute("/perftest", () => openTester('PerformanceTester', (tester) => tester.main(this.rootEl!, this.strings, this.runtimeVars, this.generalOptions, this.createTestToolContext())));
         this.routing.init();
     }
+    /** Keeps the size of the picture right until destroy(). Test pages come in between and end it. */
+    private followWindow(): void {
+        if (!this.followsWindow) {
+            this.followsWindow = true;
+            this.fullScreen.init();
+            this.runtimeVars.forceResolution.onChange.subscribe(this.handleForceResolutionChange);
+            window.addEventListener('resize', this.handleViewportEnvironmentChange);
+            window.addEventListener('orientationchange', this.handleViewportEnvironmentChange);
+            window.visualViewport?.addEventListener('resize', this.handleViewportEnvironmentChange);
+            this.stopWatchingRatio = watchPixelRatio(window, this.handleViewportEnvironmentChange);
+            this.generalOptions.graphics.resolution.onChange.subscribe(this.handlePreferredResolutionChange);
+        }
+        this.updateViewportSize();
+    }
     async destroy(): Promise<void> {
         console.log('[Application] Destroying Application');
-        if (typeof window !== 'undefined') {
-            window.removeEventListener('resize', this.handleViewportEnvironmentChange);
-            window.removeEventListener('orientationchange', this.handleViewportEnvironmentChange);
-            window.visualViewport?.removeEventListener('resize', this.handleViewportEnvironmentChange);
-        }
+        this.followsWindow = false;
+        window.removeEventListener('resize', this.handleViewportEnvironmentChange);
+        window.removeEventListener('orientationchange', this.handleViewportEnvironmentChange);
+        window.visualViewport?.removeEventListener('resize', this.handleViewportEnvironmentChange);
+        this.stopWatchingRatio?.();
+        this.stopWatchingRatio = undefined;
         this.generalOptions.graphics.resolution.onChange.unsubscribe(this.handlePreferredResolutionChange);
         this.runtimeVars.forceResolution.onChange.unsubscribe(this.handleForceResolutionChange);
         this.fullScreen.dispose();
@@ -739,25 +778,15 @@ export class Application {
             (wrappedError as any).cause = error;
             this.sentry?.captureException(wrappedError);
         }
-        if (this.gui && this.gui.getRootController()) {
-            try {
-                const messageBoxApi = this.gui.getMessageBoxApi();
-                await messageBoxApi.alert(errorMessage, strings.get("GUI:OK"));
-            }
-            catch (e) {
-                console.error("Failed to show error dialog:", e);
-                const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-                await errorBox.show(errorMessage, fatal);
-            }
-        }
-        else {
-            const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-            await errorBox.show(errorMessage, fatal);
-        }
+        // Whoever has files of their own can choose them now.
+        await this.showStop(errorMessage, { error, other: fatal ? undefined : strings.get("TS:ChooseFiles") });
     }
     private async handleGameResImportError(error: Error, strings: Strings): Promise<void> {
         let errorMessage = strings.get("ts:import_failed");
-        if (error.name === "FileNotFoundError") {
+        if (error.name === "FilesNotKeptError") {
+            errorMessage = strings.get("ts:import_not_kept");
+        }
+        else if (error.name === "FileNotFoundError") {
             const fileField = (error as any).file || '';
             const template = strings.get("ts:import_file_not_found");
             const replaced = template.indexOf("%s") >= 0 ?
@@ -822,13 +851,13 @@ export class Application {
             }
             catch (e) {
                 console.error("Failed to show error dialog:", e);
-                const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-                await errorBox.show(errorMessage, false);
+                const errorBox = new BasicErrorBoxApi(strings);
+                await errorBox.show(errorMessage);
             }
         }
         else {
-            const errorBox = new BasicErrorBoxApi(this.viewport, strings, this.rootEl!);
-            await errorBox.show(errorMessage, false);
+            const errorBox = new BasicErrorBoxApi(strings);
+            await errorBox.show(errorMessage);
         }
     }
 }

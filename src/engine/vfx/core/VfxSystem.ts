@@ -1,10 +1,17 @@
+import { airField } from "../air/AirField";
 import * as THREE from "three";
+import { setPreparation } from "@/engine/gfx/rehearsal/cues";
 import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, getQualityProfile, type QualityProfile } from "@/performance/quality/VisualQuality";
+import { EventType } from "@/game/event/EventType";
+import type { TerrainBreachEvent } from "@/game/event/TerrainBreachEvent";
+import { getFlightRecorder } from "@/engine/gfx/recovery/FlightRecorder";
 import { ShroudType } from "@/game/map/MapShroud";
 import { BodyPool } from "./BodyPool";
 import { DecalPool } from "./DecalPool";
 import { GroundModel } from "./GroundModel";
+import { GroundZeros } from "./GroundZeros";
+import { GroundRide } from "./GroundRide";
 import type { LampBatches } from "./LampLight";
 import { LightGrid } from "./LightGrid";
 import { ModelPlaces } from "./ModelPlaces";
@@ -23,13 +30,12 @@ import { VfxSignals } from "./VfxSignals";
 import { viewFrame } from "./ViewFrame";
 import { ViewWindow } from "./ViewWindow";
 import { WeatherKind } from "../WeatherInfo";
+import { LiveOreField } from "@/engine/view3d/ground/ore/LiveOreField";
 const USUAL_SPEED = 2;
 const MAX_STEP = 0.05;
 const GLOW_CAPACITY = 1500;
 /** Times as many lights in the 3D view, where each of them is a small lamp and not a picture that covers half the screen. */
 const SOLID_LAMPS = 3;
-/** Blood in the water of a crater from which on it splashes red. */
-const BLOODY = 0.5;
 interface Slot {
     module: VfxModule;
     failed: boolean;
@@ -51,6 +57,7 @@ export class VfxSystem {
     private bank = new SpriteBank();
     private palette = new VfxPalette();
     private ground: GroundModel;
+    private ore: LiveOreField;
     private light: LightGrid;
     private view: ViewWindow;
     private particles: ParticlePool;
@@ -66,16 +73,22 @@ export class VfxSystem {
     private world?: MatchView;
     private scan?: SceneScan;
     private signals = new VfxSignals();
+    private zeros = new GroundZeros();
     private canvas?: HTMLCanvasElement;
+    private stopReshaping?: () => void;
+    /** What stands on breaking ground. */
+    private ride?: GroundRide;
     constructor(private source: VfxSource) {
         const random = new VfxRandom();
         const { bank, palette } = this;
         this.root.name = "vfx";
         this.root.matrixAutoUpdate = false;
+        setPreparation(this.root, () => this.slots.forEach((slot) => this.run(slot, () => slot.module.rehearse?.())));
         // Sized for a good device, so that the level can go up during a match.
         const room = getQualityProfile(this.quality.profile.value.tier === EffectsQuality.Ultra
             ? EffectsQuality.Ultra : EffectsQuality.High);
         this.solid = new SpriteBatch(room.maxParticles * 2 + room.maxBodies * 2, bank, palette, BatchMode.Solid, 3);
+        this.solid.expectShadows();
         this.glow = new SpriteBatch(GLOW_CAPACITY, bank, palette, BatchMode.Glow, 8);
         const lamps: LampBatches = new Set();
         this.lights = new SpriteBatch(room.groundLights * SOLID_LAMPS, bank, palette, BatchMode.Light, 6, { depthTest: false, lamps });
@@ -84,29 +97,32 @@ export class VfxSystem {
             this.root.add(batch.mesh);
         }
         this.ground = new GroundModel(source.map, source.theater);
+        this.ore = new LiveOreField(source.map, this.ground.width, this.ground.height);
         this.light = new LightGrid(this.ground.width, this.ground.height, source.map.tiles, source.lighting);
         this.view = new ViewWindow(source.scene);
         const wind = { x: 0, z: 0 };
         this.particles = new ParticlePool(room.maxParticles, this.ground, this.light, this.view, wind, random, this.palette);
         const models = new ModelPlaces(), terrain = new Terrain(), maker = new PieceMaker(models, palette, random);
         this.decals = new DecalPool(this.marks, this.light, this.ground, maker, terrain);
-        const kit = new VfxKit(bank, palette, this.particles, random);
+        const kit = new VfxKit(bank, palette, this.particles, random, terrain, source.settings.gore);
         this.bodies = new BodyPool(room.maxBodies, this.ground, this.light, this.view, this.particles, this.decals, random,
             kit.shadow, palette.row("master"), maker, terrain);
         this.bodies.onSplash = (x, y, z, speed, radius) => {
             const size = Math.min(3, (speed * radius) / 6000 + 0.5);
-            const { terrain } = this.ctx;
-            // The water in a crater has earth in it, or blood.
-            const isBloody = source.settings.gore.value && terrain.bloodAt(x, z) > BLOODY;
-            kit.splash(x, y, z, size, terrain.waterAt(x, z) > 0 ? palette.row(isBloody ? "blood" : "murky") : -1);
+            kit.splash(x, y, z, size);
             this.signals.splash.emit({ x, y, z, size });
         };
+        getFlightRecorder().describe("effects", () => {
+            const { frame, particles, bodies, solid, glow, lights, marks, ctx: { weather } } = this;
+            return { time: frame.time, speed: source.speed.value, weather, particles: particles.count, bodies: bodies.count,
+                drawn: [solid.count, glow.count, lights.count, marks.count], failed: this.slots.filter((slot) => slot.failed).map((slot) => slot.module.name) };
+        });
         const quality = this.quality;
         this.ctx = {
-            source, random, palette, sprites: bank, ground: this.ground, terrain, water: new OpenWater(), light: this.light, lamps,
-            view: this.view, wind,
+            source, random, palette, sprites: bank, ground: this.ground, ore: this.ore, terrain, water: new OpenWater(), light: this.light, lamps,
+            view: this.view, wind, air: airField,
             particles: this.particles, bodies: this.bodies, decals: this.decals, kit, root: this.root,
-            models, pieces: maker, traction: new Map(), signals: this.signals,
+            models, pieces: maker, traction: new Map(), signals: this.signals, zeros: this.zeros,
             weather: { kind: WeatherKind.Clear, intensity: 0, rain: 0, snowfall: 0, wetness: 0, snow: 0, hail: 0, ice: 0, heat: 0, parched: 0, gale: 0 },
             weatherPoses: new Map(),
             get quality() {
@@ -129,6 +145,12 @@ export class VfxSystem {
         this.canvas = match.renderer?.getCanvas?.();
         this.canvas?.addEventListener("webglcontextrestored", this.handleContextRestored);
         const getLocalPlayer = () => this.world?.localPlayer;
+        // Before all modules, so that each of them finds the new ground when it hears that it has moved.
+        const ride = this.ride = new GroundRide(this.ground, match.game.map, match.renderableManager);
+        this.stopReshaping = match.game.events.subscribe(EventType.TerrainBreach, (event: TerrainBreachEvent) => {
+            this.ground.reshape(event.cells.map(({ tile }) => tile), event.cause);
+            ride.begin(event);
+        });
         const allObjects = match.game.getWorld();
         const scan = (this.scan = new SceneScan(() => allObjects.getAllObjects(), this.view, this.isRevealed));
         for (const slot of this.slots) {
@@ -202,11 +224,15 @@ export class VfxSystem {
         this.quality.profile.onChange.unsubscribe(this.applyQuality);
         this.canvas?.removeEventListener("webglcontextrestored", this.handleContextRestored);
         this.closeAll();
+        this.stopReshaping?.();
+        airField.clear();
         this.signals.clear();
+        this.zeros.clear();
         for (const batch of [this.solid, this.glow, this.lights, this.marks]) {
             batch.dispose();
         }
         this.ground.dispose();
+        this.ore.dispose();
         this.light.dispose();
         this.bank.dispose();
         this.palette.dispose();
@@ -218,13 +244,20 @@ export class VfxSystem {
         frame.realDt = realDt;
         frame.dt = Math.min(MAX_STEP, realDt) * getEffectRate(this.source.speed.value);
         frame.time += frame.dt;
+        const { motion } = this.ground;
+        motion.advance(frame.dt);
+        this.light.forget(motion.turned);
+        this.ride?.update();
         this.view.update();
         this.scan?.update(realDt);
+        airField.update(frame.dt, this.ctx);
+        this.ore.update(frame.dt);
         for (const slot of this.slots) {
             if (!slot.failed && slot.module.update) {
                 this.run(slot, () => slot.module.update!(frame as VfxFrame));
             }
         }
+        this.zeros.update(frame.dt);
         if (frame.dt > 0) {
             const { weather } = this.ctx;
             this.decals.weather.snowfall = weather.snowfall;
@@ -293,6 +326,7 @@ export class VfxSystem {
     private handleContextRestored = (): void => {
         this.bank.invalidate();
         this.palette.texture.needsUpdate = true;
+        this.ground.motion.invalidate();
         for (const slot of this.slots) {
             this.run(slot, () => slot.module.onContextRestored?.());
         }

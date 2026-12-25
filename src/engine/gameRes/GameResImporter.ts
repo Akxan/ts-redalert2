@@ -62,7 +62,6 @@ function wrapFsOpen(originalFsOpen: any, prefilledContents: Map<string, Uint8Arr
 export type ImportProgressCallback = (text?: string, backgroundImage?: Blob | string) => void;
 export type ImportSource = URL | File | FileSystemDirectoryHandle | FileSystemFileHandle;
 const MP3_OPTIONS = ["-vn", "-ar", "22050", "-q:a", "5"];
-const WEBM_OPTIONS = ["-vcodec", "libvpx", "-crf", "10", "-b:v", "2M", "-an"];
 export class GameResImporter {
     private appConfig: Config;
     private strings: Strings;
@@ -329,7 +328,7 @@ export class GameResImporter {
                 }
             }
         }
-        onProgress("Game assets successfully imported.");
+        onProgress(this.strings.get("GUI:LoadingEx"));
     }
     private readFileFromEmFs(emFs: any, filePath: string): VirtualFile {
         emFs.chmod(filePath, 0o700);
@@ -361,7 +360,6 @@ export class GameResImporter {
         }
         else if (mixFileNameLower.match(/language\.mix$/)) {
             onProgress(S.get("ts:import_importing_long", mixFileNameLower));
-            await this.importVideo(mixVirtualFile, targetRfsRootDir);
         }
         else if (mixFileNameLower.match(/ra2\.mix$/)) {
             const splashImageBlob = await this.importSplashImage(mixVirtualFile, targetRfsRootDir);
@@ -427,62 +425,6 @@ export class GameResImporter {
                 console.warn(`Music file "${wavFileNameInMix}" was not found in mix archive "${mixVirtualFile.filename}". Skipping.`);
             }
         }
-    }
-    private async importVideo(languageMixVirtualFile: VirtualFile, targetRfsRootDir: RealFileSystemDir): Promise<void> {
-        if (!await this.converter.isReady()) {
-            return;
-        }
-        const langMix = new MixFile(languageMixVirtualFile.stream as DataStream);
-        console.log('[GameResImporter] language.mix loaded, checking detailed contents...');
-        console.log('[GameResImporter] File size:', languageMixVirtualFile.getSize(), 'bytes');
-        console.log('[GameResImporter] MixFile index size:', (langMix as any).index?.size || 'unknown');
-        if ((langMix as any).index) {
-            const index = (langMix as any).index as Map<number, any>;
-            console.log('[GameResImporter] language.mix index entries (first 20):');
-            let entryCount = 0;
-            for (const [hash, entry] of index.entries()) {
-                entryCount++;
-                console.log(`[GameResImporter]   Entry ${entryCount}: hash=0x${hash.toString(16).toUpperCase()}, offset=${entry.offset}, length=${entry.length}`);
-                if (entryCount >= 20) {
-                    console.log(`[GameResImporter]   ... and ${index.size - 20} more entries`);
-                    break;
-                }
-            }
-        }
-        const binkFileName = "ra2ts_l.bik";
-        const webmFileName = Engine.rfsSettings.menuVideoFileName;
-        const videoFileVariants = [
-            'ra2ts_l.bik', 'RA2TS_L.BIK', 'Ra2ts_l.bik', 'RA2TS_L.bik'
-        ];
-        console.log('[GameResImporter] Testing video file variants:');
-        let foundVideoFile = false;
-        let actualVideoFileName = binkFileName;
-        for (const variant of videoFileVariants) {
-            const exists = langMix.containsFile(variant);
-            console.log(`[GameResImporter]   "${variant}" exists: ${exists}`);
-            if (exists && !foundVideoFile) {
-                foundVideoFile = true;
-                actualVideoFileName = variant;
-            }
-        }
-        if (!foundVideoFile) {
-            console.warn(`Video file "${binkFileName}" not found in ${languageMixVirtualFile.filename}, skipping menu video import`);
-            return;
-        }
-        console.log(`[GameResImporter] Using video file: "${actualVideoFileName}"`);
-        const binkFileEntry = langMix.openFile(actualVideoFileName);
-        let webmBuffer: Uint8Array;
-        try {
-            webmBuffer = await this.converter.convert(binkFileEntry.filename, binkFileEntry.getBytes(), "video.webm", WEBM_OPTIONS);
-        }
-        catch (e) {
-            this.sentry?.captureException(new Error(`Bink to WebM conversion failed for ${actualVideoFileName}`), { extra: { error: e } });
-            console.error("Bink video conversion failed, skipping menu video.", e);
-            return;
-        }
-        const webmBlob = new Blob([webmBuffer as any], { type: "video/webm" });
-        const virtualWebmFile = VirtualFile.fromBytes(webmBuffer, webmFileName);
-        await targetRfsRootDir.writeFile(virtualWebmFile);
     }
     private async importSplashImage(ra2MixVirtualFile: VirtualFile, targetRfsRootDir: RealFileSystemDir): Promise<Blob | undefined> {
         console.log('[GameResImporter] Starting splash image import from ra2.mix...');

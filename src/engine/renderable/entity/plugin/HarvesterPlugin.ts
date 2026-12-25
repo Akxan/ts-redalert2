@@ -1,11 +1,14 @@
 import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { Coords } from "@/game/Coords";
+import { viewFrame } from "@/engine/vfx/core/ViewFrame";
 export class HarvesterPlugin {
     private gameObject: any;
     private harvesterTrait: any;
     private renderableManager?: any;
     private harvestAnim?: any;
     private lastHarvesterStatus?: HarvesterStatus;
+    // The 3D view shows stones on the tool instead of the flat picture, so a change of the view makes it anew.
+    private wasSolid = false;
     constructor(gameObject: any, harvesterTrait: any) {
         this.gameObject = gameObject;
         this.harvesterTrait = harvesterTrait;
@@ -22,8 +25,9 @@ export class HarvesterPlugin {
         if (!this.renderableManager)
             return;
         const status = this.harvesterTrait.status;
-        if (status !== this.lastHarvesterStatus) {
+        if (status !== this.lastHarvesterStatus || viewFrame.isSolid !== this.wasSolid) {
             this.lastHarvesterStatus = status;
+            this.wasSolid = viewFrame.isSolid;
             this.disposeHarvAnim();
             if (status === HarvesterStatus.Harvesting) {
                 this.harvestAnim = this.renderableManager.createTransientAnim("OREGATH", (anim: any) => {

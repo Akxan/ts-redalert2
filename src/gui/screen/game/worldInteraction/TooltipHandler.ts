@@ -2,17 +2,22 @@ import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
 import { Tooltip } from './Tooltip';
 import { resolveHoverTooltipText } from '@/gui/screen/game/TooltipTextResolver';
 import { reportFailure } from '@/engine/gfx/pixel/reportFailure';
+import { PixelIcons } from '@/engine/gfx/pixel/PixelIcons';
+import type { Invitation } from '@/engine/renderable/entity/pip/Invitation';
 import type { TooltipDetails } from './TooltipDetails';
 const REFRESH_INTERVAL = 250;
 class HoverTarget {
     entity?: any;
     uiObject?: any;
+    /** Ground that has something to tell. */
+    tile?: any;
     equals(other: HoverTarget): boolean {
-        return (this.entity ?? this.uiObject) === (other.entity ?? other.uiObject);
+        return (this.entity ?? this.uiObject ?? this.tile) === (other.entity ?? other.uiObject ?? other.tile);
     }
     copy(other: HoverTarget): void {
         this.entity = other.entity;
         this.uiObject = other.uiObject;
+        this.tile = other.tile;
     }
 }
 export class TooltipHandler {
@@ -30,7 +35,7 @@ export class TooltipHandler {
     private needsHoverTimeReset = false;
     private paused = false;
     private hasFailed = false;
-    constructor(private readonly mapHoverHandler: any, private readonly tooltipTextColor: string, private readonly pointer: any, private readonly uiScene: any, private readonly renderer: any, private readonly strings: any, private readonly debugText: any) { }
+    constructor(private readonly mapHoverHandler: any, private readonly tooltipTextColor: string, private readonly pointer: any, private readonly uiScene: any, private readonly renderer: any, private readonly strings: any, private readonly debugText: any, private readonly describeGround: (tile: any) => TooltipDetails | undefined = () => undefined) { }
     private readonly handleUiMouseMove = (event: any): void => {
         const intersectionObject = event.intersection?.object;
         let tooltipTarget = intersectionObject;
@@ -60,7 +65,9 @@ export class TooltipHandler {
             return;
         }
         this.lastUpdateTime = now;
-        this.currentHover.entity = this.mapHoverHandler.getCurrentHover()?.entity;
+        const hover = this.mapHoverHandler.getCurrentHover();
+        this.currentHover.entity = hover?.entity;
+        this.currentHover.tile = hover?.tile;
         if (this.paused) {
             return;
         }
@@ -69,7 +76,7 @@ export class TooltipHandler {
                 this.needsHoverTimeReset = false;
                 this.hoverStartTime = now;
             }
-            const hoverDelay = this.currentHover.entity ? 800 : 400;
+            const hoverDelay = this.currentHover.uiObject && !this.currentHover.entity ? 400 : 800;
             if (!this.isTouch &&
                 !this.hasFailed &&
                 this.hoverStartTime !== undefined &&
@@ -83,7 +90,7 @@ export class TooltipHandler {
         this.lastHover.copy(this.currentHover);
         this.hoverStartTime = undefined;
         this.destroyTooltip();
-        if (this.getTooltipText(this.currentHover) !== undefined) {
+        if (this.getTooltipText(this.currentHover) !== undefined || this.getGroundDetails()) {
             this.hoverStartTime = now;
         }
     };
@@ -105,9 +112,24 @@ export class TooltipHandler {
     private getTooltipDetails(): TooltipDetails | undefined {
         const title = this.getTooltipText(this.currentHover);
         if (!title) {
-            return undefined;
+            return this.getGroundDetails();
         }
-        return (!this.currentHover.entity && this.currentHover.uiObject?.userData.tooltipDetails?.()) || { title, rows: [] };
+        const { entity, uiObject } = this.currentHover;
+        if (entity) {
+            const invitation: Invitation | undefined = entity.pipOverlay?.invitation;
+            return {
+                title,
+                rows: invitation && this.strings.has(invitation.text)
+                    ? [{ icon: PixelIcons[invitation.isOpen ? 'arrowRight' : 'warning'], text: this.strings.get(invitation.text), tone: invitation.isOpen ? 'good' : 'bad' }]
+                    : [],
+            };
+        }
+        return uiObject?.userData.tooltipDetails?.() || { title, rows: [] };
+    }
+    /** Rock under the pointer, also when a boulder without a name lies on it. */
+    private getGroundDetails(): TooltipDetails | undefined {
+        const { entity, uiObject, tile } = this.currentHover;
+        return tile && !uiObject && !entity?.gameObject?.isTechno?.() ? this.describeGround(tile) : undefined;
     }
     private tryShowTooltip(): void {
         try {
@@ -122,7 +144,7 @@ export class TooltipHandler {
     /** Shows the tooltip, or shows it again in the same place when its content has changed. */
     private showTooltip(): void {
         const details = this.getTooltipDetails();
-        const key = details && [details.title, ...details.rows.map((row) => row.text)].join('\n');
+        const key = details && [details.title, details.health?.toFixed(2), ...details.rows.map((row) => row.text)].join('\n');
         if (key === this.tooltipKey) {
             return;
         }

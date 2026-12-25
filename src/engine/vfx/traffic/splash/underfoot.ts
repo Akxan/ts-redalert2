@@ -7,6 +7,8 @@ import type { Footing } from "../Footing";
 const MUDDY = 0.2;
 /** Blood that still runs, 0 to 1: a pool stays above it for about twenty seconds. */
 export const FRESH_BLOOD = 0.16;
+/** Ore from which on a sole finds nothing but stones. */
+const STONY = 0.12;
 /** With more snow than this the ground is frozen, as the terrain has it. */
 const FREEZING_SNOW = 0.6;
 const THAWING_RAIN = 0.3;
@@ -47,6 +49,9 @@ export class GroundNames {
         // A wet beach is no mud.
         if (footing.mud > MUDDY && footing.surface !== Surface.Sand) {
             return "mud";
+        }
+        if (!footing.onDeck && this.ctx.ore.richnessAt(x, z) > STONY) {
+            return "gravel";
         }
         return footing.surface === Surface.Hard && this.isWooden(x, z) ? "wood" : SURFACES[footing.surface];
     }

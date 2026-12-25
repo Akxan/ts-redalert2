@@ -4,6 +4,8 @@ import type { LoadedModel } from "@/engine/view3d/model/ModelLibrary";
 import type { BladesDef } from "@/engine/view3d/model/ModelPack";
 import type { Body } from "@/engine/view3d/things/Body";
 import type { Cover } from "@/engine/view3d/things/Cover";
+import type { Site } from "@/engine/view3d/things/site/Site";
+import type { SolidStage } from "@/engine/view3d/things/StoneField";
 /** The model that stands for a thing of the match in the 3D view. */
 export interface PlacedModel {
     /** Its origin in the world, and how much larger it is shown than the match counts it. */
@@ -28,10 +30,40 @@ export interface Whirl {
     turns: number;
     speed: number;
 }
+/** A piece of the snow that hangs over the edge of a roof. Its ends meet those of its neighbours. */
+export interface SnowRoll {
+    /** Both ends at the edge, in the world. */
+    readonly from: Readonly<THREE.Vector3Like>;
+    readonly to: Readonly<THREE.Vector3Like>;
+    /** 0 to 1, how thick it is at the first end, between them and at the other one. */
+    first: number;
+    middle: number;
+    last: number;
+    /** Unit vector away from the house. */
+    readonly out: Readonly<THREE.Vector3Like>;
+    /** How far the roof goes on behind the edge, and how much it rises there per unit. */
+    depth: number;
+    slope: number;
+    /** `Figure.id` of the house: there is no line between them. */
+    id: number;
+}
+/** What frost and snow leave at the edges of models. It hangs there until it is laid out anew. */
+export interface EdgeHangings {
+    begin(): void;
+    addSnow(roll: Readonly<SnowRoll>): void;
+    /** @param place Where it hangs @param length In world units, and so is its radius there @param id See `SnowRoll` */
+    addIcicle(place: Readonly<THREE.Vector3Like>, length: number, radius: number, id: number): void;
+    end(): void;
+}
 export interface ModelSource {
     /** Only the big shapes of the models are drawn. */
     readonly isSimple: boolean;
+    /** Where an effect puts solid things that are no models. */
+    readonly stage: SolidStage;
     find(thing: object): Figure | undefined;
+    findSite(thing: object): Site | undefined;
+    /** The one that something had which has left the map just now. It is no longer drawn, but tells where it stood and how. */
+    findGone(thing: object): Figure | undefined;
     make(name: string, color?: number): Figure | undefined;
     takeBody(thing: object): Body | undefined;
     makeBody(name: string, color: number | undefined, angle: number): Body | undefined;
@@ -52,6 +84,8 @@ export interface ModelSource {
 /** Tells the effects where smoke, light and shots belong on the models, and gives them models of their own. */
 export class ModelPlaces {
     private current?: ModelSource;
+    /** Undefined in the classic view. */
+    hangings?: EdgeHangings;
     /** Counts how often the view has changed. Models that were made before are gone. */
     version = 0;
     get source(): ModelSource | undefined {
@@ -70,9 +104,21 @@ export class ModelPlaces {
     get isSimple(): boolean {
         return !!this.current?.isSimple;
     }
+    /** For solid things of an effect that are no models. Undefined in the classic view. */
+    get stage(): SolidStage | undefined {
+        return this.current?.stage;
+    }
     /** Undefined for everything that is shown as a picture, and that is all in the classic view. */
     find(thing: object): Figure | undefined {
         return this.current?.find(thing);
+    }
+    /** What goes on at a building that goes up or comes down. Undefined for all others, and in the classic view. */
+    findSite(building: object): Site | undefined {
+        return this.current?.findSite(building);
+    }
+    /** The same for the thing that has left the map last: some leave it without dying, and nobody hears of them before. */
+    findGone(thing: object): Figure | undefined {
+        return this.current?.findGone(thing);
     }
     /**
      * A model that belongs to an effect alone, such as a bird. Whoever makes it has to remove it.

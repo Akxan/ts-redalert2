@@ -58,7 +58,6 @@ export class PoseTexture {
                 texture.addUpdateRange(row * FLOATS_PER_ROW, FLOATS_PER_ROW);
             }
         }
-        this.changed.clear();
         texture.needsUpdate = true;
     }
     /** The graphics card has lost everything. */
@@ -83,7 +82,11 @@ export class PoseTexture {
     private createTexture(): THREE.DataTexture {
         const texture = new THREE.DataTexture(this.data, PARTS_PER_ROW * 3, this.rows, THREE.RGBAFormat, THREE.FloatType);
         this.isWhole = true;
-        texture.onUpdate = () => (this.isWhole = false);
+        texture.onUpdate = () => {
+            // Not before: a frame that was never drawn has handed over nothing.
+            this.isWhole = false;
+            this.changed.clear();
+        };
         texture.needsUpdate = true;
         return texture;
     }

@@ -102,6 +102,11 @@ export class TileOccupation {
         }
         return baseLandType;
     }
+    /** The ground of a cell is new. Otherwise rock stays rock for ever. */
+    refreshLandType(tile: any): void {
+        tile.landType = getLandType(tile.terrainType);
+        tile.landType = this.computeTileLandType(tile);
+    }
     computeOnBridgeLandType(tile: any): LandType | undefined {
         for (const obj of this.tileOccupation[tile.rx]?.[tile.ry] ?? []) {
             if (obj.isOverlay() && obj.isBridge()) {

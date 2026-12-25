@@ -1,32 +1,45 @@
 import * as THREE from 'three';
 import { ObjectType } from '@/engine/type/ObjectType';
+import { SpeedType } from '@/game/type/SpeedType';
 import { ZoneType } from '@/game/gameobject/unit/ZoneType';
+import type { Movement } from '@/engine/vfx/hits/body/movement';
 import { AttackState } from '@/game/gameobject/trait/AttackTrait';
+import { Coords } from '@/game/Coords';
 import { HarvesterStatus } from '@/game/gameobject/trait/HarvesterTrait';
+import { LocomotorType } from '@/game/type/LocomotorType';
+import { taintOf } from '@/engine/vfx/radiation/Sufferers';
 import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import { WATER_DROP } from '../ground/waterShader';
 import type { Figure } from '../model/Figure';
 import { ClipPlayer } from './ClipPlayer';
 import type { Cover } from './Cover';
+import { FigureTarget } from './FigureTarget';
+import { Fittings } from './Fittings';
+import { Grime } from './Grime';
 import { hash } from './hash';
-import { Wear } from './look';
+import { Scorch, Wear } from './look';
 import { findVehicleScale } from './proportions';
+import { PosedTree } from './PosedTree';
 import { findRotors, type RotorDrive } from './Rotors';
 import { FigureSkin, type Moment, type Wardrobe } from './Skin';
 import { TickValue } from './TickValue';
+import { findWings, type Wings } from './Wings';
 const DEGREE = Math.PI / 180;
 /** The models look along +x, the pictures of the classic view along -z. */
 const MODEL_TURN = new THREE.Matrix4().makeRotationY(Math.PI / 2);
 const PICTURE_TURN = new THREE.Matrix4().makeRotationY(-Math.PI / 2);
 const UP = new THREE.Vector3(0, 1, 0);
-const TURRET = /^turret\d?$/;
-/** Runs while a miner digs, and while it unloads. */
-const DIGGING = /^(cutter|conveyor|harvest)/;
-const POURING = /^(pour|unload|conveyor)/;
 /** Vehicles that borrow the picture of another one, but have a model of their own. */
 const OWN_MODELS = new Set(['DTRUCK']);
 /** Snow a parked vehicle carries: its engine is still warm. */
 const MOST_SNOW = 0.88;
+/** What moves like this does not stand on the ground. */
+const AFLOAT: readonly SpeedType[] = [SpeedType.Hover, SpeedType.Float, SpeedType.FloatBeach, SpeedType.Winged];
+/** Seconds of a ride until its engine is hot, and seconds until it is cold again. */
+const WARMING = 14;
+const COOLING = 70;
+/** Seconds that cars of the map have stood there before the match began. */
+const PARKED = 2200;
 /** World units per second below which nothing makes steps, and seconds until legs that stopped come to rest. */
 const STANDING = 8;
 const RESTING_SECONDS = 0.12;
@@ -46,9 +59,14 @@ export class VehicleSkin extends FigureSkin {
     private readonly direction = new TickValue(360);
     private readonly aim = new TickValue(360);
     private readonly wear = new Wear();
+    private readonly scorch: Scorch;
     private readonly cover: Cover;
+    private readonly grime = new Grime();
+    /** Of its engine, 0..1. */
+    private heat = 0;
     private readonly up = new THREE.Vector3(0, 1, 0);
     private readonly last = new THREE.Vector3();
+    private readonly target = new FigureTarget(() => this.figure);
     private readonly image: string;
     private readonly unloadingImage?: string;
     private angle?: number;
@@ -56,28 +74,55 @@ export class VehicleSkin extends FigureSkin {
     private wayRight = 0;
     /** What it has moved since the last frame, its feet too. */
     private gone = 0;
+    /** Of that the way ahead in units of the model, and the radians that it has turned to the left. */
+    private ahead = 0;
+    private turned = 0;
     private speed = 0;
     /** For what has legs. */
     private player?: ClipPlayer;
     private rest = 0;
     private striking = 0;
-    /** How far the undercarriage is drawn in, 0..1. */
-    private lift = 0;
     private rotors?: RotorDrive;
+    /** For tanks that pose as a tree. */
+    private readonly tree?: PosedTree;
+    private wings?: Wings;
+    private readonly fittings: Fittings;
+    /** Seconds of the match at which its parts have been set for the last time. */
+    private posedAt?: number;
+    /** World units above the ground where it stands: on a bridge that is not nothing. Undefined as soon as its rotor carries it. */
+    private stood?: number;
+    /** Degrees, its heading while it stands. */
+    private faced = 0;
     private readonly groundAt = (x: number, z: number): number => this.wardrobe.terrain.reliefAt(x, z);
     /** @param unit Vehicle of the match, @param drawn its renderable */
     constructor(wardrobe: Wardrobe, private readonly unit: any, private readonly drawn: any) {
         super(wardrobe);
+        this.scorch = new Scorch(unit);
         const { rules } = unit;
         this.image = OWN_MODELS.has(unit.name) && wardrobe.has(unit.name) ? unit.name : unit.art.imageName.toUpperCase();
         if (rules.unloadingClass && drawn.rules.hasObject(rules.unloadingClass, ObjectType.Vehicle)) {
             this.unloadingImage = drawn.rules.getObject(rules.unloadingClass, ObjectType.Vehicle).imageName.toUpperCase();
         }
-        this.cover = wardrobe.expose(unit, !!unit.owner.isNeutral, MOST_SNOW);
+        this.tree = unit.disguiseTrait && new PosedTree(wardrobe);
+        const { isNeutral } = unit.owner;
+        this.cover = wardrobe.expose(unit, !!isNeutral, MOST_SNOW);
+        this.wear.age = isNeutral ? PARKED * (0.4 + hash(Number(unit.id) || 0, 3)) : 0;
+        wardrobe.covers.resume(unit, this.wear);
+        this.fittings = new Fittings(unit, drawn);
     }
     override dispose(): void {
         this.wardrobe.forget(this.unit, this.cover);
+        this.tree?.remove();
         super.dispose();
+    }
+    /** The unit is gone, but its model stays for somebody who takes it over and removes it in the end. */
+    release(): Figure | undefined {
+        const { figure } = this;
+        if (!figure?.isVisible) {
+            return undefined;
+        }
+        this.figure = undefined;
+        return figure;
     }
     protected get color(): number {
         return this.unit.owner.color.asHex();
@@ -85,31 +130,56 @@ export class VehicleSkin extends FigureSkin {
     protected findName(): string | undefined {
         const { harvesterTrait, airSpawnTrait, rules } = this.unit;
         const isUnloading = harvesterTrait && harvesterTrait.status >= HarvesterStatus.PreparingToUnload;
-        if (isUnloading && this.unloadingImage && this.wardrobe.has(this.unloadingImage)) {
+        // A model that can raise its bin needs no other one with the bin up.
+        if (isUnloading && this.unloadingImage && !this.figure?.model.def.anims?.unload && this.wardrobe.has(this.unloadingImage)) {
             return this.unloadingImage;
         }
-        const isEmpty = rules.spawns && rules.noSpawnAlt && airSpawnTrait && !airSpawnTrait.availableSpawns;
+        // A rocket belongs to its launcher until it flies.
+        const isEmpty = rules.spawns && rules.noSpawnAlt && airSpawnTrait && !airSpawnTrait.availableSpawns && !airSpawnTrait.missileLaunches.length;
         const empty = `${this.image}WO`;
         return isEmpty && this.wardrobe.has(empty) ? empty : this.wardrobe.has(this.image) ? this.image : undefined;
     }
     protected showPicture(isShown: boolean): void {
         this.drawn.tiltObj.visible = isShown;
         this.drawn.modelStride = undefined;
+        this.target.hangOn(this.drawn, !isShown);
+        this.drawn.hasModelTree = undefined;
     }
     protected dress(figure: Figure, moment: Moment): void {
         const { unit, drawn } = this, { mainObj, poseObj, rockingTiltObj } = drawn;
-        const target = drawn.get3DObject();
+        const target = drawn.get3DObject(), isFlying = unit.zone === ZoneType.Air, height = Coords.tileHeightToWorld(unit.tileElevation);
+        const rotors = this.rotors = findRotors(figure.model.def, this.rotors);
+        rotors.run(isFlying && !unit.isCrashing ? 1 : 0, moment.dt);
+        this.poseAsTree(target.visible, moment);
         figure.isVisible = target.visible && drawn.posObj.visible && mainObj.visible && poseObj.visible;
         if (!figure.isVisible) {
+            // Snow falls on it, and its mud dries, whether one sees it or not.
+            this.weather(moment.dt);
             return;
         }
         const isOut = unit.warpedOutTrait.isActive();
         figure.opacity = isOut || unit.cloakableTrait?.isCloaked() || unit.submergibleTrait?.isSubmerged() ? 0.5 : 1;
         figure.team = this.wardrobe.figures.team(this.color);
+        figure.isAfloat = AFLOAT.includes(unit.rules.speedType);
         this.wear.update(figure, unit.healthTrait?.health ?? 100, moment, this.cover);
+        if (unit.rules.organic) {
+            // Squid and dolphins do not rust, and the sea leaves no soot on them.
+            figure.rust = figure.soot = 0;
+        }
         figure.mud = dirtOf(unit);
+        figure.taint = taintOf(unit);
         figure.state = unit.healthTrait?.health <= 50 ? 'damaged' : '';
-        const degrees = this.direction.at(unit.direction, moment), angle = (degrees + 90) * DEGREE;
+        this.grime.soften(figure, moment.dt);
+        const heading = this.direction.at(unit.direction, moment);
+        if (!isFlying) {
+            this.stood = height;
+            this.faced = heading;
+        }
+        // The match lifts it and turns it at once, but no rotor does that before it is fast.
+        const isHeld = isFlying && this.stood !== undefined, turned = heading - this.faced;
+        const degrees = isHeld ? this.faced + (turned - Math.round(turned / 360) * 360) * rotors.lift : heading;
+        const angle = (degrees + 90) * DEGREE;
+        this.scorch.update(figure, moment.dt, unit.healthTrait?.health, angle);
         this.tilt(moment.dt);
         ahead.set(Math.cos(angle), 0, -Math.sin(angle));
         side.crossVectors(ahead, this.up).normalize();
@@ -122,18 +192,40 @@ export class VehicleSkin extends FigureSkin {
             .multiply(inner).multiply(MODEL_TURN);
         matrix.decompose(figure.place, figure.turn, size);
         figure.scale = findVehicleScale(figure.model);
+        if (isHeld) {
+            figure.place.y -= Math.max(0, height - this.stood!) * (1 - rotors.lift);
+            this.stood = rotors.lift < 1 ? this.stood : undefined;
+        }
         if (unit.zone === ZoneType.Water) {
             figure.place.y -= WATER_DROP;
         }
         else if (unit.zone === ZoneType.Ground && !unit.onBridge) {
             this.wardrobe.press.roll(figure, angle);
+            figure.place.y += this.wardrobe.sinkAt?.(figure.place.x, figure.place.z, unit.rules.locomotor === LocomotorType.Hover) ?? 0;
         }
         this.drive(figure, angle, moment.dt);
-        this.cover.update(moment.dt, {
-            speed: unit.zone === ZoneType.Air ? Infinity : this.speed, warmth: unit.isMoving ? 0.15 : 0.05, isInWater: unit.zone === ZoneType.Water,
-        });
+        this.weather(moment.dt);
         this.cover.apply(figure);
-        this.move(figure, degrees, moment);
+        this.move(figure, degrees, moment, rotors);
+    }
+    /** The picture of the tree gives way to a model as soon as there is one. */
+    private poseAsTree(isShown: boolean, moment: Moment): void {
+        const { tree, unit: { tile, position }, drawn } = this, { treePose } = drawn;
+        if (tree) {
+            drawn.hasModelTree = !!treePose && isShown && tree.show(treePose, position.worldPosition, tile.rx, tile.ry, moment);
+            if (!drawn.hasModelTree) {
+                tree.hide();
+            }
+        }
+    }
+    private weather(dt: number): void {
+        const { unit } = this, isInWater = unit.zone === ZoneType.Water, goal = unit.isMoving ? 1 : 0;
+        this.heat += (goal - this.heat) * (1 - Math.exp(-dt / (goal ? WARMING : COOLING)));
+        this.cover.update(dt, {
+            speed: unit.zone === ZoneType.Air ? Infinity : this.speed, warmth: 0.05 + 0.3 * this.heat, isInWater,
+            // Squid and dolphins swim in the water, they do not float on it.
+            isAwash: isInWater && (!!unit.rules.organic || !!unit.submergibleTrait?.isSubmerged()),
+        });
     }
     /** The normal of the ground below it, smoothed: the match only knows whole tiles. */
     private tilt(dt: number): void {
@@ -144,7 +236,7 @@ export class VehicleSkin extends FigureSkin {
     /** Counts the way both sides have gone. Tracks and wheels without grip turn further than that, those of a vehicle that slides stand still. */
     private drive(figure: Figure, angle: number, dt: number): void {
         const { place, scale, model: { def: { bounds } } } = figure;
-        this.gone = 0;
+        this.gone = this.ahead = this.turned = 0;
         if (this.angle !== undefined) {
             const turned = angle - this.angle - Math.round((angle - this.angle) / (Math.PI * 2)) * Math.PI * 2;
             const gone = (place.x - this.last.x) * Math.cos(angle) - (place.z - this.last.z) * Math.sin(angle);
@@ -155,6 +247,8 @@ export class VehicleSkin extends FigureSkin {
                 this.wayLeft += (traction?.unroll(gone, dt, -1) ?? gone) / scale - half;
                 this.wayRight += (traction?.unroll(gone, dt, 1) ?? gone) / scale + half;
                 this.gone = Math.abs(traction?.unroll(gone, dt) ?? gone) / scale + Math.abs(turned) * TURNING_WAY;
+                this.ahead = gone / scale;
+                this.turned = turned;
             }
         }
         this.speed = dt > 0 ? this.gone * scale / dt : this.speed;
@@ -171,47 +265,41 @@ export class VehicleSkin extends FigureSkin {
         this.drawn.modelStride = player.stride;
         player.apply(figure);
     }
-    private move(figure: Figure, degrees: number, moment: Moment): void {
-        const { unit } = this, { model: { def }, pose } = figure;
+    private move(figure: Figure, degrees: number, moment: Moment, rotors: RotorDrive): void {
+        const { unit, wayLeft, wayRight } = this, { model, pose, scale } = figure, { def } = model, { time } = moment;
         if (!figure.isInView && moment.dt > 0 && figure.slot >= 0) {
             return;
         }
-        const status = unit.harvesterTrait?.status;
-        const isDigging = status === HarvesterStatus.Harvesting, isPouring = status === HarvesterStatus.Unloading;
-        const isFlying = unit.zone === ZoneType.Air;
-        this.lift += Math.sign((isFlying ? 1 : 0) - this.lift) * Math.min(Math.abs((isFlying ? 1 : 0) - this.lift), moment.dt / 1.2);
-        const rotors = this.rotors = findRotors(def, this.rotors);
+        const dt = time - (this.posedAt ?? time), { fittings } = this, wings = this.wings = findWings(def, this.wings);
+        this.posedAt = time;
+        fittings.run(def, time, dt, this.ahead, this.turned, this.angle!);
+        wings.watch(figure, unit, dt);
         pose.reset();
-        if (def.clips) {
-            this.walk(figure, moment.dt);
+        // Dolphins and squids share the movements of their skeletons.
+        if (model.clip('Ready')) {
+            this.walk(figure, dt);
         }
-        pose.animate({ time: moment.time, way: (this.wayLeft + this.wayRight) / 2, wayLeft: this.wayLeft, wayRight: this.wayRight }, (name) =>
-            DIGGING.test(name) && isDigging || POURING.test(name) && isPouring ||
-            !DIGGING.test(name) && !POURING.test(name) && !rotors.drives(name) && (!name.startsWith('screw') || unit.isMoving));
-        rotors.turn(pose, isFlying ? 1 : 0, moment.dt);
-        for (const [name, { kind }] of Object.entries(def.anims ?? {})) {
-            if (kind === 'slide') {
-                pose.slide(name, name === 'gear' ? this.lift : name === 'load' ? 1 - this.findLoad() : 0);
-            }
-            else if (name === 'turretNo') {
-                pose.choose(name, this.drawn.currentTurretIdx);
-            }
+        pose.animate({ time, way: (wayLeft + wayRight) / 2, wayLeft, wayRight, timeOf: fittings.timeOf }, fittings.runs);
+        rotors.turn(pose);
+        fittings.apply(pose, scale, unit.turretTrait && (this.aim.at(unit.turretTrait.facing, moment) - degrees) * DEGREE);
+        const { harvesterTrait: miner } = unit, bails = miner ? miner.ore + miner.gems : 0;
+        if (bails > 0) {
+            figure.gems = miner.gems / bails;
         }
-        if (unit.turretTrait) {
-            const turned = (this.aim.at(unit.turretTrait.facing, moment) - degrees) * DEGREE;
-            def.parts.forEach(({ name }, part) => {
-                if (TURRET.test(name)) {
-                    pose.turn(part, 0, 1, 0, turned);
-                }
-            });
+        wings.apply(pose);
+        pose.choose('turretNo', this.drawn.currentTurretIdx);
+        // Dolphins and squids answer blows with their whole body.
+        const movement: Movement | undefined = this.drawn.movement;
+        this.drawn.movement = undefined;
+        if (movement?.beside) {
+            figure.place.add(movement.beside as THREE.Vector3);
         }
+        movement?.layer?.bend(figure);
         pose.compute();
+        movement?.layer?.finish(figure);
+        fittings.moor(figure);
         if (this.wardrobe.rotors) {
             rotors.show(figure, this.wardrobe.rotors, this.groundAt);
         }
-    }
-    private findLoad(): number {
-        const { harvesterTrait: harvester, rules } = this.unit;
-        return harvester ? Math.min(1, (harvester.ore + harvester.gems) / Math.max(1, rules.storage)) : 1;
     }
 }

@@ -1,0 +1,396 @@
+/* Show room of the models. Colours, keys and sliders are those of pixel-theme.css, bar and keys those of toolPage.css. Only the plan of the room is made here. */
+#ra2web-root .show-room {
+    --show-gap: 6px;
+    display: grid;
+    grid-template: auto minmax(0, 1fr) / 250px minmax(0, 1fr) 300px;
+    grid-template-areas: "head head head" "list stage panel";
+    gap: 2px;
+}
+
+#ra2web-root .show-room > .tool-head {
+    grid-area: head;
+}
+
+/* ------------------------------------------------------------------ List */
+
+#ra2web-root .show-list {
+    grid-area: list;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding: 8px 0 0 8px;
+    background: var(--fc-panel);
+}
+
+#ra2web-root#ra2web-root .show-list > .tool-search {
+    width: calc(100% - 8px);
+    margin: 0 8px 6px 0;
+}
+
+#ra2web-root .show-groups {
+    flex: 1;
+    min-height: 0;
+    padding-right: 2px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+}
+
+#ra2web-root .show-group > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 2px;
+    padding: 3px 8px;
+    color: var(--fc-title);
+    font-weight: 600;
+    list-style: none;
+    background: linear-gradient(var(--fc-accent) 0 0) 0 0 / 4px 100% no-repeat var(--fc-strip);
+    outline: 0;
+    cursor: pointer;
+}
+
+#ra2web-root .show-group > summary::-webkit-details-marker {
+    display: none;
+}
+
+#ra2web-root .show-group > summary > small {
+    color: var(--fc-hint);
+    font-size: 13px;
+}
+
+#ra2web-root .show-group:not([open]) > summary {
+    color: var(--fc-label);
+}
+
+#ra2web-root .show-group[open] {
+    margin-bottom: 8px;
+}
+
+#ra2web-root .show-item {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    min-height: 24px;
+    padding: 3px 6px 3px 8px;
+    border: 0;
+    border-left: 4px solid transparent;
+    border-radius: 0;
+    outline: 0;
+    color: var(--fc-text);
+    font: 500 13px/18px var(--fc-font-ui);
+    text-align: left;
+    background: none;
+    cursor: pointer;
+}
+
+#ra2web-root .show-item > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#ra2web-root .show-item > small {
+    flex: none;
+    max-width: 50%;
+    overflow: hidden;
+    color: var(--fc-steel1);
+    font-size: 13px;
+    text-overflow: ellipsis;
+}
+
+#ra2web-root .show-all {
+    color: var(--fc-value);
+}
+
+@media (hover: hover) {
+    #ra2web-root .show-item:hover {
+        background: var(--fc-ink3);
+    }
+
+    #ra2web-root .show-group > summary:hover {
+        color: var(--fc-value-hi);
+    }
+}
+
+#ra2web-root .show-item[aria-pressed="true"] {
+    border-left-color: var(--fc-accent);
+    color: var(--fc-value-hi);
+    background: var(--fc-face);
+}
+
+#ra2web-root .show-item[aria-pressed="true"] > small {
+    color: var(--fc-steel3);
+}
+
+#ra2web-root .show-room :is(.show-item, summary):focus-visible {
+    outline: 2px solid var(--fc-focus);
+    outline-offset: -2px;
+}
+
+#ra2web-root .show-none {
+    margin: 12px 8px;
+    color: var(--fc-hint);
+}
+
+/* ----------------------------------------------------------------- Stage */
+
+#ra2web-root .show-stage {
+    position: relative;
+    grid-area: stage;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #66767f;
+    touch-action: none;
+    overscroll-behavior: contain;
+}
+
+#ra2web-root .show-stage > canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    outline: 0;
+    cursor: grab;
+    touch-action: none;
+}
+
+#ra2web-root .show-stage > canvas.is-held {
+    cursor: grabbing;
+}
+
+/* The name above, the hints below: they never meet, however narrow the window is. */
+#ra2web-root .show-caption {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    left: 8px;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 6px;
+    pointer-events: none;
+}
+
+#ra2web-root .show-caption > .fc-key {
+    flex: none;
+    pointer-events: auto;
+}
+
+#ra2web-root .show-title,
+#ra2web-root .show-hint {
+    margin: 0;
+    padding: 3px 10px 4px;
+    color: var(--fc-label);
+    text-align: center;
+    background: rgba(5, 6, 8, .72);
+    pointer-events: none;
+}
+
+#ra2web-root .show-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0 10px;
+    min-width: 0;
+}
+
+#ra2web-root .show-title > b {
+    color: var(--fc-value-hi);
+    font: 600 18px/24px var(--fc-font-ui);
+}
+
+#ra2web-root .show-title > small {
+    color: var(--fc-hint);
+    font-size: 13px;
+}
+
+#ra2web-root .show-hint {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    width: max-content;
+    max-width: calc(100% - 16px);
+    transform: translateX(-50%);
+}
+
+#ra2web-root#ra2web-root .show-room .show-before,
+#ra2web-root#ra2web-root .show-room .show-next {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+}
+
+#ra2web-root .show-before::before,
+#ra2web-root .show-next::before {
+    content: "";
+    display: block;
+    width: 8px;
+    height: 14px;
+    margin: 0 auto;
+    background: currentColor;
+    clip-path: polygon(100% 0, 100% 100%, 0 50%);
+}
+
+#ra2web-root .show-next::before {
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+#ra2web-root .show-opener {
+    display: none;
+}
+
+/* ----------------------------------------------------------------- Panel */
+
+#ra2web-root .show-panel {
+    grid-area: panel;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+    gap: 10px 20px;
+    align-content: start;
+    align-items: start;
+    min-width: 0;
+    min-height: 0;
+    padding: 10px 6px 12px 10px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    background: var(--fc-panel);
+}
+
+/* Fields that come and go with the exhibit stand in the same columns as all others. */
+#ra2web-root .show-some {
+    display: contents;
+}
+
+#ra2web-root .show-field > h3 {
+    margin: 0 0 4px;
+    color: var(--fc-title);
+    font: 600 13px/18px var(--fc-font-ui);
+}
+
+#ra2web-root .show-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+
+#ra2web-root#ra2web-root .show-room .show-color {
+    --e-face: var(--show-color);
+    --e-tl: color-mix(in srgb, var(--show-color), #fff 35%);
+    --e-br: color-mix(in srgb, var(--show-color), #000 45%);
+    width: 26px;
+    padding: 0;
+}
+
+#ra2web-root#ra2web-root .show-room .show-color[aria-pressed="true"] {
+    --e-line: var(--fc-value-hi);
+}
+
+#ra2web-root .show-slider {
+    display: grid;
+    grid-template-columns: 5.4em minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    min-height: 26px;
+}
+
+#ra2web-root .show-slider > input {
+    width: 100%;
+}
+
+/* ---------------------------------------------------------- Other windows */
+
+/* No room beside the stage: the switches go below it, in as many columns as fit. */
+@media (max-width: 1179px) and (min-height: 561px) {
+    #ra2web-root .show-room {
+        grid-template: auto minmax(0, 1fr) fit-content(40%) / 224px minmax(0, 1fr);
+        grid-template-areas: "head head" "list stage" "list panel";
+    }
+
+    #ra2web-root .show-panel {
+        max-height: 40vh;
+    }
+}
+
+@media (max-width: 1179px) and (max-height: 560px) {
+    #ra2web-root .show-room {
+        grid-template-columns: 190px minmax(0, 1fr) 236px;
+    }
+}
+
+/* The list lies over the stage and comes when it is called. */
+@media (max-width: 759px) {
+    #ra2web-root .show-room {
+        grid-template: auto minmax(0, 1fr) fit-content(42%) / minmax(0, 1fr);
+        grid-template-areas: "head" "stage" "panel";
+    }
+
+    #ra2web-root .show-list {
+        z-index: 2;
+        grid-row: 2 / 4;
+        grid-column: 1;
+        width: min(300px, 86%);
+        box-shadow: 2px 0 0 var(--fc-rim-lo);
+        visibility: hidden;
+        transform: translateX(-104%);
+        transition: transform var(--fc-short) steps(6), visibility 0s var(--fc-short);
+    }
+
+    #ra2web-root .show-room[data-list="open"] .show-list {
+        visibility: visible;
+        transform: none;
+        transition: transform var(--fc-short) steps(6);
+    }
+
+    #ra2web-root .show-opener {
+        display: block;
+        margin-right: auto;
+    }
+
+    #ra2web-root#ra2web-root .show-room .show-opener {
+        height: 34px;
+    }
+
+    #ra2web-root .show-caption > .show-next {
+        margin-right: auto;
+    }
+
+    #ra2web-root .show-title > b {
+        font-size: 16px;
+        line-height: 20px;
+    }
+}
+
+@media (max-width: 759px) and (max-height: 560px) {
+    #ra2web-root .show-room {
+        grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 224px;
+        grid-template-areas: "head head" "stage panel";
+    }
+
+    #ra2web-root .show-list {
+        grid-row: 2;
+    }
+
+    #ra2web-root .show-panel {
+        max-height: none;
+    }
+}
+
+@media (max-height: 560px) {
+    #ra2web-root .show-hint {
+        font-size: 12px;
+        line-height: 15px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #ra2web-root .show-list {
+        transition: none;
+    }
+}

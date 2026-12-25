@@ -131,7 +131,7 @@ export class DeathFx {
             fragments.scrap(victim, { ...pictures, palette: victim.palette }, parts, force);
         }
         else {
-            fragments.tearOff(victim, pictures, parts, { force, heat, lift: victim.isUpright ? 1 : LOW });
+            fragments.tearOff(victim, pictures, parts, { force, heat, lift: victim.isUpright ? 1 : LOW, worn: victim.doll?.model });
         }
     }
     /** The weight above him presses everything out to both sides. */
@@ -145,7 +145,7 @@ export class DeathFx {
         victim.doll?.lose(limbs);
         [-1, 1].forEach((side, i) => {
             const push: Push = { x: x - wayZ * side * SIDE, y, z: z + wayX * side * SIDE, dirX: -wayZ * side, dirZ: wayX * side };
-            fragments.tearOff(push, art.limbs(look), parts.filter((_, index) => (index & 1) === i), { force, lift: LOW });
+            fragments.tearOff(push, art.limbs(look), parts.filter((_, index) => (index & 1) === i), { force, lift: LOW, worn: victim.doll?.model });
             fragments.spray(push, 14, 13 * detail, force);
             fragments.scatter(push, 20, 4 * detail, force * 0.8);
         });
@@ -191,11 +191,11 @@ export class DeathFx {
         const { fragments } = this.parts;
         // The helmet of a figure is a part of its head.
         if (helmet !== undefined && (!doll || !doll.hasLimb(Limb.Head)) && victim.random.chance(chance * victim.detail)) {
-            fragments.dropHelmet(victim, helmet, force);
+            fragments.dropHelmet(victim, helmet, force, doll?.model);
         }
         if (weapon !== undefined && (!doll || doll.has("weapon")) && victim.random.chance(chance * victim.detail)) {
             doll?.hide("weapon");
-            fragments.dropWeapon(victim, weapon, victim.look.owner, force);
+            fragments.dropWeapon(victim, weapon, victim.look.owner, force, doll?.model);
         }
     }
     /** The parachute goes its own way. */

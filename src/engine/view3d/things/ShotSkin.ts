@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { dirtOf } from '@/engine/vfx/traffic/Dirt';
 import type { Figure } from '../model/Figure';
 import { ClipPlayer } from './ClipPlayer';
+import type { Cover } from './Cover';
+import { Grime } from './Grime';
 import { hash } from './hash';
 import { hideFire } from './look';
 import { findPersonScale, findVehicleScale } from './proportions';
@@ -35,12 +38,16 @@ export class ShotSkin extends FigureSkin {
     private readonly player?: ClipPlayer;
     private yaw: number;
     private isTurned = false;
+    /** Of whoever leaps, he takes his snow and mud along. */
+    private readonly cover?: Cover;
+    private readonly grime = new Grime();
     constructor(wardrobe: Wardrobe, private readonly shot: any, private readonly drawn: any) {
         super(wardrobe);
         this.image = shot.art.imageName.toUpperCase();
         this.yaw = THREE.MathUtils.degToRad(shot.direction + 90);
         if (this.leap) {
             this.player = new ClipPlayer(hash(Number(shot.id) || 0, 7));
+            this.cover = shot.fromObject && wardrobe.covers.recall(shot.fromObject);
         }
     }
     protected override get color(): number | undefined {
@@ -72,6 +79,12 @@ export class ShotSkin extends FigureSkin {
             figure.place.y -= (highest - lowest) * DRAUGHT;
         }
         figure.snow = figure.wet = 0;
+        if (this.cover) {
+            this.cover.update(dt);
+            this.cover.apply(figure);
+            figure.mud = dirtOf(this.shot.fromObject);
+            this.grime.soften(figure, dt);
+        }
         const way = Math.hypot(x, z);
         if (way > LEAST_WAY) {
             this.yaw = Math.atan2(-z, x);

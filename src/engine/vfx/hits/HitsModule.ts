@@ -74,10 +74,12 @@ export class HitsModule implements VfxModule {
     connect(world: VfxWorld): void {
         this.world = world;
         this.surfaces.connect(world, this.ctx.models);
+        this.bodies.connect(world);
         this.blows = new MatchBlows(world, this.ctx.ground, this.surfaces, this);
         const forget = ({ target }: { target: object }) => {
             this.state.forget(target);
             this.coats.forget(target);
+            this.bodies.forget(target);
         };
         world.on(EventType.ObjectDestroy, forget);
         world.on(EventType.ObjectUnspawn, forget);
@@ -86,11 +88,12 @@ export class HitsModule implements VfxModule {
         this.state.setLimits(LIMITS[profile.tier]);
         this.layer.applyQuality(profile);
         this.coats.applyQuality(profile);
+        this.wounds.isFine = profile.tier >= EffectsQuality.High;
     }
     update(frame: VfxFrame): void {
         this.blows?.update();
         this.timeline.update(frame.dt);
-        this.state.update(frame.dt);
+        this.state.update(frame.dt, this.ctx.models.isShown ? this.ctx.weather.rain : 0);
         this.surfaces.update(frame.realDt);
         this.layer.begin();
         this.coats.begin();
@@ -98,6 +101,9 @@ export class HitsModule implements VfxModule {
         if (this.ctx.models.isShown && this.ctx.quality.tier > EffectsQuality.Minimal) {
             // Long before the first hit, so that nobody waits for its mark.
             this.picture.prepare();
+            if (this.world) {
+                this.bodies.prepare(this.world.scan, frame.dt);
+            }
         }
         const { scan } = this.world ?? {};
         for (const list of scan ? [scan.vehicles, scan.aircraft, scan.buildings, scan.infantry] : []) {
@@ -186,7 +192,11 @@ export class HitsModule implements VfxModule {
         }
     };
     private choose(target: HitTarget): Reactions {
-        return target.isBuilding() ? this.walls : target.isInfantry() ? this.bodies : this.hulls;
+        return target.isBuilding() ? this.walls : target.isInfantry() || this.isCreature(target) ? this.bodies : this.hulls;
+    }
+    /** Dolphins and squids: vehicles for the match, but they have a body. In the classic view they are pictures. */
+    private isCreature(target: HitTarget): boolean {
+        return target.isVehicle() && !!target.rules?.organic && !!target.rules.naval && !!this.surfaces.getFigure(target);
     }
     /** Hits must not give away what is cloaked, submerged, in the shroud or poses as a tree. */
     private isSeen(target: HitTarget): boolean {

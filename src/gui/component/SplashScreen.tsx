@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import classNames from 'classnames';
+import { ProgressRuler } from '../shell/parts/ProgressRuler';
+import './splash.css';
 import { parseSplashStatus } from './splashProgress';
 export interface SplashScreenProps {
     width: number;
@@ -10,7 +12,8 @@ export interface SplashScreenProps {
     loadingText?: string;
     onRender?: () => void;
 }
-const SplashScreen: React.FC<SplashScreenProps> = ({ width, height, parentElement, backgroundImage, loadingText, onRender, }) => {
+/** Until the first page of the menus stands: the night, and at the foot the ruler with what is being fetched. A picture from the files of the game fills it. */
+const SplashScreen: React.FC<SplashScreenProps> = ({ parentElement, backgroundImage, loadingText, onRender, }) => {
     const [host, setHost] = useState<HTMLDivElement>();
     useEffect(() => {
         if (!parentElement) {
@@ -30,14 +33,10 @@ const SplashScreen: React.FC<SplashScreenProps> = ({ width, height, parentElemen
         return null;
     }
     const { text, percent } = parseSplashStatus(loadingText ?? '');
-    return createPortal(<div className={classNames('splash', { 'splash-picture': backgroundImage })} style={{ width, height, backgroundImage: backgroundImage ? `url(${backgroundImage})` : undefined }}>
-      {text && (<div className="splash-panel">
-          <div className="splash-emblem"/>
-          <div className="splash-text">{text}</div>
-          <div className={classNames('splash-bar', { 'splash-bar-busy': percent === undefined })} style={{ '--fc-fill': (percent ?? 0) / 100 } as React.CSSProperties}>
-            <div className="splash-bar-track"><div className="splash-bar-fill"/></div>
-            <div className="splash-percent">{percent === undefined ? '' : `${percent}%`}</div>
-          </div>
+    return createPortal(<div className={classNames('splash', { pictured: backgroundImage })} style={{ backgroundImage: backgroundImage ? `url(${backgroundImage})` : undefined }}>
+      {text && (<div className="splash-foot">
+          <ProgressRuler label={text} share={percent === undefined ? undefined : percent / 100} text={percent === undefined ? '' : `${percent}%`}/>
+          <p className="splash-text" role="status">{text}</p>
         </div>)}
     </div>, host);
 };

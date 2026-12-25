@@ -184,6 +184,11 @@ export class Ripples {
         this.cornerY = y;
         this.count = 0;
     }
+    /** One step of a water that has nearly come to rest. */
+    rehearse(renderer: THREE.WebGLRenderer, view: ViewWindow): void {
+        this.quiet = CALM_STEPS - 1;
+        this.step(renderer, view);
+    }
     dispose(): void {
         this.last?.dispose();
         this.next?.dispose();

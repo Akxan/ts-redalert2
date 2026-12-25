@@ -139,6 +139,32 @@ test('uploads the vertices of moved sprites only', () => {
     assert.deepEqual([upload(position), upload(uv)], [[], []]);
 });
 
+test('bends a sprite around its feet and sets it upright again', () => {
+    const sprite = new BatchedMesh(box, new THREE.MeshBasicMaterial(), BatchMode.Merging), batch = new MeshMergingBatch(4);
+    batch.create3DObject();
+    batch.setMeshes([sprite]);
+    const { position, uv } = (batch.get3DObject()!.children[0] as THREE.Mesh).geometry.attributes as Record<string, THREE.BufferAttribute>;
+    const upright = Array.from(position.array.slice(0, box.attributes.position.array.length));
+    upload(position);
+    upload(uv);
+    sprite.matrixAutoUpdate = false;
+    // A unit of height leans half a unit to the east and is a fifth lower.
+    sprite.matrix.set(1, .5, 0, 0, 0, .8, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+    sprite.updateMatrixWorld(true);
+    assert.equal(batch.setMeshes([sprite]), true);
+    upload(position);
+    assert.equal(batch.setMeshes([sprite]), false);
+    for (let i = 0; i < upright.length; i += 3) {
+        assert.ok(Math.abs(position.array[i] - upright[i] - upright[i + 1] / 2) < 1e-6);
+        assert.ok(Math.abs(position.array[i + 1] - upright[i + 1] * .8) < 1e-6);
+        assert.equal(position.array[i + 2], upright[i + 2]);
+    }
+    sprite.matrix.identity();
+    sprite.updateMatrixWorld(true);
+    assert.equal(batch.setMeshes([sprite]), true);
+    assert.deepEqual(Array.from(position.array.slice(0, upright.length)), upright);
+});
+
 test('draws the kind of sprite on top that appeared last, whenever its batch was made', () => {
     const grass = new THREE.MeshBasicMaterial() as OrderedMaterial, soldier = new THREE.MeshBasicMaterial() as OrderedMaterial;
     const copy = (source: OrderedMaterial) => Object.assign(source.clone(), { copyOf: source }) as OrderedMaterial;

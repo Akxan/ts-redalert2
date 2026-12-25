@@ -1,19 +1,39 @@
+import type { Invitation } from '@/engine/renderable/entity/pip/Invitation';
+import { findInvitation } from './findInvitation';
 import { rectContainsPoint } from '@/util/geometry';
 import { PointerType } from '@/engine/type/PointerType';
 import { ActionFilter } from './DefaultActionHandler';
+import { QueryType } from './UnitSelectionHandler';
 import { isMacFirefox } from '@/util/userAgent';
 import { WheelSteps } from './WheelSteps';
 import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
 import { getGraphicsHealth } from '@/engine/gfx/recovery/GraphicsHealth';
 import type { ViewTurnHandler } from './ViewTurnHandler';
+import type { ArmedOrder } from './ArmedOrder';
+import type { PointerCaption } from './PointerCaption';
+import type { MinimapClick } from '@/gui/screen/game/component/Minimap';
 /** The wheel turns the zoom with and without it. Who holds it while the wheel turns does not mean the command it is bound to. */
 const ZOOM_KEY = 'Tab';
 /** Milliseconds. A shorter press without the wheel does what the key is bound to. */
 const LONGEST_TAP = 400;
+/** Pixels of the game. An empty frame up to this size is a click of somebody whose hand has slipped, a larger one means nothing. */
+const LARGEST_SLIP = 24;
+/** Milliseconds. The right button moves the view while it is held, but a short press is a click, even if the mouse was not quite still. */
+const LONGEST_CLICK = 200;
+/** Pixels. On the minimap a small way is already a long one. */
+const LARGEST_MINIMAP_SLIP = 3;
 export class WorldInteraction {
     private initialized = false;
     private enabled = true;
     private currentMode?: any;
+    /** Waits for a left click. */
+    private armedOrder?: ArmedOrder;
+    /** What waited when the button went down. */
+    private pressedOrder?: ArmedOrder;
+    /** It has been used and only goes on waiting because Shift is held. */
+    private isArmedForMore = false;
+    /** Selected when the tool was taken up. */
+    private unitsBeforeMode: any[] = [];
     private clearModeOnSelectionChange = false;
     private clickOrigin = { x: 0, y: 0 };
     private maybePan = false;
@@ -22,9 +42,12 @@ export class WorldInteraction {
     private queuedMouseMoveEvent?: any;
     private isMinimapHover = false;
     private minimapHoverTile?: any;
-    private minimapDragButton?: number;
-    private suppressNextMinimapClick = false;
+    /** Whether the button that is down went down on the minimap. */
+    private isMinimapPressed = false;
+    /** The view has already gone where this press is. */
+    private hasLooked = false;
     private lastSelectionHash?: number;
+    private invitingOverlay?: { setInvitation(invitation?: Invitation): void };
     private lastDefaultActionUpdate?: number;
     private lastFrameTime?: number;
     private lastMouseDownEvent?: any;
@@ -37,7 +60,7 @@ export class WorldInteraction {
     public chatTypingHandler?: any;
     /** Tells for a point of the screen whether something of the interface keeps the pointer away from the battlefield. */
     public isCovered: (point: { x: number; y: number }) => boolean = () => false;
-    constructor(private readonly worldScene: any, private readonly pointer: any, private readonly pointerEvents: any, private readonly cameraPanHandler: any, private readonly mapScrollHandler: any, private readonly mapHoverHandler: any, private readonly tooltipHandler: any, public readonly entityIntersectHelper: any, public readonly unitSelectionHandler: any, public readonly defaultActionHandler: any, public readonly keyboardHandler: any, public readonly arrowScrollHandler: any, public readonly customScrollHandler: any, public readonly minimapHandler: any, private readonly cameraZoom: any, private readonly document: Document, private readonly renderer: any, public readonly targetLines: any, private readonly rightClickMove: any, private readonly rightClickScroll: any, private readonly battleControlApi: any, private readonly viewTurnHandler: ViewTurnHandler) { }
+    constructor(private readonly worldScene: any, private readonly pointer: any, private readonly pointerEvents: any, private readonly cameraPanHandler: any, private readonly mapScrollHandler: any, private readonly mapHoverHandler: any, private readonly tooltipHandler: any, public readonly entityIntersectHelper: any, public readonly unitSelectionHandler: any, public readonly defaultActionHandler: any, public readonly keyboardHandler: any, public readonly arrowScrollHandler: any, public readonly customScrollHandler: any, public readonly minimapHandler: any, private readonly cameraZoom: any, private readonly document: Document, private readonly renderer: any, public readonly targetLines: any, private readonly rightClickMove: any, private readonly rightClickScroll: any, private readonly battleControlApi: any, private readonly viewTurnHandler: ViewTurnHandler, private readonly pointerCaption: PointerCaption) { }
     init(): void {
         if (this.initialized) {
             return;
@@ -60,15 +83,16 @@ export class WorldInteraction {
         this.pointerEvents.addEventListener('canvas', 'wheel', this.handleWheel);
         this.document.addEventListener('keydown', this.handleKeyDown);
         this.document.addEventListener('keyup', this.handleKeyUp);
-        this.document.defaultView?.addEventListener('blur', this.releaseZoomKey);
+        this.document.defaultView?.addEventListener('blur', this.releaseKeys);
+        this.document.defaultView?.addEventListener('mouseup', this.handleWindowMouseUp);
         if (this.document.defaultView) {
             this.viewTurnHandler.init(this.document.defaultView);
         }
         this.mapHoverHandler.onHoverChange.subscribe(this.handleMapHoverChange);
         this.renderer.onFrame.subscribe(this.handleFrame);
         this.unitSelectionHandler.onUserSelectionChange.subscribe(this.handleSelectionChange);
+        this.minimapHandler.minimap.onPress.subscribe(this.handleMinimapPress);
         this.minimapHandler.minimap.onClick.subscribe(this.handleMinimapClick);
-        this.minimapHandler.minimap.onRightClick.subscribe(this.handleMinimapRightClick);
         this.minimapHandler.minimap.onMouseOver.subscribe(this.handleMinimapMouseOver);
         this.minimapHandler.minimap.onMouseMove.subscribe(this.handleMinimapMouseMove);
         this.minimapHandler.minimap.onMouseOut.subscribe(this.handleMinimapMouseOut);
@@ -81,18 +105,21 @@ export class WorldInteraction {
         this.pointerEvents.removeEventListener('canvas', 'wheel', this.handleWheel);
         this.document.removeEventListener('keydown', this.handleKeyDown);
         this.document.removeEventListener('keyup', this.handleKeyUp);
-        this.document.defaultView?.removeEventListener('blur', this.releaseZoomKey);
+        this.document.defaultView?.removeEventListener('blur', this.releaseKeys);
+        this.document.defaultView?.removeEventListener('mouseup', this.handleWindowMouseUp);
         this.viewTurnHandler.dispose();
-        this.releaseZoomKey();
+        this.zoomKeyPress = undefined;
         this.mapHoverHandler.onHoverChange.unsubscribe(this.handleMapHoverChange);
         this.renderer.onFrame.unsubscribe(this.handleFrame);
         this.unitSelectionHandler.onUserSelectionChange.unsubscribe(this.handleSelectionChange);
         this.unitSelectionHandler.cancelBoxSelect();
+        this.minimapHandler.minimap.onPress.unsubscribe(this.handleMinimapPress);
         this.minimapHandler.minimap.onClick.unsubscribe(this.handleMinimapClick);
-        this.minimapHandler.minimap.onRightClick.unsubscribe(this.handleMinimapRightClick);
         this.minimapHandler.minimap.onMouseOver.unsubscribe(this.handleMinimapMouseOver);
         this.minimapHandler.minimap.onMouseMove.unsubscribe(this.handleMinimapMouseMove);
         this.minimapHandler.minimap.onMouseOut.unsubscribe(this.handleMinimapMouseOut);
+        // Nobody tells when the pointer leaves it meanwhile.
+        this.leaveMinimap();
         this.tooltipHandler.dispose();
         this.mapScrollHandler.cancel();
         this.arrowScrollHandler.cancel();
@@ -106,6 +133,8 @@ export class WorldInteraction {
             this.battleControlApi?._notifyToggle(false);
         }
         this.currentMode?.dispose?.();
+        this.pointerCaption.dispose();
+        this.minimapHandler.dispose();
         this.mapScrollHandler.dispose();
         this.cameraPanHandler.dispose();
         this.mapHoverHandler.dispose();
@@ -126,9 +155,12 @@ export class WorldInteraction {
         }
         else {
             this.teardownHandlers();
+            this.armOrder(undefined);
             this.cancelMouseUp();
             this.cancelKeyUp();
+            this.keyboardHandler.releaseAll();
             this.pointer.setPointerType(PointerType.Default);
+            this.invite();
             this.chatTypingHandler?.endTyping?.();
         }
         this.battleControlApi?._setWorldInteraction(enabled ? this : undefined);
@@ -137,35 +169,88 @@ export class WorldInteraction {
     isEnabled(): boolean {
         return this.enabled;
     }
-    pausePanning(): void {
-        this.cameraPanHandler.setPaused(true);
-        this.mapScrollHandler.setPaused(true);
+    /**
+     * @param order What the next left click orders, undefined for the usual things
+     * @returns False if nobody is there to do it
+     */
+    armOrder(order: ArmedOrder | undefined): boolean {
+        if (order && this.currentMode) {
+            this.setMode(undefined);
+        }
+        const isPossible = !order || this.hasOwnUnits(this.unitSelectionHandler.getSelectedUnits());
+        if (isPossible) {
+            this.isArmedForMore = false;
+        }
+        if (isPossible && order !== this.armedOrder) {
+            this.armedOrder = order;
+            this.pointerCaption.show(order?.caption);
+            this.applyKeyModifiers(this.lastKeyMods);
+        }
+        return isPossible;
     }
-    unpausePanning(): void {
-        this.cameraPanHandler.setPaused(false);
-        this.mapScrollHandler.setPaused(false);
+    getArmedOrder(): ArmedOrder | undefined {
+        return this.armedOrder;
+    }
+    /**
+     * Takes back whatever waits for a click, an order or a tool.
+     * @returns False if there was nothing
+     */
+    cancelAim(): boolean {
+        if (!this.armedOrder && !this.currentMode) {
+            return false;
+        }
+        this.armOrder(undefined);
+        this.setMode(undefined);
+        return true;
+    }
+    private get isDraggingView(): boolean {
+        return this.viewTurnHandler.isTurning || (this.hasDragged && (this.maybePan || this.isMinimapPressed));
+    }
+    private hasOwnUnits(selection: any[]): boolean {
+        return selection.some((unit) => unit.isUnit?.() && unit.owner === this.unitSelectionHandler.player);
     }
     setMode(mode: any): void {
+        if (mode && !this.currentMode) {
+            this.unitsBeforeMode = this.unitSelectionHandler.getSelectedUnits();
+        }
         if (this.currentMode !== mode) {
             this.currentMode?.cancel?.();
             this.pointer.setPointerType(PointerType.Default);
         }
+        if (!mode) {
+            this.endMode();
+            return;
+        }
         this.currentMode = mode;
-        this.clearModeOnSelectionChange = false;
         if (mode) {
-            this.unitSelectionHandler.cancelBoxSelect();
-            this.unitSelectionHandler.deselectAll();
-            this.clearModeOnSelectionChange = true;
-            mode.enter();
-            this.hoverMap(this.pointer.getPosition(), true);
-            const hover = this.getCurrentHover();
-            if (hover) {
-                mode.hover(hover, this.isMinimapHover);
-            }
+            this.invite();
+        }
+        this.clearModeOnSelectionChange = false;
+        this.armOrder(undefined);
+        this.unitSelectionHandler.cancelBoxSelect();
+        this.unitSelectionHandler.deselectAll();
+        this.clearModeOnSelectionChange = true;
+        mode.enter();
+        this.hoverMap(this.pointer.getPosition(), true);
+        const hover = this.getCurrentHover();
+        if (hover) {
+            mode.hover(hover, this.isMinimapHover);
         }
     }
     getMode(): any {
         return this.currentMode;
+    }
+    /** The tool is put away, and the player has the same units in hand as before. */
+    private endMode(): void {
+        const units = this.unitsBeforeMode;
+        this.currentMode = undefined;
+        this.unitsBeforeMode = [];
+        this.clearModeOnSelectionChange = false;
+        // A selected yard would pack up with the next click.
+        const isStillThere = (unit: any): boolean => unit.isUnit?.() && unit.isSpawned && !unit.isDestroyed && !unit.isCrashing && !unit.isDisposed && unit.owner === this.unitSelectionHandler.player;
+        if (units.some(isStillThere)) {
+            this.unitSelectionHandler.selectQuietly(units.filter(isStillThere));
+        }
     }
     getLastKeyModifiers(): KeyboardEvent | undefined {
         return this.lastKeyMods;
@@ -180,27 +265,46 @@ export class WorldInteraction {
     }
     applyKeyModifiers(modifiers: any): void {
         this.lastKeyMods = modifiers;
-        if (!this.currentMode && !(this.maybePan && this.hasDragged) && !this.mapScrollHandler.isScrolling()) {
+        if (!this.currentMode && !this.isDraggingView && !this.mapScrollHandler.isScrolling()) {
             this.updateDefaultAction(this.getCurrentHover(), this.unitSelectionHandler.getSelectedUnits(), modifiers);
         }
     }
     private updateDefaultAction(hover: any, selection: any[], keyboardEvent: any): void {
         const scrolling = this.mapScrollHandler.isScrolling();
+        if (this.armedOrder && !this.hasOwnUnits(selection)) {
+            this.armedOrder = undefined;
+            this.pointerCaption.show(undefined);
+        }
         if (hover) {
-            this.defaultActionHandler.update(hover, selection, this.isRightClickMove(), keyboardEvent, this.isMinimapHover);
+            this.defaultActionHandler.update(hover, selection, this.isRightClickMove(), this.armedOrder?.keys ?? keyboardEvent, this.isMinimapHover);
             if (!scrolling) {
-                this.pointer.setPointerType(this.defaultActionHandler.getPointerType(this.isMinimapHover));
+                const pointerType = this.defaultActionHandler.getPointerType(this.isMinimapHover);
+                this.pointer.setPointerType(pointerType);
+                this.invite(this.isMinimapHover ? undefined : hover.entity, pointerType);
             }
         }
         else if (!scrolling) {
             this.pointer.setPointerType(this.isMinimapHover ? PointerType.Mini : PointerType.Default);
+            this.invite();
         }
         this.lastDefaultActionUpdate = this.lastFrameTime;
     }
+    /** Marks what the selected units can go into, as long as the pointer rests on it. */
+    private invite(entity?: any, pointerType = PointerType.Default): void {
+        const overlay = entity?.pipOverlay;
+        if (overlay !== this.invitingOverlay) {
+            this.invitingOverlay?.setInvitation(undefined);
+            this.invitingOverlay = overlay;
+        }
+        overlay?.setInvitation(findInvitation(pointerType, this.defaultActionHandler.getOrderType(), entity.gameObject));
+    }
     private readonly handleSelectionChange = (): void => {
         if (this.clearModeOnSelectionChange) {
+            // The player has chosen others.
+            this.unitsBeforeMode = [];
             this.setMode(undefined);
         }
+        this.armOrder(undefined);
     };
     private readonly handleKeyDown = (event: KeyboardEvent): void => {
         if (getGraphicsHealth().isBroken) {
@@ -213,7 +317,7 @@ export class WorldInteraction {
             event.preventDefault();
             this.zoomKeyPress ??= { time: event.timeStamp, isUsed: false };
         }
-        else if (this.keyboardHandler.isPaused || !this.viewTurnHandler.resetWith(event)) {
+        else {
             this.keyboardHandler.handleKeyDown(event);
         }
         this.arrowScrollHandler.handleKeyDown(event);
@@ -223,7 +327,7 @@ export class WorldInteraction {
         this.handleKeyModifierChange(event);
         const press = event.key === ZOOM_KEY ? this.zoomKeyPress : undefined;
         if (press) {
-            this.releaseZoomKey();
+            this.zoomKeyPress = undefined;
             if (!press.isUsed && event.timeStamp - press.time < LONGEST_TAP) {
                 // Its command had to wait until it was clear that the wheel stays still.
                 this.keyboardHandler.handleKeyDown(event);
@@ -235,15 +339,23 @@ export class WorldInteraction {
         this.tooltipHandler.reset();
     };
     /** Also when the window loses the focus: the browser does not tell that the key was released meanwhile. */
-    private readonly releaseZoomKey = (): void => {
+    private readonly releaseKeys = (): void => {
         this.zoomKeyPress = undefined;
+        this.keyboardHandler.releaseAll();
+        if (this.isArmedForMore) {
+            this.armOrder(undefined);
+        }
+        this.applyKeyModifiers(undefined);
     };
     private handleKeyModifierChange(event: KeyboardEvent): void {
         const previous = this.lastKeyMods;
         this.lastKeyMods = event;
         this.lastKeyboardEvent = event;
+        if (this.isArmedForMore && !event.shiftKey) {
+            this.armOrder(undefined);
+        }
         if (this.currentMode ||
-            (this.maybePan && this.hasDragged) ||
+            this.isDraggingView ||
             this.mapScrollHandler.isScrolling() ||
             event.repeat ||
             (event.shiftKey === previous?.shiftKey && event.ctrlKey === previous?.ctrlKey && event.altKey === previous?.altKey)) {
@@ -262,9 +374,11 @@ export class WorldInteraction {
     };
     private readonly handleFrame = (time: number): void => {
         this.lastFrameTime = time;
+        this.pointerCaption.follow();
+        this.targetLines.showRoutes(!this.currentMode && !!this.lastKeyMods?.shiftKey);
         let shouldRefreshDefaultAction = false;
         const selectionHash = this.unitSelectionHandler.getHash();
-        if (selectionHash !== this.lastSelectionHash && !this.currentMode) {
+        if (selectionHash !== this.lastSelectionHash && !this.currentMode && !this.isDraggingView) {
             this.lastSelectionHash = selectionHash;
             shouldRefreshDefaultAction = true;
         }
@@ -276,7 +390,7 @@ export class WorldInteraction {
         if ((this.lastDefaultActionUpdate === undefined || time - this.lastDefaultActionUpdate >= 1000 / 15) &&
             !this.currentMode &&
             !this.mapScrollHandler.isScrolling() &&
-            !(this.hasDragged && this.maybePan)) {
+            !this.isDraggingView) {
             shouldRefreshDefaultAction = true;
         }
         if (shouldRefreshDefaultAction) {
@@ -291,28 +405,22 @@ export class WorldInteraction {
             event.button = 0;
         }
         this.mapScrollHandler.cancel();
-        if (event.button === 0 &&
-            this.isMinimapHover &&
-            this.minimapHandler.isTileWithinViewport(this.minimapHoverTile)) {
-            this.clickOrigin = event.pointer;
-            this.mousePressed = event.button;
-            this.lastMouseDownEvent = event;
-            this.hasDragged = false;
-            this.minimapDragButton = event.button;
-            this.pointer.setPointerType(PointerType.Mini);
-            return;
-        }
         this.pointerEvents.intersectionsEnabled = false;
+        this.pressedOrder = this.armedOrder;
         this.clickOrigin = event.pointer;
         this.mousePressed = event.button;
         this.lastMouseDownEvent = event;
         this.hasDragged = false;
-        if ((event.button === 2 && this.isRightClickPanAllowed()) || event.button === 1) {
+        const mayTurn = event.button === 2 && !event.isTouch && this.viewTurnHandler.canTurn;
+        if (mayTurn) {
+            this.viewTurnHandler.begin(event.timeStamp);
+        }
+        else if ((event.button === 2 && this.isRightClickPanAllowed()) || event.button === 1) {
             this.maybePan = true;
             this.cameraPanHandler.start(event.pointer);
         }
         if (event.button === 2) {
-            if (!this.isRightClickPanAllowed() && !this.isRightClickMove()) {
+            if (!mayTurn && !this.isRightClickPanAllowed() && !this.isRightClickMove() && !this.armedOrder) {
                 this.unitSelectionHandler.deselectAll();
             }
             this.chatTypingHandler?.endTyping?.();
@@ -325,13 +433,8 @@ export class WorldInteraction {
         if (this.mousePressed !== event.button) {
             return;
         }
-        if (this.minimapDragButton === event.button) {
-            this.mousePressed = undefined;
-            this.lastMouseDownEvent = undefined;
-            this.suppressNextMinimapClick = this.hasDragged;
-            this.hasDragged = false;
-            this.minimapDragButton = undefined;
-            this.pointer.setPointerType(this.isMinimapHover ? PointerType.Mini : PointerType.Default);
+        if (this.isMinimapPressed) {
+            this.releaseMinimap(event);
             return;
         }
         if (event.isTouch && this.lastKeyMods && this.lastKeyMods !== this.lastKeyboardEvent) {
@@ -346,22 +449,40 @@ export class WorldInteraction {
         if (wasPanning) {
             this.cameraPanHandler.finish();
         }
-        if (wasPanning && this.hasDragged) {
+        const isSlip = this.isClickRange(event.pointer, LARGEST_SLIP);
+        const isShortPress = event.button === 2 && isSlip && event.timeStamp - this.lastMouseDownEvent.timeStamp < LONGEST_CLICK;
+        const wasTurning = event.button === 2 && this.viewTurnHandler.finish();
+        if (wasTurning || (wasPanning && this.hasDragged && !isShortPress)) {
             this.mapHoverHandler.update(event.pointer, true);
             this.currentMode?.hover?.(this.getCurrentHover(), this.isMinimapHover);
+            return;
+        }
+        if (event.button === 1) {
+            if (!event.isTouch && this.isClickRange(event.pointer)) {
+                this.viewTurnHandler.reset();
+            }
             return;
         }
         if (this.currentMode) {
             if (event.button === 0) {
                 this.mapHoverHandler.update(event.pointer, true);
                 if (this.currentMode.execute(this.getCurrentHover(), this.isMinimapHover) !== false) {
-                    this.currentMode = undefined;
+                    this.endMode();
                 }
             }
-            else if (event.button === 2 && this.isClickRange(event.pointer)) {
-                this.currentMode.cancel?.();
-                this.currentMode = undefined;
-                this.pointer.setPointerType(PointerType.Default);
+            else if (event.button === 2 && (isShortPress || this.isClick(event))) {
+                this.setMode(undefined);
+            }
+            return;
+        }
+        if (this.pressedOrder) {
+            if (event.button === 0) {
+                // The hand may already be on its way to the next place.
+                this.mapHoverHandler.update(this.clickOrigin, true);
+                this.executeArmedOrder(this.mapHoverHandler.getCurrentHover(), false, event.shiftKey);
+            }
+            else if (event.button === 2 && (isShortPress || this.isClick(event))) {
+                this.armOrder(undefined);
             }
             return;
         }
@@ -369,6 +490,10 @@ export class WorldInteraction {
         if (event.button === 0 && this.hasDragged) {
             boxSelectionHandled = this.unitSelectionHandler.finishBoxSelect(event.pointer, !event.shiftKey);
             if (!boxSelectionHandled) {
+                if (!isSlip) {
+                    // Nothing was in the frame, so nothing happens. As a click it would send the army away.
+                    return;
+                }
                 this.mapHoverHandler.update(event.pointer, true);
             }
         }
@@ -377,7 +502,7 @@ export class WorldInteraction {
         }
         const rightClickMove = this.isRightClickMove();
         const executeDefaultClick = event.button === (rightClickMove ? 2 : 0);
-        const isClick = this.isClickRange(event.pointer);
+        const isClick = event.button === 0 ? isSlip : isShortPress || this.isClick(event);
         let isDoubleSameClick = false;
         const isTouchLongPress = isClick && event.isTouch && event.timeStamp - this.lastMouseDownEvent.timeStamp >= 500;
         if (isClick) {
@@ -401,6 +526,9 @@ export class WorldInteraction {
             }
             this.lastDefaultModeClickDetails = isDoubleSameClick ? undefined : currentClick;
         }
+        if (isDoubleSameClick && event.button === 0 && this.selectSameKind(hover?.gameObject, event)) {
+            return;
+        }
         if (!executeDefaultClick && (!rightClickMove || !event.shiftKey || event.ctrlKey) && (!rightClickMove || !isDoubleSameClick)) {
             if (!isClick) {
                 return;
@@ -412,6 +540,14 @@ export class WorldInteraction {
             if (this.lastDefaultModeClickDetails) {
                 this.lastDefaultModeClickDetails.selectionHash = this.unitSelectionHandler.getHash();
             }
+        }
+    };
+    /** A long turn can end outside of the battlefield, where the canvas does not hear of it. */
+    private readonly handleWindowMouseUp = ({ button }: MouseEvent): void => {
+        if (button === 2 && this.viewTurnHandler.isTurning) {
+            this.viewTurnHandler.release();
+            this.pointerEvents.intersectionsEnabled = true;
+            this.mousePressed = undefined;
         }
     };
     private readonly handleWheel = (event: any): void => {
@@ -427,29 +563,48 @@ export class WorldInteraction {
             });
         }
     };
-    private readonly handleMinimapClick = (tile: any): void => {
-        if (this.suppressNextMinimapClick) {
-            this.suppressNextMinimapClick = false;
+    private readonly handleMinimapPress = ({ tile, button, isTouch, pointer }: MinimapClick): void => {
+        if (this.mousePressed !== undefined) {
             return;
         }
-        this.executeMinimapClickCommand(tile, false);
+        this.mapScrollHandler.cancel();
+        this.pointerEvents.intersectionsEnabled = false;
+        this.mousePressed = button;
+        this.isMinimapPressed = true;
+        this.clickOrigin = pointer;
+        this.hasDragged = false;
+        this.hasLooked = !this.isMinimapCommand(button, isTouch);
+        if (this.hasLooked) {
+            this.minimapHandler.panToTile(tile);
+        }
     };
-    private readonly handleMinimapRightClick = (tile: any): void => {
-        this.executeMinimapClickCommand(tile, true);
+    private releaseMinimap({ pointer, isTouch }: any): void {
+        this.pointerEvents.intersectionsEnabled = true;
+        this.mousePressed = undefined;
+        this.isMinimapPressed = false;
+        if (isTouch || !this.minimapHandler.minimap.covers(pointer)) {
+            this.leaveMinimap();
+            this.mapHoverHandler.update(pointer, true);
+        }
+    }
+    private leaveMinimap(): void {
+        this.isMinimapHover = false;
+        this.minimapHoverTile = undefined;
+    }
+    private readonly handleMinimapClick = ({ tile, button, isTouch }: MinimapClick): void => {
+        if (!this.hasDragged && !this.hasLooked) {
+            this.executeMinimapClickCommand(tile, button, isTouch);
+        }
     };
     private readonly handleMinimapMouseOver = (): void => {
         this.isMinimapHover = true;
     };
     private readonly handleMinimapMouseMove = (tile: any): void => {
-        this.minimapHoverTile = tile;
-        if (this.minimapDragButton === 0) {
-            if (!this.hasDragged && !this.isClickRange(this.pointer.getPosition())) {
-                this.hasDragged = true;
-            }
-            this.minimapHandler.panToTile(tile);
-            this.pointer.setPointerType(PointerType.Mini);
+        if (this.isMinimapPressed) {
             return;
         }
+        this.isMinimapHover = true;
+        this.minimapHoverTile = tile;
         const hover = this.minimapHandler.getHover(tile);
         if (this.currentMode) {
             this.currentMode.hover(hover, true);
@@ -459,18 +614,20 @@ export class WorldInteraction {
         }
     };
     private readonly handleMinimapMouseOut = (): void => {
-        if (this.minimapDragButton !== undefined) {
-            return;
-        }
         this.pointer.setPointerType(PointerType.Default);
-        this.isMinimapHover = false;
-        this.minimapHoverTile = undefined;
+        this.leaveMinimap();
     };
     private processMouseMove(event: any): void {
-        if (this.minimapDragButton !== undefined) {
-            if (!this.hasDragged && !this.isClickRange(event.pointer)) {
-                this.hasDragged = true;
+        if (this.isMinimapPressed) {
+            this.hasDragged ||= !this.isClickRange(event.pointer, LARGEST_MINIMAP_SLIP);
+            if (this.hasDragged) {
+                this.pointer.setPointerType(PointerType.Mini);
+                this.minimapHandler.follow(event.pointer);
+                controlLessons.learn(Lesson.Minimap);
             }
+            return;
+        }
+        if (this.viewTurnHandler.isHeld) {
             return;
         }
         const scrolling = this.mapScrollHandler.isScrolling();
@@ -481,7 +638,7 @@ export class WorldInteraction {
         }
         else if (!this.hasDragged && !this.isClickRange(event.pointer)) {
             this.hasDragged = true;
-            if (!this.currentMode && this.mousePressed === 0) {
+            if (!this.currentMode && !this.pressedOrder && this.mousePressed === 0) {
                 this.unitSelectionHandler.startBoxSelect(this.clickOrigin);
             }
         }
@@ -517,7 +674,7 @@ export class WorldInteraction {
             this.cameraPanHandler.update(event.pointer, event.isTouch);
             return;
         }
-        if (!this.currentMode && !(this.isRightClickMove() && this.mousePressed === 2)) {
+        if (!this.currentMode && !this.pressedOrder && !(this.isRightClickMove() && this.mousePressed === 2)) {
             this.pointer.setPointerType(PointerType.Default);
             this.unitSelectionHandler.updateBoxSelect(event.pointer);
         }
@@ -530,6 +687,23 @@ export class WorldInteraction {
         else {
             this.mapHoverHandler.update(point, immediate);
         }
+    }
+    /**
+     * The second click selects all units of a kind on the screen, with Shift in addition to the others.
+     * @returns False if there is only this one. Then the click does what it always does, like unfolding the base.
+     */
+    private selectSameKind(gameObject: any, { shiftKey, ctrlKey, altKey }: any): boolean {
+        const { unitSelectionHandler } = this;
+        if (ctrlKey || altKey || !gameObject?.isUnit?.() || gameObject.owner !== unitSelectionHandler.player) {
+            return false;
+        }
+        const units = unitSelectionHandler.getSameOnScreen(gameObject);
+        if (units.length < 2) {
+            return false;
+        }
+        unitSelectionHandler.selectMultipleUnits(units, { queryType: QueryType.OnScreen }, !shiftKey);
+        controlLessons.learn(Lesson.SameKind);
+        return true;
     }
     private handleDefaultClickAction(rightClickMove: boolean, executeDefaultClick: boolean, allowTypeSelect: boolean, touchForceAttack: boolean, event: any, hover: any): void {
         if (!hover) {
@@ -548,16 +722,15 @@ export class WorldInteraction {
             return;
         }
         this.pointerEvents.intersectionsEnabled = true;
+        this.viewTurnHandler.release();
         this.mousePressed = undefined;
-        this.minimapDragButton = undefined;
-        this.suppressNextMinimapClick = false;
+        this.isMinimapPressed = false;
         if (this.maybePan) {
             this.maybePan = false;
             this.cameraPanHandler.finish();
         }
         if (this.currentMode) {
-            this.currentMode.cancel?.();
-            this.currentMode = undefined;
+            this.setMode(undefined);
         }
         this.unitSelectionHandler.cancelBoxSelect();
     }
@@ -575,11 +748,15 @@ export class WorldInteraction {
         });
         this.handleKeyUp(synthetic);
     }
+    /** A press of the right button that has not turned the view is a click, even if the hand slipped. */
+    private isClick({ button, isTouch, pointer }: any): boolean {
+        return this.isClickRange(pointer) || (button === 2 && !isTouch && this.viewTurnHandler.canTurn);
+    }
     private isClickRange(pointer: {
         x: number;
         y: number;
-    }): boolean {
-        return Math.abs(pointer.x - this.clickOrigin.x) <= 7 && Math.abs(pointer.y - this.clickOrigin.y) <= 7;
+    }, range = 7): boolean {
+        return Math.abs(pointer.x - this.clickOrigin.x) <= range && Math.abs(pointer.y - this.clickOrigin.y) <= range;
     }
     private isRightClickPanAllowed(): boolean {
         return this.rightClickScroll.value;
@@ -587,22 +764,48 @@ export class WorldInteraction {
     private isRightClickMove(): boolean {
         return this.rightClickMove.value;
     }
-    private executeMinimapClickCommand(tile: any, rightClick: boolean): void {
-        let handled = false;
-        if (rightClick === this.isRightClickMove()) {
-            const hover = this.minimapHandler.getHover(tile);
-            if (this.currentMode) {
-                if (this.currentMode.execute(hover, true) !== false) {
-                    this.currentMode = undefined;
-                    handled = true;
-                }
+    /** @param isQueued With Shift, which also lets the order wait for one more place */
+    private executeArmedOrder(hover: any, isMinimap: boolean, isQueued: boolean): void {
+        const { armedOrder } = this;
+        if (armedOrder && hover) {
+            this.defaultActionHandler.execute(hover, this.unitSelectionHandler.getSelectedUnits(), ActionFilter.NoSelect, false, false, { ...armedOrder.keys, isQueued }, isMinimap);
+            if (isQueued) {
+                this.isArmedForMore = true;
             }
             else {
-                const selection = this.unitSelectionHandler.getSelectedUnits();
-                handled = this.defaultActionHandler.execute(hover, selection, ActionFilter.All, false, false, this.lastKeyMods, true);
+                this.armOrder(undefined);
             }
         }
-        if (!handled) {
+    }
+    /** Whether a click on the minimap means more than to look there. A finger only looks, unless an order waits for it. */
+    private isMinimapCommand(button: number, isTouch: boolean): boolean {
+        if (this.armedOrder) {
+            return true;
+        }
+        if (this.currentMode) {
+            return !isTouch;
+        }
+        return (isTouch || button === 2) === this.isRightClickMove() && this.unitSelectionHandler.getSelectedUnits().some((unit: any) => unit.owner === this.unitSelectionHandler.player);
+    }
+    private executeMinimapClickCommand(tile: any, button: number, isTouch: boolean): void {
+        const isAiming = !!(this.armedOrder || this.currentMode);
+        if (isAiming && button === 2 && !isTouch) {
+            this.cancelAim();
+            return;
+        }
+        const hover = this.minimapHandler.getHover(tile);
+        if (this.armedOrder) {
+            this.executeArmedOrder(hover, true, !!this.lastKeyMods?.shiftKey);
+        }
+        else if (!this.currentMode) {
+            if (!this.defaultActionHandler.execute(hover, this.unitSelectionHandler.getSelectedUnits(), ActionFilter.All, false, false, this.lastKeyMods, true)) {
+                this.minimapHandler.panToTile(tile);
+            }
+        }
+        else if (this.currentMode.execute(hover, true) !== false) {
+            this.endMode();
+        }
+        else {
             this.minimapHandler.panToTile(tile);
         }
     }

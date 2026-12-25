@@ -7,6 +7,8 @@ const BLOCK = 24;
 const FACING = 0.25;
 /** Numbers of a vertex while triangles are cut: place, normal, and the place in the picture. */
 const FIELDS = 8;
+/** Share of the surface that may rise above the roof. */
+const THIN = 0.03;
 /** Parts that reach far out, and what is on them. Nobody aims there. */
 const SLENDER = /barrel|jib|crane|boom|stick|blades|flag|spark|flame|arc|radar/i;
 interface Vector {
@@ -71,6 +73,7 @@ export class ModelSurface {
     private readonly carriers: number[];
     private readonly rest: Float32Array;
     private box?: readonly [Vector, Vector];
+    private top?: number;
     /** @param isSimple Only the big shapes, as weak devices show them */
     constructor(private readonly model: LoadedModel, private readonly state: string, isSimple: boolean) {
         const { def } = model, { parts } = def;
@@ -93,6 +96,10 @@ export class ModelSurface {
     /** Two corners of the box around its bulk, everything at rest. */
     get bulk(): readonly [Readonly<Vector>, Readonly<Vector>] {
         return this.box ??= this.measure();
+    }
+    /** Height that only masts and other thin things rise above, everything at rest. */
+    get roof(): number {
+        return this.top ??= this.findRoof();
     }
     /** Where the first point of this name is, everything at rest. */
     locate(name: string): Readonly<Vector> | undefined {
@@ -245,6 +252,17 @@ export class ModelSurface {
             }
         }
         return [{ x: min[0], y: min[1], z: min[2] }, { x: max[0], y: max[1], z: max[2] }];
+    }
+    private findRoof(): number {
+        const { blocks, origins, model: { source: { attributes, index } } } = this, p = attributes.position.array, tops: (readonly [height: number, area: number])[] = [];
+        let left = 0;
+        blocks.forEach((own, part) => own.forEach(({ triangles }) => triangles.forEach((i) => {
+            const [a, b, c] = [0, 1, 2].map((k) => index.array[i + k] * 4), u = [0, 1, 2].map((k) => p[b + k] - p[a + k]), v = [0, 1, 2].map((k) => p[c + k] - p[a + k]);
+            const area = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]);
+            tops.push([Math.max(p[a + 1], p[b + 1], p[c + 1]) * POSITION_STEP + origins[part * 3 + 1], area]);
+            left += area * THIN;
+        })));
+        return tops.sort(([a], [b]) => b - a).find(([, area]) => (left -= area) <= 0)?.[0] ?? 0;
     }
     private group([first, count]: readonly [number, number]): Block[][] {
         const { model: { def, source: { index, attributes } } } = this, blocks: Block[][] = def.parts.map(() => []);

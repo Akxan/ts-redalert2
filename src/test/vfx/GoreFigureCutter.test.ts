@@ -5,7 +5,8 @@ import {
     behead, countPixels, coverWithSnow, crush, cutAnimal, cutHuman, findOutline, foreshorten, isWide, layDown, Limb, LIMBS,
     SNOW_STAGES, submerge, type Inks,
 } from '@/engine/vfx/gore/figureCutter';
-import { drawStandIn } from '@/engine/vfx/gore/goreSprites';
+import { drawChute, drawStandIn } from '@/engine/vfx/gore/goreSprites';
+import { emptyChute } from '@/engine/vfx/gore/parachute';
 
 const INKS: Inks = { blood: [250, 251, 252, 253], snow: [240, 241, 242], foam: 230 };
 const isBlood = (color: number) => INKS.blood.includes(color);
@@ -101,6 +102,23 @@ describe('other pictures of the dead', () => {
         expect(countPixels(wet)).toBeLessThan(countPixels(lying));
         expect(findOutline(wet)!.bottom).toBeLessThan(findOutline(lying)!.bottom);
         expect(count(wet, (color) => color === INKS.foam)).toBeGreaterThan(0);
+    });
+
+    test('an empty parachute caves in where it is, and lies flat in the end', () => {
+        const chute = drawChute();
+        const whole = findOutline(chute)!;
+        const { flutter, cloth, rise } = emptyChute(chute)!;
+        expect(flutter).toHaveLength(4);
+        for (const view of flutter) {
+            const { top, bottom } = findOutline(view)!;
+            const topOfWhole = chute.height / 2 - whole.top;
+            expect(Math.abs(rise + view.height / 2 - top - topOfWhole)).toBeLessThanOrEqual(1);
+            expect(bottom - top).toBeLessThan((whole.bottom - whole.top) * 0.85);
+        }
+        const lying = findOutline(cloth)!;
+        expect(lying.bottom - lying.top).toBeLessThan(10);
+        expect(lying.right - lying.left).toBeGreaterThan(28);
+        expect(emptyChute(new IndexedCanvas(20, 20))).toBeUndefined();
     });
 
     test('empty pictures stay empty', () => {

@@ -170,7 +170,7 @@ export class SoldierArt {
     }
     /** The same for somebody who dissolves into slime. */
     slimy(picture: Picture): number {
-        return this.dye(picture, "slimy", SLIME, "toxic");
+        return this.dye(picture, "slimy", SLIME, "acid-slime");
     }
     /** Images for new pictures of a soldier. */
     open(look: Look): ImageSource {
@@ -416,7 +416,7 @@ function brighten(color: number, factor: number): number {
     return (channel(16) << 16) | (channel(8) << 8) | channel(0);
 }
 const CHARCOAL = [RAMPS.ink[0], RAMPS.smoke[0], RAMPS.smoke[1], RAMPS.smoke[1], RAMPS.smoke[2], RAMPS.smoke[3], RAMPS.smoke[4]];
-const SLIME = [RAMPS.green[0], RAMPS.green[1], RAMPS.green[2], RAMPS.green[2], RAMPS.green[3], RAMPS.green[4], RAMPS.green[5]];
+const SLIME = [0x120b0c, 0x2a1a12, 0x4a3414, 0x6b5a16, RAMPS.olive[4], RAMPS.olive[5], 0xe6f26a];
 function pickTone(color: number, tones: readonly number[]): number {
     const light = (((color >> 16) & 255) * 0.3 + ((color >> 8) & 255) * 0.59 + (color & 255) * 0.11) / 255;
     return tones[Math.min(tones.length - 1, Math.floor(Math.pow(light, 0.8) * tones.length))];

@@ -1,5 +1,6 @@
 import { LandType, getLandType } from '@/game/type/LandType';
 import { TerrainType } from '@/engine/type/TerrainType';
+import type { Loose } from '@/game/breach/GroundPlan';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
 export enum TileDirection {
     Top = 0,
@@ -58,7 +59,20 @@ export interface Tile extends TileData {
     id: string;
     occluded: boolean;
 }
+/** What has become of the ground in a match with breakable terrain. */
+export interface BrokenGround {
+    /** Whether nobody gets from a tile to one beside it, although their levels are alike. Only where ground has moved. */
+    isWallBetween(tile: Tile, neighbour: Tile): boolean;
+    /** A tile at the upper edge of a cliff that can give way. */
+    isEdge(tile: Tile): boolean;
+    /** What lies on a tile that has moved. */
+    getLoose(tile: Tile): Loose;
+}
 export class TileCollection {
+    /** Only there in a match with breakable terrain. */
+    public brokenGround?: BrokenGround;
+    /** Ground that is closed because a cliff would hide whoever stands there. */
+    private readonly hiddenTiles = new Set<Tile>();
     private tileSets: TileSets;
     private generalRules: GeneralRules;
     private rSize: Size;
@@ -154,13 +168,20 @@ export class TileCollection {
                     neighborTile.terrainType !== TerrainType.Cliff &&
                     neighborTile.terrainType !== TerrainType.Rough) {
                     neighborTile.landType = LandType.Rock;
+                    this.hiddenTiles.add(neighborTile);
                 }
             }
         });
     }
+    isBehindCliff(tile: Tile): boolean {
+        return this.hiddenTiles.has(tile);
+    }
     getTileRadarColor(tile: Tile): any {
         const tileImage = this.tileSets.getTileImage(tile.tileNum, tile.subTile, () => 0);
         return tileImage.radarLeft.clone().multiplyScalar(0.5);
+    }
+    getTileSets(): TileSets {
+        return this.tileSets;
     }
     getAll(): Tile[] {
         return [...this.tiles];

@@ -11,6 +11,7 @@ import { ToggleRepairActionFactory } from './factories/ToggleRepairActionFactory
 import { ToggleAllianceActionFactory } from './factories/ToggleAllianceFactory';
 import { ActivateSuperWeaponActionFactory } from './factories/ActivateSuperWeaponActionFactory';
 import { PingLocationActionFactory } from './factories/PingLocationActionFactory';
+import { PickWeatherActionFactory } from './factories/PickWeatherActionFactory';
 import { ObserveGameActionFactory } from './factories/ObserveGameActionFactory';
 import { ResignGameActionFactory } from './factories/ResignGameActionFactory';
 import { DebugActionFactory } from './factories/DebugActionFactory';
@@ -27,6 +28,7 @@ export class ActionFactoryReg {
         actionRegistry.registerFactory(ActionType.ToggleAlliance, new ToggleAllianceActionFactory(gameContext));
         actionRegistry.registerFactory(ActionType.ActivateSuperWeapon, new ActivateSuperWeaponActionFactory(gameContext));
         actionRegistry.registerFactory(ActionType.PingLocation, new PingLocationActionFactory(gameContext));
+        actionRegistry.registerFactory(ActionType.PickWeather, new PickWeatherActionFactory(gameContext));
         actionRegistry.registerFactory(ActionType.DropPlayer, new DropPlayerActionFactory(gameContext, playerContext));
         actionRegistry.registerFactory(ActionType.ObserveGame, new ObserveGameActionFactory(gameContext));
         actionRegistry.registerFactory(ActionType.ResignGame, new ResignGameActionFactory(gameContext, playerContext));

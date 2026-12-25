@@ -5,6 +5,7 @@ import { EventDispatcher } from "../util/event";
 import { OreSpread } from "./map/OreSpread";
 import { Infantry } from "./gameobject/Infantry";
 import { AllianceStatus } from "./Alliances";
+import type { HordeTrait } from "./horde/HordeTrait";
 import { BoxedVar } from "../util/BoxedVar";
 import { StartingUnitsGenerator } from "./StartingUnitsGenerator";
 import { CardinalTileFinder } from "./map/tileFinder/CardinalTileFinder";
@@ -46,6 +47,9 @@ import { Warhead } from "./Warhead";
 import { NotifyObjectTraitAdd } from "./trait/interface/NotifyObjectTraitAdd";
 import { RadarOnOffEvent } from "./event/RadarOnOffEvent";
 import type { TreeFireTrait } from "./trait/TreeFireTrait";
+import type { BreachTrait } from "./breach/BreachTrait";
+import type { ConductionTrait } from "./trait/ConductionTrait";
+import type { WeatherPlan } from "./weather/WeatherPlan";
 export enum GameStatus {
     NotStarted = 0,
     Started = 1,
@@ -89,6 +93,11 @@ export class Game {
     public sellTrait: any;
     public stalemateDetectTrait: any;
     public treeFireTrait?: TreeFireTrait;
+    public breachTrait?: BreachTrait;
+    public conductionTrait?: ConductionTrait;
+    public hordeTrait?: HordeTrait;
+    /** Undefined in matches that were recorded before the weather was a part of the match. */
+    public weather?: WeatherPlan;
     get onEnd() {
         return this._onEnd.asEvent();
     }
@@ -168,8 +177,12 @@ export class Game {
         this.map.terrain.computeAllPassabilityGraphs();
         this.mapShroudTrait.init(this);
         this.crateGeneratorTrait.init(this);
+        this.hordeTrait?.init(this);
         this.playerList.getAll().forEach((player: any) => (player.credits = this.gameOpts.credits));
-        if (this.rules.mpDialogSettings.alliesAllowed) {
+        if (this.hordeTrait) {
+            this.uniteAgainstHorde();
+        }
+        else if (this.rules.mpDialogSettings.alliesAllowed) {
             this.createInitialTeams();
         }
         this.botManager.init(this);
@@ -180,6 +193,11 @@ export class Game {
         this.currentTick = 0;
         this.currentTime = 0;
         this.botManager.onGameStart();
+    }
+    /** Everybody who lives stands together, whatever team they have chosen. */
+    private uniteAgainstHorde() {
+        const living = this.playerList.getCombatants().filter(({ isHorde }) => !isHorde);
+        living.forEach((one, i) => living.slice(i + 1).forEach((other) => this.alliances.setAlliance(one, other, AllianceStatus.Formed)));
     }
     createInitialTeams() {
         for (let teamId = 0; teamId < this.gameOpts.maxSlots; teamId++) {
@@ -447,7 +465,7 @@ export class Game {
             unit.techLevel <= this.rules.mpDialogSettings.techLevel &&
             !this.rules.general.baseUnit.includes(unit.name) &&
             countries.some((country: any) => unit.isAvailableTo(country) && unit.hasOwner(country)));
-        for (const player of this.playerList.getCombatants()) {
+        for (const player of this.playerList.getCombatants().filter(({ isHorde }) => !isHorde)) {
             const startLoc = this.map.startingLocations[player.startLocation];
             const startTile = this.map.tiles.getByMapCoords(startLoc.x, startLoc.y);
             if (!startTile) {
@@ -831,7 +849,8 @@ export class Game {
         const shouldEnd =
             (this.localPlayer?.defeated && !this.localPlayer.isObserver) ||
             (!this.isContested() &&
-                this.gameOpts.humanPlayers.length +
+                Number(!!this.hordeTrait) +
+                    this.gameOpts.humanPlayers.length +
                     this.gameOpts.aiPlayers.filter((p: any) => !!p).length >
                     1);
         if (shouldEnd) {
@@ -857,6 +876,9 @@ export class Game {
             let isDefeated: boolean;
             if (isStalemate) {
                 isDefeated = true;
+            }
+            else if (player.isHorde) {
+                isDefeated = !!this.hordeTrait?.isBeaten;
             }
             else {
                 let hasAssets: boolean;

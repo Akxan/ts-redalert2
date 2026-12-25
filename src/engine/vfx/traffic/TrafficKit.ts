@@ -262,10 +262,10 @@ export class TrafficKit {
         }
     }
     /** Flame that keeps something in the air which moves with (vx, vy, vz). */
-    hover(x: number, y: number, z: number, vx: number, vy: number, vz: number): void {
+    hover(x: number, y: number, z: number, vx: number, vy: number, vz: number, dirX = 0, dirY = -1, dirZ = 0): void {
         const { particles } = this.ctx;
         if (viewFrame.isSolid) {
-            particles.spawnAimed(this.engineFire, x, y, z, 0, -1, 0, vx, vy, vz, HOVER_FIRE);
+            particles.spawnAimed(this.engineFire, x, y, z, dirX, dirY, dirZ, vx, vy, vz, HOVER_FIRE);
         }
         else {
             particles.spawn(this.jet, x, y, z, vx, vy, vz);
@@ -277,7 +277,7 @@ export class TrafficKit {
         if (kind === Smear.Water || kind === Smear.Snow) {
             this.splash.addTrace(kind, sprite, footing, x, z, dirX, dirZ, 1 - soles.strength);
         }
-        else if (kind !== undefined) {
+        else if (kind !== undefined && !(kind === Smear.Mud && isWiped(footing))) {
             const [seconds, coverage] = SMEARS[kind];
             this.prints.add(sprite, footing.tones.smears[kind], x, footing.y, z, dirX, dirZ,
                 kind === Smear.Mud ? this.rinsed(seconds) : seconds, coverage, 1 - soles.strength);
@@ -294,6 +294,10 @@ export class TrafficKit {
             this.prints.addSpot(this.sprites.blot, this.footing.tones.mud, x, y, z, this.rinsed(SPOT_SECONDS));
         }
     }
+}
+/** Tall or wet grass wipes the mud off: it falls between the blades, and no print lies on top of them. */
+function isWiped({ surface, wet }: Footing): boolean {
+    return surface === Surface.Grass && (viewFrame.isSolid || wet >= 0.5);
 }
 /** Turf has the grass on it as long as it is dry. */
 function getLumpRow({ mud, surface, row, dustRow }: Footing): number {

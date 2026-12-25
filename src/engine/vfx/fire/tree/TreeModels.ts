@@ -79,6 +79,10 @@ export class TreeModels {
     clear(): void {
         [...this.dresses.keys()].forEach((figure) => this.undress(figure));
     }
+    /** The model that stood there has become another one. */
+    renew(figure: TreeFigure): void {
+        this.undress(figure);
+    }
     /** Undefined in the classic view and for trees without a model. */
     private dress(figure: TreeFigure): Dress | undefined {
         const { models } = this.ctx;
@@ -87,7 +91,7 @@ export class TreeModels {
             return undefined;
         }
         // After a change of the view it has another one, as long as it stands.
-        const standing = models.find(figure.object) ?? (figure.version === models.version ? figure.standing : undefined);
+        const standing = (figure.isTorn ? undefined : models.find(figure.object)) ?? (figure.version === models.version ? figure.standing : undefined);
         if (!standing) {
             return undefined;
         }
@@ -117,10 +121,10 @@ export class TreeModels {
             standing.isReplaced = false;
         }
     }
-    private show({ tree }: TreeFigure, dress: Dress, dt: number, isSeen: boolean): void {
+    private show({ tree, heat: left = 0 }: TreeFigure, dress: Dress, dt: number, isSeen: boolean): void {
         const { burnt, charred, burning, glow, crumbled } = tree, { own, black, cover } = dress;
         const eaten = THREE.MathUtils.clamp((burnt - LEAVES[0]) / (LEAVES[1] - LEAVES[0]), 0, 1), isBlack = !!black && burnt > BLACK_FROM;
-        const heat = Math.max(burning * BURNING, glow * EMBERS);
+        const heat = Math.max(burning * BURNING, glow * EMBERS, left);
         cover?.update(dt, { warmth: Math.max(burning, glow * 0.4) });
         dress.leaves = this.put(dress, dress.leaves, own, tree.lean ? "crown" : "leaves", isSeen && eaten < 1, Math.min(MOST_SOOT, burnt * LEAF_SOOT), heat * 0.6, Math.max(eaten, crumbled), tree);
         const state = tree.lean ? "trunk" : "wood";

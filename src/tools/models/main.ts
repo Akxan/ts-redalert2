@@ -1,51 +1,28 @@
-import { getModelLibrary } from '@/engine/view3d/model/ModelLibrary';
-import { ModelStage } from './ModelStage';
-import { ViewerPanel } from './ViewerPanel';
-const TURN_PER_PIXEL = 0.0085;
+import { getOutputScale, OutputScaleWatcher } from '@/engine/gfx/OutputScale';
+import { EffectsQuality, getQualityProfile } from '@/performance/quality/VisualQuality';
+import { BoxedVar } from '@/util/BoxedVar';
+import type { Language } from './modelNames';
+import { addressOf, ShowRoom } from './ShowRoom';
+/** The show room as a page of its own, without the game around it. `?lang=en` shows it in English. */
 async function start(): Promise<void> {
-    const view = document.getElementById('view')!, note = document.getElementById('note')!;
-    const library = getModelLibrary();
-    await library.open();
-    const stage = new ModelStage(view, library), panel = new ViewerPanel(stage);
-    document.getElementById('side')!.append(panel.list);
-    document.getElementById('foot')!.append(panel.bar);
-    view.append(panel.title);
-    const resize = () => stage.setSize(view.clientWidth, view.clientHeight);
-    new ResizeObserver(resize).observe(view);
-    resize();
-    let held: { id: number; moves: boolean } | undefined;
-    const { canvas } = stage;
-    canvas.addEventListener('pointerdown', (event) => {
-        held = { id: event.pointerId, moves: event.button !== 0 || event.shiftKey };
-        canvas.setPointerCapture(event.pointerId);
-        panel.stopCircling();
+    const language: Language = new URLSearchParams(location.search).get('lang') === 'en' ? 'en' : 'zh';
+    const response = await fetch(`/res/locale/${language === 'zh' ? 'zh-CN' : 'en-US'}.json`);
+    const texts = await response.json() as Record<string, string>;
+    const root = document.getElementById('ra2web-root')!, profile = new BoxedVar(getQualityProfile(EffectsQuality.Ultra));
+    const watcher = new OutputScaleWatcher(window, () => ({ width: window.innerWidth, height: window.innerHeight }), profile, () => room.resize());
+    watcher.init();
+    window.addEventListener('resize', () => watcher.refresh());
+    const host = document.createElement('div');
+    host.style.height = '100%';
+    const room = await ShowRoom.create(host, {
+        text: (key) => texts[key.toLowerCase()] ?? key, language, getOutputScale, profile,
+        onOpen: (pick) => history.replaceState(null, '', `#${encodeURIComponent(addressOf(pick))}`),
     });
-    canvas.addEventListener('pointermove', (event) => {
-        if (held?.id === event.pointerId) {
-            if (held.moves) {
-                stage.moveBy(event.movementX, event.movementY);
-            }
-            else {
-                stage.rig.turnBy(-event.movementX * TURN_PER_PIXEL, event.movementY * TURN_PER_PIXEL * 0.6);
-            }
-        }
-    });
-    const release = () => (held = undefined);
-    canvas.addEventListener('pointerup', release);
-    canvas.addEventListener('pointercancel', release);
-    canvas.addEventListener('dblclick', () => stage.resetView());
-    view.addEventListener('wheel', (event) => {
-        event.preventDefault();
-        stage.zoomBy(Math.exp(-Math.sign(event.deltaY) * Math.min(0.22, Math.abs(event.deltaY) * 0.004)));
-    }, { passive: false });
-    const frame = (time: number) => {
-        stage.update(time);
-        requestAnimationFrame(frame);
-    };
-    panel.openAddress();
-    requestAnimationFrame(frame);
-    note.remove();
-    Object.assign(window, { stage, panel });
+    root.replaceChildren(host);
+    await room.openAddress(location.hash.slice(1), 'vehicles');
+    // Another address in the same window. What the page itself writes there does not come back.
+    window.addEventListener('hashchange', () => void room.openAddress(location.hash.slice(1), 'vehicles'));
+    Object.assign(window, { room, stage: room.stage });
 }
 start().catch((error) => {
     console.error(error);

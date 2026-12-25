@@ -1,0 +1,9 @@
+/* The test page of the room: the columns of the menus below the bar of the tools. */
+.lobby-page { position: absolute; inset: 34px 0 0; display: grid; grid-template-columns: clamp(41rem, 54vw, 58rem) minmax(0, 30rem); justify-content: space-between; gap: 2rem; padding: 1.4rem 3.6vw; background: #0c2036 linear-gradient(120deg, #0a1a30, #14324d 60%, #0b1c33); color: var(--text); font: 500 1rem/1.35 var(--face); -webkit-font-smoothing: auto; }
+.lobby-page > div { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.lobby-page-side { gap: 1rem; }
+.lobby-page-side > .th-plate { flex: 0 1 26rem; display: flex; min-height: 0; padding: 1rem 1.2rem; }
+.lobby-page-side .th-chat { flex: 1; }
+@media (max-aspect-ratio: 3 / 2) {
+    .lobby-page { grid-template-columns: 41rem minmax(0, 1fr); gap: 1.4rem; padding: 1rem 1.75rem; }
+}

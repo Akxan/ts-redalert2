@@ -9,6 +9,8 @@ export const dugGround = {
     dugLevels: { value: null as THREE.DataArrayTexture | null },
     /** World units of a page and of a cell, cells along one side of a layer, value of untouched ground. */
     dugFormat: { value: new THREE.Vector4(1, 1, 1, 0) },
+    /** How wet and muddy the ground of the whole map is, 0 to 1. */
+    dugSoaked: { value: 0 },
 };
 /** Things like ore: a hit throws most of them away and earth over the others. */
 export const dugGroundShader = {
@@ -27,6 +29,7 @@ varying vec2 vLies;
 uniform highp sampler2D dugPages;
 uniform highp sampler2DArray dugLevels;
 uniform highp vec4 dugFormat;
+uniform float dugSoaked;
 varying vec2 vLies;
 vec4 dugAt( vec2 place ) {
   vec2 page = floor( place / dugFormat.x );
@@ -57,6 +60,12 @@ float dugLumps( vec2 place ) {
   vec2 dugPixel = floor( vec2( vLies.x - vLies.y, 0.5 * ( vLies.x + vLies.y ) ) * 30.0 / 256.0 );
   if ( dug.g > 3.0 || dugLumps( dugPixel / vec2( 7.0, 5.0 ) ) < dugAway ) discard;
   diffuseColor.rgb *= ( 1.0 - 0.55 * smoothstep( 8.0, 90.0, - dugLevel ) ) * ( 1.0 - 0.4 * dug.a / 255.0 );
+  // Wet earth is as dark as the mud around it, stones and crystals only get a little darker. Colours are linear here.
+  vec3 dugWet = vec3( 0.34, 0.38, 0.5 );
+#ifdef SNOW_SHARE
+  dugWet = SNOW_SHARE < 0.99 ? vec3( 0.62 ) : dugWet;
+#endif
+  diffuseColor.rgb *= mix( vec3( 1.0 ), dugWet, dugSoaked );
 #endif
 `,
 };

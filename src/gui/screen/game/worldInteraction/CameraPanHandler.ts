@@ -14,12 +14,11 @@ export class CameraPanHandler {
     };
     private readonly panVector = new THREE.Vector2();
     private isPanning = false;
-    private paused = false;
     private stickyMode = false;
     private readonly speed = new ScrollSpeed();
     constructor(private readonly cameraPan: any, private readonly pointer: any, private readonly panRate: any, private readonly freeCamera: any, private readonly worldScene: any) { }
     private readonly onFrame = (time: number): void => {
-        if (this.paused || !this.isPanning) {
+        if (!this.isPanning) {
             return;
         }
         const { panVector, speed, stickyMode } = this;
@@ -97,10 +96,6 @@ export class CameraPanHandler {
         this.startPos = undefined;
         this.isPanning = false;
         this.panVector.set(0, 0);
-        this.speed.stop();
-    }
-    setPaused(paused: boolean): void {
-        this.paused = paused;
         this.speed.stop();
     }
     dispose(): void {

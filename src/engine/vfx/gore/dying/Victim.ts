@@ -133,6 +133,11 @@ export class Victim implements Push, Tipping {
     isCharred = false;
     /** For a moment one sees his bones. */
     showsBones = false;
+    /** What radiation has eaten of his figure, 0..1: in the end only bones are left. And how much he glows. */
+    rot = 0;
+    taint = 0;
+    /** Share of him that it eats per second. */
+    rotting = 0;
     /** Pixels of him that are below the surface of the water. */
     depth = 0;
     /** His 3D figure. No picture is drawn as long as there is one. */

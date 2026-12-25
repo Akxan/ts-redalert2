@@ -1,0 +1,39 @@
+/* Local network: the way into a room. The room itself: ../../room/room.css */
+#ra2web-root .lan-doors { position: absolute; left: 0; bottom: 1.3rem; display: flex; flex-direction: column; gap: 1.6rem; width: 26rem; }
+#ra2web-root .lan-doors > .shell-menu { position: static; width: auto; }
+#ra2web-root .lan-doors > .th-field { width: 21rem; }
+#ra2web-root .lan-recent { display: flex; flex-direction: column; height: 21rem; }
+/* The time stands beside the name, which may take two lines for that. */
+#ra2web-root .lan-recent .th-row.pictured { grid-template-columns: auto minmax(0, 1fr); }
+#ra2web-root .lan-recent .th-row > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.2; white-space: normal; }
+#ra2web-root .lan-part > h3, #ra2web-root .lan-invite h3 { flex: none; display: flex; align-items: baseline; gap: .7rem; margin: 0; color: var(--bright); font: 600 1.32rem/1.3 var(--face); letter-spacing: 0; }
+#ra2web-root .lan-part > h3 > b, #ra2web-root .lan-invite h3 > b { color: var(--amber); font-weight: 600; }
+#ra2web-root .lan-part.done > h3 { color: var(--dim); font-size: 1.12rem; }
+#ra2web-root .lan-part > p, #ra2web-root .lan-invite section > p { flex: none; margin: .3rem 0 0; color: var(--dim); line-height: 1.5; }
+#ra2web-root .shell-work > .lan-part + .lan-part { margin-top: 1rem; }
+#ra2web-root .lan-part > :is(.lan-reader, .lan-qr) { flex: 1; margin-top: 1rem; }
+#ra2web-root .lan-part > .room-copy { margin-top: 1rem; }
+#ra2web-root .lan-reader { display: flex; flex-direction: column; gap: .8rem; min-height: 0; }
+#ra2web-root .lan-reader > .th-field { flex: 1; min-height: 0; }
+#ra2web-root .lan-reader > .th-field textarea { height: 100%; word-break: break-all; }
+#ra2web-root .lan-fault { flex: none; margin: 0; color: #ff8f7c; line-height: 1.5; }
+#ra2web-root .lan-buttons { flex: none; display: flex; flex-wrap: wrap; gap: .7rem; }
+/* What the camera sees; four corners show where the code belongs. */
+#ra2web-root .lan-camera { position: relative; flex: 1; min-height: 9rem; display: grid; place-items: center; overflow: hidden; background: var(--well); color: var(--dim); }
+#ra2web-root .lan-camera > p { display: grid; justify-items: center; gap: .8rem; margin: 0; }
+#ra2web-root .lan-camera > video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#ra2web-root .lan-camera::after {
+    --mark: linear-gradient(var(--line), var(--line)) no-repeat; content: ""; position: absolute; left: 50%; top: 50%; height: min(78%, 24rem); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none;
+    background: var(--mark) 0 0 / 18% var(--px), var(--mark) 0 0 / var(--px) 18%, var(--mark) 100% 0 / 18% var(--px), var(--mark) 100% 0 / var(--px) 18%, var(--mark) 0 100% / 18% var(--px), var(--mark) 0 100% / var(--px) 18%, var(--mark) 100% 100% / 18% var(--px), var(--mark) 100% 100% / var(--px) 18%;
+}
+#ra2web-root .lan-camera[data-on]::after { --mark: linear-gradient(var(--amber), var(--amber)) no-repeat; }
+#ra2web-root .lan-qr { display: grid; place-items: center; min-height: 0; overflow: hidden; color: var(--dim); }
+#ra2web-root .lan-qr > canvas { image-rendering: pixelated; }
+#ra2web-root .lan-qr > canvas[hidden] { display: none; }
+#ra2web-root .lan-qr > p { margin: 0; }
+#ra2web-root .lan-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2rem; }
+#ra2web-root .lan-two > section { display: flex; flex-direction: column; min-width: 0; }
+#ra2web-root .lan-two :is(.lan-qr, .lan-camera) { flex: none; height: clamp(15rem, 100 * var(--vh, 1vh) - 26rem, 23rem); }
+#ra2web-root .lan-two > section > :is(.lan-qr, .lan-reader) { margin-top: .9rem; }
+#ra2web-root .lan-two :is(.room-copy, .room-copy + .lan-buttons) { margin-top: .8rem; }
+#ra2web-root .lan-two textarea.th-input { height: clamp(15rem, 100 * var(--vh, 1vh) - 26rem, 23rem); }

@@ -36,6 +36,7 @@ export interface BuildingRules {
     gate?: boolean;
     isLightpost?: boolean;
     invisibleInGame?: boolean;
+    radar?: boolean;
 }
 export interface LifeBuilding extends LifeObject {
     owner: LifePlayer;

@@ -11,6 +11,8 @@ export class LightState {
     readonly tint = new THREE.Vector3(1, 1, 1);
     /** 0 = clear sky with hard shadows, 1 = grey sky without any. */
     overcast = 0;
+    /** What a storm of the match takes of the light, on top of the weather: 0..1. */
+    gloom = 0;
     /** Lightning, explosions of nuclear size: 0..1. */
     flash = 0;
 }

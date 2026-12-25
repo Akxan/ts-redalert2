@@ -38,6 +38,8 @@ interface TileManager {
 interface GameMap {
     tiles: TileManager;
 }
+/** Levels of a wall on whose face a point still finds the edge above it: a cut through two terraces has eight. */
+const HIGHEST_WALL = 9;
 export class MapTileIntersectHelper {
     private map: GameMap;
     private scene: Scene;
@@ -179,7 +181,7 @@ export class MapTileIntersectHelper {
         const zoom = this.zoom;
         const fallbackOffsetY = IsoCoords.tileHeightToScreen(1) * zoom;
         let currentY = screenPoint.y;
-        for (let attempt = 0; attempt < 4; attempt += 1) {
+        for (let attempt = 0; attempt < HIGHEST_WALL; attempt += 1) {
             intersectedTiles.length = 0;
             const worldScreenX = origin.x + pan.x + (screenPoint.x - this.scene.viewport.width / 2) / zoom;
             const worldScreenY = origin.y + pan.y + (currentY - this.scene.viewport.height / 2) / zoom;

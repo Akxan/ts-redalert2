@@ -17,6 +17,8 @@ export enum StorageKey {
     LastQueueRanked = "_r_lastRanked",
     LastQueueType = "_r_lastQueueType",
     LastBots = "_r_lastBots",
+    /** The bots of `LastBots` were chosen when there were three levels already. */
+    BotLevels = "_r_botLevels",
     PreferredGameOpts = "_r_hostOpts",
     LastConnection = "_r_lastCon",
     PreferredServerRegion = "_r_region",
@@ -24,8 +26,18 @@ export enum StorageKey {
     LanPlayerName = "_r_lanPlayerName",
     LanRecentPlays = "_r_lanRecentPlays",
     UploadedBots = "_r_uploadedBots",
+    /** Read by public/language.js as well. */
+    Language = "_r_language",
     /** The browser has shown the game before, so this machine can do it. */
-    HadPicture = "_r_hadPicture"
+    HadPicture = "_r_hadPicture",
+    /** Special controls that the player has tried. */
+    KnownControls = "_r_knownControls",
+    /** The player has read that a fallen cliff can be blasted into a way. */
+    KnowsBreach = "_r_knowsBreach",
+    /** The first click also fills the screen. */
+    StartFullScreen = "_r_startFullScreen",
+    /** The button for all sounds in the menus. */
+    Muted = "_r_muted"
 }
 export class LocalPrefs {
     protected storage: Storage;

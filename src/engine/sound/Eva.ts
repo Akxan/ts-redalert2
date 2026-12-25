@@ -90,6 +90,9 @@ export class Eva {
             this.say({ name, spec, queue: false });
         }
     }
+    get isSpeaking(): boolean {
+        return !!this.spokenName;
+    }
     private get spokenName(): string | undefined {
         return this.current?.handle.isPlaying() ? this.current.name : undefined;
     }

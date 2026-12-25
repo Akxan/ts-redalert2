@@ -70,6 +70,8 @@ export class TerrainPage {
     /** What `Climate.mud` has to overcome until untouched ground gets soft here. Endless on roads, rock and sand. */
     readonly firmness = new Float32Array(CELLS);
     readonly bed = new Uint8Array(CELLS);
+    /** 1 where a meadow is at home. How much of it is left knows the `TurfMap`. */
+    readonly meadow = new Uint8Array(CELLS);
     /** Tiles near open water, one bit each: the sea fills their hollows and does not freeze there. */
     coast = 0;
     /** Layer of the textures. */
@@ -81,15 +83,24 @@ export class TerrainPage {
     lively = true;
     /** Something runs or rises right now. Otherwise things only dry and fade slowly. */
     flowing = true;
+    /** Only soot, dried blood and bare earth are left, which take many minutes to go. */
+    isCalm = false;
     /** Earth slides or waves run: the picture has to keep up. */
     moving = false;
     /** Has a crater. Such pages are kept longer. */
     dug = false;
+    /** Water stands in a hole of it, and match seconds when the turf has been told so the last time. */
+    isWet = false;
+    soakedAt = -Infinity;
+    /** One of the strongest explosions has blackened it, and its border would show if it went alone. */
+    burnt = false;
     /** `Climate.mud` at the last flow step. */
     mud?: number;
     /** Match seconds of the last flow step and of the last change from outside. */
     steppedAt = 0;
     touchedAt = 0;
+    /** Until then the bottom of its hole is molten and lets no ground water in. */
+    sealedUntil = 0;
     /** Everything that differs from untouched ground lies in this box, columns and rows count from 1 to PAGE. */
     left = PAGE + 1;
     right = 0;
@@ -105,6 +116,15 @@ export class TerrainPage {
         this.relief, this.fill, this.water, this.blood, this.oil, this.stain, this.soot, this.soil, this.mire, this.crust,
         this.cover, this.redSnow, this.buried, this.firm, this.grit, this.stir, this.damp, this.packed, this.swell,
     ];
+    /** Only where rock has broken and moved: share of the ground that broken stones cover, 0 = ground of the map, and dust of stones, 0 to 1. */
+    rubble?: Float32Array;
+    dust?: Float32Array;
+    /** Makes room for loose ground. */
+    loosen(): void {
+        if (!this.rubble) {
+            this.fields.push((this.rubble = new Float32Array(CELLS)), (this.dust = new Float32Array(CELLS)));
+        }
+    }
     /** Those that can run over the border. */
     readonly fluids = [this.water, this.blood, this.oil, this.redSnow];
     get isUntouched(): boolean {

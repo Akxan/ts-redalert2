@@ -154,6 +154,11 @@ export class PressField {
             this.pressAlong(x + aheadX * along - aheadZ * aside, z + aheadZ * along + aheadX * aside, angle, (front - rear) / 2 * scale + OVERHANG, halfWidth * scale, 1, true);
         }
     }
+    /** How flat something lies at a place, 0..1. */
+    flatAt(x: number, z: number): number {
+        const column = Math.floor(x / TEXEL), row = Math.floor(z / TEXEL);
+        return this.covers(column, row) ? this.flat[wrap(row) * SIZE + wrap(column)] / 255 : 0;
+    }
     /** @param dt Seconds */
     update(dt: number): void {
         this.rowsDue += Math.min(1, dt / ROUND) * SIZE;

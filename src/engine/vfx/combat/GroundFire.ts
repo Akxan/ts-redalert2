@@ -1,3 +1,4 @@
+import { approachLight, FIRE_SHINE, waver } from "../core/fireLight";
 import { Surface } from "../core/GroundModel";
 import type { VfxContext } from "../core/VfxContext";
 import type { Budget } from "./Budget";
@@ -13,34 +14,44 @@ interface Spot {
     /** How often the fire may jump on from here. */
     jumps: number;
     clock: number;
+    /** One of the few that light up what is around them. */
+    isLit: boolean;
+    /** 1 = a lamp. */
+    light: number;
+    seed: number;
 }
 /** Seconds that burning fuel lasts on a surface, grass burns on by itself. */
 const FUEL: Record<Surface, number> = {
     [Surface.Grass]: 6, [Surface.Soil]: 4, [Surface.Hard]: 3, [Surface.Rock]: 3, [Surface.Sand]: 3, [Surface.Snow]: 1.6, [Surface.Water]: 0,
 };
 const SPOTS_PER_TIER = [6, 14, 28, 44, 64];
+/** One in so many gives light, and only so many at once. */
+const DARK_ONES = 5;
+const MAX_LIT = 6;
 const JUMP_DISTANCE = 62;
 /** Compared to a burning tank. */
 const SPOT_SIZE = 0.3;
 /** Flames on the ground: they eat along dry grass with the wind, rain and water put them out. */
 export class GroundFire {
     private spots: Spot[] = [];
+    private time = 0;
     constructor(private ctx: VfxContext, private types: CombatTypes, private lights: Budget) { }
     get count(): number {
         return this.spots.length;
     }
-    /** Sets a round area on fire. */
-    ignite(x: number, y: number, z: number, radius: number, count: number): void {
+    /** Sets a round area on fire. @param inner Up to here nothing burns */
+    ignite(x: number, y: number, z: number, radius: number, count: number, inner = 0): void {
         const { random } = this.ctx;
         for (let i = 0; i < count; i++) {
             const angle = random.next() * Math.PI * 2;
-            const away = i ? radius * Math.sqrt(random.next()) : 0;
+            const away = i || inner ? Math.sqrt(inner * inner + (radius * radius - inner * inner) * random.next()) : 0;
             this.light(x + Math.cos(angle) * away, y, z + Math.sin(angle) * away, random.range(0.6, 1.1), 2);
         }
     }
     update(dt: number): void {
         const { ctx, spots } = this;
-        const { ground, random, particles, kit, weather, terrain } = ctx;
+        const { ground, random, particles, kit, weather, terrain, view } = ctx;
+        this.time += dt;
         const drying = 1 + weather.rain * 4 + weather.snowfall * 0.6 + weather.wetness * 0.8;
         for (let i = spots.length - 1; i >= 0; i--) {
             const spot = spots[i];
@@ -50,6 +61,10 @@ export class GroundFire {
                 spots.splice(i, 1);
                 this.putOut(spot, drowned || weather.rain > 0.15);
                 continue;
+            }
+            if (spot.isLit && view.contains(spot.x, spot.y, spot.z, 90)) {
+                spot.light = approachLight(spot.light, FIRE_SHINE * Math.min(1, spot.fuel), dt);
+                kit.glow(spot.x, spot.y, spot.z, 150, "fire", dt, spot.light * waver(this.time, spot.seed));
             }
             spot.clock -= dt;
             if (spot.clock > 0) {
@@ -67,9 +82,6 @@ export class GroundFire {
             if (ctx.amount(0.3)) {
                 particles.spawn(kit.ember, spot.x + random.spread(20), spot.y + 30, spot.z + random.spread(20),
                     random.spread(60), random.range(60, 200), random.spread(60));
-            }
-            if (i % 5 === 0 && this.lights.take(0.3)) {
-                kit.flash(spot.x, spot.y, spot.z, 150, "fire", 0.34, 0.5);
             }
             this.spread(spot);
         }
@@ -100,7 +112,7 @@ export class GroundFire {
         const y = ground.floorY(x, z, height);
         const surface = ground.hasRoof(x, z) ? Surface.Hard : ground.surfaceAt(x, z, y);
         const fuel = FUEL[surface] * size * (terrain.snowAt(x, z) > 0.3 ? 0.35 : 1);
-        const spot: Spot = { x, y, z, fuel, size, jumps, clock: ctx.random.range(0, 0.2) };
+        const spot: Spot = { x, y, z, fuel, size, jumps, clock: ctx.random.range(0, 0.2), isLit: false, light: 0, seed: ctx.random.next() * 9 };
         if (!fuel || terrain.waterAt(x, z) > SPLASH_DEPTH) {
             this.putOut(spot, true);
             return undefined;
@@ -108,6 +120,8 @@ export class GroundFire {
         if (spots.length >= SPOTS_PER_TIER[ctx.quality.tier - 1]) {
             return undefined;
         }
+        const lit = spots.reduce((count, { isLit }) => count + (isLit ? 1 : 0), 0);
+        spot.isLit = lit < Math.min(MAX_LIT, this.lights.limit, 1 + Math.floor(spots.length / DARK_ONES));
         spots.push(spot);
         terrain.scorch(x, z, 52 * size, 0.5 * (1 - weather.wetness * 0.5));
         return spot;

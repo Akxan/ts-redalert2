@@ -4,6 +4,7 @@ import { Animation, GroundRule, ParticleType } from "../core/ParticlePool";
 import { PIXEL_RISE, SpriteFlag } from "../core/SpriteBatch";
 import type { LoosePiece } from "../core/pieces/LoosePiece";
 import type { VfxContext } from "../core/VfxContext";
+import type { CanopySource } from "../drop/CanopySource";
 import { MASTER_INKS } from "./goreSprites";
 import type { Figure } from "./dying/FigureArt";
 import type { Chute, ShownPicture, SoldierArt } from "./SoldierArt";
@@ -52,6 +53,10 @@ export class EmptyChutes {
      * @param wasHeld A dead man hung on it until now
      */
     release(x: number, y: number, z: number, shown?: ShownPicture, wasHeld = false): void {
+        // His own one flies on, and lies on the ground afterwards.
+        if ((this.ctx as VfxContext & { canopies?: CanopySource }).canopies?.isShown) {
+            return;
+        }
         const chute = this.art.chute(shown);
         if (chute && wasHeld && this.ctx.models.isShown) {
             // The model above him is still there, see `VictimLayer`.

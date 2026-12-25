@@ -1,10 +1,12 @@
 import { PACE, TREE_SCALE } from "@/engine/view3d/things/proportions";
 import { Surface } from "../../core/GroundModel";
+import type { GroundZero } from "../../core/GroundZeros";
 import type { PieceModel } from "../../core/pieces/LoosePiece";
 import type { ObjectLook } from "../art/ArtSource";
 import { cutTree } from "../skin/cutTree";
 import type { Foliage } from "../sprites/natureSprites";
 import { SEEN_MARGIN, type WreckTools } from "../WreckTools";
+import { slowDown, throwOut } from "./blastThrow";
 /** Of a tree without pictures, in pixels. */
 const USUAL_HEIGHT = 45;
 const STUMP_SECONDS = 240;
@@ -19,6 +21,8 @@ export interface TreeDeath {
     dirZ: number;
     /** Poles of wood, signs and lamps of metal have no leaves. */
     kind: "tree" | "pole" | "sign";
+    /** The ground breaks away below it: it goes down with it and leaves no stump. */
+    isTorn?: boolean;
 }
 /** What is left of a tree in the 3D view. */
 const STUMPS: readonly PieceModel[] = ["STUMP_1", "STUMP_2"].map((model) => ({ model, size: TREE_SCALE, rust: 0 }));
@@ -28,7 +32,7 @@ export class TreeBreak {
     fell(death: TreeDeath): void {
         const { ctx, art, trees, debris, nature } = this.tools;
         const { random, bodies, decals, palette } = ctx;
-        const { x, y, z, look, dirX, dirZ, kind } = death;
+        const { x, y, z, look, dirX, dirZ, kind, isTorn } = death;
         if (!ctx.view.contains(x, y, z, SEEN_MARGIN)) {
             return;
         }
@@ -38,7 +42,7 @@ export class TreeBreak {
         for (let n = ctx.amount(6); n > 0; n--) {
             bodies.spawn(splinter, x, y + 30, z, dirX * 105 + random.spread(150), random.range(105, 325), dirZ * 105 + random.spread(150));
         }
-        if (kind === "tree") {
+        if (kind === "tree" && !isTorn) {
             const figure = look?.figure, cut = figure && cutTree(figure.model);
             const own = figure && cut?.breaksAt ? [{ model: cut.model, state: "stump", size: figure.scale, rust: 0, soot: figure.soot, isExact: true, cover: figure }] : undefined;
             decals.add({
@@ -57,7 +61,7 @@ export class TreeBreak {
             this.dropLeaves(x, y, z, pictures.height, foliage, 14);
         }
         trees.fell({
-            art: pictures, row, figure: look?.figure, x, y, z, dirX, dirZ, push: PACE * random.range(0.5, 1.1),
+            art: pictures, row, figure: look?.figure, x, y, z, dirX, dirZ, isTorn, push: PACE * random.range(0.5, 1.1),
             onLanded: (px, py, pz) => {
                 debris.hitHard(px, py, pz, 520, kind === "sign" ? "metal" : "wood");
                 this.raiseDust(px, py, pz, pictures.width);
@@ -66,6 +70,14 @@ export class TreeBreak {
                 }
             },
         });
+    }
+    /** One of the strongest explosions tears it out of the ground: burning wood that comes down outside of the hole. */
+    tear({ x, y, z }: Pick<TreeDeath, "x" | "y" | "z">, zero: GroundZero): void {
+        const { ctx: { random, bodies, view, amount }, debris } = this.tools;
+        for (let n = view.contains(x, y, z, SEEN_MARGIN) ? amount(2.5) : 0; n > 0; n--) {
+            const { vx, vy, vz } = slowDown(throwOut(zero, { x, z }, random, random.range(40, 900), 1));
+            bodies.spawn(random.pick(debris.charred.log), x + random.spread(60), y + random.range(20, 160), z + random.spread(60), vx, vy, vz);
+        }
     }
     /** A blast shakes a standing tree. `strength` 1 = a tank blew up beside it. */
     shake({ x, y, z, look }: Pick<TreeDeath, "x" | "y" | "z" | "look">, strength: number): void {

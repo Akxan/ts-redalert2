@@ -2,10 +2,13 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { TheaterType } from '@/engine/TheaterType';
 import { TerrainType } from '@/engine/type/TerrainType';
 import type { GroundModel } from '@/engine/vfx/core/GroundModel';
+import type { VfxSignals } from '@/engine/vfx/core/VfxSignals';
 import { BuildingLooks, BuildingState, getBuildingState } from '@/engine/vfx/life/BuildingLooks';
+import { readMood } from '@/engine/vfx/life/nature/Mood';
 import { Pictures } from '@/engine/vfx/life/Pictures';
 import { Purse } from '@/engine/vfx/life/Purse';
 import { Schedule } from '@/engine/vfx/life/Schedule';
+import { WeatherKind } from '@/engine/vfx/WeatherInfo';
 import { EventType } from '@/game/event/EventType';
 import { BuildStatus } from '@/game/gameobject/Building';
 import { FactoryStatus } from '@/game/gameobject/trait/FactoryTrait';
@@ -102,6 +105,24 @@ describe('running buildings', () => {
         owner.isLow = false;
         run(2);
         expect(ctx.particles.count).toBeGreaterThan(0);
+    });
+
+    test('a gale tears the smoke off at the chimney, in calm air it rises', () => {
+        const smoke = (speed: number, gale: number) => {
+            const { objects, run, ctx } = startLife();
+            objects.push(createHouse(createPlayer(), { rules: { refinery: true } }));
+            Object.assign(ctx.weather, { gale });
+            Object.assign(ctx.wind, { x: speed, z: 0 });
+            const spawn = spyOn(ctx.particles, 'spawn');
+            run(3);
+            return spawn.mock.calls.map(([, , y, , flight, rise]) => ({ y, flight, rise }));
+        };
+        const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+        const [calm, breeze, storm] = [smoke(20, 0), smoke(200, 0), smoke(900, 0.9)];
+        expect(mean(calm.map(({ rise }) => rise))).toBeGreaterThan(mean(breeze.map(({ rise }) => rise)) * 1.3);
+        expect(storm.length).toBeGreaterThan(breeze.length * 1.5);
+        storm.forEach(({ flight }) => expect(flight).toBeGreaterThan(600));
+        expect(Math.max(...storm.map(({ y }) => y))).toBeLessThanOrEqual(Math.min(...breeze.map(({ y }) => y)) + 10);
     });
 
     test('steam comes out of the gate when a vehicle is delivered', () => {
@@ -270,18 +291,26 @@ describe('nature', () => {
         art: { imageName: 'TREE05', useTheaterExtension: true, paletteType: 1 },
     } as any;
 
-    test('an explosion shakes leaves off a tree, and none off a building', () => {
+    const countLeaves = (object: any, shake: (signals: VfxSignals) => void) => {
         const picture = createFile([createImage(Array(60).fill('a'.repeat(40)), 100, 60)]);
-        const drop = (object: any) => {
-            const { life, place, run, ctx } = startLife({ files: { TREE05: picture } });
-            (life.pictures as any).source.theater = { getPalette: () => ({ getColorAsHex: () => 0x486a21 }) };
-            place(object, [[8, 8]], true);
-            ctx.signals.blast.emit(blast);
-            run(0.5);
-            return ctx.particles.count;
-        };
-        expect(drop(TREE)).toBeGreaterThan(5);
-        expect(drop(createBuilding(3))).toBe(0);
+        const { life, place, run, ctx } = startLife({ files: { TREE05: picture } });
+        (life.pictures as any).source.theater = { getPalette: () => ({ getColorAsHex: () => 0x486a21 }) };
+        place(object, [[8, 8]], true);
+        shake(ctx.signals);
+        run(0.5);
+        return ctx.particles.count;
+    };
+
+    test('an explosion shakes leaves off a tree, and none off a building', () => {
+        const explode = ({ blast: signal }: VfxSignals) => signal.emit(blast);
+        expect(countLeaves(TREE, explode)).toBeGreaterThan(5);
+        expect(countLeaves(createBuilding(3), explode)).toBe(0);
+    });
+
+    test('so does the shot of a heavy gun', () => {
+        const { x, y, z } = blast;
+        expect(countLeaves(TREE, ({ shock }) => shock.emit({ x, y, z, strength: 1 }))).toBeGreaterThan(3);
+        expect(countLeaves(TREE, ({ shock }) => shock.emit({ x: x + 1500, y, z, strength: 1 }))).toBeLessThan(3);
     });
 
     test('feeding birds flee from an explosion', () => {
@@ -303,6 +332,21 @@ describe('nature', () => {
         expect((flocks as any).flocks).not.toContain(flock);
     });
 
+    test('a storm takes the birds along', () => {
+        const { life, ctx, run } = startLife();
+        const { flocks } = life.nature;
+        flocks.send(false);
+        const { birds } = (flocks as any).flocks[0];
+        run(0.5);
+        Object.assign(ctx.weather, { kind: WeatherKind.Storm, intensity: 1, rain: 1 });
+        Object.assign(ctx.wind, { x: 0, z: -900 });
+        run(2);
+        birds.forEach(({ vx, vz }: { vx: number; vz: number }) => {
+            expect(vz).toBeLessThan(0);
+            expect(-vz).toBeGreaterThan(Math.abs(vx) * 0.8);
+        });
+    });
+
     test('animals keep away from a fire', () => {
         const { life, ctx } = startLife();
         const { butterflies } = life.nature;
@@ -314,6 +358,21 @@ describe('nature', () => {
         expect(butterfly.isScared).toBe(false);
         ctx.signals.fire.emit({ x: butterfly.x + 200, y: 0, z: butterfly.z, seconds: 5, size: 1 });
         expect(butterfly.isScared).toBe(true);
+    });
+
+    test('animals dislike every rough weather', () => {
+        const { ctx } = startLife();
+        const look = (kind: WeatherKind, intensity = 0.8) => {
+            Object.assign(ctx.weather, { kind, intensity });
+            return readMood(ctx, blast.x, blast.z).isRough;
+        };
+        for (const kind of [WeatherKind.Storm, WeatherKind.Gale, WeatherKind.Hail, WeatherKind.Blizzard, WeatherKind.FreezingRain, WeatherKind.Tornado]) {
+            expect(look(kind)).toBe(true);
+            expect(look(kind, 0.1)).toBe(false);
+        }
+        for (const kind of [WeatherKind.Clear, WeatherKind.Heat, WeatherKind.Aurora, WeatherKind.SunShower]) {
+            expect(look(kind)).toBe(false);
+        }
     });
 
     test('nothing lives on the moon', () => {

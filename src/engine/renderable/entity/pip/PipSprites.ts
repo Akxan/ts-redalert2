@@ -7,7 +7,7 @@ import { SpriteUtils } from "@/engine/gfx/SpriteUtils";
 import { TextureAtlas } from "@/engine/gfx/TextureAtlas";
 import { TextureUtils } from "@/engine/gfx/TextureUtils";
 import { PaletteBasicMaterial } from "@/engine/gfx/material/PaletteBasicMaterial";
-import { createGroupTexture, createLabelTexture, GROUP_BOX } from "./pipTextures";
+import { createGroupTexture, createIdleTexture, createLabelTexture, GROUP_BOX } from "./pipTextures";
 interface ShpImage {
     x: number;
     y: number;
@@ -60,6 +60,21 @@ interface UnitBar {
     readonly geometries: Map<number, THREE.BufferGeometry>;
     readonly border: THREE.BufferGeometry;
 }
+/** Health, freight and ranks. */
+export function createPipMaterial(map: THREE.Texture, palette: Palette): THREE.Material {
+    return new PaletteBasicMaterial({ map, palette: TextureUtils.textureFromPalette(palette), alphaTest: 0.5, transparent: true, depthTest: false });
+}
+/** Numbers of groups and words over something that is selected. */
+export function createLabelMaterial(map: THREE.Texture): THREE.MeshBasicMaterial {
+    return new THREE.MeshBasicMaterial({
+        map,
+        alphaTest: 0.5,
+        transparent: true,
+        depthTest: false,
+        side: THREE.DoubleSide,
+        forceSinglePass: true,
+    });
+}
 /** Pictures of the overlay from the game files, with the geometries and materials that all objects share. */
 export class PipSprites {
     private static current?: PipSprites;
@@ -104,13 +119,7 @@ export class PipSprites {
         }
     }
     private createPaletteMaterial(texture: THREE.Texture): THREE.Material {
-        return new PaletteBasicMaterial({
-            map: texture,
-            palette: TextureUtils.textureFromPalette(this.palette),
-            alphaTest: 0.5,
-            transparent: true,
-            depthTest: false,
-        });
+        return createPipMaterial(texture, this.palette);
     }
     private createGeometry(image: ShpImage, align: { x: number; y: number }, offset = { x: 0, y: 0 }): THREE.BufferGeometry {
         return SpriteUtils.createSpriteGeometry({
@@ -235,17 +244,13 @@ export class PipSprites {
     getTextMaterial(text: string, color: string): THREE.MeshBasicMaterial {
         return this.getLabelMaterial(text + "_" + color, () => createLabelTexture(text, color));
     }
+    getIdleMaterial(): THREE.MeshBasicMaterial {
+        return this.getLabelMaterial("idle", createIdleTexture);
+    }
     private getLabelMaterial(key: string, createTexture: () => THREE.Texture): THREE.MeshBasicMaterial {
         let material = this.labelMaterials.get(key);
         if (!material) {
-            material = new THREE.MeshBasicMaterial({
-                map: createTexture(),
-                alphaTest: 0.5,
-                transparent: true,
-                depthTest: false,
-                side: THREE.DoubleSide,
-                forceSinglePass: true,
-            });
+            material = createLabelMaterial(createTexture());
             this.labelMaterials.set(key, material);
         }
         return material;

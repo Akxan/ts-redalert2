@@ -1,5 +1,5 @@
-import { getBeamColors, type BeamColors } from '@/engine/vfx/energy/beamColors';
-import { strokeChrono, strokeRadiation } from '@/engine/vfx/energy/beams';
+import { getBeamColors, getPoisonColors, type BeamColors } from '@/engine/vfx/energy/beamColors';
+import { MAX_RAY_STROKES, strokeChrono, strokeRadiation } from '@/engine/vfx/energy/beams';
 import type { PixelStrokes } from '@/engine/vfx/energy/PixelStrokes';
 import type { Point } from '@/engine/vfx/energy/ScreenLine';
 import { StrokeFx } from '@/engine/vfx/energy/StrokeFx';
@@ -8,8 +8,8 @@ export class RadBeamFx extends StrokeFx {
     private colors: BeamColors;
     /** @param color 0xRRGGBB */
     constructor(private sourcePos: Point, private targetPos: Point, color: number, private durationSeconds: number, private temporal: boolean) {
-        super('fx_radbeam', 200);
-        this.colors = getBeamColors(color);
+        super('fx_radbeam', MAX_RAY_STROKES);
+        this.colors = temporal ? getBeamColors(color) : getPoisonColors(color);
     }
     protected draw(strokes: PixelStrokes, seconds: number): boolean {
         const progress = seconds / this.durationSeconds;

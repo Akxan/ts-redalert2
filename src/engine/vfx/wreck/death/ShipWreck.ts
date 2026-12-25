@@ -46,6 +46,10 @@ export class ShipWreck {
         this.deaths = new ShipDeaths(tools, this.jetsam, this.crew);
         this.docks = new DockWreck(this.deaths.yard);
     }
+    /** As `prepare`, before there is any ship. */
+    rehearse(): void {
+        this.deaths.rehearse();
+    }
     /** Call it with any ship on the screen until `isReady`. */
     prepare(drawn: DrawnShip | undefined): void {
         this.deaths.prepare(drawn);

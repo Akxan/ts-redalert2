@@ -3,6 +3,7 @@ import type { Blast, BlastKind } from "../core/VfxSignals";
 import type { Vehicle } from "./CrushTrail";
 import type { DeathAnimation } from "./DeathAnimation";
 import type { Circumstances } from "./deathPlan";
+import type { Doll } from "./doll/Doll";
 import type { Push } from "./Fragments";
 import type { Helmet, Weapon } from "./goreSprites";
 import type { Attacker } from "./readCasualty";
@@ -24,10 +25,14 @@ export interface Casualty extends Push {
     chute?: boolean;
     /** Its picture in the match. */
     canopy?: ShownPicture;
+    /** A cliff came down with him or on him. */
+    isRockFall?: boolean;
     /** Drove over them. */
     vehicle?: Vehicle;
     /** What the match shows meanwhile. */
     animation?: DeathAnimation;
+    /** His 3D figure. Then neither the match nor a picture shows him. */
+    doll?: Doll;
 }
 /** What somebody feels of an explosion. */
 export interface Blow {

@@ -1,0 +1,40 @@
+/* Between a battle and the menu, see MatchCurtain.tsx. It lies below the questions and notices in the same layer. */
+#ra2web-root .match-curtain {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    display: grid;
+    place-items: center;
+    box-sizing: border-box;
+    padding-right: var(--bar);
+    background: rgba(4, 8, 20, .66);
+    pointer-events: auto;
+    animation: th-fade 240ms linear;
+    transition: background-color 240ms linear, opacity 260ms linear;
+}
+
+#ra2web-root .match-curtain > .th-title {
+    transition: opacity 240ms linear;
+    animation: match-word 280ms 120ms cubic-bezier(.2, .7, .3, 1) both;
+}
+
+#ra2web-root .match-curtain.closed {
+    background: #050a18;
+}
+
+#ra2web-root .match-curtain.closed > .th-title {
+    opacity: 0;
+    animation: none;
+}
+
+#ra2web-root .match-curtain.lifted {
+    opacity: 0;
+    pointer-events: none;
+}
+
+@keyframes match-word {
+    from {
+        opacity: 0;
+        transform: translateY(calc(var(--px) * 8));
+    }
+}

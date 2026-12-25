@@ -4,6 +4,7 @@ import { PIXEL_RISE } from "../../core/SpriteBatch";
 import { Fluid } from "../../core/Terrain";
 import type { VfxContext } from "../../core/VfxContext";
 import { VfxRandom } from "../../core/VfxRandom";
+import { viewFrame } from "../../core/ViewFrame";
 import type { Point } from "../../life/Facade";
 import type { OutdoorsStage } from "../OutdoorsStage";
 import type { OutdoorsTypes } from "../OutdoorsTypes";
@@ -38,8 +39,14 @@ interface Jet {
     readonly starts: number;
     readonly phase: number;
 }
+/** A model has edges on all sides, and half of them are out of sight. */
+const SIDES = 2;
+/** Pixels above the ground from which on a place is no yard but a roof. */
+const CAUGHT = 3;
 const start: Point = { x: 0, y: 0, z: 0 };
 const spot: Point = { x: 0, y: 0, z: 0 };
+/** The way out from the wall. */
+const out: Point = { x: 0, y: 0, z: 0 };
 /** Gutters run over: jets from the edges of the roofs, foam and puddles at their feet, and drops for a long time afterwards. */
 export class RoofRain {
     private readonly jets = new WeakMap<HouseShape, readonly Jet[]>();
@@ -66,7 +73,7 @@ export class RoofRain {
                 const jets = this.getJets(shape);
                 // Houses with the same picture begin at different places.
                 const first = Math.floor(chance * jets.length);
-                for (let i = Math.min(jets.length, MOST_JETS[quality.tier]) - 1; i >= 0; i--) {
+                for (let i = Math.min(jets.length, MOST_JETS[quality.tier] * (house.isSolid ? SIDES : 1)) - 1; i >= 0; i--) {
                     const jet = jets[(first + i) % jets.length];
                     const strength = Math.min(1, (water - jet.starts) * 4);
                     if (strength > 0) {
@@ -74,7 +81,7 @@ export class RoofRain {
                     }
                 }
             }
-            for (let i = random.round(drips + house.warmth * melting); i > 0; i--) {
+            for (let i = random.round((drips + house.warmth * melting) * (house.isSolid ? SIDES : 1)); i > 0; i--) {
                 this.drip(house);
             }
         }
@@ -97,31 +104,45 @@ export class RoofRain {
     private pour(house: House, { edge, phase }: Jet, strength: number, spill: number): void {
         const { stage, types: { water: { jet, foam } }, time, ctx: { ground, view, terrain, random, particles, kit } } = this;
         house.placeAtEdge(edge, 0, start);
-        const isLeft = house.facade.isLeft(edge.eave.left + edge.index);
-        const rows = (start.y - ground.groundY(start.x, start.z)) / PIXEL_RISE;
+        house.faceOf(edge, out);
+        const { isSolid } = house, height = (start.y - ground.groundY(start.x, start.z)) / PIXEL_RISE;
+        // A model tells what is below: the ground, the yard, or a roof that catches it.
+        const rows = isSolid ? Math.min(height, edge.eave.falls[edge.index]) : height, isCaught = height - rows > CAUGHT;
         const variants = jet.variants / JET_STAGES;
+        // Seen from the side the way down is longer than from above, and the pieces have to meet.
+        const rise = isSolid ? viewFrame.uniforms.uRise.value : 1, step = JET_LENGTH / Math.max(1, rise), squash = Math.min(1, rise);
         // The pieces move down with the water.
-        const first = ((time * 11 + phase) % 1) * JET_LENGTH;
-        this.follow(isLeft, first);
-        for (let row = first; row < Math.min(rows, LONGEST) - JET_LENGTH / 2; row += JET_LENGTH) {
+        const first = ((time * 11 + phase) % 1) * step;
+        this.follow(first);
+        for (let row = first; row < Math.min(rows, LONGEST) - step / 2; row += step) {
             const before = view.toScreenX(spot.x, spot.z);
-            this.follow(isLeft, row + JET_LENGTH);
+            this.follow(row + step);
             const lean = Math.max(-JET_LEAN, Math.min(JET_LEAN, Math.round(view.toScreenX(spot.x, spot.z) - before)));
             const torn = Math.min(JET_STAGES - 1, Math.floor((row / TORN) * (JET_STAGES - 1) * (1.5 - strength * 0.6) + (1 - strength)));
-            const pattern = Math.floor(time * 11 + phase + row / JET_LENGTH + 64) % variants;
-            this.follow(isLeft, row + JET_LENGTH / 2);
-            stage.stick(jet, (torn * variants + pattern) * jet.frames + lean + JET_LEAN, spot, 6);
-            this.follow(isLeft, row + JET_LENGTH);
+            const pattern = Math.floor(time * 11 + phase + row / step + 64) % variants, image = (torn * variants + pattern) * jet.frames + lean + JET_LEAN;
+            this.follow(row + step / 2);
+            if (isSolid) {
+                stage.put(jet, image, spot, 1, { coverage: 0.5 + 0.35 * strength, squash });
+            }
+            else {
+                stage.stick(jet, image, spot, 6);
+            }
+            this.follow(row + step);
         }
         if (rows > LONGEST) {
             return;
         }
-        this.follow(isLeft, rows);
-        spot.y = ground.groundY(spot.x, spot.z);
+        this.follow(rows);
+        spot.y = isSolid ? spot.y : ground.groundY(spot.x, spot.z);
         const frame = Math.floor(time * FOAM_FPS + phase * FOAM_FRAMES) % FOAM_FRAMES;
-        stage.stick(foam, (Math.floor((time * FOAM_FPS) / FOAM_FRAMES + phase * 5) % foam.variants) * foam.frames + frame, spot, 5,
-            { coverage: (0.4 + 0.6 * strength) * (1 - (0.6 * rows) / LONGEST) });
-        if (spill) {
+        const image = (Math.floor((time * FOAM_FPS) / FOAM_FRAMES + phase * 5) % foam.variants) * foam.frames + frame, coverage = (0.4 + 0.6 * strength) * (1 - (0.6 * rows) / LONGEST);
+        if (isSolid) {
+            stage.put(foam, image, spot, 3, { coverage: coverage * 0.8 });
+        }
+        else {
+            stage.stick(foam, image, spot, 5, { coverage });
+        }
+        if (spill && !isCaught) {
             terrain.spill(Fluid.Water, spot.x, spot.z, spill * strength);
             if (random.chance(0.3)) {
                 particles.spawn(kit.ripple, spot.x, spot.y + ground.poolDepth(spot.x, spot.z, spot.y), spot.z, 0, 0, 0);
@@ -129,12 +150,12 @@ export class RoofRain {
         }
     }
     /** Where the water of a jet is after so many pixels of its way down. */
-    private follow(isLeft: boolean, row: number): void {
+    private follow(row: number): void {
         const { wind } = this.ctx;
         const seconds = Math.sqrt((2 * row * PIXEL_RISE) / GRAVITY);
-        spot.x = start.x + ((isLeft ? 0 : LEAP) + wind.x * BENDING * seconds) * seconds;
+        spot.x = start.x + (out.x * LEAP + wind.x * BENDING * seconds) * seconds;
         spot.y = start.y - row * PIXEL_RISE;
-        spot.z = start.z + ((isLeft ? LEAP : 0) + wind.z * BENDING * seconds) * seconds;
+        spot.z = start.z + (out.z * LEAP + wind.z * BENDING * seconds) * seconds;
     }
     private drip(house: House): void {
         const { random, particles } = this.ctx;

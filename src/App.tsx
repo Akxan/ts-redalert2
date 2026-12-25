@@ -8,7 +8,7 @@ function App() {
     const appInitialized = useRef<boolean>(false);
     const [splashScreenProps, setSplashScreenProps] = useState<ComponentProps<typeof SplashScreenComponent> | null>(null);
     const [showTestMode, setShowTestMode] = useState(false);
-    const [startFailed, setStartFailed] = useState(false);
+    const [startError, setStartError] = useState<unknown>();
     useEffect(() => {
         if (appInitialized.current) {
             return;
@@ -27,19 +27,18 @@ function App() {
                 }));
             }
         };
-        const app = new Application(handleSplashScreenUpdate);
-        appRef.current = app;
         const startApp = async () => {
             if (document.getElementById('ra2web-root')) {
                 console.log('App.tsx: #ra2web-root found, calling app.main()');
                 try {
+                    const app = appRef.current ??= new Application(handleSplashScreenUpdate);
                     await app.main();
                     console.log('App.tsx: app.main() completed.');
                 }
                 catch (error) {
                     console.error("Error running Application.main():", error);
                     setSplashScreenProps(null);
-                    setStartFailed(true);
+                    setStartError(error ?? new Error('unknown'));
                 }
             }
             else {
@@ -74,10 +73,9 @@ function App() {
         </div>
       </div>);
     }
-    const failedRoot = startFailed && document.getElementById('ra2web-root');
     return (<div className="App">
       {splashScreenProps && splashScreenProps.parentElement && (<SplashScreenComponent {...splashScreenProps}/>)}
-      {failedRoot && <StartErrorBox parentElement={failedRoot}/>}
+      {startError !== undefined && <StartErrorBox error={startError}/>}
     </div>);
 }
 export default App;

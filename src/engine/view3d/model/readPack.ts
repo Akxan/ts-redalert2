@@ -1,5 +1,8 @@
 import { parseModelPack, VERTEX_BYTES, VertexOffset, type ModelPack, type PackIndex } from './ModelPack';
-import { readPackPicture, type PackPicture } from './readPicture';
+import { createSizes, type PackPicture } from './readPicture';
+import { unseal } from './unseal';
+/** Older packs do not say how many sizes of their picture keep the models apart. */
+const OLD_SIZES = 2;
 /** A pack as it goes to the graphics card. Only plain arrays, so that a worker can make it and hand it over. */
 export interface PackData {
     name: string;
@@ -12,16 +15,21 @@ export interface PackData {
     normal: Int8Array;
     texel: Uint16Array;
 }
-/** @param folder Address of the folder with the packs */
-export async function readPack(folder: string, name: string): Promise<PackData> {
-    const [json, bin, png] = await Promise.all(['json', 'bin', 'png'].map(async (type) => {
-        const response = await fetch(`${folder}/${name}.${type}`);
-        if (!response.ok) {
-            throw new Error(`${name}.${type}: ${response.status}`);
-        }
-        return response.arrayBuffer();
-    }));
-    return arrangePack(parseModelPack(name, new TextDecoder().decode(json), bin), await readPackPicture(png));
+/** What is wanted of a pack. */
+export interface PackOrder {
+    name: string;
+    /** Absolute address of its file. It has to change with the content: a file that the browser already has is not asked for again. */
+    url: string;
+    /** So many of the largest sizes of its picture are left out. */
+    skip: number;
+}
+export async function readPack({ name, url, skip }: PackOrder): Promise<PackData> {
+    const response = await fetch(url, { cache: 'force-cache' });
+    if (!response.ok) {
+        throw new Error(`${url}: ${response.status}`);
+    }
+    const { index, bin, picture } = await unseal(await response.arrayBuffer()), [width, height] = index.atlas;
+    return arrangePack(parseModelPack(name, index, bin), createSizes(picture, width, height, index.pictureLevels ?? OLD_SIZES, skip));
 }
 export function arrangePack({ name, index, vertices: bytes, indices }: ModelPack, picture: PackPicture): PackData {
     const count = index.vertices, view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -42,6 +50,6 @@ export function arrangePack({ name, index, vertices: bytes, indices }: ModelPack
 }
 /** What can be handed over instead of being copied. */
 export function getBuffers({ picture, indices, position, part, normal, texel }: PackData): ArrayBuffer[] {
-    const arrays = [picture.full, picture.half, indices, position, part, normal, texel];
+    const arrays = [...picture.levels, indices, position, part, normal, texel];
     return [...new Set(arrays.map(({ buffer }) => buffer as ArrayBuffer))];
 }

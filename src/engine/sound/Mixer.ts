@@ -12,6 +12,8 @@ export class Mixer {
     setVolume(channel: number, volume: number): void {
         if (this.getVolume(channel) !== volume) {
             this.volumes.set(channel, volume);
+            // Whoever moves it wants to hear what it does.
+            this.mutes.delete(channel);
             this._onVolumeChange.dispatch(this as any, channel);
         }
     }

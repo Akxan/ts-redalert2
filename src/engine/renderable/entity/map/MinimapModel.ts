@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { MapShroud, ShroudType, ShroudFlag } from "@/game/map/MapShroud";
+import { getBrokenColor } from "./brokenColors";
 const DEFAULT_COLOR = new THREE.Color("rgb(173, 170, 132)");
 const WALL_COLORS = new Map([
     ["CAKRMW", new THREE.Color("rgb(107, 69, 49)")],
@@ -96,7 +97,7 @@ export class MinimapModel {
                     color = topObject.isTiberium() ? TIBERIUM_COLOR : OVERLAY_COLOR;
                 }
             }
-            color = color || this.tiles.getTileRadarColor(tile);
+            color = color || getBrokenColor(this.tiles, tile) || this.tiles.getTileRadarColor(tile);
             const index = tile.rx + tile.ry * this.stride;
             this.tileColors[index] = color.getHex();
             this.aboveShroudTiles[index] =
