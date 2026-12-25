@@ -90,6 +90,7 @@ export class WeatherStage {
             uHoleShift: { value: this.field.shift },
             uPuddles: { value: this.puddles.texture },
             uPuddleCorner: { value: this.puddles.corner },
+            uWetBlocks: { value: this.puddles.wetBlocks },
             uLight: { value: this.light },
             uGentle: { value: this.isGentle ? 1 : 0 },
             ...this.front.uniforms,
@@ -99,6 +100,10 @@ export class WeatherStage {
     /** Whether there is water on the ground in the view that one could see ripples on. */
     get hasPuddles(): boolean {
         return this.puddles.isWet;
+    }
+    /** Whether there is a sea, a lake or a river in the view, for what the wind tears off it. */
+    get hasWater(): boolean {
+        return this.grounds.hasWater;
     }
     /** What the ground looks like at a place: the map calls beaches and fields plain ground. */
     lookAt(x: number, z: number): Surface {

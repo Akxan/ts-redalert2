@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Button } from "@/gui/shell/parts/Button";
 import { commandKeys } from "@/gui/screen/game/worldInteraction/keyboard/commandKeys";
 import { KeyCommandType } from "@/gui/screen/game/worldInteraction/keyboard/KeyCommandType";
 /** The style sheet shows each of them for eight seconds, one after the other. */
@@ -63,14 +64,17 @@ interface LoadingTipsProps {
     strings: TipTexts;
     /** Stands in the place of the tips. */
     note?: string;
+    onLeave?(): void;
 }
 /** A few tips in turn. The change is a style sheet animation, because loading keeps the main thread busy. */
-export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings, note }) => {
+export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings, note, onLeave }) => {
     const [tips] = useState(() => pickTips(SHOWN, !!window.matchMedia?.("(pointer: coarse)")?.matches));
+    const wayOut = onLeave && (<Button className="loading-leave" label={strings.get("TS:LoadingLeave")} onClick={onLeave}/>);
     if (note) {
         return (<div className="loading-tips">
       <div className="loading-tips-title">{strings.get("TS:LoadingWait")}</div>
       <div className="loading-tips-list"><p className="loading-note" role="status">{note}</p></div>
+      {wayOut}
     </div>);
     }
     return (<div className="loading-tips">
@@ -78,5 +82,6 @@ export const LoadingTips: React.FC<LoadingTipsProps> = React.memo(({ strings, no
       <div className="loading-tips-list">
         {tips.map((tip, i) => (<p key={tip} style={{ animationDelay: `${(i - SHOWN) * SECONDS_EACH}s` }}>{tellTip(strings, tip)}</p>))}
       </div>
+      {wayOut}
     </div>);
 });

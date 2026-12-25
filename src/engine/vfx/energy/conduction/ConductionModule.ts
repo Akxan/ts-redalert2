@@ -61,6 +61,7 @@ const getSlot = (number: number, strike: number) => number * 2 + ((strike >> 1) 
 /** Electricity that runs through water and over wet ground, as far as the match says it gets. */
 export class ConductionModule implements VfxModule {
     readonly name = "conduction";
+    readonly comesLate = true;
     private ctx!: VoltContext;
     private world?: VfxWorld;
     private land!: Wetland;

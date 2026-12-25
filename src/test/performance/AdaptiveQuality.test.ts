@@ -266,6 +266,37 @@ describe('QualityManager', () => {
         expect(manager.profile.value.tier).toBe(Low);
     });
 
+    test('shows another level only when the graphics card is ready for it', async () => {
+        const setting = new BoxedVar<EffectsQuality>(Auto), manager = new QualityManager(High), seen: QualityTier[] = [], done: (() => void)[] = [];
+        manager.bind(setting);
+        manager.profile.onChange.subscribe((profile) => seen.push(profile.tier));
+        manager.prepare = (show, hide) => {
+            show();
+            hide();
+            return new Promise((resolve) => done.push(resolve));
+        };
+        slow(manager, 40);
+        // One try, and nothing is judged while it lasts.
+        expect(seen).toEqual([Medium, High]);
+        expect(done.length).toBe(1);
+        done[0]();
+        await Promise.resolve();
+        expect(seen.splice(0)).toEqual([Medium, High, Medium]);
+        setting.value = Ultra;
+        setting.value = Low;
+        // The first of the two is no longer wanted.
+        done[1]();
+        await Promise.resolve();
+        expect(manager.profile.value.tier).toBe(Medium);
+        done[2]();
+        await Promise.resolve();
+        expect(manager.profile.value.tier).toBe(Low);
+        // Whoever has nothing to wait for says so.
+        manager.prepare = () => undefined;
+        setting.value = High;
+        expect(manager.profile.value.tier).toBe(High);
+    });
+
     test('survives a listener that fails', () => {
         const manager = new QualityManager(High);
         manager.profile.onChange.subscribe(() => { throw new Error('no memory'); });

@@ -68,7 +68,7 @@ function createDisplay(game: any, setting: WeatherMode) {
 async function playTogether(options: Partial<GameOpts>, computers: readonly Computer[], seconds: number) {
     const time = new Timeline(), timing = turnTiming(options.gameSpeed ?? 4), splits: number[] = [];
     const authority = new MatchAuthority({
-        timing, playerCount: computers.length, reconnectMillis: 60000, loadMillis: 60000, events: { split: (turn) => void splits.push(turn) },
+        timing, playerCount: computers.length, reconnectMillis: 60000, patienceMillis: 60000, events: { split: (turn) => void splits.push(turn) },
     }, 0);
     const seats = [];
     for (const [slot, { setting, framesPerSecond, way, absence }] of computers.entries()) {

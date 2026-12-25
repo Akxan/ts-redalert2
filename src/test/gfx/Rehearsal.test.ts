@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { Renderer } from '../../engine/gfx/Renderer';
 import { GraphicsHealth } from '../../engine/gfx/recovery/GraphicsHealth';
-import { setCue, setPreparation, setSpare } from '../../engine/gfx/rehearsal/cues';
+import { setCue, setHelper, setLate, setPreparation, setSpare } from '../../engine/gfx/rehearsal/cues';
+import { LateRehearsal, withoutLate } from '../../engine/gfx/rehearsal/LateRehearsal';
 import { isBroken, type Program } from '../../engine/gfx/rehearsal/programOf';
 import { Rehearsal } from '../../engine/gfx/rehearsal/Rehearsal';
 import { castStandIns, drawWith } from '../../engine/gfx/rehearsal/standIns';
@@ -89,57 +90,144 @@ function createCard() {
         getSyncParameter: (fence: { isDone: boolean }) => Number(fence.isDone),
         deleteSync: () => { }, flush: () => { }, isContextLost: () => false,
     };
-    const calls: string[] = [];
+    const calls: string[] = [], known = new Map<THREE.Material, object>();
     const renderer = {
-        info: { programs, render: { frame: 0 }, reset() { } }, properties: { get: () => ({}) }, getContext: () => gl, extensions,
+        info: { programs, render: { frame: 0 }, reset() { } }, properties: { get: (material: THREE.Material) => ({ currentProgram: known.get(material) }) }, getContext: () => gl, extensions,
         compile: (group: THREE.Object3D) => compiled.push(group.children.length),
-        clear: () => calls.push('clear'), clearDepth() { }, setViewport() { }, resetState: () => calls.push('reset'), setRenderTarget() { },
+        clear: () => calls.push('clear'), clearDepth() { }, setViewport() { }, resetState: () => calls.push('reset'), setRenderTarget() { }, getRenderTarget: () => null,
         render: (scene: THREE.Object3D) => calls.push(`draw ${scene.children.length}`),
     };
-    return { fences, programs, compiled, waited, extensions, calls, renderer: renderer as unknown as THREE.WebGLRenderer };
+    return { fences, programs, compiled, waited, extensions, calls, known, renderer: renderer as unknown as THREE.WebGLRenderer };
 }
 
-test('asks for all shaders, waits for them and for the card, then draws everything once', () => {
-    const { fences, programs, compiled, renderer } = createCard(), calls: string[] = [];
+test('asks for all shaders and draws with each of them as soon as it is there', () => {
+    const { fences, programs, compiled, known, renderer } = createCard(), calls: string[] = [];
     const scene = new THREE.Scene(), things = Array.from({ length: 6 }, (_, i) => createMesh(material(`${i}`)));
-    const slow = { isReady: () => false };
+    const slow = { isReady: () => false }, own = { isReady: () => false };
     things.forEach((thing) => (thing.visible = false));
     setCue(things[0], () => calls.push('cue'));
     setPreparation(things[1], () => calls.push('prepare'));
     scene.add(...things);
+    things.slice(1).forEach((thing) => known.set(thing.material as THREE.Material, { isReady: () => true }));
+    known.set(things[0].material as THREE.Material, own);
     const rehearsal = new Rehearsal(renderer, {
         scenes: [scene], camera: new THREE.Camera(), update: () => calls.push('update'),
-        listShaders: () => [() => {
-            calls.push('request');
+        listPasses: () => [() => {
+            calls.push('pass');
             programs.push(slow, { isReady: () => true });
         }],
+        listShaders: () => [() => {
+            calls.push('shadow');
+            programs.push(own);
+        }],
         draw: () => calls.push(`draw ${scene.children.length}`),
+        drawAll: () => calls.push(`draw all ${scene.children.length}`),
     });
-    // Six things and one more request, of which two shaders are not there yet, then one.
-    assert.equal(rehearsal.advance(), 0.5 * 5 / 7);
-    assert.equal(rehearsal.advance(), 0.5 * 6 / 7);
-    assert.equal(rehearsal.advance(), 0.5 * 6 / 7);
-    assert.deepEqual(calls, ['update', 'prepare', 'update', 'request']);
-    assert.deepEqual(compiled, [1, 1, 1, 1, 1, 1]);
+    // Nothing can be drawn without the passes, so nothing else is asked for.
+    const shares = [rehearsal.advance(), rehearsal.advance()];
+    assert.deepEqual(calls.splice(0), ['update', 'prepare', 'update', 'pass']);
+    assert.deepEqual(compiled, []);
     slow.isReady = () => true;
-    rehearsal.advance();
-    rehearsal.advance();
-    assert.deepEqual(calls.splice(0), ['update', 'prepare', 'update', 'request', 'update', 'cue']);
+    shares.push(...Array.from({ length: 8 }, () => rehearsal.advance()));
+    // Then the passes alone and five of the things, a few more each time, while the first one is still being built.
+    assert.deepEqual(calls.splice(0), ['shadow', 'draw 0', 'draw 1', 'draw 2', 'draw 2']);
+    assert.deepEqual(compiled, [1, 1, 1, 1, 1, 1, 6]);
+    assert.ok(rehearsal.isBuilding);
+    own.isReady = () => true;
+    shares.push(rehearsal.advance());
+    assert.deepEqual(calls.splice(0), ['update', 'draw 1', 'cue']);
     fences.at(-1)!.isDone = false;
-    rehearsal.advance();
+    shares.push(rehearsal.advance());
     assert.deepEqual(calls, []);
     fences.at(-1)!.isDone = true;
-    const shares = Array.from({ length: 7 }, () => rehearsal.advance());
-    // The passes alone, then one, two and the last three of the things, then the whole picture.
-    assert.deepEqual(calls, ['draw 0', 'draw 1', 'draw 2', 'draw 3', 'draw 6']);
-    assert.deepEqual(shares.slice(-2), [1, 1]);
+    shares.push(...Array.from({ length: 3 }, () => rehearsal.advance()));
+    assert.deepEqual(calls, ['draw all 6']);
+    assert.equal(shares.at(-1), 1);
     assert.ok(shares.every((share, i) => !i || share >= shares[i - 1]));
     assert.deepEqual(scene.children, things);
 });
 
+test('the loading screen does not wait for what comes late, unless the driver cannot be asked', () => {
+    for (const canAsk of [true, false]) {
+        const { compiled, extensions, renderer } = createCard(), scene = new THREE.Scene(), drawn: number[] = [];
+        const [usual, late, idle, shown] = [0, 0, 0, 0].map((_, i) => createMesh(material(`${i}`)));
+        extensions.has = () => canAsk;
+        late.visible = false;
+        shown.geometry.instanceCount = 3;
+        scene.add(usual, late, idle, shown);
+        [late, idle, shown].forEach((thing) => setLate(thing, true));
+        const rehearsal = new Rehearsal(renderer, { scenes: [scene], camera: new THREE.Camera(), update() { }, listPasses: () => [], listShaders: () => [], draw() { }, drawAll: () => drawn.push(scene.children.length) });
+        for (let i = 0; rehearsal.advance() < 1; i++) {
+            assert.ok(i < 20);
+        }
+        assert.deepEqual(compiled, canAsk ? [1, 1, 2] : [1, 1, 1, 1, 4]);
+        assert.equal(drawn.at(-1), canAsk ? 2 : 4);
+        assert.deepEqual(scene.children, [usual, late, idle, shown]);
+    }
+});
+
+test('what comes late is hidden until its shader is there, one after the other and the wanted ones first', () => {
+    const { calls, known, programs, renderer } = createCard(), scene = new THREE.Scene(), raw = (name: string) => new THREE.RawShaderMaterial({ name });
+    const [a, b, c, twin] = ['a', 'b', 'c', 'c'].map((name) => createMesh(raw(name))), usual = createMesh(material('usual')), asked: string[] = [];
+    const states = new Map([a, b, c, twin].map(({ material }) => [(material as THREE.Material).name, { isReady: (): boolean => false }]));
+    [a, b, c, twin].forEach((thing) => {
+        thing.visible = false;
+        setLate(thing, true);
+    });
+    setHelper(b, () => asked.push('helper'));
+    scene.add(usual, a, b, c, twin);
+    renderer.compile = ((stage: THREE.Object3D) => {
+        const own = (stage.children[0] as THREE.Mesh).material as THREE.Material, state = states.get(own.name)!;
+        asked.push(own.name);
+        known.set(own, state);
+        programs.includes(state) || programs.push(state);
+    }) as never;
+    const late = new LateRehearsal(renderer, [scene], new THREE.Camera()), masks = () => [usual, a, b, c, twin].map(({ layers }) => layers.mask);
+    assert.deepEqual(masks(), [1, 0, 0, 0, 0]);
+    let now = 0;
+    const pass = (frames: number) => {
+        for (let i = 0; i < frames; i++) {
+            late.advance(now += 16);
+        }
+    };
+    // Somebody shows the second one already. The first is only there until it has been drawn once, there is nothing in it.
+    a.visible = b.visible = true;
+    b.geometry.instanceCount = 1;
+    pass(40);
+    assert.deepEqual(asked, ['b', 'helper']);
+    states.get('b')!.isReady = () => true;
+    pass(4);
+    assert.deepEqual(masks(), [1, 0, 1, 0, 0]);
+    assert.equal(calls.filter((call) => call.startsWith('draw')).length, 1);
+    pass(40);
+    states.get('a')!.isReady = states.get('c')!.isReady = () => true;
+    pass(60);
+    // The last one has the shader of another one, so nobody has to wait for it.
+    assert.deepEqual([asked, late.rest, masks()], [['b', 'helper', 'a', 'c', 'c'], 0, [1, 1, 1, 1, 1]]);
+});
+
+test('whoever ends the late rehearsal gets everything back', () => {
+    const { renderer } = createCard(), scene = new THREE.Scene(), group = new THREE.Group(), inside = createMesh(material('a')), spare = createMesh(material('b'));
+    group.visible = false;
+    group.add(inside);
+    scene.add(group, spare);
+    inside.layers.set(3);
+    setLate(group, true);
+    setSpare(spare, true);
+    const camera = new THREE.Camera();
+    camera.layers.enableAll();
+    const late = new LateRehearsal(renderer, [scene], camera);
+    // The mouse still has to find what something else shows.
+    assert.deepEqual([inside.layers.mask, spare.layers.mask, late.rest], [0, 1, 2]);
+    late.dispose();
+    assert.deepEqual([inside.layers.mask, late.rest], [8, 0]);
+    withoutLate([scene], () => assert.deepEqual(scene.children, []));
+    assert.deepEqual(scene.children, [group, spare]);
+});
+
 test('only some shaders are built at the same time, and a frame passes in between', () => {
     const { programs, renderer } = createCard(), built = Array.from({ length: 40 }, () => ({ isDone: false }));
-    const stage = { scenes: [], camera: new THREE.Camera(), update() { }, draw() { }, listShaders: () => built.map((shader) => () => void programs.push({ isReady: () => shader.isDone })) };
+    const stage = { scenes: [], camera: new THREE.Camera(), update() { }, draw() { }, drawAll() { }, listPasses: () => [], listShaders: () => built.map((shader) => () => void programs.push({ isReady: () => shader.isDone })) };
     const rehearsal = new Rehearsal(renderer, stage);
     let last = rehearsal.advance(), most = programs.length;
     assert.ok(most >= 2 && most <= 8);
@@ -161,11 +249,13 @@ test('a driver that cannot be asked is waited for, one shader after the other, a
     extensions.has = () => false;
     performance.now = () => time;
     try {
-        const listShaders = () => ['a', 'b', 'c'].map((program, i) => () => {
-            time += i * 100;
-            programs.push({ isReady: () => true, program });
-        });
-        const rehearsal = new Rehearsal(renderer, { scenes: [], camera: new THREE.Camera(), update() { }, draw() { }, listShaders });
+        const gl = renderer.getContext(), wait = gl.getProgramParameter, millis: Record<string, number> = { a: 5, b: 100, c: 200 };
+        gl.getProgramParameter = ((program: string, name: number) => {
+            time += millis[program];
+            return wait(program as never, name);
+        }) as never;
+        const listShaders = () => ['a', 'b', 'c'].map((program) => () => void programs.push({ isReady: () => true, program }));
+        const rehearsal = new Rehearsal(renderer, { scenes: [], camera: new THREE.Camera(), update() { }, draw() { }, drawAll() { }, listPasses: () => [], listShaders });
         rehearsal.advance();
         assert.deepEqual(waited, ['a', 'b']);
         rehearsal.advance();
@@ -251,4 +341,26 @@ test('nobody waits for a rehearsal that fails, that is stopped or that nobody co
     assert.equal(renderer.isRehearsing, false);
     (renderer as any).isContextLost = true;
     await renderer.rehearse(world);
+});
+
+test('the battlefield keeps its late things for later, whatever is drawn above it', async () => {
+    const { renderer, world } = setup(), late = createMesh(new THREE.RawShaderMaterial()), panel = { ...world, scene: new THREE.Scene() };
+    late.visible = false;
+    setLate(late, true);
+    world.scene.add(late);
+    renderer.addScene(panel);
+    renderer.render();
+    const done = renderer.rehearse(world, undefined, panel);
+    for (let i = 0; renderer.isRehearsing; i++) {
+        assert.ok(i < 20);
+        renderer.render();
+    }
+    await done;
+    assert.equal(late.layers.mask, 1);
+    renderer.removeScene(panel);
+    renderer.addScene(world);
+    renderer.addScene(panel);
+    assert.equal(late.layers.mask, 0);
+    renderer.removeScene(world);
+    assert.equal(late.layers.mask, 1);
 });

@@ -3,6 +3,7 @@ import type * as THREE from 'three';
 import { Surface } from '@/engine/vfx/core/GroundModel';
 import { BREAK_BITS, PLAIN_BIT } from '@/engine/vfx/terrain/paint/landKinds';
 import { createLandMap, LAND_REACH } from '@/engine/vfx/terrain/paint/landMap';
+import { LAND_TONES } from '@/engine/vfx/terrain/paint/landTones';
 import { LandWind, WIND_WRAP } from '@/engine/vfx/terrain/paint/LandWind';
 import { TerrainGrid } from '@/engine/vfx/terrain/TerrainGrid';
 import { TerrainPicture } from '@/engine/vfx/terrain/TerrainPicture';
@@ -77,6 +78,11 @@ describe('facts about the land', () => {
         // Water makes the meadow next to it greener.
         expect(at(1, 8).lush).toBeGreaterThan(facts((rx) => (rx === 0 ? 'r' : 'g'))(1, 8).lush);
     });
+});
+
+test('the tones of the meadow in the shade lie below those in the sun, the shader mixes both in one reading', () => {
+    const rows = Object.keys(LAND_TONES);
+    expect(rows.indexOf('MEADOW_SHADE')).toBe(rows.indexOf('MEADOW_SUN') + 1);
 });
 
 describe('wind over the land', () => {

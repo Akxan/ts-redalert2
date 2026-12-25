@@ -220,8 +220,14 @@ export class RockFall implements Heavy {
             this.fall.add(stone);
         });
     }
-    /** Stones that a hit throws into the open. Some of them stay where they come down, also in a meadow. */
-    fling(flights: readonly Flight[], detail: FallDetail): void {
+    /**
+     * Stones that a hit throws into the open. Some of them stay where they come down, also in a meadow.
+     * @param cut Makes them in one of the next frames, as the blocks of a wall
+     */
+    fling(cut: () => readonly Flight[], detail: FallDetail): void {
+        this.orders.push({ late: 0, make: () => this.flingNow(cut(), detail) });
+    }
+    private flingNow(flights: readonly Flight[], detail: FallDetail): void {
         this.prepare(detail);
         this.addBatch(flights.map(({ stone }) => [stone]), [], () => Infinity)?.stones.forEach((stone, i) => {
             const { body } = stone, { vx, vy, vz } = flights[i];

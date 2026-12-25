@@ -33,6 +33,7 @@ const out = new Vector3();
  */
 export class IronModule implements VfxModule {
     readonly name = "iron";
+    readonly comesLate = true;
     private ctx!: IronContext;
     private stage!: IronStage;
     private world?: VfxWorld;

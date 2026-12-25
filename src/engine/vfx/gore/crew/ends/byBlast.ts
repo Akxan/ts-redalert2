@@ -1,14 +1,14 @@
 import { SequenceType } from "@/game/art/SequenceType";
 import type { DeathFx } from "../../dying/DeathFx";
 import { HOT } from "../../dying/DeathFx";
-import { crawl, hurl, keelOver, kneel, settle, topple, writhe, type DeathScript } from "../../dying/moves";
+import { crawl, hurl, keelOver, kneel, settle, topple, writhe, type Death, type DeathScript } from "../../dying/moves";
 import { Gesture, Lay } from "../../dying/postures";
 import type { Victim } from "../../dying/Victim";
 import { EVERYTHING, getLimbs, LEGS, pickLimbs, TRUNK } from "../../dying/deaths/blown";
 import { drowns } from "../../dying/deaths/drowned";
 import { Limb } from "../../figureCutter";
 import type { End } from "./endOptions";
-import { comeOut, FLEEING, getOut, holdIn, INSIDE, leapDown, run, STAGGERING } from "./moves";
+import { comeOut, FLEEING, getOut, INSIDE, leapDown, run, STAGGERING, stayIn } from "./moves";
 import type { Stage } from "./Stage";
 /** World units per second at which an explosion below them throws people out of a hatch. Scripts reckon with the faster fall of the pictures. */
 const SHOT_UP = [560, 900] as const;
@@ -106,6 +106,20 @@ export const deafened: End = function* (victim, fx, stage) {
     fx.bleed(victim, 0.9, 2.4);
     yield* writhe(victim, random.int(0, 2));
 };
+/** Far enough away. He looks round, and only then he feels what has hit him. */
+function* feelsHisWound(victim: Victim, fx: DeathFx, { course }: Stage): Death {
+    const { random } = victim;
+    victim.push(0, 0);
+    victim.faceTo(-course.x, -course.z);
+    victim.perform("Ready", Gesture.None);
+    yield random.range(0.5, 1.1);
+    victim.perform("Ready", Gesture.HoldBelly);
+    fx.bleed(victim, 0.3, 1);
+    yield random.range(0.5, 1);
+    yield* kneel(victim, random.range(0.5, 1.2), Gesture.HoldBelly);
+    yield* keelOver(victim, fx, course.x, course.z);
+    fx.bleed(victim, 0.9, 2);
+}
 /** Gets out while it still burns. What becomes of him is decided when it goes off behind him, see `blownOn`. */
 export const jumpsInTime: End = function* (victim, fx, stage) {
     const { random } = victim, { course } = stage;
@@ -122,17 +136,7 @@ export const jumpsInTime: End = function* (victim, fx, stage) {
         victim.remains = { burnt: true, flames: 3 };
         return;
     }
-    // Far enough away. He looks round, and only then he feels what has hit him.
-    victim.push(0, 0);
-    victim.faceTo(-course.x, -course.z);
-    victim.perform("Ready", Gesture.None);
-    yield random.range(0.5, 1.1);
-    victim.perform("Ready", Gesture.HoldBelly);
-    fx.bleed(victim, 0.3, 1);
-    yield random.range(0.5, 1);
-    yield* kneel(victim, random.range(0.5, 1.2), Gesture.HoldBelly);
-    yield* keelOver(victim, fx, course.x, course.z);
-    fx.bleed(victim, 0.9, 2);
+    yield* feelsHisWound(victim, fx, stage);
 };
 /** A wheel or a mine took his legs with the floor of the vehicle. He falls out below the smoke and crawls. */
 export const leftHisLegs: End = function* (victim, fx, stage) {
@@ -176,14 +180,18 @@ export function blownOn(force: number, x: number, z: number, isInHatch: boolean)
         yield* writhe(victim, random.int(0, 3));
     };
 }
-/** Comes up in the hatch in the very moment, and it is over before he has seen anything. */
+/** Comes up in the hatch in the very moment, and it is over before he has seen anything, see `blownOn`. If nothing goes off after all, he runs for it. */
 export const looksOutTooLate: End = function* (victim, fx, stage) {
+    const { random } = victim;
     victim.faceTo(stage.course.x, stage.course.z);
-    if ((yield* comeOut(victim, stage, INSIDE, 1, 0.4, Gesture.Brace)) && holdIn(victim, stage, 1)) {
-        yield 0.25;
-        yield* comeOut(victim, stage, 1, 2, 0.5, Gesture.Climb);
-        yield* leapDown(victim, fx, stage);
-        yield* topple(victim, fx, stage.course.x, stage.course.z, 2);
-        fx.bleed(victim, 0.8, 2);
+    if (!(yield* comeOut(victim, stage, INSIDE, 1, 0.4, Gesture.Brace)) || !(yield* stayIn(victim, stage, 1, random.range(0.25, 0.5), [Gesture.Shield])) ||
+        !(yield* comeOut(victim, stage, 1, 2, 0.5, Gesture.Climb))) {
+        return;
     }
+    if (!(yield* leapDown(victim, fx, stage))) {
+        return yield* drowns(victim, fx);
+    }
+    // Straight on: more than a trace of straying would lead him round the wreck and back to it.
+    yield* run(victim, fx, stage, "Panic", FLEEING, random.range(1.4, 2.4), [Gesture.None], 0.3);
+    yield* feelsHisWound(victim, fx, stage);
 };

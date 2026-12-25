@@ -20,6 +20,8 @@ import { SellMode } from '@/gui/screen/game/worldInteraction/SellMode';
 import { LastRadarEventCmd } from '@/gui/screen/game/worldInteraction/keyboard/command/LastRadarEventCmd';
 import { QueueStatus } from '@/game/player/production/ProductionQueue';
 import { UpdateType } from '@/game/action/UpdateQueueAction';
+import { RepeatProduction } from '@/gui/screen/game/production/RepeatProduction';
+import { isLongPress, isRepeatClick } from '@/gui/screen/game/production/repeatClick';
 import { RepairMode } from '@/gui/screen/game/worldInteraction/RepairMode';
 import { TriggerMode } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommand';
 import { PlanningMode } from '@/gui/screen/game/worldInteraction/PlanningMode';
@@ -45,6 +47,7 @@ import { ObjectType } from '@/engine/type/ObjectType';
 import { RosterCamera } from '@/gui/screen/game/component/hud/roster/RosterCamera';
 import { RosterClicks } from '@/gui/screen/game/component/hud/roster/RosterClicks';
 import { UnitRoster } from '@/gui/screen/game/component/hud/roster/UnitRoster';
+import type { TauntHandler } from '@/gui/screen/game/TauntHandler';
 import type { RosterClickEvent } from '@/gui/screen/game/component/hud/UnitRosterBar';
 export class CombatantUi {
     private readonly disposables = new CompositeDisposable();
@@ -62,9 +65,14 @@ export class CombatantUi {
     private rosterClicks?: RosterClicks;
     private followUnitCmd?: FollowUnitCmd;
     private readonly fightWatch: FightWatch;
+    /** Units that are built again and again. Its switches can be read and written. */
+    readonly repeats: RepeatProduction;
     public worldInteraction?: any;
-    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: any, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any) {
+    constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: Pick<TauntHandler, 'sendTaunt'> | undefined, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any) {
         this.fightWatch = new FightWatch(game, player);
+        this.repeats = new RepeatProduction(game, player, (queueType, updateType, rules, quantity) => this.pushAction(ActionType.UpdateQueue, (action: any) => {
+            Object.assign(action, { queueType, updateType, item: rules, quantity });
+        }), (queue) => this.sidebarModel.updateFromQueue(queue));
     }
     init(hud: any): void {
         const unitSelection = this.game.getUnitSelection();
@@ -122,12 +130,7 @@ export class CombatantUi {
         this.lastSelectionHash = unitSelection.getHash();
         worldInteraction.unitSelectionHandler.onUserSelectionChange.subscribe((event: any) => {
             if (planningMode.isActive()) {
-                const updatedSelection = planningMode.updateSelection(event.selection);
-                if (updatedSelection) {
-                    for (const unit of updatedSelection) {
-                        unitSelection.addToSelection(unit);
-                    }
-                }
+                planningMode.updateSelection(event.selection);
             }
             this.lastSelectionHash = unitSelection.getHash();
             this.pushSelection(unitSelection.getSelectedUnits());
@@ -188,14 +191,23 @@ export class CombatantUi {
                 this.soundHandler.handleAvailableObjectsUpdate(this.player.production.getAvailableObjects());
             }
         }));
+        this.sidebarModel.repeats = this.soundHandler.repeats = this.repeats;
+        const updateRepeats = () => this.repeats.update();
+        this.renderer.onFrame.subscribe(updateRepeats);
+        this.disposables.add(() => this.renderer.onFrame.unsubscribe(updateRepeats));
         this.player.production.onQueueUpdate.subscribe((queue: any) => {
+            const isRepeated = this.repeats.notice(queue);
+            if (document.hidden) {
+                // There are no frames while nobody looks, but a match with others goes on.
+                queueMicrotask(updateRepeats);
+            }
             this.sidebarModel.updateFromQueue(queue);
             const currentBuilding = this.placementMode?.getBuilding();
             if (currentBuilding &&
                 !this.player.production.getQueueForObject(currentBuilding).find(currentBuilding).length) {
                 this.worldInteraction?.setMode(undefined);
             }
-            this.soundHandler.handleProductionQueueUpdate(queue);
+            this.soundHandler.handleProductionQueueUpdate(queue, isRepeated);
         });
         const updateSuperWeapons = (): void => {
             this.sidebarModel.updateSuperWeapons();
@@ -406,9 +418,15 @@ export class CombatantUi {
         if (!this.worldInteraction?.isEnabled()) {
             return;
         }
-        const event = rawEvent.isTouch && rawEvent.button === 0 && rawEvent.touchDuration && rawEvent.touchDuration > 300
-            ? { ...rawEvent, shiftKey: true, button: 2 }
-            : rawEvent;
+        const { repeats } = this;
+        if (rawEvent.target.type !== SidebarItemTargetType.Special && isRepeatClick(rawEvent) && repeats.canRepeat(rawEvent.target.rules)) {
+            this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+            if (repeats.toggle(rawEvent.target.rules)) {
+                controlLessons.learn(Lesson.Repeat);
+            }
+            return;
+        }
+        const event = isLongPress(rawEvent) ? { ...rawEvent, shiftKey: true, button: 2 } : rawEvent;
         if (event.target.type !== SidebarItemTargetType.Special) {
             const rules = event.target.rules;
             const queue = this.player.production.getQueueForObject(rules);
@@ -432,7 +450,7 @@ export class CombatantUi {
                     });
                 }
                 else {
-                    const maxQuantity = Math.min(queue.maxSize - queue.currentSize, queue.maxItemQuantity - queuedQuantity);
+                    const maxQuantity = Math.min(queue.maxSize - queue.currentSize + repeats.getYieldingCount(queue), queue.maxItemQuantity - queuedQuantity);
                     const quantity = Math.min(event.shiftKey ? 5 : 1, maxQuantity);
                     if (quantity <= 0) {
                         if (rules.type === ObjectType.Building) {
@@ -445,12 +463,17 @@ export class CombatantUi {
                     }
                     else {
                         const ctrlPressed = this.worldInteraction.getLastKeyModifiers()?.ctrlKey ?? false;
-                        this.pushAction(ActionType.UpdateQueue, (action: any) => {
-                            action.queueType = queue.type;
-                            action.updateType = ctrlPressed ? UpdateType.AddNext : UpdateType.Add;
-                            action.item = rules;
-                            action.quantity = quantity;
-                        });
+                        if (ctrlPressed) {
+                            this.pushAction(ActionType.UpdateQueue, (action: any) => {
+                                action.queueType = queue.type;
+                                action.updateType = UpdateType.AddNext;
+                                action.item = rules;
+                                action.quantity = quantity;
+                            });
+                        }
+                        else {
+                            repeats.orderByHand(queue, rules, quantity);
+                        }
                     }
                 }
             }
@@ -461,8 +484,8 @@ export class CombatantUi {
                         action.updateType = UpdateType.Pause;
                     });
                 }
-                else if (entries.length && [QueueStatus.Ready, QueueStatus.OnHold, QueueStatus.Active].includes(queue.status)) {
-                    const quantity = Math.min(queuedQuantity, event.shiftKey ? Number.POSITIVE_INFINITY : 1);
+                else if (repeats.isOn(rules) || (entries.length && [QueueStatus.Ready, QueueStatus.OnHold, QueueStatus.Active].includes(queue.status))) {
+                    const quantity = repeats.cancel(queue, rules, event.shiftKey);
                     if (quantity > 0) {
                         this.pushAction(ActionType.UpdateQueue, (action: any) => {
                             action.queueType = queue.type;

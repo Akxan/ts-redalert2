@@ -13,6 +13,14 @@ describe('Pinch', () => {
         expect(pinch.read(fingers(100).map(({ clientX, clientY }) => ({ clientX: clientX + 70, clientY })))).toBeCloseTo(0);
     });
 
+    test('does not take a tap with two fingers for a zoom, but then nothing of the way is lost', () => {
+        const pinch = new Pinch();
+        pinch.begin(fingers(100));
+        expect([104, 97, 109].map((distance) => pinch.read(fingers(distance)))).toEqual([0, 0, 0]);
+        expect(pinch.read(fingers(200))).toBeCloseTo(-360);
+        expect(pinch.read(fingers(199))).toBeGreaterThan(0);
+    });
+
     test('has no answer for a single finger', () => {
         const pinch = new Pinch();
         pinch.begin(fingers(100));

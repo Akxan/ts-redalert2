@@ -15,8 +15,9 @@ export enum LoadingScreenType {
 }
 export class LoadingScreenApiFactory {
     constructor(private rules: LoadingRules, private strings: LoadingScreenProps['strings'], private uiScene: LoadingUiScene, private jsxRenderer: LoadingJsxRenderer, private gservCon: GservCon | undefined) { }
-    create(type: LoadingScreenType, matchSession?: MatchSession): LoadingScreenApi {
-        const screen = new LoadingScreenHost(this.rules, this.strings, this.uiScene, this.jsxRenderer);
+    /** @param onLeave Without it there is no way out before the battle */
+    create(type: LoadingScreenType, matchSession?: MatchSession, onLeave?: () => void): LoadingScreenApi {
+        const screen = new LoadingScreenHost(this.rules, this.strings, this.uiScene, this.jsxRenderer, onLeave);
         switch (type) {
             case LoadingScreenType.SinglePlayer:
                 return new SpLoadingScreenApi(screen);
@@ -28,7 +29,7 @@ export class LoadingScreenApiFactory {
                 if (!matchSession) {
                     throw new Error('The loading screen of a network match needs its session.');
                 }
-                return new NetworkLoadingScreenApi(screen, matchSession);
+                return new NetworkLoadingScreenApi(screen, matchSession, this.strings);
             default:
                 throw new Error(`Unsupported loading screen type "${type}"`);
         }

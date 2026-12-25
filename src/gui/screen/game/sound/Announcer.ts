@@ -9,6 +9,8 @@ import { SuperWeaponType } from '@/game/type/SuperWeaponType';
 const ATTACK_INTERVAL = 25000;
 const LOW_POWER_INTERVAL = 20000;
 const REINFORCEMENTS_INTERVAL = 20000;
+/** Units that are built again and again would be announced every few seconds. */
+const REPEATED_UNIT_INTERVAL = 60000;
 /** What is said about own objects without a closer look. */
 const evaByOwnEvent = new Map([
     [EventType.FactoryProduceUnit, 'EVA_UnitReady'],
@@ -27,6 +29,8 @@ const evaByDetectedSuperWeapon = new Map([
 ]);
 /** Tells the local player what happens to his empire and his allies. */
 export class Announcer {
+    /** Which units are built again and again. */
+    repeats?: { isOn(rules: any): boolean };
     private lastWarnings = new Map<string, number>();
     private unitsInRepair = new WeakSet<any>();
     private lastOwnerChange?: {
@@ -101,7 +105,10 @@ export class Announcer {
     }
     private handleOwnObject({ type, target, gameObject }: any): void {
         const eva = evaByOwnEvent.get(type);
-        if (eva) {
+        if (type === EventType.FactoryProduceUnit && this.repeats?.isOn(target.rules)) {
+            this.warn('EVA_UnitReady', REPEATED_UNIT_INTERVAL);
+        }
+        else if (eva) {
             this.eva.play(eva);
         }
         switch (type) {

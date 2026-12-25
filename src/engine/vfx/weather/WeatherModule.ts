@@ -54,6 +54,7 @@ const middle = { x: 0, z: 0 };
 /** Rain, fog, snow, sand, wind and lightning, all of it at random. The ground belongs to the terrain module. */
 export class WeatherModule implements VfxModule {
     readonly name = "weather";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     private director!: WeatherDirector;
     private wind!: WindModel;

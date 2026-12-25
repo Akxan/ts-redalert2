@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Figure } from "@/engine/view3d/model/Figure";
+import { approachLight, FIRE_SHINE, waver } from "../../core/fireLight";
 import { Condition, MarkKind, type HitMark, type TargetState } from "../HitState";
 import type { HitTools } from "../HitTools";
 import type { HitTarget } from "../matchTypes";
@@ -15,8 +16,10 @@ const FLAMES = 15;
 const SMOKE = 4.5;
 const EMBERS = 2.4;
 const STEAM = 3;
-/** Seconds between two flickers of its light, between two looks for new fires, and between two calls to everybody who listens for fires. */
-const FLICKER = 0.12;
+/** So many fires of a house light up what is around them, and at a strength of one over this they are as bright as they get. */
+const MOST_LIT = 2;
+const BRIGHTENING = 1.6;
+/** Seconds between two looks for new fires, and between two calls to everybody who listens for fires. */
 const LOOK = 0.8;
 const CRACKLING = 9;
 /** Size of the fire for those who listen, 1 = a tank: smaller ones do not roar when they are lit. */
@@ -33,11 +36,14 @@ interface Fire {
     size: number;
     isFed: boolean;
     called: number;
+    /** What it gives to what is around it, 1 = a lamp. */
+    light: number;
+    /** Fires do not waver together. */
+    readonly seed: number;
 }
 interface Hearth {
     readonly fires: Fire[];
     look: number;
-    flicker: number;
 }
 /** A house burns where it was hit, in the 3D view, and as long as it is not repaired. */
 export class HouseFires {
@@ -50,18 +56,14 @@ export class HouseFires {
             if (state.condition < Condition.Damaged) {
                 return;
             }
-            this.hearths.set(state, (hearth = { fires: [], look: 0, flicker: 0 }));
+            this.hearths.set(state, (hearth = { fires: [], look: 0 }));
         }
         hearth.look -= dt;
-        hearth.flicker -= dt;
         if (hearth.look <= 0) {
             hearth.look = LOOK;
             this.feed(figure, state, hearth.fires);
         }
-        const isLit = hearth.flicker <= 0, { fires } = hearth;
-        if (isLit) {
-            hearth.flicker = FLICKER;
-        }
+        const { fires } = hearth;
         for (let i = fires.length - 1; i >= 0; i--) {
             const fire = fires[i];
             fire.size = Math.min(1, fire.size + dt * (fire.isFed ? GROWTH : -DYING));
@@ -74,7 +76,7 @@ export class HouseFires {
                 fire.place.set(struck.x, struck.y, struck.z);
                 fire.out.set(struck.outX, struck.outY, struck.outZ);
             }
-            this.burn(fire, state.condition === Condition.Dying, dt, isLit && i < 2);
+            this.burn(fire, state.condition === Condition.Dying, dt, i < MOST_LIT);
         }
     }
     /** Chooses what goes on burning. */
@@ -88,11 +90,11 @@ export class HouseFires {
         for (const mark of left > 0 ? marks.filter((one) => worth(one) > 0.5).sort((a, b) => worth(b) - worth(a)) : []) {
             if (left > 0 && isFree(mark.x, mark.y, mark.z)) {
                 left--;
-                fires.push({ mark, place: new THREE.Vector3(), out: new THREE.Vector3(0, 1, 0), size: 0.05, isFed: true, called: 0 });
+                fires.push({ mark, place: new THREE.Vector3(), out: new THREE.Vector3(0, 1, 0), size: 0.05, isFed: true, called: 0, light: 0, seed: this.tools.ctx.random.next() * 9 });
             }
         }
         for (let i = 0; !fires.length && left > 0 && i < Math.min(most, figure.count("fire")); i++) {
-            fires.push({ place: figure.locate("fire", new THREE.Vector3(), i)!, out: new THREE.Vector3(0, 1, 0), size: 0.05, isFed: true, called: 0 });
+            fires.push({ place: figure.locate("fire", new THREE.Vector3(), i)!, out: new THREE.Vector3(0, 1, 0), size: 0.05, isFed: true, called: 0, light: 0, seed: this.tools.ctx.random.next() * 9 });
         }
         while (left < 0) {
             // Half repaired: the smallest one goes out first.
@@ -121,8 +123,8 @@ export class HouseFires {
         for (let n = amount(STEAM * wet * strength * dt); n > 0; n--) {
             particles.spawn(kit.steam, x + out.x * 12 + random.spread(20), y + 24, z + out.z * 12 + random.spread(20), out.x * 30, 90, out.z * 30);
         }
-        if (isLit) {
-            kit.flash(x + out.x * 26, y + 14, z + out.z * 26, 230 + 110 * strength, "fire", FLICKER * 1.7, random.range(0.45, 0.75) * (0.4 + 0.6 * strength));
-        }
+        // Light that is thrown anew by chance would make the ground in front of the house flicker.
+        fire.light = approachLight(fire.light, isLit ? FIRE_SHINE * Math.min(1, strength * BRIGHTENING) : 0, dt);
+        kit.glow(x + out.x * 26, y + 14, z + out.z * 26, 230 + 110 * strength, "fire", dt, fire.light * waver(this.tools.hits.now, fire.seed));
     }
 }

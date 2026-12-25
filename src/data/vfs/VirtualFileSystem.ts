@@ -53,7 +53,8 @@ export class VirtualFileSystem {
     hasArchive(name: string): boolean {
         return this.allArchives.has(name);
     }
-    removeArchive(name: string): void {
+    /** @returns What was removed */
+    removeArchive(name: string): Archive | undefined {
         const archive = this.allArchives.get(name);
         if (archive) {
             this.allArchives.delete(name);
@@ -63,6 +64,7 @@ export class VirtualFileSystem {
             }
             this.logger.info(`Removed archive "${name}" from VFS`);
         }
+        return archive;
     }
     listArchives(): string[] {
         return [...this.allArchives.keys()];

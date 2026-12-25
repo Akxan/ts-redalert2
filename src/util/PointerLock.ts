@@ -6,6 +6,10 @@ export class PointerLock {
     private _onChange: EventDispatcher<PointerLock, boolean>;
     private _onTakenAway = new EventDispatcher<PointerLock, void>();
     private isLeaving = false;
+    /** Whether the page had the mouse at the last change. */
+    private wasActive = false;
+    /** The request that the browser has not answered yet. */
+    private pending?: Promise<void>;
     private disposables: CompositeDisposable;
     private listening: boolean;
     get onChange() {
@@ -22,7 +26,16 @@ export class PointerLock {
         this.disposables = new CompositeDisposable();
         this.listening = false;
     }
-    async request(options?: {
+    /**
+     * Whoever asks while another request is under way waits for the same answer. To a second request the browser says at once
+     * that the lock has changed, although the page does not have it yet, and that looked like the loss of it.
+     */
+    request(options?: {
+        unadjustedMovement?: boolean;
+    }): Promise<void> {
+        return this.pending ??= this.ask(options).finally(() => this.pending = undefined);
+    }
+    private async ask(options?: {
         unadjustedMovement?: boolean;
     }): Promise<void> {
         if (options?.unadjustedMovement) {
@@ -44,9 +57,10 @@ export class PointerLock {
             if (!this.listening) {
                 this.listening = true;
                 const changeHandler = () => {
-                    const isTakenAway = !this.isActive() && !this.isLeaving;
+                    const isActive = this.isActive(), isTakenAway = this.wasActive && !isActive && !this.isLeaving;
+                    this.wasActive = isActive;
                     this.isLeaving = false;
-                    this._onChange.dispatch(this, this.isActive());
+                    this._onChange.dispatch(this, isActive);
                     if (isTakenAway) {
                         this._onTakenAway.dispatch(this);
                     }

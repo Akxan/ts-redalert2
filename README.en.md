@@ -78,6 +78,7 @@ Without any game files you can still open `/src/test/rendering/scale.html` on th
 | Ctrl + click | Force fire, also at rocks and cliffs |
 | Ctrl + Shift + click, or A and then click | Attack move |
 | Alt + click, or V and then click | Force move |
+| Alt + click on the icon of a unit in the sidebar (touch: long press) | Build this unit again and again; the same click ends it |
 | S / G / X / D | Stop / guard / scatter / deploy |
 | T / P | Select the same kind / all combat units |
 | Ctrl + digit, digit, Alt + digit | Make a team, select it, move the view to it |

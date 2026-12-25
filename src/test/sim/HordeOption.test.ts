@@ -213,7 +213,7 @@ describe('what the player hears of the dead', () => {
         expect(describeSides(strings, home, [[30, 30], [70, 30], [70, 70], [30, 70]].map(([rx, ry]) => ({ rx, ry })))).toBe('TS:FromAllSides');
     });
     test('the result tells of the waves, and the dead have no row of their own', () => {
-        const player = (name: string, more: object = {}): any => ({ name, score: 1, color: '#fff', getUnitsKilled: () => 0, getUnitsLost: () => 0, ...more });
+        const player = (name: string, more: object = {}): any => ({ name, score: 1, color: '#fff', getUnitsBuilt: () => 0, getUnitsKilled: () => 0, getUnitsLost: () => 0, ...more });
         const me = player('me'), friend = player('friend', { defeated: true }), dead = player('dead', { horde: { tally, opts: ZOMBIES } });
         const sum = (players: any[], who: any) => summarizeScore({
             id: 'game', currentTime: 1, speed: { value: 2 }, gameOpts: { mapTitle: 'Map', gameSpeed: 4 }, getNonNeutralPlayers: () => players,

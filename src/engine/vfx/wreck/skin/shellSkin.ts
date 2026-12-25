@@ -62,6 +62,7 @@ export function* skinShell(model: LoadedModel, { footprint: { width, depth }, co
     if (!mesh) {
         return undefined;
     }
+    yield;
     const voxels = readSkin(mesh, core);
     voxels.glow = mesh.colors.map((color) => isWindow(color) ? OPENING_GLOW : 0);
     yield;
@@ -92,6 +93,7 @@ export function* skinShell(model: LoadedModel, { footprint: { width, depth }, co
     groups.delete(-1);
     const spires: SpireArt[] = [];
     for (const [, group] of [...groups].sort(([, a], [, b]) => b.length - a.length)) {
+        yield;
         const part = createSkinPart(voxels, group);
         const lowest = findLowest(part);
         if (rest.length && spires.length < MOST_SPIRES && part.solid.half[2] * 2 > SPIRE_HEIGHT) {
@@ -113,9 +115,14 @@ export function* skinShell(model: LoadedModel, { footprint: { width, depth }, co
     const inside = room && createFloors(mesh, room, height, core);
     yield;
     yield* rehearse(whole);
+    yield;
+    const frame = room && createFrame(mesh, room, height);
+    yield;
+    const floor = room && createSlab(mesh, room, core);
+    yield;
     return {
         openings: Uint32Array.from(rest.keys()).filter((voxel) => whole.solid.glow[voxel] === OPENING_GLOW),
-        whole, spires, paints: SKIN_PAINTS[core], height, isTower, inside, frame: room && createFrame(mesh, room, height), floor: room && createSlab(mesh, room, core),
+        whole, spires, paints: SKIN_PAINTS[core], height, isTower, inside, frame, floor,
         ground: ground.length ? createSkinPart(voxels, ground) : undefined, gun,
     };
 }

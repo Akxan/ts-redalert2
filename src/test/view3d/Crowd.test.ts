@@ -103,13 +103,14 @@ describe.skipIf(!hasPeople)('somebody in a crowd', () => {
     });
 
     test('shows a hit and the movement of an effect at once', () => {
-        const { unit, drawn, step } = enter(300);
+        const { unit, drawn, step, count } = enter(300);
         for (let i = 0; i < 12; i++) {
             step();
         }
         for (let i = 0; i < 3; i++) {
-            const figure = step(() => { unit.healthTrait.health -= 20; });
-            expect(figure.flash).toBeGreaterThan(0);
+            const before = count();
+            step(() => { unit.healthTrait.health -= 20; });
+            expect(count()).toBe(before + 1);
             for (let wait = 0; wait < 60; wait++) {
                 step();
             }

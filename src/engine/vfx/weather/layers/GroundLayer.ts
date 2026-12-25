@@ -7,7 +7,7 @@ import { NOISE_TEXEL } from "../../terrain/terrainNoise";
 import { PART_CELLS, PART_COLUMNS } from "../../terrain/TileParts";
 import { Face } from "../GroundTiles";
 import { RIM_COLUMNS } from "../HillRims";
-import { BARE, PIT_DEPTH, PUDDLE_CELL_HEIGHT, PUDDLE_CELL_WIDTH, PUDDLE_CELLS, PUDDLE_STEPS, UNTOUCHED } from "../PuddleMap";
+import { BARE, PIT_DEPTH, PUDDLE_BLOCK, PUDDLE_BLOCKS, PUDDLE_CELL_HEIGHT, PUDDLE_CELL_WIDTH, PUDDLE_CELLS, PUDDLE_STEPS, UNTOUCHED } from "../PuddleMap";
 import { HEIGHT_RANGE } from "../TileMap";
 import { BAYER, MAP_PIXELS, MAP_PLACES, QuadLayer, type LayerOptions } from "./WeatherLayer";
 const TILE_WIDTH = Coords.ISO_TILE_SIZE * 2;
@@ -39,6 +39,15 @@ flat out int vCode;
 flat out int vMask;
 ${MAP_PIXELS}
 ${MAP_PLACES}
+#ifdef ONLY_WET
+uniform highp sampler2D uWetBlocks;
+/** Whether no puddle reaches into the tile, as the 3D view sees it. */
+bool isDry(ivec2 tile) {
+    vec2 middle = vec2(tile) + 0.5;
+    ivec2 block = ivec2(floor(vec2(middle.x - middle.y, (middle.x + middle.y) * 0.5) * ${Coords.ISO_TILE_SIZE}.0 / vec2(${PUDDLE_CELL_WIDTH * PUDDLE_BLOCK}.0, ${PUDDLE_CELL_HEIGHT * PUDDLE_BLOCK}.0)));
+    return uSolid > 0.5 && texelFetch(uWetBlocks, block & ${PUDDLE_BLOCKS - 1}, 0).r == 0.0;
+}
+#endif
 void main() {
     // First the tiles in the view, then the edges of its hills.
     bool isRim = gl_InstanceID >= int(uGrid.w);
@@ -64,6 +73,11 @@ void main() {
     if (vTile.x < 0 || vTile.y < 0 || vTile.x >= int(uTileCount.x) || vTile.y >= int(uTileCount.y)) {
         return;
     }
+#ifdef ONLY_WET
+    if (isDry(vTile)) {
+        return;
+    }
+#endif
     vec4 face = texelFetch(uFaces, vTile, 0);
     vCode = int(face.a * 255.0 + 0.5);
     ivec2 number = ivec2(texelFetch(uPartNumbers, vTile, 0).rg * 255.0 + 0.5);
@@ -200,12 +214,15 @@ void lay(vec3 color, float cover) {
 export interface GroundLayerOptions extends Omit<LayerOptions, "vertexShader"> {
     /** Where the layer is drawn. */
     surfaces: readonly Surface[];
+    /** In the 3D view there is nothing of it but on puddles. */
+    isOnlyWet?: boolean;
 }
 /** Something that lies on the ground: one quad per tile of the wanted kinds, below everything that stands on it. */
 export class GroundLayer extends QuadLayer {
-    constructor(private view: ViewWindow, private highest: number, { surfaces, ...options }: GroundLayerOptions) {
+    constructor(private view: ViewWindow, private highest: number, { surfaces, isOnlyWet, ...options }: GroundLayerOptions) {
         super({
             ...options,
+            defines: { ...options.defines, ...isOnlyWet && { ONLY_WET: "" } },
             vertexShader: VERTEX_SHADER,
             fragmentShader: GROUND + options.fragmentShader,
             uniforms: {

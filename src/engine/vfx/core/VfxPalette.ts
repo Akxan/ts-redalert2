@@ -38,7 +38,7 @@ export const TONES = 8;
 export const PALETTE_SIZE = 256;
 /** From here on a ramp runs through its colours once more, without steps and out of the dark: for light. */
 const SOFT_TONES = 128;
-const MAX_ROWS = 128;
+export const MAX_ROWS = 128;
 const DARK_STEPS = [0.3, 0.52, 0.76, 1, 1.28];
 /** What the colours of a ramp stand for. The 3D view paints smoke in another way than fire or water. */
 export enum Family {
@@ -61,7 +61,8 @@ export class VfxPalette {
     private families = new Uint8Array(MAX_ROWS);
     constructor() {
         this.texture = new THREE.DataTexture(this.data, PALETTE_SIZE, MAX_ROWS, THREE.RGBAFormat, THREE.UnsignedByteType);
-        this.texture.minFilter = this.texture.magFilter = THREE.NearestFilter;
+        // Whoever wants one colour fetches it, whoever paints smoke has two neighbours mixed.
+        this.texture.minFilter = this.texture.magFilter = THREE.LinearFilter;
         this.texture.generateMipmaps = false;
         this.texture.colorSpace = THREE.NoColorSpace;
         this.addMaster("master", RAMPS.team);

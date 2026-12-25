@@ -81,6 +81,7 @@ const turn = new THREE.Quaternion(), place = new THREE.Vector3();
 /** What the dead who walk again do to the picture: they come out of the ground, spit, burst, storm ahead, strike and roar. Asleep in every other match. */
 export class HordeModule implements VfxModule {
     readonly name = "horde";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     private world?: VfxWorld;
     private risers?: Risers;

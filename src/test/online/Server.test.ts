@@ -275,6 +275,19 @@ describe("a room", () => {
 });
 
 describe("a match", () => {
+    test("passes taunts on, and says beforehand that it can", async () => {
+        const sessions = await startMatch(await openRoom(["Tanya", "Boris"])), heard: string[] = [];
+        expect(sessions.map((session) => session.descriptor.taunts)).toEqual([true, true]);
+        sessions.forEach((session) => session.onTaunt.subscribe(({ from, tauntNo }) => heard.push(`${session.localSlot}<${from}:${tauntNo}`)));
+        sessions[1].sendTaunt(4);
+        sessions[1].sendTaunt(5);
+        await until(() => heard.length === 2);
+        const turns = sessions[1].receivedTurns;
+        await until(() => sessions.every((session) => session.receivedTurns > turns + 3));
+        expect(heard.sort()).toEqual(["0<1:4", "1<1:4"]);
+        sessions.forEach((session) => session.leave());
+    });
+
     test("brings all orders to all in the same turns, also over a break and a reload", async () => {
         const storage = new Map<string, string>();
         const guests = await openRoom(["One", "Two", "Three"], [{}, { storage }]);

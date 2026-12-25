@@ -1,56 +1,41 @@
-import { CompositeDisposable } from '@/util/disposable/CompositeDisposable';
+import type { ReplayRecorder } from '@/network/gamestate/ReplayRecorder';
+import { isTaunt, TAUNT_GAP_MILLIS } from '@/network/online/matchMessages';
+import type { MatchSession, MatchTaunt } from '@/network/online/MatchSession';
+import type { TauntPlayback } from './TauntPlayback';
+/** More than the others demand, so that a line that hurries does not make them skip one. */
+const SEND_GAP_MILLIS = TAUNT_GAP_MILLIS + 1000;
+/** Taunts during a network match. Like the chat they go past the turns, and the own ones come back from the authority. */
 export class TauntHandler {
-    private lastTauntTimeByPlayer = new Map<string, number>();
-    private disposables = new CompositeDisposable();
-    constructor(private gservCon: any, private localPlayer: any, private game: any, private replayRecorder: any, private tauntsEnabled: any, private tauntPlayback: any, private mutedPlayers: Set<string>) { }
+    private readonly heardAt = new Map<number, number>();
+    private sentAt = -Infinity;
+    constructor(private readonly session: MatchSession, private readonly game: any, private readonly replayRecorder: ReplayRecorder | undefined, private readonly tauntsEnabled: {
+        readonly value: boolean;
+    }, private readonly tauntPlayback: Pick<TauntPlayback, 'playTaunt'>, private readonly mutedPlayers: ReadonlySet<string>, private readonly now: () => number = () => performance.now()) { }
     init(): void {
-        this.gservCon.onTaunt.subscribe(this.handleMessage);
-        this.disposables.add(() => this.gservCon.onTaunt.unsubscribe(this.handleMessage));
+        this.session.onTaunt.subscribe(this.handleTaunt);
     }
-    private handleMessage = (message: any): void => {
-        if (!this.tauntsEnabled.value) {
+    dispose(): void {
+        this.session.onTaunt.unsubscribe(this.handleTaunt);
+    }
+    sendTaunt(tauntNo: number): void {
+        const now = this.now();
+        if (this.tauntsEnabled.value && this.session.isOnline && now - this.sentAt >= SEND_GAP_MILLIS) {
+            this.sentAt = now;
+            this.session.sendTaunt(tauntNo);
+        }
+    }
+    private readonly handleTaunt = ({ from, tauntNo }: MatchTaunt): void => {
+        const name = this.session.descriptor.gameOpts.humanPlayers[from]?.name, now = this.now();
+        if (!this.tauntsEnabled.value || !isTaunt(tauntNo) || name === undefined || this.mutedPlayers.has(name) || now - (this.heardAt.get(from) ?? -Infinity) < TAUNT_GAP_MILLIS) {
             return;
         }
-        const player = this.game.getPlayerByName(message.from);
+        const player = this.game.getPlayerByName(name);
+        // Those who only watch have no country, and nobody to taunt.
         if (!player.country) {
             return;
         }
-        if (this.mutedPlayers.has(player.name)) {
-            return;
-        }
-        if (this.checkAndUpdateLastTauntTime(player.name)) {
-            this.recordReplayEvent(player, message.tauntNo);
-            this.tauntPlayback
-                .playTaunt(player, message.tauntNo)
-                .catch((error: any) => console.error(error));
-        }
+        this.heardAt.set(from, now);
+        this.replayRecorder?.recordTaunt(this.game.currentTick, name, tauntNo);
+        void this.tauntPlayback.playTaunt(player, tauntNo);
     };
-    sendTaunt(tauntNumber: number): void {
-        if (!this.checkAndUpdateLastTauntTime(this.localPlayer.name)) {
-            return;
-        }
-        if (!this.gservCon.isOpen()) {
-            return;
-        }
-        this.gservCon.sendTaunt(tauntNumber);
-        this.recordReplayEvent(this.localPlayer, tauntNumber);
-        this.tauntPlayback
-            .playTaunt(this.localPlayer, tauntNumber)
-            .catch((error: any) => console.error(error));
-    }
-    private checkAndUpdateLastTauntTime(playerName: string): boolean {
-        const currentTime = Date.now();
-        const lastTauntTime = this.lastTauntTimeByPlayer.get(playerName);
-        if (lastTauntTime && currentTime - lastTauntTime <= 5000) {
-            return false;
-        }
-        this.lastTauntTimeByPlayer.set(playerName, currentTime);
-        return true;
-    }
-    private recordReplayEvent(player: any, tauntNumber: number): void {
-        this.replayRecorder.recordTaunt(this.game.currentTick, player.name, tauntNumber);
-    }
-    dispose(): void {
-        this.disposables.dispose();
-    }
 }

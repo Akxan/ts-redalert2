@@ -51,8 +51,6 @@ const KNEELING = 0.4;
 const KNEEL_DEPTH = 0.2;
 /** Half the thickness of somebody who lies on his belly, in world units. */
 const HALF_THICKNESS = 7.5;
-/** Percent of health that a hit has to cost for the brightest flash. */
-const HARDEST_HIT = 60;
 /** Snow that stays on helmets and shoulders before it is shaken off, and how much more walking shakes than driving. */
 const MOST_SNOW = 0.6;
 const SHAKING = 2.4;
@@ -76,7 +74,6 @@ export class PersonSkin extends FigureSkin {
     private sequence?: SequenceType;
     private frame = 0;
     private death?: string;
-    private flash = 0;
     private health = 100;
     private rest = 0;
     private isReleased = false;
@@ -146,7 +143,7 @@ export class PersonSkin extends FigureSkin {
     /** So small and with so many others that he may wait until it is his turn. A hit is seen at once. */
     private isOneOfMany({ isInView, slot }: Figure): boolean {
         const { unit, wardrobe: { crowd }, number, health } = this;
-        return isInView && slot >= 0 && !crowd.isTurnOf(number) && !this.flash && unit.zone === ZoneType.Ground && (unit.healthTrait?.health ?? 100) === health;
+        return isInView && slot >= 0 && !crowd.isTurnOf(number) && unit.zone === ZoneType.Ground && (unit.healthTrait?.health ?? 100) === health;
     }
     protected override pass({ isInView, place }: Figure, dt: number): void {
         if (isInView) {
@@ -171,14 +168,14 @@ export class PersonSkin extends FigureSkin {
         figure.isAfloat = unit.zone === ZoneType.Air;
         figure.state = unit.stance === StanceType.Deployed ? 'deployed' : unarmoured.has(unit) ? BARE : '';
         const health = unit.healthTrait?.health ?? 100;
-        this.flash = Math.max(0, this.flash - dt / 0.12, Math.min(1, (this.health - health) / HARDEST_HIT));
         this.health = health;
         this.wear.update(figure, health, moment);
         // He looks after his weapon, but not after his clothes.
         figure.rust = 0;
         this.char = this.isBurnt ? char(this.char, dt) : 0;
         figure.soot = Math.max(figure.soot * SMOKE, this.char);
-        figure.flash = this.flash * 0.45;
+        // Several rifles at once would turn him into a strobe light: his body, blood and dust show the hits.
+        figure.flash = 0;
         figure.scale = findPersonScale(figure.model);
         drawn.posWrap.updateWorldMatrix(true, false);
         const { place, scale } = figure, { position: beside, quaternion: lean } = drawn.poseObj, { last, pace } = this;

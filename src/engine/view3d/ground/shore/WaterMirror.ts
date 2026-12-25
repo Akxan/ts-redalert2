@@ -1,3 +1,4 @@
+import { setLate } from '@/engine/gfx/rehearsal/cues';
 import * as THREE from 'three';
 import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
 import type { ViewPipeline } from '../../pipeline/ViewPipeline';
@@ -31,6 +32,7 @@ export class WaterMirror {
         });
         this.group.matrixAutoUpdate = false;
         this.group.visible = false;
+        setLate(this.group, true);
         pipeline.water.add(this.group);
     }
     /** @param geometry A piece of the water, stays with the caller */

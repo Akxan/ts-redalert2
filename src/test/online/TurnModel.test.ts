@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ActionType } from "@/game/action/ActionType";
 import { turnTiming } from "@/network/online/gameOptions";
-import { MatchAuthority, MAX_PACE_PERCENT, SLOW_LAG_MILLIS } from "@/network/online/MatchAuthority";
+import { MatchAuthority, MAX_PACE_PERCENT, PATIENCE_MILLIS, SLOW_LAG_MILLIS } from "@/network/online/MatchAuthority";
 import {
     ChatScope, decodeAuthorityMessage, encodeAuthorityMessage, encodePlayerMessage, MatchOverReason, MAX_MATCH_MESSAGE_BYTES, MAX_ORDER_BYTES,
     PlayerState, type PlayerMessage, type Turn,
@@ -158,7 +158,7 @@ describe("a slow computer", () => {
     }, 60000);
 
     test("that has no chance is taken out, and the others get their pace back", () => {
-        const net = new FakeNetwork(3, GOOD_LINE, 6, { reconnectMillis: 30000 });
+        const net = new FakeNetwork(3, GOOD_LINE, 6, { patienceMillis: 30000 });
         net.start();
         net.players[2].tickMillis = 60;
         net.run(180000);
@@ -328,14 +328,14 @@ describe("loading", () => {
         expect(net.players.map((player) => player.game.currentTick > 20)).toEqual([true, true, true]);
     });
 
-    test("whoever makes no progress any more is left behind", () => {
-        const net = new FakeNetwork(3, GOOD_LINE, 6, { loadMillis: 60000 });
+    test("whoever is not ready after the longest time is left behind", () => {
+        const net = new FakeNetwork(3, GOOD_LINE, 6, { patienceMillis: 60000 });
         net.players.forEach((player) => player.link.open());
         net.run(200);
         net.players[0].finishLoading();
         net.players[1].finishLoading();
         net.run(70000);
-        expect(net.events).toEqual([`gone 2 ${MatchOverReason.TooSlow}`, "started"]);
+        expect(net.events).toEqual([`gone 2 ${MatchOverReason.NotReady}`, "started"]);
         expect(net.players[0].game.orders.map((order) => order.split(":").slice(0, 3).map(Number))).toEqual([[0, 2, ActionType.DropPlayer]]);
         expect(net.differences()).toEqual([]);
     });
@@ -349,13 +349,132 @@ describe("loading", () => {
             },
         ];
         for (const excuse of excuses) {
-            const net = new FakeNetwork(2, GOOD_LINE, 6, { loadMillis: 60000 });
+            const net = new FakeNetwork(2, GOOD_LINE, 6, { patienceMillis: 60000 });
             net.players.forEach((player) => player.link.open());
             net.run(200);
             net.players[0].finishLoading();
             net.run(182000, () => net.now % 5000 === 0 && excuse(net.players[1]));
-            expect(net.events).toEqual([`gone 1 ${MatchOverReason.TooSlow}`, "started"]);
+            expect(net.events).toEqual([`gone 1 ${MatchOverReason.NotReady}`, "started"]);
         }
+    });
+
+    test("a page that stands still for five minutes is waited for as long as its line is open", () => {
+        const net = new FakeNetwork(3, GOOD_LINE);
+        net.players.forEach((player) => player.link.open());
+        net.run(200);
+        net.players[2].session.reportProgress(95);
+        net.run(200);
+        net.players[2].block(300000);
+        net.players[0].finishLoading();
+        net.players[1].finishLoading();
+        net.run(300000);
+        expect(net.events).toEqual([]);
+        expect(net.players[0].session.players.map(({ state, loadPercent }) => [state, loadPercent])).toEqual(
+            [[PlayerState.Ready, 100], [PlayerState.Ready, 100], [PlayerState.Loading, 95]]);
+        net.players[2].finishLoading();
+        net.run(2000);
+        expect(net.events).toEqual(["started"]);
+        expect(net.players.map((player) => player.game.currentTick > 20)).toEqual([true, true, true]);
+        expect(net.differences()).toEqual([]);
+    });
+
+    test("two slow pages at once, one after the other in two pieces", () => {
+        const net = new FakeNetwork(3, GOOD_LINE);
+        net.players.forEach((player) => player.link.open());
+        net.run(200);
+        net.players[0].finishLoading();
+        net.players[1].block(200000);
+        net.players[2].block(300000);
+        net.run(200000);
+        net.players[1].block(97000);
+        net.run(100000);
+        expect(net.events).toEqual([]);
+        [1, 2].forEach((slot) => net.players[slot].finishLoading());
+        net.run(2000);
+        expect(net.events).toEqual(["started"]);
+        expect(net.differences()).toEqual([]);
+    });
+
+    test("the others begin without a page that never gets ready, after ten minutes and not before", () => {
+        const net = new FakeNetwork(2, GOOD_LINE);
+        net.players.forEach((player) => player.link.open());
+        net.run(200);
+        net.players[0].finishLoading();
+        net.players[1].block(Infinity);
+        net.run(PATIENCE_MILLIS - 1000);
+        expect(net.events).toEqual([]);
+        net.run(3000);
+        expect(net.events).toEqual([`gone 1 ${MatchOverReason.NotReady}`, "started"]);
+    });
+
+    test("a closed line and one that never came are given up as soon as in the battle", () => {
+        const net = new FakeNetwork(3, GOOD_LINE, 6, { reconnectMillis: 15000 });
+        [0, 1].forEach((slot) => net.players[slot].link.open());
+        net.run(200);
+        net.players[0].finishLoading();
+        net.players[1].link.break();
+        net.run(14000);
+        expect(net.events).toEqual([]);
+        net.run(3000);
+        expect(net.events).toEqual([1, 2].map((slot) => `gone ${slot} ${MatchOverReason.LineLost}`).concat("started"));
+    });
+
+    test("whoever does not want to wait leaves at once, and whoever waits goes on", () => {
+        const net = new FakeNetwork(3, GOOD_LINE);
+        net.players.forEach((player) => player.link.open());
+        net.run(200);
+        net.players[0].finishLoading();
+        net.players[1].finishLoading();
+        net.players[2].block(100000);
+        net.run(50000);
+        net.players[1].session.leave();
+        net.run(1000);
+        expect(net.events).toEqual(["gone 1 left"]);
+        net.run(50000);
+        net.players[2].finishLoading();
+        net.run(2000);
+        expect(net.events).toEqual(["gone 1 left", "started"]);
+        expect(net.players[2].game.orders).toEqual(net.players[0].game.orders);
+        expect(net.differences()).toEqual([]);
+    });
+
+    test.each([100000, 300000])("a page that stands still for %p ms right after the start catches up", (millis) => {
+        // On the household network a lost line is only kept for 15 seconds; this line is not lost.
+        const net = new FakeNetwork(2, GOOD_LINE, 4, { reconnectMillis: 15000 });
+        net.players.forEach((player) => player.link.open());
+        net.run(200);
+        net.players.forEach((player) => player.finishLoading());
+        net.run(600);
+        net.players[1].block(millis);
+        net.run(millis);
+        expect(net.players[0].session.players[1].state).toBe(PlayerState.CatchingUp);
+        expect(net.players[0].game.currentTick).toBeGreaterThan(millis / 1000 * 25);
+        net.run(60000);
+        expect(net.events).toEqual(["started"]);
+        expect(net.players[0].session.players[1].state).toBe(PlayerState.Playing);
+        expect(net.players[0].game.currentTick - net.players[1].game.currentTick).toBeLessThan(10);
+        expect(net.differences()).toEqual([]);
+    }, 60000);
+
+    test("a standstill of the authority itself is nobody else's fault", () => {
+        const events: string[] = [], line = { writable: true, send: () => { } };
+        const authority = new MatchAuthority({ timing: turnTiming(6), playerCount: 2, reconnectMillis: 15000, patienceMillis: PATIENCE_MILLIS, events: {
+            playerGone: (slot, reason) => events.push(`gone ${slot} ${reason}`),
+        } }, 0);
+        [0, 1].forEach((slot) => {
+            authority.connect(slot, line);
+            authority.receive(slot, encodePlayerMessage({ kind: "attach", receivedTurns: 0 }), 10);
+        });
+        authority.update(20);
+        authority.disconnect(1, 1000);
+        authority.update(1000);
+        authority.update(PATIENCE_MILLIS * 2);
+        expect(events).toEqual([]);
+        for (let now = PATIENCE_MILLIS * 2; now < PATIENCE_MILLIS * 2 + 16000; now += 500) {
+            authority.update(now);
+        }
+        expect(events).toEqual([`gone 1 ${MatchOverReason.LineLost}`]);
+        expect(authority.getState(0)).toBe(PlayerState.Loading);
     });
 
     test("a page that is opened again loads again; a line that breaks meanwhile changes nothing", () => {
@@ -434,7 +553,7 @@ describe("a flood", () => {
 
     test("does not end the match when somebody takes nothing until his turns are forgotten", () => {
         const authority = new MatchAuthority({
-            timing: turnTiming(6), playerCount: 2, reconnectMillis: 120000, loadMillis: 180000, log: new TurnLog(40000),
+            timing: turnTiming(6), playerCount: 2, reconnectMillis: 120000, patienceMillis: 180000, log: new TurnLog(40000),
         }, 0);
         const heard: Uint8Array[] = [];
         let writable = true, now = 0;

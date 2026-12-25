@@ -214,7 +214,7 @@ describe('a cliff that falls', () => {
         for (const seed of [1, 2, 3, 4, 5, 6]) {
             const { rocks, ground, walls: [wall] } = fall(seed, { detail: { ...DETAIL, stay: 3, settled: 500 } }), middle = wall.length / 2;
             // Thrown back on to the high ground.
-            rocks.fling(flingStones({ x: wall.x - wall.outZ * middle, z: wall.z + wall.outX * middle, low: wall.top, high: wall.top + 200, outX: -wall.outX, outZ: -wall.outZ, wide: 700 }, 60, 2, new VfxRandom(seed)), { ...DETAIL, stay: 3, settled: 500 });
+            rocks.fling(() => flingStones({ x: wall.x - wall.outZ * middle, z: wall.z + wall.outX * middle, low: wall.top, high: wall.top + 200, outX: -wall.outX, outZ: -wall.outZ, wide: 700 }, 60, 2, new VfxRandom(seed)), { ...DETAIL, stay: 3, settled: 500 });
             for (let i = 0; i < 60 * 50; i++) rocks.update(1 / 60);
             for (const { state, body: { x, z, reach } } of rocks.stones) {
                 if (state === State.Settled && ground.groundY(x, z) > 3 * LEVEL) {
@@ -243,7 +243,7 @@ describe('a cliff that falls', () => {
         const { ground, walls: [wall] } = collapse(), middle = wall.length / 2;
         const rocks = new RockFall(new StoneGround(ground), { add: () => 0, place: () => { }, hide: () => { }, release: () => { }, pack: (first) => first }, new VfxRandom(5), { loosened: () => { }, hit: () => { }, broke: () => { }, splashed: () => { }, settled: () => { } });
         const flights = flingStones({ x: wall.x - wall.outZ * middle, z: wall.z + wall.outX * middle, low: 0, high: 4 * LEVEL, outX: wall.outX, outZ: wall.outZ, wide: 200 }, 250, 1, new VfxRandom(3));
-        rocks.fling(flights, { ...DETAIL, stay: 4, settled: 100 });
+        rocks.fling(() => flights, { ...DETAIL, stay: 4, settled: 100 });
         for (let i = 0; i < 60 * 40; i++) rocks.update(1 / 60);
         const lying = rocks.stones.filter(({ state, body }) => state === State.Settled && ground.looseOf(ground.indexAt(body.x, body.z)) === Loose.None);
         expect(lying.length).toBeGreaterThan(flights.length * 0.6);
@@ -257,7 +257,9 @@ describe('a cliff that falls', () => {
         const [wall] = collapse().walls, middle = wall.length / 2, source = { x: wall.x - wall.outZ * middle, z: wall.z + wall.outX * middle, low: 0, high: 4 * LEVEL, outX: wall.outX, outZ: wall.outZ, wide: 200 };
         const land = (power: number) => {
             const { rocks, run } = fall(5), known = new Set(rocks.stones);
-            rocks.fling(flingStones(source, power, 1, new VfxRandom(3)), { ...DETAIL, stay: 60, settled: 100 });
+            rocks.fling(() => flingStones(source, power, 1, new VfxRandom(3)), { ...DETAIL, stay: 60, settled: 100 });
+            // They are made in the frames after the hit.
+            run(0.05);
             const thrown = rocks.stones.filter((stone) => !known.has(stone));
             run(8);
             const ways = thrown.map(({ body }) => (body.z - source.z) / TILE).sort((a, b) => b - a);

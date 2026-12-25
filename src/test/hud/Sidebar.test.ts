@@ -5,6 +5,7 @@ import { CreditCounter } from "@/gui/screen/game/component/hud/CreditCounter";
 import { SheetCache } from "@/gui/screen/game/component/hud/SheetCache";
 import { countPipSteps, stepPipCount } from "@/gui/screen/game/component/hud/SidebarPower";
 import { readTabActivity, TabLamp } from "@/gui/screen/game/component/hud/TabActivity";
+import { RepeatState } from "@/gui/screen/game/production/RepeatState";
 import { SidebarItemStatus, SidebarItemTargetType } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
 import { ShpFile } from "@/data/ShpFile";
 const emptyView = (): CameoView => ({ status: SidebarItemStatus.Idle, sweep: 0, percent: 0, quantity: 0, pulse: 0 });
@@ -52,6 +53,11 @@ describe("build icons", () => {
         expect(isCameoViewEmpty(readView(SidebarItemStatus.Idle, 0, 0))).toBe(true);
         expect(isCameoViewEmpty(readView(SidebarItemStatus.InQueue, 0, 2))).toBe(false);
         expect(isCameoViewEmpty(readView(SidebarItemStatus.Ready))).toBe(false);
+    });
+    test("a repetition that is switched on has a sign, also while nothing is built", () => {
+        const read = (repeat: RepeatState): CameoView => readCameoView({ status: SidebarItemStatus.Idle, progress: 0, quantity: 0, repeat }, 0, emptyView());
+        expect([RepeatState.Impossible, RepeatState.Off, RepeatState.On, RepeatState.Waiting].map((state) => isCameoViewEmpty(read(state)))).toEqual([true, true, false, false]);
+        expect(new Set([RepeatState.Off, RepeatState.On, RepeatState.Waiting].map((state) => getCameoKey(read(state)))).size).toBe(3);
     });
     test("a banner gives way to the queue badge: first its sign goes, then the text", () => {
         expect(fitBanner(60, 24, 5)).toEqual({ hasIcon: true, textWidth: 24 });

@@ -39,7 +39,7 @@ function setUp(change: Partial<ScoreScreenParams> = {}, isLost = false, wolServi
     controller.addScreen(MainMenuScreenType.Score, screen as any);
     const left: unknown[] = [];
     controller.addScreen(MainMenuScreenType.Skirmish, { onEnter: (params) => void left.push(params), onLeave: () => undefined });
-    const person = (name: string, country: string, side: SideType, defeated: boolean) => ({ name, score: 5, color: '#ff0000', country: { name: country, side }, defeated, getUnitsKilled: () => 1, getUnitsLost: () => 2 });
+    const person = (name: string, country: string, side: SideType, defeated: boolean) => ({ name, score: 5, color: '#ff0000', country: { name: country, side }, defeated, getUnitsBuilt: () => 4, getUnitsKilled: () => 1, getUnitsLost: () => 2 });
     const me = person('Me', 'French', SideType.GDI, isLost), foe = person('Foe', 'Russians', SideType.Nod, !isLost);
     const params: ScoreScreenParams = {
         game: { id: 'game', currentTime: 60000, gameOpts: { mapName: 'mp33u2.map', mapTitle: 'Paris Revisited' }, alliances: { getAllies: () => [] }, getNonNeutralPlayers: () => [me, foe] },

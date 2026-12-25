@@ -1,3 +1,4 @@
+import { createHudSample } from '@/gui/screen/game/component/hud/createHudSample';
 import { tellRehearsal } from '@/gui/screen/game/loadingScreen/tellRehearsal';
 import { Engine } from '@/engine/Engine';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
@@ -16,6 +17,7 @@ import { Eva } from '@/engine/sound/Eva';
 import { EvaSpecs } from '@/engine/sound/EvaSpecs';
 import { HordeNotices } from '@/gui/screen/game/HordeNotices';
 import { HudFactory } from '@/gui/screen/game/HudFactory';
+import { WatchedSide } from '@/gui/screen/game/WatchedSide';
 import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { SideType } from '@/game/SideType';
 import { ReplayTurnManager } from '@/network/gamestate/ReplayTurnManager';
@@ -76,7 +78,7 @@ interface Strings {
 interface Renderer {
     removeScene(scene: any): void;
     addScene(scene: any): void;
-    rehearse(scene: any, onProgress: (share: number, isBuilding: boolean) => void): Promise<void>;
+    rehearse(scene: any, onProgress: (share: number) => void, above?: any): Promise<void>;
     readonly isRehearsing: boolean;
     stopRehearsal(): void;
 }
@@ -139,6 +141,7 @@ interface GameLoader {
         hudSide: any;
         cameoFilenames: string[];
     }>;
+    changeHudSide(side: SideType, cancellationToken?: any): Promise<boolean>;
     clearStaticCaches(): void;
 }
 interface VxlGeometryPool {
@@ -175,6 +178,9 @@ interface Game {
 }
 interface Player {
     name: string;
+    country?: {
+        side: SideType;
+    };
     color: {
         asHexString(): string;
     };
@@ -228,6 +234,8 @@ interface GameMenuType {
 const LIST = new MainMenuRoute(MainMenuScreenType.ReplaySelection, undefined);
 /** So long the words for the end stand over the battle. */
 const SIGN_MS = 2200;
+/** Long enough for somebody who looks at the battle. */
+const DIVERGED_SECONDS = 20;
 export class ReplayScreen extends RootScreen {
     private disposables = new CompositeDisposable();
     private params?: ReplayParams;
@@ -246,7 +254,7 @@ export class ReplayScreen extends RootScreen {
     private playerUi?: PlayerUi;
     private loadingScreenApi?: LoadingScreenApi;
     private replayEndHandled = false;
-    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: ErrorHandler, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: LoadingScreenApiFactory, private config: Config, private strings: Strings, private renderer: Renderer, private uiScene: UiScene, private runtimeVars: RuntimeVars, private messageBoxApi: MessageBoxApi, private uiAnimationLoop: UiAnimationLoop, private viewport: Viewport, private jsxRenderer: JsxRenderer, private pointer: Pointer, private sound: Sound, private music: Music, private keyBinds: KeyBinds, private generalOptions: GeneralOptions, private actionLogger: ActionLogger, private fullScreen: FullScreen, private mapFileLoader: MapFileLoader, private gameLoader: GameLoader, private vxlGeometryPool: VxlGeometryPool, private buildingImageDataCache: BuildingImageDataCache, private leaveAction: (params?: any, screen?: ScreenType) => void, private battleControlApi: any) {
+    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: ErrorHandler, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: LoadingScreenApiFactory, private config: Config, private strings: Strings, private renderer: Renderer, private uiScene: UiScene, private runtimeVars: RuntimeVars, private messageBoxApi: MessageBoxApi, private uiAnimationLoop: UiAnimationLoop, private viewport: Viewport, private jsxRenderer: JsxRenderer, private pointer: Pointer, private sound: Sound, private music: Music, private keyBinds: KeyBinds, private generalOptions: GeneralOptions, private actionLogger: ActionLogger, private fullScreen: FullScreen, private mapFileLoader: MapFileLoader, private gameLoader: GameLoader, private vxlGeometryPool: VxlGeometryPool, private buildingImageDataCache: BuildingImageDataCache, private leaveAction: (params?: any, screen?: ScreenType) => void, private battleControlApi: any, private tauntsEnabled: BoxedVar<boolean>) {
         super();
     }
     async onEnter(params: ReplayParams): Promise<void> {
@@ -316,6 +324,8 @@ export class ReplayScreen extends RootScreen {
         ];
         this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, undefined, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, replayCommandButtons, undefined, this.generalOptions?.graphics.hdIcons);
         this.disposables.add(() => (this.hudFactory = undefined));
+        // Before the real one, which then is the last to say that it is there, see `showMobileTouchControls`.
+        const hudSample = createHudSample(this.hudFactory, this.viewport.value);
         const hud = this.hudFactory.create();
         this.hud = hud;
         const minimap = this.minimap = new Minimap(game, undefined, hud.getTextColor() as any, game.rules.general.radar as any);
@@ -332,7 +342,7 @@ export class ReplayScreen extends RootScreen {
         new ActionFactoryReg().register(actionFactory, game, undefined);
         const gameTurnMgr = this.gameTurnMgr = new ReplayTurnManager(game, params.replay, actionFactory, this.actionLogger as any);
         this.gameTurnMgr.init();
-        const tauntPlayback = new TauntPlayback(this.sound.audioSystem, Engine.getTaunts());
+        const tauntPlayback = new TauntPlayback(this.sound.audioSystem, Engine.getTaunts(), { game, messageList, strings: this.strings });
         const handleReplayEvent = (event: any) => {
             if (event instanceof ChatMessageReplayEvent) {
                 const payload = event.payload;
@@ -341,18 +351,17 @@ export class ReplayScreen extends RootScreen {
                 const color = player.color.asHexString();
                 messageList.addChatMessage(message, color);
             }
-            else if (event instanceof TauntReplayEvent) {
-                const payload = event.payload;
-                const player = game.getPlayer(payload.playerId);
-                const tauntNo = payload.tauntNo;
-                tauntPlayback.playTaunt(player, tauntNo).catch((error: any) => console.error(error));
+            else if (event instanceof TauntReplayEvent && this.tauntsEnabled.value) {
+                void tauntPlayback.playTaunt(game.getPlayer(event.payload.playerId), event.payload.tauntNo);
             }
         };
         gameTurnMgr.onReplayEvent.subscribe(handleReplayEvent);
         this.disposables.add(() => gameTurnMgr.onReplayEvent.unsubscribe(handleReplayEvent));
+        this.watchCourse(gameTurnMgr, messageList);
         // Behind the loading screen: in the match the picture would stand still for it.
         this.disposables.add(() => this.renderer.stopRehearsal());
-        await this.renderer.rehearse(worldScene, tellRehearsal(loadingScreenApi, this.strings));
+        await this.renderer.rehearse(worldScene, tellRehearsal(loadingScreenApi, this.strings), hudSample);
+        hudSample?.destroy();
         if (this.worldView !== worldView) {
             return;
         }
@@ -363,6 +372,10 @@ export class ReplayScreen extends RootScreen {
         });
         DevToolsApi.registerVar("speed", game.desiredSpeed as any);
         this.disposables.add(() => DevToolsApi.unregisterCommand("reset"), () => DevToolsApi.unregisterVar("speed"));
+    }
+    /** Whoever watches is told when the match of today is no longer the one that was recorded. */
+    private watchCourse(gameTurnMgr: ReplayTurnManager, messageList: MessageList): void {
+        gameTurnMgr.onDiverged.subscribeOnce(() => messageList.addSystemMessage(this.strings.get("TS:ReplayDiverged"), "grey", DIVERGED_SECONDS));
     }
     onViewportChange(): void {
         this.loadingScreenApi?.updateViewport();
@@ -445,11 +458,17 @@ export class ReplayScreen extends RootScreen {
         const devMode = this.config.devMode;
         const worldInteractionFactory = new WorldInteractionFactory(undefined, game, unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, freeCamera, debugPaths, devMode, document, minimap, this.strings, this.hud!.getTextColor(), debugText, this.battleControlApi);
         const playerUi = this.playerUi = new ObserverUi(game, undefined, this.sidebarModel!, this.params!.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi) as any;
+        const watchedSide = new WatchedSide(this.hudFactory!.sideType, (side, token) => this.gameLoader.changeHudSide(side, token), (side) => {
+            this.hudFactory!.sideType = side;
+            this.rerenderHud();
+        });
+        this.disposables.add(watchedSide);
         playerUi.onPlayerChange.subscribe(({ player, sidebarModel }) => {
             this.sidebarModel = sidebarModel;
             this.rerenderHud();
             this.worldView?.changeLocalPlayer(player);
             this.minimap!.changeLocalPlayer(player);
+            watchedSide.follow(player);
         });
         this.playerUi.init(this.hud!);
         this.disposables.add(this.playerUi, () => (this.playerUi = undefined));

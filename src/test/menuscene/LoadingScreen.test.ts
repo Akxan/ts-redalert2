@@ -114,7 +114,7 @@ describe('loading together with others', () => {
                 props.onShown();
                 return [{ dispose: () => undefined }];
             },
-        });
+        }, () => undefined);
 
         get rows(): string[] {
             return this.shown!.playerInfos.map(({ name, country, color, loadPercent, status }) => [name, country?.name, color, loadPercent, status].join(' '));
@@ -123,7 +123,7 @@ describe('loading together with others', () => {
 
     test('in a network match everybody sees how far the others are, and whose line is broken', async () => {
         const net = new FakeNetwork(2, { delay: 10, jitter: 0 }), pages = [new Page(), new Page()];
-        const apis = net.players.map(({ session }, i) => new NetworkLoadingScreenApi(pages[i].host, session));
+        const apis = net.players.map(({ session }, i) => new NetworkLoadingScreenApi(pages[i].host, session, { get: (key) => key }));
         net.players.forEach(({ link }) => link.open());
         await Promise.all(apis.map((api, i) => api.start(players, 'Island', players[i].name)));
         net.run(300);
@@ -153,6 +153,38 @@ describe('loading together with others', () => {
         apis[1].onLoadProgress(90);
         net.run(1000);
         expect(pages.map(({ rows }) => rows[1])).toEqual(['Bo Russians #00f 12 Connected', 'Bo Russians #00f 90 Connected']);
+    });
+
+    test('whoever is ready reads whom he still waits for and since when, and has a way out from the start', async () => {
+        const net = new FakeNetwork(2, { delay: 10, jitter: 0 }), page = new Page(), [{ session, link }] = net.players;
+        const strings = { get: (key: string, ...values: string[]) => [key, ...values].join('|') };
+        const api = new NetworkLoadingScreenApi(page.host, session, strings, () => net.now);
+        let tick = (): void => undefined;
+        const known = globalThis.setInterval;
+        globalThis.setInterval = ((handler: () => void) => void (tick = handler)) as unknown as typeof setInterval;
+        link.open();
+        net.players[1].link.open();
+        try {
+            await api.start(players, 'Island', 'Anna');
+        }
+        finally {
+            globalThis.setInterval = known;
+        }
+        const read = (millis: number): string | undefined => {
+            net.run(millis);
+            tick();
+            return page.shown!.note;
+        };
+        api.onNote('own');
+        expect(read(60000)).toBe('own');
+        api.onNote();
+        api.onLoadProgress(100);
+        expect(read(1000)).toBeUndefined();
+        expect(read(94000)).toBe('TS:LoadingWaitFor|Bo|2:35');
+        net.players[1].link.break();
+        expect(read(1000)).toBeUndefined();
+        api.dispose();
+        expect(typeof page.shown!.onLeave).toBe('function');
     });
 
     test('online the first answer of the server brings the screen, and it is asked again and again', async () => {

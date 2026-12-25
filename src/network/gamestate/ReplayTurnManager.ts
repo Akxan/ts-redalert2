@@ -10,6 +10,7 @@ export class ReplayTurnManager {
     private errorState = false;
     private gameSpeedChanged = false;
     private finished = false;
+    private diverged = false;
 
     private actionsByTick: Map<number, ActionRecord[]>;
     private eventsByTick: Map<number, ReplayEventRecord[]>;
@@ -18,6 +19,8 @@ export class ReplayTurnManager {
     public readonly onReplayEvent = new EventDispatcher<this, any>();
     public readonly onActionsSent = new EventDispatcher<this, void>();
     public readonly onFinished = new EventDispatcher<this, void>();
+    /** Once, at the first checkpoint that is missed: from there on the picture is not what has happened. */
+    public readonly onDiverged = new EventDispatcher<this, number>();
 
     private readonly onGameSpeedChanged = () => {
         this.gameSpeedChanged = true;
@@ -106,6 +109,10 @@ export class ReplayTurnManager {
             const actualHash = this.game.getHash();
             if (actualHash !== expectedHash) {
                 console.warn(`[ReplayTurnManager] Desync detected at tick ${tick}: expected=${expectedHash}, actual=${actualHash}`);
+                if (!this.diverged) {
+                    this.diverged = true;
+                    this.onDiverged.dispatch(this, tick);
+                }
             }
         }
 

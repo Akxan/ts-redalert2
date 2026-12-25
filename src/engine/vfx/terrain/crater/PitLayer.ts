@@ -14,8 +14,11 @@ const DRY = 0.5;
 export class PitLayer {
     readonly texture: THREE.DataArrayTexture;
     private data: Uint8Array;
+    /** The same, all four bytes of a place at once. */
+    private readonly places: Uint32Array;
     constructor(pages: number) {
         this.data = new Uint8Array(LAYER_BYTES * pages);
+        this.places = new Uint32Array(this.data.buffer);
         this.texture = new THREE.DataArrayTexture(this.data, STRIDE, STRIDE, pages);
         this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter;
         this.texture.needsUpdate = true;
@@ -27,14 +30,19 @@ export class PitLayer {
             this.data[i] = WAVE_ZERO;
         }
     }
-    write({ slot, relief, firm, grit, stir, damp, packed, water, swell }: TerrainPage, from: number, to: number, row: number): void {
-        let at = slot * LAYER_BYTES + (from + row * STRIDE) * 4;
+    /** @returns Whether a byte is another one now: most of what goes on in the ground is slower than that */
+    write({ slot, relief, firm, grit, stir, damp, packed, water, swell }: TerrainPage, from: number, to: number, row: number): boolean {
+        const { places } = this;
+        let at = slot * LAYER_BYTES + (from + row * STRIDE) * 4, hasChanged = false;
         for (let i = from + row * STRIDE; i <= to + row * STRIDE; i++, at += 4) {
+            const before = places[at >> 2];
             this.data[at] = Math.max(0, Math.min(255, ((relief[i] - firm[i]) * 255) / LOOSE_FULL));
             this.data[at + 1] = grit[i] * 255;
             // Damp earth in the lower half, a fresh hit in the upper one.
             this.data[at + 2] = stir[i] > 0 ? 128 + stir[i] * 127 : damp[i] * 127;
             this.data[at + 3] = WAVE_ZERO + (water[i] > DRY ? swell[i] * WAVE_SCALE : packed[i] * PACKED_SCALE);
+            hasChanged ||= places[at >> 2] !== before;
         }
+        return hasChanged;
     }
 }

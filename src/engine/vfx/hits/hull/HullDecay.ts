@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
+import { approachLight, waver } from "../../core/fireLight";
 import { Fluid } from "../../core/Terrain";
 import { Condition, MarkKind, Part, type SurfacePoint, type TargetState } from "../HitState";
 import type { Struck } from "../HitSurfaces";
@@ -44,17 +45,29 @@ const SPOT_SECONDS = 45;
 /** Seconds between two calls to everybody who listens for fires, and its size then, 1 = a tank. */
 const CRACKLING = 6;
 const FIRE_SIZE = 0.44;
+/** How bright a burning hull is, 1 = a lamp, and the share of the way to its newest flame that this light goes per second, as an exponent. */
+const SHINE = 0.28;
+const FOLLOWING = 2.5;
 /** Middle of the engine: shares of the length behind the middle and of the height. */
 const ENGINE_BACK = 0.3;
 const ENGINE_UP = 0.8;
 /** Lamps at the front: shares of the height and of half the width. */
 const LAMP_UP = 0.45;
 const LAMP_ASIDE = 0.7;
+/** The fire on a hull that burning fuel sticks to. */
+interface Blaze {
+    /** When it was heard last. */
+    heard: number;
+    /** What it gives to what is around it, 1 = a lamp. */
+    light: number;
+    /** From the middle of the hull to its light, and to its newest flame. */
+    readonly place: THREE.Vector3;
+    readonly flame: THREE.Vector3;
+}
 /** What a damaged vehicle, ship or aircraft does between the hits: steam, smoke out of its holes, leaks, an engine that coughs. */
 export class HullDecay {
     private readonly spot: SpriteRef;
-    /** When a burning vehicle was heard last, by its state. */
-    private readonly heard = new WeakMap<TargetState, number>();
+    private readonly blazes = new WeakMap<TargetState, Blaze>();
     constructor(private tools: HitTools) {
         this.spot = definePartSprites(tools.ctx.sprites).drop;
     }
@@ -88,6 +101,7 @@ export class HullDecay {
         if (state.marks.length) {
             this.smoulder(target, state, dt, share);
         }
+        this.shine(target, state, dt);
     }
     private steam(target: HitTarget): void {
         const { ctx: { random, particles, palette }, types } = this.tools;
@@ -148,7 +162,7 @@ export class HullDecay {
         if (burns) {
             particles.spawn(types.lick, x + (isAlight ? random.spread(12) : 0), y + 2, z + (isAlight ? random.spread(12) : 0), outX * 30, 60, outZ * 30);
             if (isAlight) {
-                this.blaze(state, struck);
+                this.blaze(target, state, struck);
             }
         }
         if (drips) {
@@ -156,17 +170,35 @@ export class HullDecay {
             this.leak(target, struck, condition === Condition.Dying && random.chance(state.burning > 0 ? 0.9 : BURNING_DROPS));
         }
     }
-    /** Napalm on the plates: larger flames now and then, light, and somebody who hears it. */
-    private blaze(state: TargetState, { x, y, z, outX, outZ }: Struck): void {
-        const { ctx: { random, particles, kit, signals }, hits } = this.tools;
+    /** Napalm on the plates: larger flames now and then, and somebody who hears it. */
+    private blaze(target: HitTarget, state: TargetState, { x, y, z, outX, outZ }: Struck): void {
+        const { ctx: { random, particles, kit, signals }, hits } = this.tools, { worldPosition: middle } = target.position;
+        let blaze = this.blazes.get(state);
+        if (!blaze) {
+            this.blazes.set(state, (blaze = { heard: -CRACKLING, light: 0, place: new THREE.Vector3(), flame: new THREE.Vector3() }));
+        }
+        blaze.flame.set(x + outX * 14 - middle.x, y + 10 - middle.y, z + outZ * 14 - middle.z);
+        if (blaze.light <= 0) {
+            blaze.place.copy(blaze.flame);
+        }
         if (random.chance(0.4)) {
             particles.spawn(kit.flame, x + outX * 6, y + 4, z + outZ * 6, outX * 25, random.range(40, 90), outZ * 25, 1, -1, 0.45);
-            kit.flash(x + outX * 14, y + 10, z + outZ * 14, 190, "fire", 0.16, 0.5);
         }
-        if (hits.now - (this.heard.get(state) ?? -CRACKLING) >= CRACKLING) {
-            this.heard.set(state, hits.now);
+        if (hits.now - blaze.heard >= CRACKLING) {
+            blaze.heard = hits.now;
             signals.fire.emit({ x, y, z, seconds: Math.min(CRACKLING, state.burning), size: FIRE_SIZE, isOily: true });
         }
+    }
+    /** One light for the whole hull that follows its flames. A new one for each of them would make the ground around it flicker. */
+    private shine(target: HitTarget, state: TargetState, dt: number): void {
+        const blaze = this.blazes.get(state);
+        if (!blaze || (blaze.light <= 0 && state.burning <= 0)) {
+            return;
+        }
+        const { ctx: { kit }, hits } = this.tools, { x, y, z } = target.position.worldPosition, { place } = blaze;
+        blaze.light = approachLight(blaze.light, SHINE * Math.min(1, state.burning), dt);
+        place.lerp(blaze.flame, 1 - Math.exp(-dt * FOLLOWING));
+        kit.glow(x + place.x, y + place.y, z + place.z, 190, "fire", dt, blaze.light * waver(hits.now, target.id ?? 0));
     }
     /** Fuel and oil run down the hull. They make a puddle below a vehicle that stands, and a trail behind one that drives. */
     private leak(target: HitTarget, { x, y, z, outX, outZ }: Struck, isBurning: boolean): void {

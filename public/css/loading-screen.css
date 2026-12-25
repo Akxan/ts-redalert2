@@ -327,6 +327,13 @@
     animation: loading-tip 40s infinite;
 }
 
+/* In a match with others: nobody has to wait for the last one. */
+#ra2web-root .loading-tips .loading-leave {
+    flex: none;
+    height: 2.4em;
+    min-height: 0;
+}
+
 #ra2web-root .loading-tips-list p.loading-note {
     opacity: 1;
     animation: none;

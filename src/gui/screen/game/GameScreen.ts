@@ -1,3 +1,4 @@
+import { createHudSample } from '@/gui/screen/game/component/hud/createHudSample';
 import { tellRehearsal } from '@/gui/screen/game/loadingScreen/tellRehearsal';
 import { EntryGuard, PROOF_MILLIS } from '@/performance/quality/EntryGuard';
 import { RootScreen } from '@/gui/screen/RootScreen';
@@ -26,6 +27,7 @@ import { Eva } from '@/engine/sound/Eva';
 import { EvaSpecs } from '@/engine/sound/EvaSpecs';
 import { SideType } from '@/game/SideType';
 import { HudFactory } from '@/gui/screen/game/HudFactory';
+import { WatchedSide } from '@/gui/screen/game/WatchedSide';
 import { Minimap } from '@/gui/screen/game/component/Minimap';
 import { Replay } from '@/network/gamestate/Replay';
 import { ReplayRecorder } from '@/network/gamestate/ReplayRecorder';
@@ -41,6 +43,8 @@ import { MessageList } from '@/gui/screen/game/component/hud/viewmodel/MessageLi
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { ChatTypingHandler } from '@/gui/screen/game/ChatTypingHandler';
 import { MatchChatHandler } from '@/gui/screen/game/MatchChatHandler';
+import { TauntHandler } from '@/gui/screen/game/TauntHandler';
+import { TauntPlayback } from '@/gui/screen/game/TauntPlayback';
 import { MatchNotices } from '@/gui/screen/game/MatchNotices';
 import { CancellationTokenSource, OperationCanceledError } from '@puzzl/core/lib/async/cancellation';
 import { MusicType } from '@/engine/sound/Music';
@@ -55,6 +59,7 @@ import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import { ChatHistory } from '@/gui/chat/ChatHistory';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
 import { Engine } from '@/engine/Engine';
+import type { BoxedVar } from '@/util/BoxedVar';
 import * as A from '@/gui/screen/game/worldInteraction/WorldInteractionFactory';
 import { ChatMessageFormat } from '@/gui/chat/ChatMessageFormat';
 import { ActionsApi } from '@/game/api/ActionsApi';
@@ -73,6 +78,7 @@ import { Stillness, type PictureRest } from '@/engine/gfx/PictureRest';
 import { followWeatherSetting } from './followWeatherSetting';
 import * as THREE from 'three';
 import { getMapTitle } from '@/gui/mapTitle';
+import type { ErrorHandler } from '@/ErrorHandler';
 const matchOverTexts = new Map<MatchOverReason, string>([
     [MatchOverReason.Dropped, 'TS:NetOverDropped'],
     [MatchOverReason.TooSlow, 'TS:NetOverTooSlow'],
@@ -81,9 +87,12 @@ const matchOverTexts = new Map<MatchOverReason, string>([
     [MatchOverReason.FilesDiffer, 'TS:NetOverFilesDiffer'],
     [MatchOverReason.TooLate, 'TS:NetOverTooLate'],
     [MatchOverReason.LineLost, 'TS:NetOverLineLost'],
+    [MatchOverReason.NotReady, 'TS:NetOverNotReady'],
 ]);
 /** So long the word for the end of a match stands over the battle, longer only for the announcer. */
 const SIGN_MS = 2200;
+/** Out of a match that is over for this computer: the word on the button and the kind of the message. */
+type WayBack = Parameters<ErrorHandler['handle']>[3];
 export class GameScreen extends RootScreen {
     private disposables = new CompositeDisposable();
     readonly preventUnload = true;
@@ -117,7 +126,9 @@ export class GameScreen extends RootScreen {
     private enterParams?: any;
     private gameEndHandled = false;
     private isEndReported = false;
-    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: any, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private speedCheat: any, private battleControlApi: any) {
+    /** The question whether to leave before the battle has begun. */
+    private leaveBox?: number;
+    constructor(private engineVersion: string, private engineModHash: string, private errorHandler: any, private matchMenu: MatchMenuKit, private loadingScreenApiFactory: any, private config: any, private strings: any, private renderer: any, private uiScene: any, private runtimeVars: any, private messageBoxApi: any, private toastApi: any, private uiAnimationLoop: any, private viewport: any, private jsxRenderer: any, private pointer: any, private sound: any, private music: any, private mixer: any, private keyBinds: any, private generalOptions: any, private localPrefs: any, private actionLogger: any, private replayManager: any, private fullScreen: any, private mapFileLoader: any, private gameLoader: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private mutedPlayers: any, private tauntsEnabled: BoxedVar<boolean>, private speedCheat: any, private battleControlApi: any) {
         super();
     }
     setController(controller: any): void {
@@ -125,7 +136,13 @@ export class GameScreen extends RootScreen {
     }
     async onEnter(params: any): Promise<void> {
         this.gameEndHandled = this.isEndReported = false;
-        this.pointer.lock();
+        // Whoever waits for others can leave, and needs the mouse of the browser for it.
+        if (params.matchSession) {
+            this.pointer.unlock();
+        }
+        else {
+            this.pointer.lock();
+        }
         this.pointer.setVisible(false);
         await this.music?.play(MusicType.Loading);
         const cancellationTokenSource = new CancellationTokenSource();
@@ -186,7 +203,8 @@ export class GameScreen extends RootScreen {
         if (cancellationToken.isCancelled()) {
             return;
         }
-        const loadingScreenApi = this.loadingScreenApiFactory.create(loadingScreenType, matchSession);
+        const loadingScreenApi = this.loadingScreenApiFactory.create(loadingScreenType, matchSession, matchSession && (() => void this.askToLeave()));
+        const wayOut = matchSession && this.openWayOut();
         this.loadingScreenApi = loadingScreenApi;
         const guard = new EntryGuard(), isEased = guard.ease(this.generalOptions.graphics);
         if (isEased) {
@@ -273,7 +291,9 @@ export class GameScreen extends RootScreen {
         this.disposables.add(() => this.renderer.stopRehearsal());
         guard.begin();
         this.disposables.add(guard.end);
-        await this.renderer.rehearse(uiInitResult.worldViewInitResult.worldScene, tellRehearsal(loadingScreenApi, this.strings));
+        const { hudSample } = uiInitResult;
+        await this.renderer.rehearse(uiInitResult.worldViewInitResult.worldScene, tellRehearsal(loadingScreenApi, this.strings), hudSample);
+        hudSample?.destroy();
         const proof = setTimeout(guard.end, PROOF_MILLIS);
         this.disposables.add(() => clearTimeout(proof));
         if (cancellationToken.isCancelled()) {
@@ -307,8 +327,48 @@ export class GameScreen extends RootScreen {
             if (cancellationToken.isCancelled()) {
                 return;
             }
+            wayOut?.();
+            this.pointer.lock();
             startGameHandler();
         }
+    }
+
+    /** Esc on the loading screen of a match with others. @returns Ends it, also a question that is still open */
+    private openWayOut(): () => void {
+        const handleKey = (event: KeyboardEvent): void => {
+            if (event.key === 'Escape' && !event.repeat && !event.defaultPrevented) {
+                void this.askToLeave();
+            }
+        };
+        window.addEventListener('keydown', handleKey);
+        const close = (): void => {
+            window.removeEventListener('keydown', handleKey);
+            if (this.leaveBox !== undefined && this.leaveBox === this.messageBoxApi.current) {
+                this.messageBoxApi.destroy();
+            }
+            this.leaveBox = undefined;
+        };
+        this.disposables.add(close);
+        return close;
+    }
+
+    /** Nobody has to wait for a slow computer, his own or another: the way back into the room is always open. */
+    private async askToLeave(): Promise<void> {
+        // What stands there already, such as the end of the match, is more important.
+        if (this.messageBoxApi.current !== undefined) {
+            return;
+        }
+        const session = this.matchSession, { strings } = this;
+        const answer = this.messageBoxApi.confirm(strings.get('TS:LoadingLeaveAsk'), strings.get('GUI:AbortMission'), strings.get('TS:LoadingGoOnWaiting'), { isDanger: true });
+        this.leaveBox = this.messageBoxApi.current;
+        if (await answer && session && session === this.matchSession) {
+            session.leave();
+            this.goBack();
+        }
+    }
+
+    private goBack(): void {
+        this.controller?.goToScreen(ScreenType.MainMenuRoot, this.returnTo ? { route: this.returnTo } : undefined);
     }
 
     private enterMatch(session: MatchSession): void {
@@ -382,7 +442,8 @@ export class GameScreen extends RootScreen {
 
     /** The match is over for this computer although the battle is not. */
     private endMatch(reason: MatchOverReason): void {
-        void this.reportEnd(new Error(`Match over: ${MatchOverReason[reason]}`), this.strings.get(matchOverTexts.get(reason) ?? 'TS:NetOverLineLost'));
+        const label = this.strings.get(reason === MatchOverReason.ServerStopped ? 'GUI:Ok' : 'TS:BackToRoom');
+        void this.reportEnd(new Error(`Match over: ${MatchOverReason[reason]}`), this.strings.get(matchOverTexts.get(reason) ?? 'TS:NetOverLineLost'), false, { label, kind: 'notice' });
     }
 
     async onLeave(): Promise<void> {
@@ -458,22 +519,20 @@ export class GameScreen extends RootScreen {
             }
         });
     }
-    private handleError(error: any, message: string, skipGoToMenu?: boolean): void {
+    private handleError(error: any, message: string, skipGoToMenu?: boolean, way?: WayBack): void {
         if (this.gameTurnMgr) {
             this.gameTurnMgr.setErrorState();
         }
         // Nothing goes on here any more, so the others need not wait for this computer.
         this.matchSession?.leave();
         this.pointer.unlock();
-        this.errorHandler.handle(error, message, skipGoToMenu ? undefined : () => {
-            this.controller?.goToScreen(ScreenType.MainMenuRoot, this.returnTo ? { route: this.returnTo } : undefined);
-        });
+        this.errorHandler.handle(error, message, skipGoToMenu ? undefined : () => this.goBack(), way);
         if (skipGoToMenu) {
             this.playerUi?.dispose();
         }
     }
     /** A battle that has begun cannot go on. What has been played is kept, and the player hears of it in the same message. */
-    private async reportEnd(error: any, message: string, isCritical?: boolean): Promise<void> {
+    private async reportEnd(error: any, message: string, isCritical?: boolean, way?: WayBack): Promise<void> {
         const { game, replay } = this;
         // The page of the result is on its way.
         if (this.gameEndHandled) {
@@ -491,7 +550,7 @@ export class GameScreen extends RootScreen {
             message = await addKeptNote(this.strings, message, this.saveReplay(replay));
         }
         if (this.game === game) {
-            this.handleError(error, message, isCritical);
+            this.handleError(error, message, isCritical, way);
         }
     }
     /** @returns whether the recording is stored */
@@ -532,6 +591,8 @@ export class GameScreen extends RootScreen {
         }
         this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, localPlayer.isObserver ? undefined : localPlayer, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, commandBarButtonList.buttons, this.runtimeVars.persistentHoverTags, this.generalOptions?.graphics.hdIcons);
         this.disposables.add(() => this.hudFactory = undefined);
+        // Before the real one, which then is the last to say that it is there, see `showMobileTouchControls`.
+        const hudSample = createHudSample(this.hudFactory, this.viewport.value);
         const hud = this.hudFactory.create();
         this.hud = hud;
         const minimap = this.minimap = new Minimap(game, localPlayer, hud.getTextColor(), game.rules.general.radar);
@@ -552,7 +613,8 @@ export class GameScreen extends RootScreen {
             worldViewInitResult: worldViewInit,
             messageList,
             chatHistory,
-            minimap
+            minimap,
+            hudSample
         };
     }
     private onGameStart(localPlayer: any, game: any, uiInitResult: any, actionQueue: any, actionFactory: any, replay: any, hudSide: SideType): void {
@@ -995,16 +1057,27 @@ export class GameScreen extends RootScreen {
         menu.init(hud);
         this.initGameMenuEvents(menu, eva, game, localPlayer, actionQueue, actionFactory);
         this.disposables.add(menu, () => this.menu = undefined);
+        const tauntHandler = this.matchSession && new TauntHandler(this.matchSession, game, this.replayRecorderInstance, this.tauntsEnabled, new TauntPlayback(this.sound.audioSystem, Engine.getTaunts(), { game, messageList, strings: this.strings }), this.mutedPlayers);
+        if (tauntHandler) {
+            tauntHandler.init();
+            this.disposables.add(tauntHandler);
+        }
         if (localPlayer.isObserver) {
             const worldScene = uiInitResult.worldViewInitResult.worldScene;
             const renderableManager = uiInitResult.worldViewInitResult.renderableManager;
             const worldInteractionFactory = new A.WorldInteractionFactory(undefined, game, game.unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, this.runtimeVars.freeCamera, this.runtimeVars.debugPaths, this.config.devMode, document, this.minimap, this.strings, hud.getTextColor?.(), this.runtimeVars.debugText, this.battleControlApi);
             this.playerUi = new ObserverUi(game, undefined, this.sidebarModel, this.replay, this.renderer, worldScene, this.sound, worldInteractionFactory, menu, this.runtimeVars, this.strings, renderableManager, this.messageBoxApi);
+            const watchedSide = new WatchedSide(this.hudFactory.sideType, (side, token) => this.gameLoader.changeHudSide(side, token), (side) => {
+                this.hudFactory.sideType = side;
+                this.rerenderHud();
+            });
+            this.disposables.add(watchedSide);
             this.playerUi.onPlayerChange.subscribe(({ player = localPlayer, sidebarModel }: any) => {
                 this.sidebarModel = sidebarModel;
                 this.rerenderHud();
                 this.worldView?.changeLocalPlayer(player);
                 this.minimap?.changeLocalPlayer(player);
+                watchedSide.follow(player);
             });
         }
         else {
@@ -1014,7 +1087,7 @@ export class GameScreen extends RootScreen {
             const renderableManager = uiInitResult.worldViewInitResult.renderableManager;
             const textColor = hud.getTextColor?.();
             const worldInteractionFactory = new A.WorldInteractionFactory(localPlayer, game, game.unitSelection, renderableManager, this.uiScene, worldScene, this.pointer, this.renderer, this.keyBinds, this.generalOptions, this.runtimeVars.freeCamera, this.runtimeVars.debugPaths, this.config.devMode, document, this.minimap, this.strings, textColor, game.debugText, this.battleControlApi);
-            this.playerUi = new CombatantUi(game, localPlayer, this.isSinglePlayer, actionQueue, actionFactory, this.sidebarModel, this.renderer, worldScene, soundHandler, messageList, this.sound, eva, worldInteractionFactory, menu, this.pointer, this.runtimeVars, this.speedCheat, this.strings, undefined, renderableManager, superWeaponFxHandler, beaconFxHandler, this.messageBoxApi);
+            this.playerUi = new CombatantUi(game, localPlayer, this.isSinglePlayer, actionQueue, actionFactory, this.sidebarModel, this.renderer, worldScene, soundHandler, messageList, this.sound, eva, worldInteractionFactory, menu, this.pointer, this.runtimeVars, this.speedCheat, this.strings, tauntHandler, renderableManager, superWeaponFxHandler, beaconFxHandler, this.messageBoxApi);
         }
         this.playerUi.init?.(hud);
         this.disposables.add(this.playerUi, () => this.playerUi = undefined);

@@ -1,6 +1,8 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, setSystemTime, test } from 'bun:test';
+import { ObjectType } from '@/engine/type/ObjectType';
+import { FactoryProduceUnitEvent } from '@/game/event/FactoryProduceUnitEvent';
 import { ProductionQueue, QueueStatus, QueueType } from '@/game/player/production/ProductionQueue';
-import { createMatch, createPlayer } from './fixture';
+import { createMatch, createObject, createPlayer } from './fixture';
 
 const POWER_PLANT = { name: 'NAPOWR' };
 const CONSCRIPT = { name: 'E2' };
@@ -40,6 +42,32 @@ describe('orders in the sidebar', () => {
         expect(takeNames()).toEqual(['EVA_Training', 'EVA_Training']);
         queue.status = QueueStatus.Ready;
         expect(takeNames()).toEqual([]);
+    });
+
+    test('units that come by themselves are news once a minute', () => {
+        const { handler, takeNames, player, send } = createMatch();
+        const conscript = createObject('E2', ObjectType.Infantry, player), engineer = createObject('ENGINEER', ObjectType.Infantry, player);
+        const isRepeated = (rules: any) => rules === conscript.rules;
+        const queue = new ProductionQueue(QueueType.Infantry, 30, 30);
+        let isByHand = true;
+        queue.onUpdate.subscribe(() => handler.handleProductionQueueUpdate(queue, !isByHand));
+        queue.push(CONSCRIPT, 1, 100);
+        isByHand = false;
+        queue.push(CONSCRIPT, 1, 100);
+        queue.push(CONSCRIPT, 1, 100);
+        expect(takeNames()).toEqual(['EVA_Training']);
+        const isReady = (unit: any) => send(new FactoryProduceUnitEvent(unit)).filter((name) => name.startsWith('EVA_'));
+        expect([isReady(conscript), isReady(conscript)].flat()).toEqual(['EVA_UnitReady', 'EVA_UnitReady']);
+        handler.repeats = { isOn: isRepeated };
+        const start = Date.now();
+        try {
+            expect([isReady(conscript), isReady(conscript), isReady(engineer), isReady(conscript)].flat()).toEqual(['EVA_UnitReady', 'EVA_UnitReady']);
+            setSystemTime(new Date(start + 61000));
+            expect(isReady(conscript)).toEqual(['EVA_UnitReady']);
+        }
+        finally {
+            setSystemTime();
+        }
     });
 
     test('new construction options come with new objects only', () => {

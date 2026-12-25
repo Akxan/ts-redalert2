@@ -85,16 +85,13 @@ describe.skipIf(!hasPeople)('a soldier of the 3D view', () => {
         expect(figure.place.y).toBe(0);
     });
 
-    test('flashes as brightly as the hit has cost him health', () => {
-        const flashes = [2, 20, 90].map((lost) => {
-            const { unit, pass } = enter();
-            unit.healthTrait.health -= lost;
-            return [pass(DT).flash, pass(0.3).flash];
-        });
-        expect(flashes.map(([, later]) => later)).toEqual([0, 0, 0]);
-        expect(flashes[0][0]).toBeLessThan(0.03);
-        expect(flashes[1][0]).toBeWithin(0.1, 0.2);
-        expect(flashes[2][0]).toBeCloseTo(0.45);
+    test('never flashes, however many bullets hit him one after the other: his body, blood and dust show them', () => {
+        const { unit, pass } = enter(), seen: number[] = [];
+        for (let i = 0; i < 60; i++) {
+            unit.healthTrait.health -= i % 4 ? 0 : 5;
+            seen.push(pass(DT).flash);
+        }
+        expect(Math.max(...seen)).toBe(0);
     });
 
     test('makes steps as long as his way and stands when he does not get on', () => {

@@ -23,6 +23,10 @@ const LINE_HEIGHT = 17;
 const ROW_HEIGHT = 18;
 const ROW_SPACING = 12;
 const ICON_SPACING = 5;
+const MAX_NOTE_WIDTH = 230;
+const NOTE_LINE_HEIGHT = 16;
+const NOTE_SPACE = 3;
+const NOTE_ICON_SCALE = 1;
 /** The bar of health looks like the one over units. */
 const BAR_PIPS = 20;
 const PIP_WIDTH = 5;
@@ -68,6 +72,7 @@ export class Tooltip extends UiObject {
     private readonly layer: CanvasLayer;
     private readonly titleLines: string[];
     private readonly rowWidths: number[];
+    private readonly noteLines: string[] = [];
     private shownAt?: number;
     private revealed = false;
     constructor(private readonly details: TooltipDetails, private readonly titleColor: string, anchor: Point, viewport: Point & Size, animated = true) {
@@ -80,9 +85,14 @@ export class Tooltip extends UiObject {
         ctx.font = ROW_FONT;
         this.rowWidths = details.rows.map((row) => row.icon[0].length * 2 + ICON_SPACING + this.measureRowText(row, measure));
         const rowsWidth = this.rowWidths.reduce((sum, width) => sum + width + ROW_SPACING, -ROW_SPACING);
+        const { note } = details, noteLeft = note ? note.icon[0].length * NOTE_ICON_SCALE + ICON_SPACING : 0;
+        if (note) {
+            this.noteLines = wrapText(measure, note.text, MAX_NOTE_WIDTH).map((line) => line.trim());
+        }
+        const noteWidth = noteLeft + Math.max(0, ...this.noteLines.map(measure));
         const barWidth = details.health === undefined ? 0 : BAR_PIPS * PIP_WIDTH + 1;
-        const width = 2 * Math.ceil((Math.max(titleWidth, rowsWidth, barWidth) + 2 * PADDING_X) / 2);
-        const height = this.titleLines.length * LINE_HEIGHT + (barWidth && BAR_SPACE) + (details.rows.length ? ROW_HEIGHT : 0) + 2 * PADDING_Y;
+        const width = 2 * Math.ceil((Math.max(titleWidth, rowsWidth, barWidth, noteWidth) + 2 * PADDING_X) / 2);
+        const height = this.titleLines.length * LINE_HEIGHT + (barWidth && BAR_SPACE) + (details.rows.length ? ROW_HEIGHT : 0) + (note ? NOTE_SPACE + this.noteLines.length * NOTE_LINE_HEIGHT : 0) + 2 * PADDING_Y;
         this.layer = new CanvasLayer(width, height);
         this.paint(getActiveHudTheme());
         this.layer.commit();
@@ -131,6 +141,16 @@ export class Tooltip extends UiObject {
             this.paintRow(ctx, row, x, top + 2, theme);
             x += this.rowWidths[index] + ROW_SPACING;
         });
+        if (this.details.note) {
+            this.paintNote(ctx, this.details.note, top + (this.details.rows.length ? ROW_HEIGHT : 0) + NOTE_SPACE, theme);
+        }
+    }
+    private paintNote(ctx: CanvasRenderingContext2D, { icon, tone }: TooltipRow, top: number, theme: HudTheme): void {
+        const color = this.getToneColor(tone, theme), left = PADDING_X + icon[0].length * NOTE_ICON_SCALE + ICON_SPACING;
+        drawPixelIcon(ctx, icon, PADDING_X, top + Math.round((NOTE_LINE_HEIGHT - icon.length * NOTE_ICON_SCALE) / 2), NOTE_ICON_SCALE, [color]);
+        ctx.font = ROW_FONT;
+        ctx.fillStyle = color;
+        this.noteLines.forEach((line, index) => ctx.fillText(line, left, top + (index + 0.5) * NOTE_LINE_HEIGHT));
     }
     private paintBar(ctx: CanvasRenderingContext2D, health: number, x: number, y: number): void {
         const colors = health > HALF_HEALTH ? green : health > LOW_HEALTH ? amber : red, full = Math.ceil(health * BAR_PIPS);

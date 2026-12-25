@@ -130,10 +130,8 @@ float hollow(vec2 p) {
     return 0.62 * textureLod(uNoise, p / 4096.0, 0.0).r + 0.38 * textureLod(uNoise, (p / 11.3 + vec2(71.0, 23.0)) / 256.0, 0.0).r;
 }
 vec3 pick(int row, float tone) {
-    float at = clamp(tone - 0.5, 0.0, ${TONE_STEPS - 1}.0);
-    int low = int(at);
-    row += ${TONE_ROWS};
-    return mix(texelFetch(uLandTones, ivec2(low, row), 0).rgb, texelFetch(uLandTones, ivec2(min(low + 1, ${TONE_STEPS - 1}), row), 0).rgb, fract(at));
+    vec2 at = vec2(clamp(tone - 0.5, 0.0, ${TONE_STEPS - 1}.0), row + ${TONE_ROWS});
+    return textureLod(uLandTones, (at + 0.5) / vec2(textureSize(uLandTones, 0)), 0.0).rgb;
 }
 `;
 export const LAND_FRAGMENT_SHADER = `

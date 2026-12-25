@@ -23,6 +23,7 @@ interface LoadingScreenWrapperProps {
     playerName?: string;
     mapName: string;
     onShown?(): void;
+    onLeave?(): void;
 }
 const sideSkins = new Map<SideType, LoadingScreenProps["side"]>()
     .set(SideType.GDI, "allied")
@@ -33,7 +34,7 @@ export class LoadingScreenWrapper extends UiComponent<LoadingScreenWrapperProps>
         return new UiObject(new THREE.Object3D(), new HtmlContainer());
     }
     defineChildren(): any {
-        const { rules, viewport, strings, mapName, playerInfos, playerName, onShown } = this.props;
+        const { rules, viewport, strings, mapName, playerInfos, playerName, onShown, onLeave } = this.props;
         const countries = rules.getMultiplayerCountries();
         // Observers and replays have no country of their own.
         const countryName = playerName ? playerInfos.find(({ name }) => name === playerName)?.country?.name : undefined;
@@ -51,6 +52,7 @@ export class LoadingScreenWrapper extends UiComponent<LoadingScreenWrapperProps>
             playerInfos,
             playerName,
             onShown,
+            onLeave,
         };
         return jsx(HtmlView, {
             innerRef: (el: HtmlReactElement<LoadingScreenProps>) => (this.htmlEl = el),

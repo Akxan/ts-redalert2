@@ -326,9 +326,22 @@ export class LanMeshSession {
         else if (link.isOpen) {
             clearTimeout(link.timer);
             if (state === 'disconnected') {
-                link.timer = setTimeout(() => this.lose(link), DISCONNECT_GRACE_MILLIS);
+                this.waitForReturn(link);
             }
         }
+    }
+
+    private waitForReturn(link: Link): void {
+        const since = performance.now();
+        link.timer = setTimeout(() => {
+            // After a standstill of this page the news that the line is back may lie behind this timer.
+            if (performance.now() - since > DISCONNECT_GRACE_MILLIS * 1.5) {
+                this.waitForReturn(link);
+            }
+            else {
+                this.lose(link);
+            }
+        }, DISCONNECT_GRACE_MILLIS);
     }
 
     private handleOpen(link: Link): void {

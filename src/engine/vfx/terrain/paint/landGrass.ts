@@ -59,7 +59,8 @@ ${LAND_BREEZE}
 #endif
 vec3 grassColor(Meadow m, float tone, float chance) {
 #ifdef FINE_MEADOW
-    vec3 soft = mix(blend(MEADOW_SHADE, tone), blend(MEADOW_SUN, tone), clamp(m.sun + (chance - 0.5) * 0.5, 0.0, 1.0));
+    // Their rows lie one below the other.
+    vec3 soft = blend(float(MEADOW_SHADE) - clamp(m.sun + (chance - 0.5) * 0.5, 0.0, 1.0), tone);
     soft = mix(soft, blend(GRASS_DRY, tone), clamp(m.dry * 0.8 + (chance - 0.6) * 0.4, 0.0, 0.9));
     float straw = max(m.straw, landDead);
     soft = straw > 0.0 ? mix(soft, blend(STRAW, tone + 0.5), clamp(straw * 1.25 + (chance - 0.7) * 0.7, 0.0, 0.96)) : soft;

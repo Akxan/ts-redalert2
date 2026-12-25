@@ -2,7 +2,9 @@ import * as THREE from "three";
 import { GRAVITY } from "@/engine/view3d/things/proportions";
 import type { Wind } from "../../core/ParticlePool";
 import { viewFrame } from "../../core/ViewFrame";
-import { GRAIN_FRAGMENT_SHADER, GRAIN_NUMBERS, GRAIN_VERTEX_SHADER, HOLES, KINDS, SEEDS, SOFT, STRETCH_STEPS, type Grain } from "./grainShader";
+import { getHeaps } from "../../core/heaps";
+import { OCTAGON, OCTAGON_INDEX, SQUARE, SQUARE_INDEX } from "../../core/outlines";
+import { GRAIN_FRAGMENT_SHADER, GRAIN_NUMBERS, GRAIN_VERTEX_SHADER, GrainSort, HOLES, KINDS, SEEDS, sortOf, STRETCH_STEPS, type Grain } from "./grainShader";
 /** How all grains of one sort fly and land. */
 export interface GrainType {
     readonly looks: Grain;
@@ -29,7 +31,7 @@ const MAX_RANGES = 8;
 /** After so many seconds the clock starts anew as soon as nothing flies, so that its numbers stay exact. */
 const LONG_AGO = 600;
 const viewport = new THREE.Vector4();
-/** The grains that hide what is behind them, or those that let it through: each sort has its places, or the graphics card would work out all of them twice. */
+/** Grains of one sort: those that hide what is behind them, or those that let it through. Each sort has its places, or the graphics card would work out all of them twice. */
 class GrainStore {
     readonly mesh: THREE.Mesh;
     /** Blocks of which nobody needs anything any more are free. */
@@ -47,17 +49,18 @@ class GrainStore {
     /** Places that changed since the last frame. */
     private from = Infinity;
     private to = -1;
-    constructor(uniforms: Record<string, THREE.IUniform>, soft: number, isSeen: () => boolean, private readonly prepare: (renderer: THREE.WebGLRenderer, camera: THREE.Camera) => void) {
-        this.geometry.setAttribute("corner", new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), 2));
-        this.geometry.setIndex([0, 1, 2, 2, 1, 3]);
+    constructor(uniforms: Record<string, THREE.IUniform>, sort: GrainSort, isSeen: () => boolean, private readonly prepare: (renderer: THREE.WebGLRenderer, camera: THREE.Camera) => void) {
+        const isRound = sort === GrainSort.Dust;
+        this.geometry.setAttribute("corner", new THREE.BufferAttribute(new Float32Array(isRound ? OCTAGON : SQUARE), 2));
+        this.geometry.setIndex(isRound ? OCTAGON_INDEX : SQUARE_INDEX);
         const material = new THREE.RawShaderMaterial({
-            glslVersion: THREE.GLSL3, vertexShader: GRAIN_VERTEX_SHADER, fragmentShader: GRAIN_FRAGMENT_SHADER, uniforms,
-            transparent: true, depthWrite: !soft, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+            glslVersion: THREE.GLSL3, vertexShader: GRAIN_VERTEX_SHADER, fragmentShader: GRAIN_FRAGMENT_SHADER, uniforms, defines: { SORT: sort },
+            transparent: true, depthWrite: sort === GrainSort.Solid, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
             // The canvas has to stay opaque.
             blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
         });
         const mesh = this.mesh = new THREE.Mesh(this.geometry, material);
-        mesh.renderOrder = RENDER_ORDER + soft * 0.05;
+        mesh.renderOrder = RENDER_ORDER + sort * 0.05;
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;
         mesh.raycast = () => { };
@@ -167,8 +170,8 @@ export class GrainField {
     private readonly stores: readonly GrainStore[];
     private nextHole = 0;
     constructor(root: THREE.Object3D, private wind: Wind) {
-        this.uniforms = { uTime: { value: 0 }, uPixel: { value: 1 }, uHoles: { value: this.holes }, uSunSeen: viewFrame.uniforms.uSunSeen };
-        this.stores = [0, 1].map((soft) => new GrainStore(this.uniforms, soft, () => viewFrame.isSolid && this.stores[soft].lastEnd > this.time, this.prepare));
+        this.uniforms = { uTime: { value: 0 }, uPixel: { value: 1 }, uHoles: { value: this.holes }, uSunSeen: viewFrame.uniforms.uSunSeen, uHeaps: { value: getHeaps() } };
+        this.stores = [GrainSort.Solid, GrainSort.Soft, GrainSort.Dust].map((sort) => new GrainStore(this.uniforms, sort, () => viewFrame.isSolid && this.stores[sort].lastEnd > this.time, this.prepare));
         root.add(...this.stores.map(({ mesh }) => mesh));
     }
     get capacity(): number {
@@ -198,7 +201,7 @@ export class GrainField {
      */
     add(type: GrainType, x: number, y: number, z: number, vx: number, vy: number, vz: number, flight: number, delay: number, size: number,
         color: number, seed: number, rest: number = 1): void {
-        const store = this.stores[SOFT.includes(type.looks) ? 1 : 0], i = this.room > 0 ? store.begin(this.time) : undefined;
+        const store = this.stores[sortOf(type.looks)], i = this.room > 0 ? store.begin(this.time) : undefined;
         if (i === undefined) {
             return;
         }
@@ -238,10 +241,12 @@ export class GrainField {
                 this.holes.forEach((hole) => (hole.w = -1));
             }
         }
-        const [solid, soft] = this.stores;
-        solid.update(this.time);
-        soft.update(this.time);
-        this.room = Math.max(0, 1 - (solid.taken + soft.taken) / Math.max(1, solid.blocks));
+        let taken = 0;
+        for (const store of this.stores) {
+            store.update(this.time);
+            taken += store.taken;
+        }
+        this.room = Math.max(0, 1 - taken / Math.max(1, this.stores[0].blocks));
     }
     dispose(): void {
         this.stores.forEach((store) => store.dispose());

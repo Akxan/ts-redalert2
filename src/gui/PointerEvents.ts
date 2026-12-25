@@ -99,7 +99,16 @@ export class PointerEvents {
     private currentHoverPath?: THREE.Object3D[];
     private initialTouchEvent?: TouchEvent;
     private touchStartBuffer?: TouchStartBuffer;
+    /** The switch on the screen may be turned while the finger is down: what it has pressed it lets go. */
+    private touchButton = -1;
     private readonly pinch = new Pinch();
+    /** The second finger came when the first one had begun a press already. */
+    private isPinching = false;
+    /**
+     * Whoever hears of a press takes it back, for the fingers want something else: its end shall do nothing.
+     * @returns False if that is too late, or if it is not his
+     */
+    letGo?: (pointer: PointerPosition) => boolean;
     constructor(renderer: Renderer, lockModePointer: LockModePointer, document: Document, canvasMetrics: CanvasMetrics) {
         this.renderer = renderer;
         this.lockModePointer = lockModePointer;
@@ -196,7 +205,7 @@ export class PointerEvents {
     };
     private onTouchMove = (event: TouchEvent): void => {
         event.preventDefault();
-        if (this.touchFingers === 2) {
+        if (this.touchFingers === 2 || this.isPinching) {
             this.zoomWithFingers(event);
         }
         if (this.initialTouchEvent?.touches) {
@@ -233,6 +242,10 @@ export class PointerEvents {
                     this.pinch.begin(touches);
                 }
             }
+            else if (this.touchFingers === 1 && touches.length === 2 && !this.isPinching && this.takeBack([...touches])) {
+                this.isPinching = true;
+                this.pinch.begin(touches);
+            }
         }
         else {
             const callback = () => {
@@ -240,6 +253,7 @@ export class PointerEvents {
                 this.touchStartBuffer = undefined;
                 this.touchFingers = 1;
                 const fakeEvent = this.fakeMouseEventFromTouch(touches[0], event);
+                this.touchButton = fakeEvent.button;
                 this.onMouseEvent('mousedown', fakeEvent as unknown as MouseEvent);
             };
             const timeoutId = setTimeout(callback, 50);
@@ -247,6 +261,10 @@ export class PointerEvents {
             this.initialTouchEvent = event;
         }
     };
+    private takeBack(touches: readonly Touch[]): boolean {
+        const first = touches.find(({ identifier }) => identifier === this.initialTouchEvent?.touches[0].identifier);
+        return !!first && !!this.letGo?.(this.computeTouchPosition(first));
+    }
     private zoomWithFingers(event: TouchEvent): void {
         const { touches } = event, way = this.pinch.read(touches);
         if (!way) {
@@ -273,10 +291,11 @@ export class PointerEvents {
                     this.touchStartBuffer.cb();
                     this.touchStartBuffer = undefined;
                 }
-                const button = this.touchFingers === 2 ? 2 : -1;
+                const button = this.touchFingers === 2 ? 2 : this.touchButton;
                 const fakeEvent = this.fakeMouseEventFromTouch(endTouch, event, button);
                 fakeEvent.touchDuration = event.timeStamp - this.initialTouchEvent.timeStamp;
                 this.touchFingers = 0;
+                this.isPinching = false;
                 this.initialTouchEvent = undefined;
                 this.onMouseEvent('mouseup', fakeEvent as unknown as MouseEvent);
             }
@@ -289,6 +308,7 @@ export class PointerEvents {
             this.touchStartBuffer = this.initialTouchEvent = undefined;
         }
         else {
+            this.takeBack([...event.changedTouches]);
             this.onTouchEnd(event);
         }
     };

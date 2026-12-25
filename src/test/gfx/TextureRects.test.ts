@@ -7,7 +7,7 @@ function createPicture() {
     const renderer = {
         copyTextureToTexture: (source: THREE.Texture, target: THREE.Texture, { min, max }: THREE.Box2, to: THREE.Vector2) => {
             expect(target).toBe(texture);
-            expect(source.image.data).toBe(texture.image.data);
+            expect((source as THREE.DataTexture).image.data).toBe(texture.image.data);
             expect([to.x, to.y]).toEqual([min.x, min.y]);
             sent.push([min.x, min.y, max.x, max.y]);
         },

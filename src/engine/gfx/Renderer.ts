@@ -9,7 +9,8 @@ import { PixelEnlarger } from './PixelEnlarger';
 import { hearRefusal } from './recovery/askForContext';
 import { getFlightRecorder } from './recovery/FlightRecorder';
 import { getGraphicsHealth, type GraphicsHealth } from './recovery/GraphicsHealth';
-import { isBroken, type Program } from './rehearsal/programOf';
+import { canAsk, isBroken, isPending, type Program } from './rehearsal/programOf';
+import { LateRehearsal, withoutLate } from './rehearsal/LateRehearsal';
 import { Rehearsal } from './rehearsal/Rehearsal';
 import { rememberUnpackState } from './unpackState';
 /** More than the game uses. Protects old graphics cards should a mod or effect create new shaders all the time. */
@@ -22,6 +23,8 @@ const CHECK_INTERVAL = 500;
 const LONGEST_STEP = 40000, REHEARSAL_CHECK = 250;
 /** Milliseconds for all of it. Direct3D may need minutes when it sees the shaders for the first time, later it has kept them. */
 const LONGEST_REHEARSAL = 200000;
+/** Milliseconds that another level of quality waits for its shaders at most, and frames between two questions to the driver. */
+const LONGEST_TRIAL = 15000, TRIAL_CHECK = 4;
 const NO_TIMES: ReadonlyMap<string, number> = new Map();
 interface ShaderProgram {
     /** Type of the materials that use it. */
@@ -57,7 +60,9 @@ export interface ScenePipeline {
     readonly isReady?: boolean;
     /** What it draws besides the scene that it belongs to. */
     readonly scenes?: readonly THREE.Object3D[];
-    /** Asks for all its shaders before the first one is needed, so that the card builds them side by side. */
+    /** What asks for the shaders of its steps, without which there is no picture at all. */
+    listPasses?(renderer: THREE.WebGLRenderer): (() => void)[];
+    /** The same for others that are not to be found in the scenes. */
     listShaders?(renderer: THREE.WebGLRenderer): (() => void)[];
     handleContextRestored?(): void;
     dispose(): void;
@@ -101,6 +106,14 @@ export class Renderer {
     /** Scenes whose shaders exist, whether or not they are visible yet. */
     private preparedScenes = new WeakSet<object>();
     private keptPrograms = new Set<ShaderProgram>();
+    /** What nobody waited for behind the loading screen. */
+    private late?: { scene: RenderedScene; play: LateRehearsal };
+    /** The only scene that has gone through a rehearsal, once its loading screen is over. */
+    private rehearsed?: RenderedScene;
+    /** The level has changed, so some of that has other shaders now. */
+    private isLateDue = false;
+    /** What another level of quality waits for. */
+    private trial?: { open: Program[]; since: number; frames: number; end(): void };
     private rehearsal?: { play: Rehearsal; onProgress(share: number): void; end(): void };
     private stats?: Stats;
     private gpuClock?: GpuClock;
@@ -186,6 +199,7 @@ export class Renderer {
         }, { passive: true });
         this.setGlRenderer(renderer);
         this.isReturning = this.health.isBroken;
+        getVisualQuality().prepare = this.prepareLevel;
     }
     /** Draws with this one from now on. */
     private setGlRenderer(renderer: THREE.WebGLRenderer): void {
@@ -264,10 +278,15 @@ export class Renderer {
     addScene(scene: any): void {
         this.scenes.add(scene);
         scene.create3DObject();
+        this.prepareLate(scene);
         this.gpuClock?.rest();
     }
     removeScene(scene: any): void {
         this.scenes.delete(scene);
+        if (scene === this.rehearsed) {
+            this.rehearsed = undefined;
+            this.dropLate();
+        }
     }
     getScenes(): any[] {
         return [...this.scenes];
@@ -285,22 +304,28 @@ export class Renderer {
     /**
      * Has the graphics card get ready for everything that a scene can show, while something else is on the canvas. Whoever calls `render()`
      * all the time meanwhile keeps it going.
-     * @param onProgress Hears how much of it is done, 0 to 1, and whether the driver still builds shaders
+     * @param onProgress Hears how much of it is done, 0 to 1
+     * @param above Another scene that is drawn over it. Whoever made it has updated it
      * @returns when it is done, or when it takes too long. The scene can be added then
      */
-    rehearse(scene: any, onProgress?: (share: number) => void): Promise<void> {
+    rehearse(scene: any, onProgress?: (share: number) => void, above?: any): Promise<void> {
         this.stopRehearsal();
+        this.dropLate();
+        this.rehearsed = undefined;
         // A card that has given up once gets nothing to do that is not to be seen.
         if (this.isContextLost || this.health.losses) {
             return Promise.resolve();
         }
         return new Promise((resolve) => {
             const start = performance.now(), play = new Rehearsal(this.renderer, {
-                scenes: [scene.scene, ...scene.pipeline?.scenes ?? []],
+                // Asked for again and again: some join when they are updated for the first time.
+                get scenes() { return listScenes(scene); },
                 camera: scene.camera,
                 update: () => scene.update(performance.now(), 1),
-                listShaders: () => scene.pipeline?.listShaders?.(this.renderer) ?? [],
+                listPasses: () => scene.pipeline?.listPasses?.(this.renderer) ?? [],
+                listShaders: () => [...scene.pipeline?.listShaders?.(this.renderer) ?? [], ...above ? [() => void this.renderer.compile(above.scene, above.camera)] : []],
                 draw: () => this.drawUnseen(scene),
+                drawAll: () => [scene, above].forEach((each) => each && this.drawUnseen(each)),
             });
             let since = start, last = -1;
             const watch = setInterval(() => {
@@ -323,6 +348,7 @@ export class Renderer {
                 }, end: () => {
                     clearInterval(watch);
                     this.rehearsal = undefined;
+                    this.rehearsed = scene;
                     play.dispose();
                     resolve();
                 },
@@ -367,6 +393,10 @@ export class Renderer {
             this.renderer.info.reset();
             if (this.rehearsal) {
                 this.continueRehearsal(this.rehearsal);
+            }
+            else {
+                this.checkTrial();
+                this.continueLate();
             }
             this.gpuClock?.begin();
             this.recorder.begin(this.gpuClock?.time);
@@ -467,6 +497,77 @@ export class Renderer {
             this.renderer.compile(scene.scene, scene.camera);
         }
     }
+    /** Without a driver that builds shaders on the side, or without a loading screen before, everything is there already or comes at once. */
+    private prepareLate(scene: RenderedScene, withSpare = true): void {
+        const { renderer } = this;
+        if (scene === this.rehearsed && !this.late && canAsk(renderer)) {
+            this.late = { scene, play: new LateRehearsal(renderer, listScenes(scene), scene.camera, withSpare) };
+        }
+    }
+    /**
+     * Has the driver build the shaders of another level of quality while the last one is still to be seen. With both in one step the
+     * picture would stand still for seconds, and just on the machines that have to look for their level.
+     * @param show Puts the new level on
+     * @param hide Takes it off again
+     * @returns when the shaders are there, undefined if nobody has to wait for them
+     */
+    private readonly prepareLevel = (show: () => void, hide: () => void): Promise<void> | undefined => {
+        const { renderer } = this, scenes = [...this.scenes].filter((scene) => this.preparedScenes.has(scene));
+        this.trial?.end();
+        this.isLateDue = !!this.late;
+        if (this.isContextLost || this.health.losses || this.rehearsal || !scenes.length || !canAsk(renderer)) {
+            return undefined;
+        }
+        const known = new Set(renderer.info.programs);
+        try {
+            show();
+            scenes.forEach((scene) => this.requestShaders(scene));
+        }
+        finally {
+            hide();
+        }
+        const open = renderer.info.programs!.filter((program) => !known.has(program)) as unknown as Program[];
+        return open.length ? new Promise((resolve) => {
+            this.trial = { open, since: performance.now(), frames: 0, end: () => {
+                this.trial = undefined;
+                this.isLateDue = !!this.late;
+                resolve();
+            } };
+        }) : undefined;
+    };
+    private requestShaders(scene: RenderedScene): void {
+        const { renderer } = this, { pipeline, camera } = scene, scenes = listScenes(scene);
+        [...pipeline?.listPasses?.(renderer) ?? [], ...pipeline?.listShaders?.(renderer) ?? []].forEach((request) => request());
+        withoutLate(scenes, () => scenes.forEach((each) => void renderer.compile(each, camera)));
+    }
+    private checkTrial(): void {
+        const { trial, renderer } = this;
+        if (trial && ++trial.frames % TRIAL_CHECK === 0 && (performance.now() - trial.since > LONGEST_TRIAL || !trial.open.some((program) => isPending(renderer, program)))) {
+            trial.end();
+        }
+    }
+    private continueLate(): void {
+        if (this.isLateDue && this.late && !this.trial) {
+            const { scene } = this.late;
+            this.dropLate();
+            this.prepareLate(scene, false);
+        }
+        try {
+            this.late?.play.advance(performance.now());
+        }
+        catch (error) {
+            this.dropLate();
+            if (!this.isCardGone()) {
+                console.warn('The rehearsal of what comes late ends early', error);
+                this.resetAfterFailure();
+            }
+        }
+    }
+    private dropLate(): void {
+        this.late?.play.dispose();
+        this.late = undefined;
+        this.isLateDue = false;
+    }
     /**
      * Three.js deletes a shader together with its last material. Without this, the next shot or explosion would have to
      * compile it again, and that stops the picture for up to half a second on an old machine.
@@ -534,6 +635,7 @@ export class Renderer {
     }
     dispose(): void {
         clearInterval(this.watch);
+        this.dropLate();
         this.canvas.remove();
         this.renderer.domElement.remove();
         this.enlarger?.dispose();
@@ -543,6 +645,9 @@ export class Renderer {
     private handleContextLost = (event: Event): void => {
         event.preventDefault();
         this.isContextLost = true;
+        this.dropLate();
+        this.rehearsed = undefined;
+        this.trial?.end();
         console.warn(`The graphics card is gone. Black box: ${this.recorder.report((event as WebGLContextEvent).statusMessage || 'lost')}`);
         this.health.lose(performance.now());
         clearInterval(this.watch);
@@ -617,6 +722,10 @@ export class Renderer {
             console.error('Something did not survive the reset of the graphics card', error);
         }
     }
+}
+/** All that make up its picture. */
+function listScenes({ scene, pipeline }: RenderedScene): THREE.Object3D[] {
+    return [scene, ...pipeline?.scenes ?? []];
 }
 /** Made here and not by Three.js, because only the canvas hears why the browser refuses. */
 function createCanvas(): HTMLCanvasElement {

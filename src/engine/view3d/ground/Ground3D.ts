@@ -225,7 +225,7 @@ export class Ground3D {
         this.shore?.update(area, dt);
         this.sites.update(dt);
         this.memory.update(dt, this.breeze.funnel);
-        this.eddies.update(focus);
+        this.eddies.update(focus, dt);
         for (const { dug, left, top } of this.pieces) {
             // Drawn once without any crater, or the graphics card would build the shader when the first shell hits.
             dug.visible = !this.isDugReady || this.terrain.picture.hasPits(left, top, CHUNK);

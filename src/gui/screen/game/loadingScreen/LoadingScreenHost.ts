@@ -31,7 +31,7 @@ export class LoadingScreenHost {
     private screen?: LoadingScreenWrapper;
     private reportShown?: () => void;
     private readonly shown = new Promise<void>((resolve) => (this.reportShown = resolve));
-    constructor(private rules: LoadingRules, private strings: LoadingScreenProps['strings'], private uiScene: LoadingUiScene, private jsxRenderer: LoadingJsxRenderer) { }
+    constructor(private rules: LoadingRules, private strings: LoadingScreenProps['strings'], private uiScene: LoadingUiScene, private jsxRenderer: LoadingJsxRenderer, private onLeave?: () => void) { }
     /** @param playerName Who sits here. Nobody in a replay */
     show(playerInfos: PlayerInfo[], mapName: string, playerName?: string): void {
         if (this.screen) {
@@ -49,6 +49,7 @@ export class LoadingScreenHost {
             mapName,
             playerInfos,
             onShown: () => this.reportShown?.(),
+            onLeave: this.onLeave,
         }));
         this.uiScene.add(uiObject);
         this.disposables.add(uiObject, () => this.uiScene.remove(uiObject), () => (this.screen = undefined));

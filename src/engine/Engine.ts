@@ -318,18 +318,27 @@ export class Engine {
             }
         }
     }
-    static unloadSideMixData(): void {
+    /**
+     * Each side has its own pictures of the side bar, under the same names.
+     * @returns Puts the removed ones back
+     */
+    static unloadSideMixData(): () => void {
+        const removed: (() => void)[] = [];
         for (const mixFileName of ["sidec01.mix", "sidec01cd.mix"]) {
             const mixInfo = mixDatabase.get(mixFileName);
             if (!mixInfo) {
                 console.warn(`Mix "${mixFileName}" not found in mix database`);
-                return;
+                break;
             }
             for (const entryName of mixInfo) {
                 const extension = entryName.split('.').pop()?.toLowerCase();
-                (extension === "pal" ? this.palettes : this.images).clear(entryName);
+                const collection: LazyResourceCollection<any> = extension === "pal" ? this.palettes : this.images, resource = collection.take(entryName);
+                if (resource) {
+                    removed.push(() => collection.set(entryName, resource));
+                }
             }
         }
+        return () => removed.forEach((putBack) => putBack());
     }
     static getTheaterIni(engineType: EngineType, theaterType: TheaterType): IniFile {
         const iniFileName = this.getTheaterSettings(engineType, theaterType).theaterIni;

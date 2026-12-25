@@ -2,7 +2,8 @@ import { ActionType } from '@/game/action/ActionType';
 import { ProtocolError } from './ByteStream';
 import type { TurnTiming } from './gameOptions';
 import {
-    ChatScope, decodePlayerMessage, encodeAuthorityMessage, isGone, MatchOverReason, MAX_MATCH_MESSAGE_BYTES, PlayerState, TURNS_PER_CHECKSUM,
+    ChatScope, decodePlayerMessage, encodeAuthorityMessage, isGone, isTaunt, MatchOverReason, MAX_MATCH_MESSAGE_BYTES, PlayerState,
+    TAUNT_GAP_MILLIS, TURNS_PER_CHECKSUM,
     type AuthorityMessage, type Checksum, type Order, type PlayerMessage, type PlayerStatus, type Turn, type TurnOrder,
 } from './matchMessages';
 import { RateLimit } from './RateLimit';
@@ -12,13 +13,15 @@ import { TurnLog } from './TurnLog';
 const ORDER_OVERHEAD_BYTES = 256;
 /** Of all turns in one message, and so of a single turn too. */
 const MAX_TURN_BYTES = MAX_MATCH_MESSAGE_BYTES / 2;
-/** However often somebody starts to load again, after so many times the limit the others begin without him. */
-const MAX_LOADS = 3;
 const START_DELAY_MILLIS = 500;
 const REVIEW_MILLIS = 500;
 const SPLIT_REPORT_MILLIS = 3000;
 /** After a pause of the whole process the match goes on from here instead of closing all missed turns at once. */
 const MAX_LATE_MILLIS = 1000;
+/** While the others load, they hear at least so often that this computer is there. */
+const LOADING_NEWS_MILLIS = 5000;
+/** How long everybody waits for a computer whose line is open. A page can stand still for minutes while its graphics card gets ready. */
+export const PATIENCE_MILLIS = 600000;
 
 export const MAX_PACE_PERCENT = 135;
 const PACE_STEP_DOWN = 3;
@@ -26,7 +29,7 @@ const PACE_STEP_UP = 1;
 /** A computer this far behind slows everybody down a little, and they are told whose it is. */
 export const SLOW_LAG_MILLIS = 1500;
 const GOOD_LAG_MILLIS = 700;
-/** This far behind nobody waits any more; the computer has to catch up on its own. */
+/** This far behind the match no longer slows down; the computer has to catch up on its own. */
 const LOST_LAG_MILLIS = 15000;
 const MIN_CATCH_UP_MILLIS = 5000;
 /** A smaller change of a line is not worth a message to everybody. */
@@ -51,8 +54,8 @@ export interface MatchAuthorityOptions {
     playerCount: number;
     /** How long a seat is kept after its line broke. */
     reconnectMillis: number;
-    /** How long a computer may load without any progress. */
-    loadMillis: number;
+    /** How long a computer with an open line may take to get ready, and later may be far behind without catching up. */
+    patienceMillis: number;
     events?: MatchAuthorityEvents;
     /** Set when this authority takes over from another one: the turns closed so far. */
     log?: TurnLog;
@@ -69,13 +72,15 @@ interface Seat {
     acceptedOrders: number;
     executedTurns: number;
     resigned: boolean;
-    /** Last sign of life that counts: progress while loading, the loss of the line, or the start of catching up. */
+    /** When the line was lost, or when the computer last got nearer to the match while it is far behind. */
     since: number;
+    /** The furthest it was behind since then. */
     lagAtCheck: number;
     isSlow: boolean;
     delayMillis: number;
     readonly orderLimit: RateLimit;
     readonly chatLimit: RateLimit;
+    readonly tauntLimit: RateLimit;
 }
 
 /**
@@ -95,13 +100,16 @@ export class MatchAuthority {
     private nextCloseAt = 0;
     private lastClosedAt = 0;
     private nextReviewAt: number;
+    private updatedAt: number;
+    private toldAt = 0;
     private statusChanged = true;
     private split?: { turn: number; reportAt: number; reported: boolean };
 
-    constructor(private readonly options: MatchAuthorityOptions, private readonly beganAt: number) {
+    constructor(private readonly options: MatchAuthorityOptions, private beganAt: number) {
         this.log = options.log ?? new TurnLog();
         this.seats = Array.from({ length: options.playerCount }, () => this.createSeat(beganAt));
         this.nextReviewAt = beganAt + REVIEW_MILLIS;
+        this.updatedAt = beganAt;
         if (options.log?.length) {
             this.continueFrom(options.log, beganAt);
         }
@@ -147,6 +155,9 @@ export class MatchAuthority {
         }
         const message = decodePlayerMessage(bytes);
         const seat = this.seats[slot];
+        if (!message) {
+            return;
+        }
         if (message.kind === 'attach') {
             this.attach(slot, message.receivedTurns, now);
             return;
@@ -196,6 +207,7 @@ export class MatchAuthority {
         if (this.phase === 'over') {
             return Infinity;
         }
+        this.forgivePause(now);
         this.giveUpMissing(now);
         if (this.phase === 'loading') {
             this.startWhenLoaded(now);
@@ -241,6 +253,7 @@ export class MatchAuthority {
             state: PlayerState.Loading, attached: false, nextTurn: 0, loadPercent: 0, acceptedOrders: 0, executedTurns: 0,
             resigned: false, since: now, lagAtCheck: Infinity, isSlow: false, delayMillis: 0,
             orderLimit: new RateLimit(256 * 1024, 24 * 1024), chatLimit: new RateLimit(8, 1),
+            tauntLimit: new RateLimit(1, 1000 / TAUNT_GAP_MILLIS),
         };
     }
 
@@ -303,12 +316,11 @@ export class MatchAuthority {
             case 'progress':
                 if (message.percent > seat.loadPercent) {
                     seat.loadPercent = message.percent;
-                    seat.since = now;
                     this.statusChanged = true;
                 }
                 break;
             case 'loaded':
-                this.handleLoaded(slot, seat, message.checksum, now);
+                this.handleLoaded(slot, seat, message.checksum);
                 break;
             case 'orders':
                 this.handleOrders(slot, seat, message.firstIndex, message.orders, now);
@@ -327,6 +339,12 @@ export class MatchAuthority {
                     this.passOnChat(slot, message.scope, message.slots, message.text);
                 }
                 break;
+            case 'taunt':
+                if (isTaunt(message.tauntNo) && seat.tauntLimit.take(1, now)) {
+                    // A line that is behind has turns to carry.
+                    this.seats.filter(({ line }) => line?.writable).forEach((other) => this.sendTo(other, { kind: 'taunt', from: slot, tauntNo: message.tauntNo }));
+                }
+                break;
             case 'ping':
                 this.sendTo(seat, { kind: 'pong', time: message.time });
                 if (Math.abs(message.delayMillis - seat.delayMillis) >= DELAY_STEP_MILLIS) {
@@ -337,11 +355,10 @@ export class MatchAuthority {
         }
     }
 
-    private handleLoaded(slot: number, seat: Seat, checksum: Checksum, now: number): void {
+    private handleLoaded(slot: number, seat: Seat, checksum: Checksum): void {
         const other = this.seats.find((candidate) => candidate !== seat && candidate.startChecksum);
         seat.startChecksum = checksum;
         seat.loadPercent = 100;
-        seat.since = now;
         if (this.phase === 'loading') {
             this.setState(seat, PlayerState.Ready);
         }
@@ -432,15 +449,26 @@ export class MatchAuthority {
         return this.pending.splice(0, end < 0 ? this.pending.length : end);
     }
 
+    /** While this process stood still nobody could be heard: the time does not count against the others. */
+    private forgivePause(now: number): void {
+        const pause = now - this.updatedAt;
+        this.updatedAt = now;
+        if (pause > MAX_LATE_MILLIS) {
+            this.beganAt += pause;
+            this.seats.forEach((seat) => seat.since = Math.min(now, seat.since + pause));
+        }
+    }
+
+    /** Silence alone is no reason: while a page prepares its pictures it cannot say anything, but its line stays open. */
     private giveUpMissing(now: number): void {
-        const { reconnectMillis, loadMillis } = this.options;
-        const isLoadingLong = now - this.beganAt > loadMillis * MAX_LOADS;
+        const { reconnectMillis, patienceMillis } = this.options;
         this.seats.forEach((seat, slot) => {
-            if (seat.state === PlayerState.Away && now - seat.since > reconnectMillis) {
+            const isMissing = seat.state === PlayerState.Away || (seat.state === PlayerState.Loading && !seat.line);
+            if (isMissing && now - seat.since > reconnectMillis) {
                 this.remove(slot, MatchOverReason.LineLost);
             }
-            else if (this.phase === 'loading' && seat.state === PlayerState.Loading && (isLoadingLong || now - seat.since > loadMillis)) {
-                this.remove(slot, MatchOverReason.TooSlow);
+            else if (this.phase === 'loading' && seat.state === PlayerState.Loading && now - this.beganAt > patienceMillis) {
+                this.remove(slot, MatchOverReason.NotReady);
             }
         });
     }
@@ -451,8 +479,10 @@ export class MatchAuthority {
             const worst = this.seats.reduce((lag, seat, slot) => Math.max(lag, this.reviewSeat(slot, seat, now)), 0);
             this.adaptPace(worst);
         }
-        if (this.statusChanged || this.seats.some((seat) => seat.state === PlayerState.Away || seat.state === PlayerState.CatchingUp)) {
+        const isNewsDue = this.phase === 'loading' && now - this.toldAt >= LOADING_NEWS_MILLIS;
+        if (this.statusChanged || isNewsDue || this.seats.some((seat) => seat.state === PlayerState.Away || seat.state === PlayerState.CatchingUp)) {
             this.statusChanged = false;
+            this.toldAt = now;
             this.broadcast(this.describePlayers(now));
         }
     }
@@ -476,15 +506,16 @@ export class MatchAuthority {
             if (lag < GOOD_LAG_MILLIS) {
                 this.setState(seat, PlayerState.Playing);
             }
-            else if (seat.lagAtCheck === Infinity) {
-                seat.lagAtCheck = lag;
-            }
-            else if (now - seat.since > this.options.reconnectMillis) {
-                if (lag > seat.lagAtCheck - MIN_CATCH_UP_MILLIS) {
-                    this.remove(slot, MatchOverReason.TooSlow);
-                }
+            else if (lag < seat.lagAtCheck - MIN_CATCH_UP_MILLIS) {
                 seat.since = now;
                 seat.lagAtCheck = lag;
+            }
+            else if (now - seat.since > this.options.patienceMillis) {
+                this.remove(slot, MatchOverReason.TooSlow);
+            }
+            else {
+                // Compared with the furthest: a page that stood still for minutes begins to catch up from there.
+                seat.lagAtCheck = Math.max(seat.lagAtCheck, lag);
             }
         }
         return 0;

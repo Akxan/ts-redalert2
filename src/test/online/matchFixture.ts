@@ -4,7 +4,7 @@ import type { GameOpts } from "@/game/gameopts/GameOpts";
 import { Prng } from "@/game/Prng";
 import { ProtocolError } from "@/network/online/ByteStream";
 import { turnTiming } from "@/network/online/gameOptions";
-import { MatchAuthority, type MatchAuthorityOptions } from "@/network/online/MatchAuthority";
+import { MatchAuthority, PATIENCE_MILLIS, type MatchAuthorityOptions } from "@/network/online/MatchAuthority";
 import type { MatchLink } from "@/network/online/MatchLink";
 import { MatchSession } from "@/network/online/MatchSession";
 import { NetworkTurnManager } from "@/network/online/NetworkTurnManager";
@@ -155,7 +155,7 @@ export class FakePlayer<Link extends MatchLink = MatchLink> {
     }
 
     private begin(): void {
-        this.session = new MatchSession({ gameId: GAME_ID, timestamp: 1, gameOpts: this.gameOpts, localSlot: this.slot }, this.link, () => this.clock.now);
+        this.session = new MatchSession({ gameId: GAME_ID, timestamp: 1, gameOpts: this.gameOpts, localSlot: this.slot, taunts: true }, this.link, () => this.clock.now);
         this.game = new ToyGame(this.gameOpts.humanPlayers.map((player) => player.name));
         const factory = {
             create: (type: ActionType) => {
@@ -196,6 +196,10 @@ export class FakePlayer<Link extends MatchLink = MatchLink> {
         while (this.held.length && this.clock.now >= this.busyUntil) {
             this.held.shift()!();
         }
+    }
+
+    get isBusy(): boolean {
+        return this.clock.now < this.busyUntil;
     }
 
     /** Keeps this computer from everything else for a while. */
@@ -278,7 +282,7 @@ export class FakeNetwork extends FakeClock {
     constructor(playerCount: number, quality: LineQuality | LineQuality[], gameSpeed = 6, options: Partial<MatchAuthorityOptions> = {}) {
         super();
         this.authority = new MatchAuthority({
-            timing: turnTiming(gameSpeed), playerCount, reconnectMillis: 120000, loadMillis: 180000,
+            timing: turnTiming(gameSpeed), playerCount, reconnectMillis: 120000, patienceMillis: PATIENCE_MILLIS,
             events: {
                 started: () => this.events.push("started"),
                 playerGone: (slot, reason) => this.events.push(`gone ${slot} ${reason}`),

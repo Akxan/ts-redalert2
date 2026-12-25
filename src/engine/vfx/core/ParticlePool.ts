@@ -92,6 +92,8 @@ export interface ParticleOptions {
     onGround?: (x: number, y: number, z: number, speed: number) => void;
     /** 0 = decoration, dropped first when there are too many; 2 = always shown. */
     priority?: 0 | 1 | 2;
+    /** Light and fire that somebody asks for with every frame: shown once, just where it was put, however long the frame is and whoever has a turn in it. */
+    isMomentary?: boolean;
 }
 /**
  * Share of the difference to the speed of the air that a particle takes over in a second. For what falls that is gravity / the speed at which it
@@ -139,6 +141,7 @@ export class ParticleType {
     readonly trail?: { type: ParticleType; perSecond: number; inherit: number };
     readonly onGround?: (x: number, y: number, z: number, speed: number) => void;
     readonly priority: number;
+    readonly isMomentary: boolean;
     /** The 3D view shows some finer ones in the place of one: crumbs, drops, chips. */
     readonly isCrumb: boolean;
     /** What it is in the 3D view with the colours of each `Family`, NOTHING if it is a thing with a solid surface. */
@@ -184,6 +187,7 @@ export class ParticleType {
         this.trail = options.trail && { inherit: 0, ...options.trail };
         this.onGround = options.onGround;
         this.priority = options.priority ?? 1;
+        this.isMomentary = options.isMomentary ?? false;
         this.isCrumb = this.mode === BatchMode.Solid && !this.streak && !this.trail && !options.flags && !options.single && Math.max(...this.sprite.w, ...this.sprite.h) <= CRUMB_PIXELS;
         this.kinds = FAMILIES.map((family) => this.guessKind(family));
         this.shines = FAMILIES.map((family) => options.shine ?? this.guessShine(family));
@@ -298,6 +302,8 @@ export class ParticlePool {
     private size: Float32Array;
     private palette: Int16Array;
     private types: ParticleType[] = [];
+    /** Whether any of them is only there for this frame. */
+    private hasMomentary = false;
     /** Slot of the last one that was added. */
     private latest = 0;
     private round = 0;
@@ -357,6 +363,7 @@ export class ParticlePool {
             this.count++;
         }
         const random = this.random;
+        this.hasMomentary ||= type.isMomentary;
         this.latest = i;
         this.types[i] = type;
         this.x[i] = x;
@@ -388,12 +395,28 @@ export class ParticlePool {
         }
         return isThere;
     }
+    /** Takes away what was only there for the last frame, before anybody asks for it anew. While the match stands still nobody asks, and it stays. */
+    startFrame(): void {
+        if (!this.hasMomentary) {
+            return;
+        }
+        this.hasMomentary = false;
+        for (let i = this.count - 1; i >= 0; i--) {
+            if (this.types[i].isMomentary) {
+                this.remove(i);
+            }
+        }
+    }
     update(seconds: number): void {
         const { x, y, z, vx, vy, vz, airX, airY, airZ, age, life, types, ground, wind, random } = this;
         this.hush = airField.isStill ? Math.min(HUSH, this.hush + seconds) : 0;
         const isBlown = this.hush < HUSH, rounds = Math.min(MOST_ROUNDS, Math.max(1, Math.round(1 / (ASKS * Math.max(0.001, seconds)))));
         const round = (this.round = (this.round + 1) % rounds), frame = (this.frame = (this.frame + 1) % REST_FRAMES);
         for (let i = 0; i < this.count;) {
+            if (types[i].isMomentary) {
+                i++;
+                continue;
+            }
             const dt = seconds * types[i].pace;
             age[i] += dt;
             if (age[i] >= life[i]) {
@@ -504,7 +527,7 @@ export class ParticlePool {
             const type = this.types[i];
             const size = this.size[i];
             let x = this.x[i], y = this.y[i], z = this.z[i];
-            if (ahead) {
+            if (ahead && !type.isMomentary) {
                 const way = ahead * type.pace, carried = type.wind > 0 ? type.wind : 0;
                 x += (vx[i] + (carried && (wind.x + airX[i]) * carried)) * way;
                 y += (vy[i] + airY[i] * carried) * way;

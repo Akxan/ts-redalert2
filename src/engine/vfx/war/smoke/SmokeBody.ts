@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { BILLOWS } from "../../core/cloudShader";
+import { getHeaps, HIGHEST_HEAP } from "../../core/heaps";
+import { PIXEL_IN_WORLD } from "../../core/SpriteBatch";
 import { viewFrame } from "../../core/ViewFrame";
 import { WeatherLayer } from "../../weather/layers/WeatherLayer";
 /** Lumps from the middle of a column to its edge. They grow with it, because eddies join to larger ones on their way up. */
@@ -57,6 +59,7 @@ uniform float uFar;
 /** Direction to the sun as the viewer sees it: right, up, towards the viewer. */
 uniform vec3 uSunSeen;
 uniform float uTime;
+uniform float uPixel;
 in vec4 vAlong;
 in vec4 vBody;
 in vec3 vSide;
@@ -65,20 +68,27 @@ flat in vec4 vLight;
 out vec4 fragColor;
 ${BILLOWS}
 /** Lumps of one size. Those of the next size are others. */
-vec3 heapsOf(vec2 at, float size, float seed) {
+vec3 heapsOf(vec2 at, float size, float seed, float lod) {
     vec2 p = vec2(at.x * ${LUMPS} + seed * 61.0 + size * 7.3, at.y * exp2(size) + at.x * at.x * 0.55 + seed * 37.0);
     // It turns over while it rises.
     p += vec2(sin(p.y * 0.9 + uTime * 0.7) + 0.6 * sin(p.y * 0.37 + 2.0), cos(p.x * 1.1 - uTime * 0.5)) * 0.24;
-    vec3 heap = billows(p), fine = slopes(p * 9.0 + 5.0);
+    vec3 heap = heapsAt(p, lod), fine = slopes(p * 9.0 + 5.0);
     return heap + vec3((fine.x - 0.5) * 0.16, fine.yz * 0.55);
 }
 void main() {
     float across = vAlong.x, density = vBody.x, age = vBody.y, soot = vBody.w, rounded = 1.0 - across * across;
     float size = floor(vAlong.z), next = smoothstep(0.15, 0.85, vAlong.z - size);
     vec2 at = vec2(across, -vAlong.y);
-    vec3 heap = mix(heapsOf(at, size, vSide.z), heapsOf(at, size + 1.0, vSide.z), next);
     // It comes apart where there is little of it, and not at an even edge.
-    float thick = rounded * 1.1 + (heap.x - 0.38) * mix(0.95, 1.7, max(age * age, 1.0 - density)) - (1.0 - density) + 0.1;
+    float torn = mix(0.95, 1.7, max(age * age, 1.0 - density)), even = rounded * 1.1 - (1.0 - density) + 0.1;
+    if (even + ${(HIGHEST_HEAP + 0.08 - 0.38).toFixed(2)} * torn <= 0.0) {
+        discard;
+    }
+    // Most of it is of one size only.
+    float lod = heapLevel(vAlong.w * uPixel * ${(1 / PIXEL_IN_WORLD / LUMPS).toFixed(5)});
+    vec3 heap = next < 1.0 ? heapsOf(at, size, vSide.z, lod) : vec3(0.0);
+    heap = next > 0.0 ? mix(heap, heapsOf(at, size + 1.0, vSide.z, lod), next) : heap;
+    float thick = even + (heap.x - 0.38) * torn;
     if (thick <= 0.0) {
         discard;
     }
@@ -108,7 +118,7 @@ export class SmokeBody extends WeatherLayer {
     private hasStart = false;
     private isBare = false;
     constructor(private readonly capacity: number, uTime: THREE.IUniform<number>, renderOrder: number) {
-        super({ vertexShader: VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER, uniforms: { uTime, uSolidDepth: { value: null }, uFar: { value: 1 } }, renderOrder });
+        super({ vertexShader: VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER, uniforms: { uTime, uSolidDepth: { value: null }, uFar: { value: 1 }, uHeaps: { value: getHeaps() } }, renderOrder });
         this.data = new Float32Array(capacity * 2 * FLOATS);
         this.buffer = new THREE.InterleavedBuffer(this.data, FLOATS).setUsage(THREE.DynamicDrawUsage);
         let from = 0;

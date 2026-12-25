@@ -134,8 +134,13 @@ export class ModelLibrary {
                 return;
             }
             if (!this.loading.has(pack.name)) {
-                const response = await fetch(this.findAddress(pack), { cache: 'force-cache', priority: 'low' });
-                await response.arrayBuffer();
+                try {
+                    const response = await fetch(this.findAddress(pack), { cache: 'force-cache', priority: 'low' });
+                    await response.arrayBuffer();
+                }
+                catch {
+                    // Whoever needs it will ask again. The others can still come.
+                }
             }
         }
     }

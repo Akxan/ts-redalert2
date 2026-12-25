@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { CameraPan } from '@/engine/renderable/CameraPan';
 import { IsoCoords } from '@/engine/IsoCoords';
 import { EventType } from '@/game/event/EventType';
@@ -7,6 +8,9 @@ import { ObjectType } from '@/engine/type/ObjectType';
 import { FactoryType } from '@/game/rules/TechnoRules';
 import { CombatantSidebarModel } from '@/gui/screen/game/component/hud/viewmodel/CombatantSidebarModel';
 import { SidebarCategory, SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
+import { controlLessons, Lesson } from '@/gui/screen/game/ControlLessons';
+import { getLessonHints } from '@/gui/screen/game/component/hud/hints/lessonHints';
+import { WorldView } from '@/gui/screen/game/WorldView';
 import { ObserverUi } from '@/gui/screen/game/ObserverUi';
 import { KeyCommandType } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommandType';
 import { BoxedVar } from '@/util/BoxedVar';
@@ -99,5 +103,25 @@ describe('whoever watches a recording', () => {
         press(KeyCommandType.TeamSelect_1);
         press(KeyCommandType.CenterBase);
         expect(at()).not.toEqual([40, 50]);
+    });
+
+    test('is told about these keys in three languages, and a player in the match is not', () => {
+        const { window } = globalThis as any;
+        (globalThis as any).window = {};
+        const teach = (isPlaying: boolean) => (WorldView.prototype as any).getLessons.call({ isPlaying, game: {}, hasPace: false });
+        const isTold = (pages: any[]) => pages.some(({ lessons }) => lessons.includes(Lesson.PlayerView));
+        expect([isTold(teach(true)), isTold(teach(false))]).toEqual([false, true]);
+        controlLessons.begin(teach(false));
+        (globalThis as any).window = window;
+        const { press } = setup();
+        expect(controlLessons.knows(Lesson.PlayerView)).toBe(false);
+        press(KeyCommandType.TeamSelect_1);
+        expect(controlLessons.knows(Lesson.PlayerView)).toBe(true);
+        controlLessons.end();
+        for (const [language, word] of [['zh-CN', '数字键'], ['en-US', 'number keys'], ['es-ES', 'números']]) {
+            const texts = JSON.parse(readFileSync(`public/res/locale/${language}.json`, 'utf8')), all = JSON.stringify(texts);
+            expect(all).toContain(`"${getLessonHints()[Lesson.PlayerView].label.toLowerCase()}":`);
+            expect(/"ts:replaytip":"([^"]*)"/.exec(all)![1]).toContain(word);
+        }
     });
 });

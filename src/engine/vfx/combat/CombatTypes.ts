@@ -110,7 +110,7 @@ export class CombatTypes {
         });
         this.shellTrace = new ParticleType({
             sprite: createBlankSprite("combatShellTrace", TRACE_PIXELS, 3), palettes: [row("fire")], life: [1, 1], lit: false, aimed: true, nearer: 5, priority: 2,
-            shine: Shine.Trace,
+            shine: Shine.Trace, isMomentary: true,
         });
         this.rocketSmoke = new ParticleType({
             ...smoke, palettes: [row("fire"), row("smoke"), row("smoke"), row("smoke"), row("steam")], life: [0.45, 0.85], drag: 3,

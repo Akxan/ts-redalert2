@@ -526,4 +526,18 @@ describe('traces of a fire', () => {
         wet.update(2);
         expect(wet.count).toBe(0);
     });
+
+    test('glow brighter and darker without a step', () => {
+        const { ctx } = createFireScene({}), sprite = { frames: 5, variants: 4 } as any, frames: number[] = [];
+        const glow = new GlowSpots({ ...ctx, quality: getQualityProfile(EffectsQuality.High), weather: ctx.weather, view: { contains: () => true } } as any, sprite, 0);
+        glow.add(0, 0, 0, 20);
+        for (let i = 0; i < 19 * 60; i++) {
+            glow.update(1 / 60);
+            glow.draw({ addCloud: (_sprite: unknown, _first: number, frame: number) => frames.push(frame) } as any, i / 60);
+        }
+        expect(frames.length).toBe(19 * 60);
+        // They went from one picture to the next in a single frame, some two hundred of them in every second.
+        expect(Math.max(...frames.slice(1).map((frame, i) => Math.abs(frame - frames[i])))).toBeLessThan(0.04);
+        expect(Math.max(...frames.slice(0, 600)) - Math.min(...frames.slice(0, 600))).toBeGreaterThan(1);
+    });
 });

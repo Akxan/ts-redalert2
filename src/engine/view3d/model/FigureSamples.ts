@@ -13,8 +13,8 @@ interface Sample {
 }
 /** The numbers of a corner and of a figure lie in memory as they do for the real ones. */
 const MAKERS: Record<FigureLook, (speck: LoadedPack, range: Range, material: SolidMaterial) => Sample> = {
-    usual: (speck, range, material) => new FigureBatch(speck, range, material),
-    piece: (speck, range, material) => new FigureBatch(speck, range, material),
+    usual: (speck, range, material) => new FigureBatch(speck, range, material, range),
+    piece: (speck, range, material) => new FigureBatch(speck, range, material, range),
     scar: (speck, range, material) => new FigureBatch(speck, range, material),
     heap: (_speck, _range, material) => createHeapSample(material),
     iron: (speck, range, material) => new FigureBatch(speck, range, material, range, true),

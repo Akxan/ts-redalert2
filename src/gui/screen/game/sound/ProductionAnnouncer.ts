@@ -16,11 +16,14 @@ export class ProductionAnnouncer {
         }
         this.knownNames = names;
     }
-    /** Queues also report every little progress. */
-    handleQueue({ type, status, currentSize }: ProductionQueue): void {
+    /**
+     * Queues also report every little progress.
+     * @param isRepeated Whether the queue grew by itself
+     */
+    handleQueue({ type, status, currentSize }: ProductionQueue, isRepeated = false): void {
         const last = this.lastQueues.get(type) ?? { status: QueueStatus.Idle, size: 0 };
         this.lastQueues.set(type, { status, size: currentSize });
-        if (currentSize > last.size || (status === QueueStatus.Active && last.status === QueueStatus.OnHold)) {
+        if ((currentSize > last.size && !isRepeated) || (status === QueueStatus.Active && last.status === QueueStatus.OnHold)) {
             this.eva.play(type === QueueType.Infantry ? 'EVA_Training' : 'EVA_Building');
         }
         else if (status !== last.status && status === QueueStatus.OnHold) {

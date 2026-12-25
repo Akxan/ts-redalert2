@@ -26,7 +26,7 @@ export class MatchHost {
             timing: turnTiming(descriptor.gameOpts.gameSpeed),
             playerCount: playerIds.length,
             reconnectMillis: settings.reconnectSeconds * 1000,
-            loadMillis: settings.loadSeconds * 1000,
+            patienceMillis: settings.loadSeconds * 1000,
             events: {
                 started: () => log.info('match.run', { room: roomId, loadSeconds: this.seconds() }),
                 playerGone: (slot, reason) => {
@@ -52,7 +52,7 @@ export class MatchHost {
         if (slot < 0 || isGone(this.authority.getState(slot))) {
             return false;
         }
-        session.send({ type: 'match', match: { ...this.descriptor, localSlot: slot } });
+        session.send({ type: 'match', match: { ...this.descriptor, localSlot: slot, taunts: true } });
         this.authority.connect(slot, {
             send: (bytes) => session.sendBytes(bytes),
             get writable() {

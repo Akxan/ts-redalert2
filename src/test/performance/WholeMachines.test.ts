@@ -18,7 +18,7 @@ interface Machine {
     tier: QualityTier;
     isGpuTimeKnown?: boolean;
 }
-/** What a level costs as a share of the highest one at the same size of the pixels, from the battle in the rain in `guides/performance.md`. */
+/** What a level costs as a share of the highest one at the same size of the pixels, from the table in `guides/performance.md`. */
 const CARD: Record<QualityTier, number> = { 1: 0.41, 2: 0.59, 3: 0.6, 4: 0.7, 5: 1 };
 const THREAD: Record<QualityTier, number> = { 1: 0.26, 2: 0.42, 3: 0.57, 4: 0.83, 5: 1 };
 const TURN = 1000 / 30;

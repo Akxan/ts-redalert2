@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { shade } from "@/engine/gfx/lighting/shade";
 import { CLOUD_PAINTERS, CLOUD_ROOM, CloudKind, FIRST_MADE, MADE_SIZE_STEPS, MADE_TIME_STEPS, SHINE_ROOM, type Shine } from "./cloudShader";
+import { getHeaps, HEAPS } from "./heaps";
 import { LAMP_HEIGHT, LAMP_REACH, LAMP_TONE, type LampBatches, type LampSink } from "./LampLight";
+import { OCTAGON, OCTAGON_INDEX, SQUARE, SQUARE_INDEX } from "./outlines";
 import type { SpriteBank, SpriteRef } from "./SpriteBank";
-import { softTone, type VfxPalette } from "./VfxPalette";
+import { MAX_ROWS, PALETTE_SIZE, softTone, type VfxPalette } from "./VfxPalette";
 import { showInSolidView, viewFrame } from "./ViewFrame";
 export enum BatchMode {
     /**
@@ -95,10 +97,18 @@ const VIEW_STEP = PIXEL_IN_WORLD * Math.sqrt(3);
 export const NEARER_PER_DEPTH = 2 / VIEW_STEP;
 const SIZE_STEPS = 32;
 const MAX_UPLOAD_RANGES = 32;
+/** How far a puff of smoke and one of fire reach, as a share of its image. */
+const PUFF_REACH = [0.67, 0.58] as const;
 /** Coverage from which on a sprite of the 3D view hides what is behind it. For the shader. */
 const WHOLE = "0.97";
 const listRoom = (rooms: Partial<Record<number, readonly [number, number]>>): string =>
     Array.from({ length: 8 }, (_, kind) => `vec2(${(rooms[kind] ?? [1, 1]).map((room) => room.toFixed(2)).join()})`).join();
+/** GLSL, needs `uPalette`: the colour between two tones of a row, mixed by the graphics card in one look. The step from one to the next is a soft one. */
+const MIX_TONES = `
+vec3 mixTones(float tone, float row) {
+    float low = floor(tone);
+    return textureLod(uPalette, (vec2(low + smoothstep(0.15, 0.85, tone - low), floor(row + 0.5)) + 0.5) / vec2(${PALETTE_SIZE}.0, ${MAX_ROWS}.0), 0.0).rgb;
+}`;
 const VERTEX_SHADER = `
 precision highp float;
 uniform mat4 projectionMatrix;
@@ -131,6 +141,13 @@ flat out vec4 vNature;
 out float vDistance;
 /** 1 below snow, 2 for what comes apart in tufts, 3 for a cloud */
 flat out float vSnowed;
+#ifdef PUFFS
+uniform highp sampler2D uPalette;
+/** What all points of a puff have in common: how black its smoke is, how much of it is there, and which size of the heaps is right for it */
+flat out vec3 vPuff;
+${HEAPS}
+${MIX_TONES}
+#endif
 #if MODE == ${BatchMode.Glow}
 const int FIRST_MADE = 0;
 const vec2 ROOM[8] = vec2[8](${listRoom(SHINE_ROOM)});
@@ -150,24 +167,35 @@ void main() {
     vec2 squash = isCloud ? vec2(1.0) : max(aShape.zw / 255.0, 0.02);
     float depth = mix(1.0, uGround.y, flat2);
     vec2 image = isMade ? aNext.zw / ${MADE_SIZE_STEPS}.0 : max(aRect.zw, aNext.zw);
-    vec2 extent = image * squash * 0.5 * (isMade ? ROOM[kind] : vec2(1.0));
-    vec2 size = vec2(
-        abs(turn.x) * extent.x + abs(turn.y) * extent.y,
-        (abs(turn.y) * extent.x + abs(turn.x) * extent.y) * depth);
-    // Room for soft edges in the 3D view, and for the tufts of a cloud.
-    size = ceil(size - 0.01) + uSolid * (isCloud ? 2.0 + 2.5 / art : 1.0);
+    bool isPuff = isCloud && kind == ${CloudKind.Puff}, isSolid = uSolid > 0.5;
+    vec2 extent = image * squash * 0.5 * (isMade ? ROOM[kind] : vec2(1.0)), local;
+    if (isSolid) {
+        // As long and wide as the image, however it is turned: a square around it would be twice as large and mostly empty. Room for soft edges, and for the tufts of a cloud.
+        float room = isCloud ? 2.0 + 2.5 / art : 1.0;
+        vec2 side = corner * (extent + vec2(room, room / depth));
+#ifdef PUFFS
+        // Nothing of a puff lies in its corners, and fire holds together better than smoke.
+        side = corner * image * mix(${PUFF_REACH[0].toFixed(3)}, ${PUFF_REACH[1].toFixed(3)}, aLook.z / 255.0);
+#endif
+        local = vec2(turn.x * side.x - turn.y * side.y, -(turn.y * side.x + turn.x * side.y) * depth);
+    }
+    else {
+        local = corner * ceil(vec2(
+            abs(turn.x) * extent.x + abs(turn.y) * extent.y,
+            (abs(turn.y) * extent.x + abs(turn.x) * extent.y) * depth) - 0.01);
+    }
     vec4 view = modelViewMatrix * vec4(aPosition.xyz, 1.0);
     view.z += aPosition.w;
     vec4 clip = projectionMatrix * view;
     vec2 pixel = (clip.xy * 0.5 + 0.5) * uViewport - uOrigin.xy;
     vec2 snapped = floor(pixel / cell + 0.5);
-    vec2 local = corner * size;
     // The 3D view has no grid: there everything is exactly where it is, and its pattern goes along with it.
-    bool isSolid = uSolid > 0.5;
     pixel = isSolid ? uOrigin.xy + pixel + local * cell : uOrigin.zw + (snapped + local) * cell;
     gl_Position = vec4(pixel / uViewport * 2.0 - 1.0, clip.z, 1.0);
-#if defined(FADING)
-    bool isElsewhere = aTint.a > ${WHOLE} && !isCloud;
+#if defined(PUFFS)
+    bool isElsewhere = !isPuff;
+#elif defined(FADING)
+    bool isElsewhere = isPuff || (aTint.a > ${WHOLE} && !isCloud);
 #elif defined(PARTED)
     bool isElsewhere = isSolid && (aTint.a <= ${WHOLE} || isCloud);
 #else
@@ -188,6 +216,20 @@ void main() {
     vDistance = -view.z;
     vNature = vec4(float(kind), aShape.z / 255.0, aShape.w / ${TONE_STEPS}.0, aNext.y / ${MADE_TIME_STEPS}.0);
     vSnowed = isCloud ? 3.0 : (flags & ${SpriteFlag.Torn}) != 0 ? 2.0 : float((flags >> 2) & 1);
+#ifdef PUFFS
+    vPuff = vec3(0.0);
+    if (isPuff) {
+        vec3 middling = mix(mixTones(4.5, vLook.x), mixTones(4.5, vNext.x), vNext.y);
+        float age = vNature.y;
+        vPuff = vec3(1.0 - smoothstep(0.14, 0.42, dot(middling, vec3(0.3, 0.6, 0.1))),
+            (1.0 - exp(-sqrt(image.x * image.y) * 0.5 * art * 0.26)) * smoothstep(0.0, 0.06, age) * smoothstep(1.0, 0.7, age),
+            heapLevel(clamp(min(image.x, image.y) * 0.5 * art * 0.6, 1.6, 8.0) * uPixel));
+        // Nobody would see it, neither at its first moment nor at its last.
+        if (vPuff.y < 0.01) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        }
+    }
+#endif
 }`;
 const FRAGMENT_SHADER = `
 precision highp float;
@@ -213,6 +255,9 @@ flat in vec4 vCloud;
 flat in vec4 vNature;
 in float vDistance;
 flat in float vSnowed;
+#ifdef PUFFS
+flat in vec3 vPuff;
+#endif
 out vec4 fragColor;
 /** What only adds its light covers nothing. */
 #if MODE == ${BatchMode.Glow}
@@ -251,6 +296,7 @@ float readAtlas(ivec2 at) {
 vec3 readPalette(float index, float row) {
     return texelFetch(uPalette, ivec2(int(index * 255.0 + 0.5), int(row + 0.5)), 0).rgb;
 }
+${MIX_TONES}
 //PAINTER
 /** Palette index at a pixel of the image, 0 outside of it. */
 float look(vec2 texel) {
@@ -313,6 +359,8 @@ vec4 paintSolidView() {
     }
     vec4 color = paintSoft(at);
     return vec4(color.rgb * vTint.rgb * vTint.a, 0.0);
+#elif defined(PUFFS)
+    return paintPuff(middle);
 #elif defined(FADING)
     if (vSnowed > 2.5) {
         return paintCloud(middle);
@@ -384,6 +432,10 @@ export class SpriteBatch {
     /** Sprites beyond this number are left out. */
     limit: number;
     private geometry = new THREE.InstancedBufferGeometry();
+    /** The same sprites in another outline, for the puffs of the 3D view. They fill far more of the picture than all others, so they have a small shader of their own. */
+    private round?: THREE.InstancedBufferGeometry;
+    private puffs?: THREE.RawShaderMaterial;
+    private hasPuffs = false;
     private material: THREE.RawShaderMaterial;
     /** Draws in the 3D view what is fading. */
     private fading?: THREE.RawShaderMaterial;
@@ -406,9 +458,8 @@ export class SpriteBatch {
         this.tints = new Uint8Array(capacity * 4);
         this.shapes = new Uint8Array(capacity * 4);
         this.looks = new Uint8Array(capacity * 4);
-        const corners = new THREE.BufferAttribute(new Float32Array([-1, 1, -1, -1, 1, 1, 1, -1]), 2);
-        this.geometry.setAttribute("corner", corners);
-        this.geometry.setIndex([0, 1, 2, 2, 1, 3]);
+        this.geometry.setAttribute("corner", new THREE.BufferAttribute(new Float32Array(SQUARE), 2));
+        this.geometry.setIndex(SQUARE_INDEX);
         this.attributes = [
             this.addAttribute("aPosition", this.positions, false),
             this.addAttribute("aRect", this.rects, false),
@@ -426,6 +477,7 @@ export class SpriteBatch {
             uniforms: {
                 uAtlas: { value: bank.texture },
                 uPalette: { value: palette.texture },
+                uHeaps: { value: getHeaps() },
                 uShade: shade,
                 uViewport: { value: new THREE.Vector2(1, 1) },
                 /** World origin in pixels: exact, then rounded, so that the grid sticks to the map. */
@@ -457,12 +509,23 @@ export class SpriteBatch {
             this.fading.blending = THREE.CustomBlending;
             this.fading.blendSrc = THREE.OneFactor;
             this.fading.blendDst = THREE.OneMinusSrcAlphaFactor;
-            this.mesh.add(showInSolidView(this.createMesh(this.fading, renderOrder)));
+            const puffs = this.puffs = this.fading.clone(), round = this.round = new THREE.InstancedBufferGeometry();
+            puffs.uniforms = this.material.uniforms;
+            puffs.defines = { ...this.fading.defines, PUFFS: "" };
+            Object.entries(this.geometry.attributes).forEach(([name, attribute]) => round.setAttribute(name, attribute));
+            round.setAttribute("corner", new THREE.BufferAttribute(new Float32Array(OCTAGON), 2));
+            round.setIndex(OCTAGON_INDEX);
+            round.instanceCount = 0;
+            // The older mesh is drawn first: flames and drops lie over the smoke.
+            const cloud = Object.defineProperty(this.createMesh(puffs, renderOrder, round), "visible", { get: () => viewFrame.isSolid && this.hasPuffs });
+            const others = showInSolidView(this.createMesh(this.fading, renderOrder));
+            this.mesh.add(others.add(cloud));
         }
     }
     /** Starts a new frame for batches that are refilled every time. */
     begin(): void {
         this.count = 0;
+        this.hasPuffs = false;
         this.shadows?.begin();
     }
     /**
@@ -557,6 +620,7 @@ export class SpriteBatch {
     paint(index: number, sprite: SpriteRef, { kind, image, next, share, age, time, seed, row, change, heat, length }: CloudLook): void {
         const i = index * 4, { nexts, looks, shapes } = this;
         const isMade = this.mode === BatchMode.Glow || kind >= FIRST_MADE;
+        this.hasPuffs ||= kind === CloudKind.Puff;
         const mix = (list: ArrayLike<number>) => list[image] + (list[next] - list[image]) * share;
         if (isMade) {
             nexts[i] = row | (toByte(change) << 8);
@@ -619,6 +683,9 @@ export class SpriteBatch {
     show(count: number): void {
         this.count = count;
         this.geometry.instanceCount = count;
+        if (this.round) {
+            this.round.instanceCount = count;
+        }
         this.mesh.visible = count > 0 && !(this.lamps && viewFrame.isSolid);
     }
     upload(start: number, count: number): void {
@@ -638,6 +705,8 @@ export class SpriteBatch {
         this.geometry.dispose();
         this.material.dispose();
         this.fading?.dispose();
+        this.puffs?.dispose();
+        this.round?.dispose();
         this.shadows?.dispose();
     }
     /** There will be shadows, so the graphics card can get ready for them before the first one is thrown. */
@@ -652,8 +721,8 @@ export class SpriteBatch {
         }
         return this.shadows;
     }
-    private createMesh(material: THREE.RawShaderMaterial, renderOrder: number): THREE.Mesh {
-        const mesh = new THREE.Mesh(this.geometry, material);
+    private createMesh(material: THREE.RawShaderMaterial, renderOrder: number, geometry: THREE.BufferGeometry = this.geometry): THREE.Mesh {
+        const mesh = new THREE.Mesh(geometry, material);
         mesh.renderOrder = renderOrder;
         mesh.frustumCulled = false;
         mesh.matrixAutoUpdate = false;

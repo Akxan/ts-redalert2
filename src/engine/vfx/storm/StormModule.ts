@@ -48,6 +48,7 @@ const FAR_FLASH = [0.9, 2.6] as const;
  */
 export class StormModule implements VfxModule {
     readonly name = "storm";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     private world?: VfxWorld;
     private dust!: StormDust;

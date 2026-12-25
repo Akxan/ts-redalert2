@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import * as THREE from "three";
 import { viewFrame } from "../../core/ViewFrame";
 import { createPrimer } from "../shaderPrimer";
@@ -44,6 +45,7 @@ export class SkinArcs {
             mesh.renderOrder = ORDER;
             mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
             mesh.raycast = () => { };
+            setLate(mesh, true);
             this.root.add(mesh, this.primer = createPrimer(material));
         }
     }

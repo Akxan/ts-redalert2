@@ -30,6 +30,7 @@ interface Parts {
 /** Everything dry that flies in the 3D view: dust, sand and ash, raised by moving air and by whatever hits the ground. */
 export class DustModule implements VfxModule {
     readonly name = "dust";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     private parts?: Parts;
     init(ctx: VfxContext): void {

@@ -46,6 +46,7 @@ interface Entry {
  */
 export class ExposureModule implements VfxModule {
     readonly name = "exposure";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     private elements!: Elements;
     private kit!: ExposureKit;

@@ -1,7 +1,6 @@
 import { flameWind } from "../../air/FlameWind";
 import { CloudKind } from "../../core/cloudShader";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
-import { waver } from "../../core/fireLight";
 import type { ParticleType } from "../../core/ParticlePool";
 import { createCloudLook, PIXEL_RISE } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
@@ -11,6 +10,7 @@ import type { FireKit } from "../FireKit";
 import type { FireStage } from "../FireStage";
 import type { GlowSpots } from "../GlowSpots";
 import { FLAME_FRAMES } from "../sprites/flameSprites";
+import { FrontLights } from "./FrontLights";
 import { CELL_SIZE } from "./GrassField";
 import type { GrassFires } from "./GrassFires";
 /** Pixels around the screen in which flames are drawn. */
@@ -31,8 +31,10 @@ const LONGEST_TIME = 30;
 const look = createCloudLook(CloudKind.Flame);
 /** A line of small flames in the grass, thin smoke above it and black ground with glowing spots behind it. */
 export class GrassFireView {
+    readonly lights: FrontLights;
     constructor(private ctx: VfxContext, private kit: FireKit, private stage: FireStage, private burnt: BurntGround, private glow: GlowSpots,
         private grass: GrassFires) {
+        this.lights = new FrontLights(ctx, grass.cells);
         grass.onBurntDown = (x, z, seconds, isWet) => this.leave(x, z, seconds, isWet);
     }
     draw(dt: number, time: number, tilt: number): void {
@@ -47,7 +49,8 @@ export class GrassFireView {
                 this.drawCell(i, x, y, z, time, tilt);
             }
         }
-        this.shine(time);
+        this.lights.update(dt);
+        this.lights.draw(this.stage, this.kit.emberRow, time);
         if (dt > 0 && seen) {
             this.emit(seen, dt);
         }
@@ -70,18 +73,6 @@ export class GrassFireView {
             look.length = flame.length;
         }
         flames.addCloud(sprite, (seed % sprite.variants) * FLAME_FRAMES, time * FPS + seed, true, kit.fireRow, x, y, z, 1, tilt, 1, NEUTRAL_TINT, sprite.h[0] * 0.5 + 2, look);
-    }
-    /** One lamp for every fire. */
-    private shine(time: number): void {
-        const { ctx, stage, kit, grass: { fires } } = this;
-        for (let i = 0; i < fires.length; i++) {
-            const { x, z, count } = fires[i];
-            if (count > 3) {
-                // It reaches further little by little, not all at once at so many cells.
-                const pool = ctx.kit.sprites.pool[1], size = 0.5 + 0.5 * Math.min(1, count / 40);
-                stage.lights.add(pool, 0, kit.emberRow, x, ctx.ground.groundY(x, z) + 10, z, size, 0, 0.35 * Math.min(1, (count - 3) / 5) * waver(time, i), NEUTRAL_TINT, 0);
-            }
-        }
     }
     private emit(seen: number, dt: number): void {
         const { ctx, kit } = this;

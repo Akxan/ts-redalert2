@@ -2,7 +2,7 @@ import { Hud } from '@/gui/screen/game/component/Hud';
 import { Engine } from '@/engine/Engine';
 import { getSidebarIcons } from '@/gui/screen/game/component/hud/icons/SidebarIcons';
 export class HudFactory {
-    constructor(private sideType: any, private viewport: any, private sidebarModel: any, private messageList: any, private chatHistory: any, private debugText: any, private debugTextEnabled: any, private localPlayer: any, private players: any, private stalemateDetectTrait: any, private countdownTimer: any, private cameoFilenames: any, private jsxRenderer: any, private strings: any, private commandBarButtons: any, private persistentHoverTags: any, private hdIcons?: any) { }
+    constructor(public sideType: any, private viewport: any, private sidebarModel: any, private messageList: any, private chatHistory: any, private debugText: any, private debugTextEnabled: any, private localPlayer: any, private players: any, private stalemateDetectTrait: any, private countdownTimer: any, private cameoFilenames: any, private jsxRenderer: any, private strings: any, private commandBarButtons: any, private persistentHoverTags: any, private hdIcons?: any) { }
     setSidebarModel(sidebarModel: any): void {
         this.sidebarModel = sidebarModel;
     }

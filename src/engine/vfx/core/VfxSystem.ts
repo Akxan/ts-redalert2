@@ -1,6 +1,6 @@
 import { airField } from "../air/AirField";
 import * as THREE from "three";
-import { setPreparation } from "@/engine/gfx/rehearsal/cues";
+import { setLate, setPreparation } from "@/engine/gfx/rehearsal/cues";
 import { getVisualQuality } from "@/performance/quality/QualityManager";
 import { EffectsQuality, getQualityProfile, type QualityProfile } from "@/performance/quality/VisualQuality";
 import { EventType } from "@/game/event/EventType";
@@ -94,7 +94,7 @@ export class VfxSystem {
         bank.isOpening = true;
         this.root.name = "vfx";
         this.root.matrixAutoUpdate = false;
-        setPreparation(this.root, () => this.slots.forEach((slot) => this.run(slot, () => slot.module.rehearse?.())));
+        setPreparation(this.root, () => this.slots.forEach((slot) => this.furnish(slot, () => slot.module.rehearse?.())));
         // Sized for a good device, so that the level can go up during a match.
         const room = getQualityProfile(this.quality.profile.value.tier === EffectsQuality.Ultra
             ? EffectsQuality.Ultra : EffectsQuality.High);
@@ -148,7 +148,18 @@ export class VfxSystem {
     add(module: VfxModule): void {
         const slot: Slot = { module, failed: false, cleanups: [], owed: { dt: 0, time: 0, realDt: 0 } };
         this.slots.push(slot);
-        this.run(slot, () => module.init(this.ctx));
+        this.furnish(slot, () => module.init(this.ctx));
+    }
+    /** Takes note of what a module hangs into the picture meanwhile, if that is for later. */
+    private furnish(slot: Slot, action: () => void): void {
+        if (!slot.module.comesLate) {
+            this.run(slot, action);
+            return;
+        }
+        const { stage } = viewFrame, places = stage ? [this.root, stage.water, stage.late] : [this.root];
+        const before = places.map(({ children }) => new Set(children));
+        this.run(slot, action);
+        places.forEach(({ children }, i) => children.forEach((child) => before[i].has(child) || child.traverse((object) => setLate(object, true))));
     }
     /** Hands the match to all modules added so far. */
     connect(match: MatchView): void {
@@ -267,6 +278,9 @@ export class VfxSystem {
         this.scan?.update(realDt);
         airField.update(frame.dt, this.ctx);
         this.ore.update(frame.dt);
+        if (frame.dt > 0) {
+            this.particles.startFrame();
+        }
         for (const slot of this.slots) {
             if (!slot.failed) {
                 this.updateSlot(slot, frame);

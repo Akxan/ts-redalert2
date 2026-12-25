@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { blowRocket } from "../air/rockets";
 import { PIXEL_IN_WORLD } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
-import { ONE_FRAME } from "../core/VfxKit";
 import { viewFrame } from "../core/ViewFrame";
 import { TRACE_PIXELS, type CombatTypes } from "./CombatTypes";
 import type { GroundMatter } from "./GroundMatter";
@@ -171,18 +170,14 @@ export class FlightFx {
         kit.glow(x, y, z, light[0], "fire", dt, light[1]);
         // It grows out of the barrel.
         const size = Math.min(1, Math.hypot(x - start.x, y - start.y, z - start.z) / TRACE_LENGTH), half = TRACE_LENGTH * size / 2;
-        // Particles move on once before they are drawn.
         const vx = stepX / dt, vy = stepY / dt, vz = stepZ / dt;
-        x -= stepX;
-        y -= stepY;
-        z -= stepZ;
         if (fire) {
-            particles.spawnAimed(types.rocketFire, x, y, z, -nose.x, -nose.y, -nose.z, vx, vy, vz, fire);
+            // Particles move on once before they are drawn.
+            particles.spawnAimed(types.rocketFire, x - stepX, y - stepY, z - stepZ, -nose.x, -nose.y, -nose.z, vx, vy, vz, fire);
             return;
         }
         // A picture is placed by its middle, but the head of a tracer sits in the tail of the shell.
-        particles.spawnAimed(types.shellTrace, x - nose.x * half, y - nose.y * half, z - nose.z * half, nose.x, nose.y, nose.z, vx, vy, vz, size,
-            dt * ONE_FRAME);
+        particles.spawnAimed(types.shellTrace, x - nose.x * half, y - nose.y * half, z - nose.z * half, nose.x, nose.y, nose.z, vx, vy, vz, size);
     }
     private puff(trail: Trail, x: number, y: number, z: number): void {
         const { ctx, types } = this;

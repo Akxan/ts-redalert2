@@ -23,6 +23,8 @@ export enum Face {
     /** A flat picture of a building lies on the ground, nothing may be painted over it. */
     Yard = 128
 }
+/** The bits of the `Surface` itself. */
+const SURFACE = 7;
 /** Tiles in the view whose light is checked per frame. */
 const CHECKS = 260;
 const UPLOAD_SECONDS = 0.1;
@@ -52,6 +54,9 @@ export class GroundTiles {
     private cursor = 0;
     private clock = 0;
     private changed = true;
+    /** Tiles looked at since the last one with water on it, and those in the view. */
+    private sinceWater = Infinity;
+    private inView = 0;
     /** @param highest Height of the highest ground in pixels */
     constructor(private ground: GroundModel, private light: LightGrid, private view: ViewWindow, private highest: number) {
         const { width, height } = ground;
@@ -98,6 +103,10 @@ export class GroundTiles {
         const row = Math.floor((number - 1) / PART_COLUMNS) * PART_CELLS + Math.floor((z / TILE - Math.floor(z / TILE)) * PART_CELLS);
         return tileParts.masks[column + row * PART_COLUMNS * PART_CELLS];
     }
+    /** Whether there is a sea, a lake or a river in the view. It takes a moment until that is known. */
+    get hasWater(): boolean {
+        return this.sinceWater <= this.inView;
+    }
     /** @param hasRims Whether the tiles are pictures, which reach a little over the edge of a hill */
     update(seconds: number, hasRims: boolean = true): void {
         const { ground, light, stamps, data } = this, view = this.view.classicBox;
@@ -115,11 +124,13 @@ export class GroundTiles {
         this.rims.update(ground, first, hasRims ? Math.ceil(bottom / ROW_HEIGHT) : first);
         const columns = Math.ceil((view.halfWidth * 2) / TILE_WIDTH) + 2;
         const rows = Math.ceil((bottom - top) / ROW_HEIGHT) + 2;
+        this.inView = columns * rows;
         for (let i = 0; i < CHECKS; i++) {
             this.cursor = (this.cursor + 1) % (columns * rows);
             const row = Math.floor(this.cursor / columns);
             toClassicPlace(view.centerX - view.halfWidth + ((this.cursor % columns) + (row % 2) / 2) * TILE_WIDTH, top + row * ROW_HEIGHT, place);
             const index = ground.indexAt(place.x, place.z);
+            this.sinceWater = index >= 0 && (data[index * 4 + 3] & SURFACE) === Surface.Water ? 0 : this.sinceWater + 1;
             if (index >= 0 && stamps[index] !== light.version) {
                 stamps[index] = light.version;
                 const tint = light.tintAt(place.x, place.z);

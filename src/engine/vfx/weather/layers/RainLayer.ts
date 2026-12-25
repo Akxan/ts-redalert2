@@ -12,7 +12,7 @@ import { forSplashPixels, SPLASH_CENTER, SPLASH_FRAMES, SPLASH_HEIGHT, SPLASH_WI
 import { HEIGHT_RANGE, Landing } from "../TileMap";
 import { CELLS, CellTable } from "./CellTable";
 import { MAP_PIXELS, MAP_PLACES, QuadLayer, STROKE, STROKE_SHAPE, type Uniforms } from "./WeatherLayer";
-/** Seconds from one drop to the next at the same number, and how long rings and crowns last. */
+/** Seconds from one drop to the next at the same number, at most, and how long rings and crowns last. */
 const PERIOD = 0.72;
 const SPLASH_SECONDS = 0.4;
 /** Seconds of a frame of the crowns on the ground. */
@@ -44,10 +44,17 @@ const SHEET_GAPS = 0.72;
 /** Tiles against the wind where something can keep the rain off a place, and tiles that it has to come along for one tile down before that is looked at. */
 const SHADOWS = [0.7, 1.5, 2.6] as const;
 const SLANTING = 0.3;
+/** Pixels that those close to the eye are higher than the others. */
+const NEAR_HEIGHT = 140;
+/** The strongest wind at a place, compared with the usual one: see `windShare` and the gusts. Pixels around a drop for its stroke, its crown and its rings, and those that rotors and explosions carry it further. */
+const MOST_BLOWN = 2.8;
+const STROKE_ROOM = 60;
+const STIRRED_ROOM = 90;
 /** Pixels of height that make a tile. */
 const TILE_HEIGHT = 256 / PIXEL_RISE;
 const VERTEX_SHADER = `
 uniform float uTime;
+uniform float uPeriod;
 uniform vec2 uWind;
 uniform vec2 uGround;
 uniform float uGustiness;
@@ -77,6 +84,15 @@ uvec3 scatter(uvec3 v) {
     v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
     return v;
 }
+/** Whether any of it can be in the picture so many seconds before it lands, whatever the wind there is and whatever stirs the air. */
+bool canBeSeen(vec2 at, float height, float left, float speed) {
+    if (uTwister.w > 0.0) {
+        return true;
+    }
+    vec2 blown = uWind * left * ${(MOST_BLOWN / 2).toFixed(2)};
+    vec2 reach = abs(blown) + ${STROKE_ROOM}.0 + length(uWind) * 0.1 + uStirred * ${STIRRED_ROOM}.0;
+    return all(lessThan(abs(toClip(lift(at - blown, height + speed * left))), 1.0 + reach * uPixel * 2.0 / uViewport));
+}
 void main() {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     if (!enterCell(gl_InstanceID)) {
@@ -84,9 +100,18 @@ void main() {
     }
     float clock = uTime + float(scatter(uvec3(own, 5u, 9u)).x >> 12u) / 1048576.0;
     float cycle = mod(floor(clock), ${CYCLES}.0);
-    float seconds = fract(clock) * ${PERIOD};
+    float seconds = fract(clock) * uPeriod;
     uvec3 dice = scatter(uvec3(own, uint(cycle), 3u));
     vec3 chance = vec3(dice >> 12u) / 1048576.0;
+    // One in twelve falls close to the eye, a third is fine drizzle far behind the rest.
+    bool isNear = own % 12u == 0u;
+    bool isFar = !isNear && own % 3u == 1u;
+    float speed = uSpeed * (isNear ? 1.35 : isFar ? 0.8 : 1.0) * (0.92 + 0.16 * chance.z);
+    float falling = ${FALL_HEIGHT}.0 / speed;
+    // Nine of ten drops are not to be seen at a moment. Whoever finds that out first saves all the rest: here it is spent already, further down it is beside the picture.
+    if (seconds > falling + (isNear ? 0.0 : ${SPLASH_SECONDS.toFixed(3)})) {
+        return;
+    }
     vec2 place = cell.xy + chance.xy * uCrowd.z;
     vec2 at = fromTile(place);
     ivec2 tile = ivec2(floor(place));
@@ -96,13 +121,9 @@ void main() {
     vec4 map = texelFetch(uTiles, tile, 0);
     float landing = floor(map.g * 255.0 + 0.5);
     float height = map.r * ${HEIGHT_RANGE.toFixed(1)};
-    // A gust drives the rain together, it comes in waves then.
-    float gust = gustAt(place);
-    float sheet = uSquall.w > 0.0 ? sheetAt(place * 256.0) : 0.5;
-    if (landing < 0.5 || fract(chance.z * 61.0) > (1.0 - uGustiness * ${GAPS} * (1.0 - smoothstep(0.08, 0.5, gust))) * (1.0 - uSquall.w * ${SHEET_GAPS} * (1.0 - sheet))) {
+    if (landing < 0.5 || !canBeSeen(at, height + (isNear ? ${NEAR_HEIGHT}.0 : 0.0), max(0.0, falling - seconds), speed)) {
         return;
     }
-    vec2 wind = uWind * ((uSolid > 0.5 ? windShare(place * 256.0) : 1.0 + uGustiness * (gust - 0.2)) + 0.5 * uSquall.w * (sheet - 0.4));
     vec2 spot = floor(toClassic(at) / vec2(${PUDDLE_CELL_WIDTH}.0, ${PUDDLE_CELL_HEIGHT}.0));
     bool isKnown = spot == clamp(spot, uPuddleCorner, uPuddleCorner + ${PUDDLE_CELLS - 1}.0);
     if (isKnown && landing < 2.5 && map.r <= map.a + 0.02) {
@@ -110,6 +131,17 @@ void main() {
         landing = dug.r > ${RING_DEPTH.toFixed(4)} ? ${Landing.Water}.0 : landing;
         height += uSolid * min(0.0, dug.g * 255.0 - ${BARE}.0) / ${PIXEL_RISE.toFixed(5)};
     }
+    // Rings on water last longest. Everywhere else a drop is gone sooner.
+    if (uSolid > 0.5 && landing < 2.5 && seconds > falling + (uStirred > 0.5 ? SKIM_SECONDS : ${CROWN_SECONDS.toFixed(3)})) {
+        return;
+    }
+    // A gust drives the rain together, it comes in waves then.
+    float gust = gustAt(place);
+    float sheet = uSquall.w > 0.0 ? sheetAt(place * 256.0) : 0.5;
+    if (fract(chance.z * 61.0) > (1.0 - uGustiness * ${GAPS} * (1.0 - smoothstep(0.08, 0.5, gust))) * (1.0 - uSquall.w * ${SHEET_GAPS} * (1.0 - sheet))) {
+        return;
+    }
+    vec2 wind = uWind * ((uSolid > 0.5 ? windShare(place * 256.0) : 1.0 + uGustiness * (gust - 0.2)) + 0.5 * uSquall.w * (sheet - 0.4));
     // Slanting rain does not get to the ground behind a house or below a cliff that stands in its way.
     vec2 lean = toTile(uWind) * ${TILE_HEIGHT.toFixed(3)} / uSpeed;
     float slant = length(lean);
@@ -123,17 +155,12 @@ void main() {
             }
         }
     }
-    // One in twelve falls close to the eye, a third is fine drizzle far behind the rest.
-    bool isNear = own % 12u == 0u;
-    bool isFar = !isNear && own % 3u == 1u;
-    float speed = uSpeed * (isNear ? 1.35 : isFar ? 0.8 : 1.0) * (0.92 + 0.16 * chance.z);
-    float falling = ${FALL_HEIGHT}.0 / speed;
     vec2 pixel;
     float nearer = 4.0;
     if (seconds < falling) {
         float left = falling - seconds;
         at -= wind * left;
-        height += speed * left + (isNear ? 140.0 : 0.0);
+        height += speed * left + (isNear ? ${NEAR_HEIGHT}.0 : 0.0);
         vec2 flight = vec2(wind.x, speed * uRise + wind.y);
         float size = floor((isNear ? 26.0 : isFar ? 8.0 : 15.0) * uSpeed / 760.0);
         float width = isNear ? 2.0 : 1.0;
@@ -190,7 +217,7 @@ void main() {
             }
             if (rush > 260.0) {
                 // The wash of a rotor does not let it land: it runs over the ground, a hand above it, until it is spent.
-                float spent = age / SKIM_SECONDS;
+                float spent = age / min(SKIM_SECONDS, uPeriod - falling);
                 if (spent >= 1.0 || isNear) {
                     return;
                 }
@@ -218,7 +245,7 @@ void main() {
                 }
             }
             bool isAwash = landing > 2.5, isSwallowed = landing < 0.5 && fract(seed * 0.377) > ${SPRAYING};
-            age /= isAwash ? ${SPLASH_SECONDS.toFixed(3)} : isSwallowed ? ${SHIVER_SECONDS.toFixed(3)} : ${CROWN_SECONDS.toFixed(3)};
+            age /= isAwash ? min(${SPLASH_SECONDS.toFixed(3)}, uPeriod - falling) : isSwallowed ? ${SHIVER_SECONDS.toFixed(3)} : ${CROWN_SECONDS.toFixed(3)};
             if (isNear || age >= 1.0 || (isFar && isAwash)) {
                 return;
             }
@@ -305,6 +332,7 @@ export class RainLayer extends QuadLayer {
                 ...cells.uniforms,
                 uSplashes: { value: splashes },
                 uTime: { value: 0 },
+                uPeriod: { value: PERIOD },
                 uWind: { value: new THREE.Vector2() },
                 uGustiness: { value: 0 },
                 uSpeed: { value: 1 },
@@ -326,7 +354,10 @@ export class RainLayer extends QuadLayer {
      */
     update(seconds: number, drops: number, speed: number, windX: number, windY: number, gusts: number, glitter: number): void {
         const { view, cells, uniforms } = this;
-        this.time = (this.time + seconds / PERIOD) % CYCLES;
+        const { uRise: { value: rise }, uSolid: { value: isSolid } } = viewFrame.uniforms;
+        // As soon as the slowest one is gone, the next may fall: a number that waits costs as much as one that is seen.
+        const period = uniforms.uPeriod.value = isSolid ? Math.min(PERIOD, FALL_HEIGHT / speed / SLOWEST + CROWN_SECONDS) : PERIOD;
+        this.time = (this.time + seconds / period) % CYCLES;
         uniforms.uTime.value = this.time;
         uniforms.uWind.value.set(windX, windY);
         uniforms.uGustiness.value = gusts;
@@ -337,7 +368,7 @@ export class RainLayer extends QuadLayer {
             return;
         }
         // What is seen falling lands further down and further along with the wind.
-        const { uRise: { value: rise }, uSolid: { value: isSolid } } = viewFrame.uniforms, longest = (FALL_HEIGHT / speed / SLOWEST) * (1 + gusts);
+        const longest = (FALL_HEIGHT / speed / SLOWEST) * (1 + gusts);
         cells.begin();
         cells.add({
             left: view.centerX - view.halfWidth - MARGIN + Math.min(0, windX * longest),
@@ -345,7 +376,7 @@ export class RainLayer extends QuadLayer {
             top: view.centerY - view.halfHeight - MARGIN + Math.min(0, windY * longest),
             bottom: view.centerY + view.halfHeight + MARGIN + (FALL_HEIGHT + this.highest) * rise + Math.max(0, windY * longest),
         });
-        this.show(cells.end(isSolid ? drops * FINER : drops));
+        this.show(cells.end((isSolid ? drops * FINER : drops) * period / PERIOD));
     }
     dispose(): void {
         super.dispose();

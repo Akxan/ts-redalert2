@@ -8,7 +8,10 @@ const PATIENCE = 100;
  * the page hears nothing of the key. In a match it took a second Esc to get to the menu.
  */
 export function passOnEscape(lock: Lock, document: Document): () => void {
-    let lastEscape = -Infinity;
+    let lastEscape = -Infinity, lastBlur = -Infinity;
+    const noteBlur = () => {
+        lastBlur = performance.now();
+    };
     const noteEscape = (event: KeyboardEvent) => {
         if (event.key === 'Escape') {
             lastEscape = performance.now();
@@ -17,8 +20,8 @@ export function passOnEscape(lock: Lock, document: Document): () => void {
     const handleTakenAway = () => {
         const takenAt = performance.now();
         setTimeout(() => {
-            // Without the focus the player has gone to another window, that is not a wish for the menu.
-            if (!document.hasFocus() || lastEscape > takenAt - PATIENCE) {
+            // The player has gone to another window, that is not a wish for the menu. He may be back already: timers of a hidden page are late.
+            if (!document.hasFocus() || Math.max(lastEscape, lastBlur) > takenAt - PATIENCE) {
                 return;
             }
             for (const type of ['keydown', 'keyup']) {
@@ -28,9 +31,11 @@ export function passOnEscape(lock: Lock, document: Document): () => void {
         }, PATIENCE);
     };
     document.addEventListener('keydown', noteEscape, true);
+    document.defaultView?.addEventListener('blur', noteBlur);
     lock.onTakenAway.subscribe(handleTakenAway);
     return () => {
         document.removeEventListener('keydown', noteEscape, true);
+        document.defaultView?.removeEventListener('blur', noteBlur);
         lock.onTakenAway.unsubscribe(handleTakenAway);
     };
 }

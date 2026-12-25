@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import { createShadowMaterial, SHADOW_SURFACE_LAYER, SHADOW_SURFACE_ORDER } from "@/engine/renderable/entity/map/MapSurface";
 import * as THREE from "three";
 import { viewFrame } from "../core/ViewFrame";
@@ -27,6 +28,7 @@ export class Waterline {
         box.setAttribute("level", this.levels.setUsage(THREE.DynamicDrawUsage));
         this.mesh = createBoxes(box, new THREE.MeshBasicMaterial({ colorWrite: false }), RENDER_ORDER);
         this.mesh.name = "vfx_waterline";
+        setLate(this.mesh, true);
         this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.mesh.visible = false;
         this.shade = createBoxes(box, createShade(), SHADOW_SURFACE_ORDER);

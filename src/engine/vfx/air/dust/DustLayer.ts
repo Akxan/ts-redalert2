@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import * as THREE from "three";
 import { SURFACE_INPUT } from "@/engine/view3d/material/surface.glsl";
 import { COVERING_IN_VEIL, findGrain, Veil } from "@/engine/view3d/pipeline/Veil";
@@ -61,6 +62,7 @@ export class DustLayer {
         this.clouds.visible = false;
         this.veil.scene.add(this.clouds);
         this.root.add(this.shadows, this.veil.cover);
+        [this.shadows, this.clouds].forEach((mesh) => setLate(mesh, true));
     }
     setQuality(tier: QualityTier): void {
         this.clouds.material.defines = { STEPS: STEPS[tier] };

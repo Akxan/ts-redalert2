@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { waver } from "../../core/fireLight";
 import { NEUTRAL_TINT } from "../../core/LightGrid";
 import { PIXEL_RISE } from "../../core/SpriteBatch";
 import type { VfxContext } from "../../core/VfxContext";
@@ -18,6 +19,8 @@ const OPENING_SECONDS = 0.5;
 const RADIUS = 1900;
 const BRIGHTNESS = 0.62;
 const COLOR = new THREE.Vector3(1, 0.93, 0.7);
+/** Its light wavers around this share of its strength. */
+const SHINE = 0.88;
 interface Flare {
     x: number;
     y: number;
@@ -69,7 +72,7 @@ export class Flares {
             const x = flare.x + sway;
             const z = flare.z - sway;
             const burning = Math.min(1, flare.age / OPENING_SECONDS, (SECONDS - flare.age) / 2.5);
-            const flicker = 0.88 + 0.12 * Math.sin(Math.floor(flare.age * 13) * 2.1);
+            const flicker = SHINE * waver(flare.age, flare.phase);
             light.shine(x, z, RADIUS * (0.7 + 0.3 * burning), COLOR, BRIGHTNESS * burning * flicker);
             if (!view.contains(x, flare.y, z, 80)) {
                 continue;

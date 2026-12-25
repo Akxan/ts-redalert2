@@ -32,6 +32,8 @@ const EXTRA_RULES = ['burningTrees', 'breakableTerrain', 'conduction'] as const;
 const WEATHER_FIRES = 'weatherFires';
 /** Rules every match has by now. A recording from before does not name them and plays with the option for the old way. */
 const LATER_RULES = [['damagedPower', 'steadyPower'], ['fallingBridges', 'firmBridges']] as const;
+/** Bridges fell for some hours before recordings named it. Those are told by the fires that came after the bridges, or else by their date alone. */
+const UNNAMED_BRIDGES_SINCE = Date.UTC(2026, 11, 25, 0, 54);
 /** The weather that the match began with, by its number. Later picks are orders like all others. */
 const WEATHER_TAG = 'WEATHER';
 /** The match was one against the dead: level, waves, infection, seconds until the first wave. */
@@ -268,7 +270,7 @@ export class Replay {
                 const trailerLines = header.lines.slice(i + 1);
                 this.hashCheckpoints = parseHashCheckpoints(trailerLines);
                 restoreCustomBots(this.gameOpts, trailerLines);
-                restoreExtraRules(this.gameOpts, trailerLines);
+                restoreExtraRules(this.gameOpts, trailerLines, getStartMillis(header.gameTimestamp));
                 restoreWeather(this.gameOpts, trailerLines);
                 restoreZombies(this.gameOpts, trailerLines);
                 foundEnd = true;
@@ -446,7 +448,12 @@ function parseHashCheckpoints(trailerLines: string[]): HashCheckpoint[] {
     });
 }
 
-function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[]): void {
+/** Some count in seconds. */
+export function getStartMillis(gameTimestamp: number): number {
+    return gameTimestamp < 1e11 ? 1000 * gameTimestamp : gameTimestamp;
+}
+
+function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[], startMillis: number): void {
     const recorded = readTrailerEntries(trailerLines, EXTRA_RULES_TAG);
     for (const rule of EXTRA_RULES) {
         gameOpts[rule] = recorded.includes(rule);
@@ -454,6 +461,10 @@ function restoreExtraRules(gameOpts: GameOpts, trailerLines: string[]): void {
     gameOpts.calmFires = gameOpts.burningTrees && !recorded.includes(WEATHER_FIRES);
     for (const [rule, oldWay] of LATER_RULES) {
         gameOpts[oldWay] = !recorded.includes(rule);
+    }
+    // From the version that names one of the later rules on, all are named. Without the line it may be a recording of another program.
+    if (recorded.length && !LATER_RULES.some(([rule]) => recorded.includes(rule)) && (recorded.includes(WEATHER_FIRES) || startMillis >= UNNAMED_BRIDGES_SINCE)) {
+        gameOpts.firmBridges = false;
     }
 }
 
@@ -493,6 +504,10 @@ function normalizeEngineVersion(version: string): string {
 }
 
 function migrateLegacyGameOpts(gameOpts: GameOpts | any): GameOpts | any {
+    // This format is older than all of these rules.
+    for (const [, oldWay] of LATER_RULES) {
+        gameOpts[oldWay] = true;
+    }
     // Before the v0.85 fields were modeled locally, the network parser retained
     // their values as a trailing comma-separated "unknown" string.
     if ((gameOpts.instantCapture === undefined || gameOpts.delayedOils === undefined || gameOpts.balanceChanges === undefined) &&

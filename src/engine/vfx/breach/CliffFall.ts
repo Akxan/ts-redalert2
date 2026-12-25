@@ -32,7 +32,7 @@ export class CliffFall {
             const hitAt = Math.min(length, Math.max(0, (centre.z - z) * outX - (centre.x - x) * outZ)), at = { x: x - outZ * hitAt, y: low + (top - low) * 0.4, z: z + outX * hitAt };
             const shock = findShock({ ...event, direction: { x: -outX as -1 | 0 | 1, y: -outZ as -1 | 0 | 1 } }, at, blasts.find(at.x, at.z));
             detail && fall?.breakWall(wall, this.findCover(cells, wall), hitAt, shock, detail);
-            detail?.thrown && fall?.fling(flingStones({ x: at.x, z: at.z, low, high: top, outX, outZ, wide: Math.min(1.3 * TILE, length / 2) }, power, detail.thrown, ctx.random), detail);
+            detail?.thrown && fall?.fling(() => flingStones({ x: at.x, z: at.z, low, high: top, outX, outZ, wide: Math.min(1.3 * TILE, length / 2) }, power, detail.thrown, ctx.random), detail);
             dust.collapse(wall, Math.min(1.5, height * Math.sqrt(Math.max(1, power / 1000))));
             const middle = { x: x - outZ * length / 2, z: z + outX * length / 2 }, size = Math.min(2.5, length / SECTION * height);
             scene.note('fall', middle.x, (low + top) / 2, middle.z, size);
@@ -65,7 +65,7 @@ export class CliffFall {
         }
         const at = { ...centre, y: ground.groundY(centre.x, centre.z) }, shock: Shock = findShock(event, at, blasts.find(centre.x, centre.z)), outX = -direction.x, outZ = -direction.y;
         detail && places.length && fall?.throwOut(places, { ...shock, y: shock.y - 60 }, outX, outZ, detail);
-        detail?.thrown && fall?.fling(flingStones({ x: at.x, z: at.z, low: at.y + 20, high: at.y + 60, outX, outZ, wide: TILE }, event.power, detail.thrown * FROM_SLOPE, random), detail);
+        detail?.thrown && fall?.fling(() => flingStones({ x: at.x, z: at.z, low: at.y + 20, high: at.y + 60, outX, outZ, wide: TILE }, event.power, detail.thrown * FROM_SLOPE, random), detail);
         for (let i = 0; i < places.length; i += 3) {
             dust.burst(places[i], places[i + 1], places[i + 2], outX * 0.5, outZ * 0.5, 1.3, 2.4);
         }

@@ -32,7 +32,13 @@ import type { Strings } from '@/data/Strings';
 import { getMapTitle } from '@/gui/mapTitle';
 /** Milliseconds for which the match waits for the models of the 3D view. */
 const MOST_WAITING = 45000, WAITING_STEP = 50;
+/** Files with the frame of the side bar. */
+const ALLIED_FRAME = ['sidec01.mix', 'sidec01cd.mix'], SOVIET_FRAME = ['sidec02.mix', 'sidec02cd.mix'];
+const getFrameFiles = (side: SideType) => side === SideType.GDI ? ALLIED_FRAME : SOVIET_FRAME;
+const getFrameResource = (side: SideType) => side === SideType.GDI ? ResourceType.UiAlly : ResourceType.UiSov;
 export class GameLoader {
+    /** Puts files with the frame of the side bar back that somebody has looked at in this match. */
+    private readonly frames = new Map<readonly string[], () => void>();
     constructor(private appVersion: string, private workerHostApi: any, private cdnResourceLoader: any, private appResourceLoader: any, private rules: any, private gameModes: any, private sound: any, private iniLogger: any, private actionLogger: any, private speedCheat: any, private gameResConfig: any, private vxlGeometryPool: any, private buildingImageDataCache: any, private debugBotIndex: any, private devMode: boolean, private strings: Strings, private prepareModels?: (game: any, onProgress: (share: number) => void) => Promise<void>, private isClassic: () => boolean = () => true) { }
     async load(gameId: string, timestamp: number, gameOptions: any, mapFile: any, playerName: string, isSinglePlayer: boolean, loadingScreenApi: any, cancellationToken?: any): Promise<any> {
         const loadingPlayerInfos = this.resolveLoadingPlayerInfos(gameId, timestamp, gameOptions);
@@ -348,23 +354,51 @@ export class GameLoader {
     private async loadHudSideImages(cdnResources?: any, hudSide: SideType = SideType.GDI): Promise<void> {
         if (!Engine.vfs)
             throw new Error('VFS is not initialized');
-        Engine.vfs.removeArchive('sidec01.mix');
-        Engine.vfs.removeArchive('sidec02.mix');
-        Engine.vfs.removeArchive('sidec01cd.mix');
-        Engine.vfs.removeArchive('sidec02cd.mix');
+        [...ALLIED_FRAME, ...SOVIET_FRAME].forEach((file) => Engine.vfs!.removeArchive(file));
         Engine.unloadSideMixData();
+        this.frames.clear();
+        await this.addHudSideFiles(cdnResources, hudSide);
+    }
+    private async addHudSideFiles(cdnResources: any, hudSide: SideType): Promise<void> {
+        const [mainFile, moreFile] = getFrameFiles(hudSide);
         if (cdnResources) {
-            const resourceType = hudSide === SideType.GDI ? ResourceType.UiAlly : ResourceType.UiSov;
+            const resourceType = getFrameResource(hudSide);
             const fileName = this.cdnResourceLoader.getResourceFileName(resourceType);
-            if (!['sidec01.mix', 'sidec02.mix'].includes(fileName)) {
+            if (fileName !== mainFile) {
                 throw new Error(`Side mix file name "${fileName}" mismatch`);
             }
-            Engine.vfs.addArchive(new MixFile(new DataStream(cdnResources.pop(resourceType))), fileName);
+            Engine.vfs!.addArchive(new MixFile(new DataStream(cdnResources.pop(resourceType))), fileName);
         }
         else {
-            await Engine.vfs.addMixFile(hudSide === SideType.GDI ? 'sidec01.mix' : 'sidec02.mix');
+            await Engine.vfs!.addMixFile(mainFile);
         }
-        await Engine.vfs.addMixFile(hudSide === SideType.GDI ? 'sidec01cd.mix' : 'sidec02cd.mix');
+        await Engine.vfs!.addMixFile(moreFile);
+    }
+    /**
+     * For somebody who watches first one player and then another. Both sides have the same names for their pictures, so the old ones go only when the new ones are there.
+     * @returns false if there are no others
+     */
+    async changeHudSide(hudSide: SideType, cancellationToken?: any): Promise<boolean> {
+        const vfs = Engine.vfs!, files = getFrameFiles(hudSide), others = files === ALLIED_FRAME ? SOVIET_FRAME : ALLIED_FRAME, putBack = this.frames.get(files);
+        if (!putBack) {
+            const cdnResources = this.gameResConfig.isCdn() ? await this.cdnResourceLoader.loadResources([getFrameResource(hudSide)], cancellationToken) : undefined;
+            cancellationToken?.throwIfCancelled();
+            await this.addHudSideFiles(cdnResources, hudSide);
+            cancellationToken?.throwIfCancelled();
+            if (!vfs.hasArchive(files[0])) {
+                vfs.removeArchive(files[1]);
+                return false;
+            }
+        }
+        const archives = others.map((file) => vfs.removeArchive(file)), putPicturesBack = Engine.unloadSideMixData();
+        // Whoever looks at the other side again gets the same pictures, or the graphics card would collect more of them each time.
+        this.frames.set(others, () => {
+            archives.forEach((archive, i) => archive && vfs.addArchive(archive, others[i]));
+            putPicturesBack();
+        });
+        this.frames.delete(files);
+        putBack?.();
+        return true;
     }
     private async prepareTextures(rules: any, art: any, mapFile: any, imageFinder: ImageFinder, cancellationToken?: any, onProgress?: (percent: number) => void): Promise<void> {
         const buildingShpHelper = new BuildingShpHelper(imageFinder);
@@ -586,6 +620,7 @@ export class GameLoader {
         }
     }
     clearStaticCaches(): void {
+        this.frames.clear();
         PipOverlay.clearCaches();
         ShpBuilder.clearCaches();
         DebugRenderable.clearCaches();

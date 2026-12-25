@@ -24,6 +24,13 @@ const SLANT = Math.sqrt(1.5);
 /** World units from one look into a pit to the next deeper one. */
 const LOOK_STEP = 10;
 const UPLOAD_SECONDS = 0.12;
+/** Cells along the edge of a block, and blocks along the edge of the table of those that have water in or next to them. */
+const BLOCK_SHIFT = 3;
+export const PUDDLE_BLOCK = 1 << BLOCK_SHIFT;
+export const PUDDLE_BLOCKS = PUDDLE_CELLS >> BLOCK_SHIFT;
+const CELL_BITS = Math.log2(PUDDLE_CELLS), BLOCK_BITS = Math.log2(PUDDLE_BLOCKS);
+/** So many blocks to each side count as next to it: a tile reaches into its neighbours, and one looks into a pit from the side. */
+const NEXT_X = 1, NEXT_Y = 2;
 /** Cells that come into the view are looked up at once. When there are more than this, the whole view is gone through faster. */
 const FRESH_CELLS = 2600;
 const HURRY = 7;
@@ -34,6 +41,10 @@ const place = { x: 0, z: 0 };
  */
 export class PuddleMap {
     readonly texture: THREE.DataTexture;
+    /** 255 where ripples can be seen, one texel for each block of cells: what is drawn for them leaves out the rest of the view. */
+    readonly wetBlocks: THREE.DataTexture;
+    private readonly wetCells = new Uint8Array(PUDDLE_BLOCKS * PUDDLE_BLOCKS);
+    private haveBlocksChanged = false;
     /** The cell in the upper left corner of what the texture shows. */
     readonly corner = new THREE.Vector2();
     private cells = new Uint8Array(PUDDLE_CELLS * PUDDLE_CELLS * 2);
@@ -49,6 +60,9 @@ export class PuddleMap {
     private wet = 0;
     /** @param highest Height of the highest ground in pixels */
     constructor(private terrain: Pick<TerrainSurface, "waterAt" | "reliefAt" | "soilAt">, private view: ViewWindow, private highest: number) {
+        this.wetBlocks = new THREE.DataTexture(new Uint8Array(PUDDLE_BLOCKS * PUDDLE_BLOCKS), PUDDLE_BLOCKS, PUDDLE_BLOCKS, THREE.RedFormat, THREE.UnsignedByteType);
+        this.wetBlocks.colorSpace = THREE.NoColorSpace;
+        this.wetBlocks.needsUpdate = true;
         for (let index = 0; index < PUDDLE_CELLS * PUDDLE_CELLS; index++) {
             this.put(index, 0, UNTOUCHED);
         }
@@ -87,9 +101,11 @@ export class PuddleMap {
             this.changed = false;
             this.corner.set(this.left, this.top);
             this.texture.needsUpdate = true;
+            this.writeBlocks();
         }
     }
     dispose(): void {
+        this.wetBlocks.dispose();
         this.texture.dispose();
     }
     private lookUp(column: number, row: number): void {
@@ -118,11 +134,33 @@ export class PuddleMap {
     private put(index: number, depth: number, ground: number): void {
         const { cells } = this;
         if (cells[index * 2] !== depth || cells[index * 2 + 1] !== ground) {
-            this.wet += Number(isRippled(depth)) - Number(isRippled(cells[index * 2]));
+            const more = Number(isRippled(depth)) - Number(isRippled(cells[index * 2]));
+            if (more) {
+                const block = ((index & (PUDDLE_CELLS - 1)) >> BLOCK_SHIFT) + (index >> CELL_BITS >> BLOCK_SHIFT) * PUDDLE_BLOCKS;
+                this.wet += more;
+                this.wetCells[block] += more;
+                this.haveBlocksChanged = true;
+            }
             cells[index * 2] = depth;
             cells[index * 2 + 1] = ground;
             this.changed = true;
         }
+    }
+    private writeBlocks(): void {
+        if (!this.haveBlocksChanged) {
+            return;
+        }
+        this.haveBlocksChanged = false;
+        const { wetCells } = this, data = this.wetBlocks.image.data as Uint8Array, last = PUDDLE_BLOCKS - 1;
+        data.fill(0);
+        for (let block = 0; block < wetCells.length; block++) {
+            for (let y = -NEXT_Y; wetCells[block] && y <= NEXT_Y; y++) {
+                for (let x = -NEXT_X; x <= NEXT_X; x++) {
+                    data[((block + x) & last) + (((block >> BLOCK_BITS) + y) & last) * PUDDLE_BLOCKS] = 255;
+                }
+            }
+        }
+        this.wetBlocks.needsUpdate = true;
     }
     /** Looks at the cells that have just come into the view. */
     private welcome(across: number, down: number, columns: number, rows: number): void {

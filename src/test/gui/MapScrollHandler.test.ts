@@ -9,7 +9,9 @@ function createView(size = 5000, rig?: ViewRig) {
     const frames = new EventDispatcher<unknown, number>();
     const cameraPan = { getPan: () => pan, setPan: (next: typeof pan) => (pan = next), getPanLimits: () => ({ x: -size, y: -size, width: 2 * size, height: 2 * size }) };
     const worldScene = { cameraZoom: { getZoom: () => 1 }, onBeforeCameraUpdate: frames.asEvent(), ...(rig && { rig }) };
-    const handler = new MapScrollHandler({ getSize: () => ({ width: 800, height: 600 }) }, cameraPan, { setPointerType: () => { } }, { value: 5 }, worldScene);
+    const pointer = { isAway: false, setPointerType: () => { } };
+    const handler = new MapScrollHandler({ getSize: () => ({ width: 800, height: 600 }) }, cameraPan, pointer, { value: 5 }, worldScene);
+    const jump = (x: number, y: number) => (pan = { x, y });
     /** @returns How far the view got in this time. */
     const wait = (millis: number): { x: number; y: number } => {
         const from = pan;
@@ -18,7 +20,7 @@ function createView(size = 5000, rig?: ViewRig) {
         }
         return { x: pan.x - from.x, y: pan.y - from.y };
     };
-    return { handler, wait };
+    return { handler, wait, jump, pointer, isListening: () => !!(frames as any).listeners.size };
 }
 /** @returns How far the view got while the pointer rested at a place for a second. */
 function scroll(pointer: { x: number; y: number }, rig?: ViewRig): { x: number; y: number } {
@@ -63,4 +65,33 @@ test("a key that was held at the border of the map leaves nothing behind for the
     keys.handleKeyUp(event);
     handler.update({ x: 0, y: 300 });
     expect(wait(1000).x).toBe(-100);
+});
+test("the edge goes on moving the view when something else has taken it away from the border of the map", () => {
+    const { handler, wait, jump, pointer, isListening } = createView(100);
+    handler.update({ x: 799, y: 300 });
+    wait(1000);
+    expect(wait(100)).toEqual({ x: 0, y: 0 });
+    jump(-100, 0);
+    expect(wait(1000).x).toBe(200);
+    // A mouse that has left the page does not take back where a key has led to.
+    pointer.isAway = true;
+    jump(-100, 0);
+    expect(wait(1000)).toEqual({ x: 0, y: 0 });
+    pointer.isAway = false;
+    handler.update({ x: 400, y: 300 });
+    wait(1000);
+    jump(-100, 0);
+    expect(wait(1000)).toEqual({ x: 0, y: 0 });
+    expect(isListening()).toBe(false);
+});
+test("a held key goes on too, and nothing is listened to when it is released at the border", () => {
+    const { handler, wait, jump, isListening } = createView(100), keys = new ArrowScrollHandler(handler);
+    const event = { key: "ArrowLeft", preventDefault() { }, stopPropagation() { } } as any;
+    keys.handleKeyDown(event);
+    wait(1000);
+    jump(100, 0);
+    expect(wait(1000).x).toBe(-200);
+    keys.handleKeyUp(event);
+    wait(100);
+    expect(isListening()).toBe(false);
 });

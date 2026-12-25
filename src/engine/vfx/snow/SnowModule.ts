@@ -27,6 +27,7 @@ const OVERCAST = 0.9;
  */
 export class SnowModule implements VfxModule {
     readonly name = "snow";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     pack!: SnowPack;
     field!: SnowField;

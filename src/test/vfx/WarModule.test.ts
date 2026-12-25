@@ -394,6 +394,43 @@ describe('WarLight', () => {
         expect(lamps).toHaveLength(MAX_LAMPS);
         expect(Math.min(...lamps.map((lamp) => lamp.strength))).toBeGreaterThan(0.12);
     });
+
+    /** How bright the red of the ground is in the middle of the view, as the shader works it out, in every frame of a screen with 60 pictures per second. */
+    const watch = ({ war, run }: ReturnType<typeof setUp>, seconds: number) => Array.from({ length: seconds * 60 }, () => {
+        run(1 / 60, 60);
+        const { count, places, colors } = war.light as any;
+        return places.slice(0, count.value).reduce((sum: number, { x, y, z }: THREE.Vector3, i: number) =>
+            sum + colors[i].x * Math.max(0, 1 - Math.hypot(MIDDLE - x, MIDDLE - y) * z) ** 2, 1) as number;
+    });
+    /** The greatest change from one frame to the next, and how often it gets brighter by more than anybody would miss. */
+    const judge = (seen: readonly number[]) => {
+        const steps = seen.slice(1).map((now, i) => now / seen[i] - 1);
+        return { worst: Math.max(...steps.map(Math.abs)), rises: steps.filter((step) => step > 0.004).length };
+    };
+
+    test('of an explosion fades without going up and down, or the ground around it flickers', () => {
+        for (const power of [1.3, 2, 4]) {
+            const scene = setUp();
+            scene.explode(power);
+            const seen = watch(scene, 2), { worst, rises } = judge(seen);
+            expect(seen[0]).toBeGreaterThan(1.25);
+            expect(seen.at(-1)).toBeLessThan(1.001);
+            // It went up again 5 to 7 times, and jumped by up to 9 % from one frame to the next.
+            expect(rises).toBe(0);
+            expect(worst).toBeLessThan(0.03);
+        }
+    });
+
+    test('of a star shell wavers softly', () => {
+        const scene = setUp();
+        scene.war.flares.launch();
+        const [flare] = (scene.war.flares as any).flares;
+        Object.assign(flare, { x: MIDDLE, z: MIDDLE });
+        scene.run(1);
+        const seen = watch(scene, 4);
+        expect(Math.min(...seen)).toBeGreaterThan(1.2);
+        expect(judge(seen).worst).toBeLessThan(0.01);
+    });
 });
 
 describe('The front', () => {

@@ -291,12 +291,12 @@ test('without readable tile pictures the match goes on', () => {
 });
 
 test('the ground of matches that are over leaves the memory', async () => {
-    const grounds: WeakRef<object>[] = [];
+    const grounds: { deref(): object | undefined }[] = [];
     const play = () => {
         const { grid, system, run } = createMatch();
         grid.dig(at(12), at(12), 128, 40);
         run(1);
-        grounds.push(new WeakRef(system.ground));
+        grounds.push(new (globalThis as any).WeakRef((system as any).ground));
         system.dispose();
     };
     for (let i = 0; i < 4; i++) {

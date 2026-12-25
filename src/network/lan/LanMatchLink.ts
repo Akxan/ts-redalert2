@@ -1,6 +1,6 @@
 import { ProtocolError } from '@/network/online/ByteStream';
 import { turnTiming } from '@/network/online/gameOptions';
-import { MatchAuthority } from '@/network/online/MatchAuthority';
+import { MatchAuthority, PATIENCE_MILLIS } from '@/network/online/MatchAuthority';
 import type { MatchLink } from '@/network/online/MatchLink';
 import {
     decodeAuthorityMessage, encodeAuthorityMessage, isGone, MatchOverReason, MAX_MATCH_MESSAGE_BYTES,
@@ -11,7 +11,6 @@ import { startSteadyTimer } from '@/util/steadyTimer';
 import { base64StringToUint8Array, uint8ArrayToBase64String } from '@/util/string';
 
 const TIMER_MILLIS = 15;
-const LOAD_MILLIS = 180000;
 /** A seat whose computer did not join after a change of the leader is given up after this time. */
 const RECONNECT_MILLIS = 15000;
 /** Lines that break within this time belong to one event: perhaps it is the own cable. */
@@ -19,6 +18,10 @@ const LOSS_REVIEW_MILLIS = 3000;
 const MAJORITY_WAIT_MILLIS = 3000;
 const HALF_WAIT_MILLIS = 10000;
 const GIVE_UP_MILLIS = 15000;
+/** A leader whose line is open may stand still for as long as any other. He himself is asked first, so this is a little more. */
+const LEADER_SILENCE_MILLIS = PATIENCE_MILLIS + 30000;
+/** Without a call of the timer for this long, the whole page stood still. */
+const PAUSE_MILLIS = 1000;
 /** Turns handed to a new leader; two computers in one network are never further apart. */
 const TAIL_TURNS = 600;
 
@@ -69,6 +72,9 @@ export class LanMatchLink implements MatchLink {
     private leader = 0;
     /** Since when this computer has no leader. */
     private searchingSince?: number;
+    /** When the leader was last heard. */
+    private heardAt: number;
+    private updatedAt: number;
     private _isOpen = false;
     private isClosed = false;
     private isDisposed = false;
@@ -78,6 +84,7 @@ export class LanMatchLink implements MatchLink {
         private readonly mesh: LanMatchMesh, private readonly seats: LanMatchSeats,
         private readonly now: () => number = () => performance.now(), startTimer: typeof startSteadyTimer = startSteadyTimer,
     ) {
+        this.heardAt = this.updatedAt = this.now();
         this.mesh.onAppMessage.subscribe(this.handleAppMessage);
         this.mesh.onSnapshotChange.subscribe(this.watchLines);
         this.stopTimer = startTimer(TIMER_MILLIS, this.update);
@@ -153,7 +160,7 @@ export class LanMatchLink implements MatchLink {
     private lead(): void {
         const { gameId, peerIds, localSlot, gameSpeed } = this.seats;
         const authority = this.authority = new MatchAuthority({
-            timing: turnTiming(gameSpeed), playerCount: peerIds.length, reconnectMillis: RECONNECT_MILLIS, loadMillis: LOAD_MILLIS,
+            timing: turnTiming(gameSpeed), playerCount: peerIds.length, reconnectMillis: RECONNECT_MILLIS, patienceMillis: PATIENCE_MILLIS,
             log: this.log, events: { playerGone: (slot) => this.finished.add(slot) },
         }, this.now());
         this.searchingSince = undefined;
@@ -177,6 +184,7 @@ export class LanMatchLink implements MatchLink {
 
     private readonly update = (): void => {
         const now = this.now();
+        this.forgivePause(now);
         this.authority?.update(now);
         if (this.lost.size && now - Math.min(...this.lost.values()) >= LOSS_REVIEW_MILLIS) {
             this.reviewLosses();
@@ -184,7 +192,23 @@ export class LanMatchLink implements MatchLink {
         if (this.searchingSince !== undefined) {
             this.search(now - this.searchingSince);
         }
+        else if (!this.authority && !this.isClosed && now - this.heardAt > LEADER_SILENCE_MILLIS) {
+            this.outOfReach.add(this.leader);
+            this.followNext();
+        }
     };
+
+    /** What came in while this page stood still is only read now, so nobody was silent for that long. */
+    private forgivePause(now: number): void {
+        const pause = now - this.updatedAt;
+        this.updatedAt = now;
+        if (pause > PAUSE_MILLIS) {
+            const forgive = (since: number) => Math.min(now, since + pause);
+            this.heardAt = forgive(this.heardAt);
+            this.searchingSince = this.searchingSince === undefined ? undefined : forgive(this.searchingSince);
+            this.lost.forEach((since, slot) => this.lost.set(slot, forgive(since)));
+        }
+    }
 
     private readonly watchLines = (): void => {
         const { peerIds, localSlot } = this.seats;
@@ -221,6 +245,7 @@ export class LanMatchLink implements MatchLink {
         this.breakOff();
         this.searchingSince ??= this.now();
         this.leader = peerIds.findIndex((_, slot) => slot === localSlot || this.isPresent(slot));
+        this.heardAt = this.now();
         if (this.leader === localSlot) {
             this.joined.add(localSlot);
         }
@@ -246,10 +271,14 @@ export class LanMatchLink implements MatchLink {
         if (this.leader === this.seats.localSlot && isEnough) {
             this.lead();
         }
-        else if (waited > GIVE_UP_MILLIS) {
+        else if (waited > (this.leader === this.seats.localSlot ? GIVE_UP_MILLIS : LEADER_SILENCE_MILLIS)) {
             // The others go on without this computer, if they still can.
             this.searchingSince = undefined;
-            this.receiveFromAuthority(encodeAuthorityMessage({ kind: 'over', reason: MatchOverReason.LineLost }));
+            const over = encodeAuthorityMessage({ kind: 'over', reason: MatchOverReason.LineLost });
+            // Whoever followed would wait for an answer for as long as the line is open.
+            const { gameId, localSlot } = this.seats;
+            this.joined.forEach((slot) => slot !== localSlot && this.tell(slot, { type: 'match-down', gameId, data: uint8ArrayToBase64String(over) }));
+            this.receiveFromAuthority(over);
         }
     }
 
@@ -266,6 +295,9 @@ export class LanMatchLink implements MatchLink {
         const slot = this.seats.peerIds.indexOf(from.id);
         if (slot < 0 || message?.gameId !== this.seats.gameId) {
             return;
+        }
+        if (slot === this.leader) {
+            this.heardAt = this.now();
         }
         try {
             this.handle(slot, message);
@@ -344,10 +376,10 @@ export class LanMatchLink implements MatchLink {
     /** Keeps what this computer needs in case it has to lead. */
     private remember(bytes: Uint8Array): void {
         const message = decodeAuthorityMessage(bytes);
-        if (message.kind === 'turns' && message.firstTurn <= this.log.length) {
+        if (message?.kind === 'turns' && message.firstTurn <= this.log.length) {
             message.turns.slice(this.log.length - message.firstTurn).forEach((turn) => this.log.append(turn));
         }
-        else if (message.kind === 'players') {
+        else if (message?.kind === 'players') {
             message.players.forEach(({ state }, slot) => isGone(state) && this.finished.add(slot));
         }
     }

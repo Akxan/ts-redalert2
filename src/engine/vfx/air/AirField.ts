@@ -216,8 +216,12 @@ export class AirField {
         }
         return this.sourcesAt(x, y, z, flow, isHot) || isFelt;
     }
-    /** Adds what rotors, explosions, jets, trails, fires and small whirls do there. The weather is not in it. @returns False if none of them is felt */
-    sourcesAt(x: number, y: number, z: number, flow: Flow, isHot = false): boolean {
+    /**
+     * Adds what rotors, explosions, jets, trails, fires and small whirls do there. The weather is not in it. @returns False if none of them is felt
+     * @param isHot See `extraAt`
+     * @param isSteady Without the fronts of explosions, for whoever follows these on their way over the land
+     */
+    sourcesAt(x: number, y: number, z: number, flow: Flow, isHot = false, isSteady = false): boolean {
         const { map, live, time, bounds } = this;
         let link = map.first(x, z);
         if (link < 0) {
@@ -242,7 +246,7 @@ export class AirField {
                     isFelt = blowWash(one, x, y, z, time, flow) || isFelt;
                     break;
                 case AirKind.Blast:
-                    isFelt = blowFront(one, x, y, z, flow) || isFelt;
+                    isFelt = !isSteady && blowFront(one, x, y, z, flow) || isFelt;
                     break;
                 case AirKind.Jet:
                     isFelt = blowJet(one, x, y, z, flow) || isFelt;

@@ -4,7 +4,7 @@ import { OBS_COUNTRY_ID, aiUiNames } from '@/game/gameopts/constants';
 import { isHumanPlayerInfo, type AiPlayerInfo, type GameOpts, type HumanPlayerInfo } from '@/game/gameopts/GameOpts';
 import { GameOptRandomGen } from '@/game/gameopts/GameOptRandomGen';
 import { Parser } from '@/network/gameopt/Parser';
-import { Replay, type ReplayHeader } from '@/network/gamestate/Replay';
+import { getStartMillis, Replay, type ReplayHeader } from '@/network/gamestate/Replay';
 import { isNotNullOrUndefined } from '@/util/typeGuard';
 export interface ReplayPlayer {
     name: string;
@@ -25,8 +25,7 @@ export interface ReplayDetails extends Pick<ReplayHeader, 'engineVersion' | 'mod
 /** Reads what a page wants to know, without the orders of the players: a long match has very many of them. */
 export async function readReplay(data: string | Blob): Promise<ReplayDetails> {
     const text = typeof data === 'string' ? data : await data.text(), header = await new Replay().parseHeader(text), { engineVersion, modHash, gameId, gameTimestamp } = header;
-    // Some count in seconds.
-    const details: ReplayDetails = { engineVersion, modHash, gameId, gameTimestamp, playedAt: gameTimestamp ? new Date(gameTimestamp * (String(gameTimestamp).length < 13 ? 1000 : 1)) : undefined };
+    const details: ReplayDetails = { engineVersion, modHash, gameId, gameTimestamp, playedAt: gameTimestamp ? new Date(getStartMillis(gameTimestamp)) : undefined };
     try {
         let ticks: number | undefined;
         if (header.replayVersion === undefined) {

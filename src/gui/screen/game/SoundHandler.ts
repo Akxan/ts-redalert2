@@ -223,7 +223,14 @@ export class SoundHandler {
     handleAvailableObjectsUpdate(availableObjects: any[]): void {
         this.productionAnnouncer?.handleAvailableObjects(availableObjects);
     }
-    handleProductionQueueUpdate(queue: any): void {
-        this.productionAnnouncer?.handleQueue(queue);
+    /** @param isRepeated Whether the queue grew by itself */
+    handleProductionQueueUpdate(queue: any, isRepeated = false): void {
+        this.productionAnnouncer?.handleQueue(queue, isRepeated);
+    }
+    /** Units that are built again and again are not announced one by one. */
+    set repeats(repeats: { isOn(rules: any): boolean }) {
+        if (this.announcer) {
+            this.announcer.repeats = repeats;
+        }
     }
 }

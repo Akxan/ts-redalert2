@@ -11,6 +11,7 @@ const ROW_HEIGHT = Coords.ISO_TILE_SIZE / 2;
  * behind everything that sticks out of it: units stand in fog up to their shoulders.
  * It has one quad per tile, split like the tile itself, or hilltops would cut through it.
  * A thick blanket is drawn in slices, so that things fade into it instead of being cut off.
+ * Tiles over which there is nothing of it are left out if `isBare` knows them.
  * The fragment shader gets `vMap`, `vTile` and `vGather`, how much fog collects here.
  */
 export class BlanketLayer extends QuadLayer {
@@ -18,7 +19,10 @@ export class BlanketLayer extends QuadLayer {
     private to: number;
     /** @param rise Pixels above the ground, from the bottom to the top of a thick blanket */
     constructor(private view: ViewWindow, private highest: number, rise: number | readonly [from: number, to: number],
-        options: Omit<LayerOptions, "vertexShader">) {
+        { isBare, ...options }: Omit<LayerOptions, "vertexShader"> & {
+            /** GLSL for the vertex shader, with the function `bool isBare(ivec2 tile)`. */
+            isBare?: string;
+        }) {
         const [from, to] = typeof rise === "number" ? [rise, rise] : rise;
         super({
             ...options,
@@ -32,13 +36,19 @@ out vec2 vTile;
 out float vGather;
 ${MAP_PIXELS}
 ${MAP_PLACES}
+${isBare ?? ""}
 void main() {
     float slice = floor(float(gl_InstanceID) / uGrid.w);
     float id = float(gl_InstanceID) - slice * uGrid.w;
     float rise = mix(${from.toFixed(1)}, ${to.toFixed(1)}, (slice + 0.5) / uSlices);
     float row = uGrid.y + floor(id / uGrid.z);
     float column = (uGrid.x + mod(id, uGrid.z)) * 2.0 + mod(row, 2.0);
-    vTile = vec2(row + column, row - column) * 0.5 + vec2(corner.x, 1.0 - corner.y);
+    vec2 first = vec2(row + column, row - column) * 0.5;
+${isBare ? `    if (isBare(ivec2(floor(first + 0.25)))) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+` : ""}    vTile = first + vec2(corner.x, 1.0 - corner.y);
     vec4 map = textureLod(uTiles, vTile / uTileCount, 0.0);
     float height = map.a * ${HEIGHT_RANGE.toFixed(1)} + rise;
     vec2 at = fromTile(vTile);

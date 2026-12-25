@@ -1,4 +1,5 @@
 import { DROP_BURST } from "./dropShader";
+import { HEAPS, HIGHEST_HEAP } from "./heaps";
 import { MIST_PAINTER } from "./mistShader";
 /** What a cloud of the 3D view is made of, which says how it is painted. */
 export enum CloudKind {
@@ -70,39 +71,27 @@ export const SHINE_ROOM: Record<Shine, readonly [number, number]> = {
     [Shine.Burst]: [1.3, 1.3], [Shine.Jet]: [1.35, 4.2], [Shine.Arc]: [1.4, 2.4], [Shine.Star]: [1.2, 1.2], [Shine.Trace]: [1.1, 1.1],
     [Shine.Burner]: [2.3, 2.4], [Shine.Bubble]: [1.1, 1.1], [Shine.Crown]: [1, 1],
 };
-/** Heaps of smoke and dust. Whoever draws clouds of its own takes them from here, so that all of them are of one kind. */
-export const BILLOWS = `
-/** Noise that changes evenly, 0 to 1. */
+/** Heaps of smoke and dust. Whoever draws clouds of its own takes them from here, so that all of them are of one kind. Needs `uHeaps: { value: getHeaps() }`. */
+export const BILLOWS = `${HEAPS}
+/** A number of its own for every whole place, 0 to 1. */
 float scatterFine(vec2 p) {
     vec3 q = fract(p.xyx * 0.1031);
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
 }
+/** Noise that changes evenly, 0 to 1. */
 float billow(vec2 p) {
-    vec2 cell = floor(p), f = p - cell;
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(scatterFine(cell), scatterFine(cell + vec2(1.0, 0.0)), f.x),
-        mix(scatterFine(cell + vec2(0.0, 1.0)), scatterFine(cell + vec2(1.0, 1.0)), f.x), f.y);
+    return evenAt(p, 0.0);
 }
-/** The same, and how it changes along x and y. */
+/** The same finer than the picture has it, and how it changes along x and y. */
 vec3 slopes(vec2 p) {
     vec2 cell = floor(p), f = p - cell, u = f * f * (3.0 - 2.0 * f), d = 6.0 * f * (1.0 - f);
     float a = scatterFine(cell), b = scatterFine(cell + vec2(1.0, 0.0)), c = scatterFine(cell + vec2(0.0, 1.0));
     float e = scatterFine(cell + vec2(1.0, 1.0)), k = a - b - c + e;
     return vec3(mix(mix(a, b, u.x), mix(c, e, u.x), u.y), d * vec2(b - a + k * u.y, c - a + k * u.x));
 }
-const mat2 TWIST = mat2(0.8, 0.6, -0.6, 0.8);
-/** Round heaps with creases between them, and smaller ones on top: how high they are, about 0.4 on average, and their slopes. */
 vec3 billows(vec2 p) {
-    vec3 large = slopes(p), small;
-    float side = large.x < 0.5 ? -2.0 : 2.0;
-    vec3 sum = vec3(abs(large.x * 2.0 - 1.0), large.yz * side) * 0.62;
-    vec2 q = TWIST * p * 2.17 + 7.3;
-    small = slopes(q);
-    side = small.x < 0.5 ? -2.0 : 2.0;
-    sum += vec3(abs(small.x * 2.0 - 1.0), (small.yz * side) * TWIST * 2.17) * 0.32;
-    small = slopes(TWIST * q * 2.31 + 3.1);
-    return sum + vec3(small.x, (small.yz * TWIST) * TWIST * 5.0) * 0.17;
+    return heapsAt(p, 0.0);
 }`;
 /**
  * The painters of everything that has no solid surface. They need what the shader of `SpriteBatch` declares.
@@ -110,10 +99,9 @@ vec3 billows(vec2 p) {
  * what it covers. A light covers less than it adds, but without covering anything fire would turn yellow on grass.
  */
 export const CLOUD_PAINTERS = `${BILLOWS}
-/** Colour of a tone between two tones of a ramp. */
+/** Colour of a tone between two tones of a ramp. The graphics card mixes them. */
 vec3 readTone(float tone) {
-    float low = floor(tone);
-    return mix(readPalette(low / 255.0, vLook.x), readPalette((low + 1.0) / 255.0, vLook.x), smoothstep(0.15, 0.85, tone - low));
+    return mixTones(tone, vLook.x);
 }
 /** Which way something of the image points on the screen, y down. */
 vec2 fromImage(vec2 p) {
@@ -171,11 +159,7 @@ vec2 grow(vec2 middle) {
 /** Colour of a tone while one ramp gives way to the next one. */
 vec3 readBoth(float tone) {
     vec3 color = readTone(tone);
-    if (vNext.y > 0.004) {
-        float low = floor(tone);
-        color = mix(color, mix(readPalette(low / 255.0, vNext.x), readPalette((low + 1.0) / 255.0, vNext.x), smoothstep(0.15, 0.85, tone - low)), vNext.y);
-    }
-    return color;
+    return vNext.y > 0.004 ? mix(color, mixTones(tone, vNext.x), vNext.y) : color;
 }
 /** Dust and haze are paler than what they were torn from, smoke and blood keep their colours. */
 vec3 airy(vec3 color) {
@@ -266,35 +250,39 @@ vec4 paintFoam(vec2 middle) {
     float body = dense * mix(0.22 + 0.4 * smoothstep(5.0, 8.0, own), 0.9, lace * smoothstep(1.1, 0.4, vNature.y + (1.0 - dense) * 0.4)) * vTint.a;
     return vec4(pale(readTone(clamp(own + (lace - 0.35) * 1.8, 1.0, 8.0))) * vTint.rgb, 1.0) * body;
 }
+#ifdef PUFFS
 /** A ball that curls and comes apart. The sun shines on smoke and dust; fire is hot in the creases and sooty on top. */
 vec4 paintPuff(vec2 middle) {
     vec2 reach = vRect.zw * 0.5, q = middle / reach;
-    if (dot(q, q) > 2.3) {
-        return vec4(0.0);
-    }
-    float pixels = min(reach.x, reach.y) * vCloud.x, thin = 1.0 - vTint.a, hot = vCloud.y, age = vNature.y, rest = max(thin, age * 0.6);
+    float pixels = min(reach.x, reach.y) * vCloud.x, thin = 1.0 - vTint.a, hot = vCloud.y, rest = max(thin, vNature.y * 0.6), torn = mix(1.0, 1.7, rest);
     vec2 side = vLocal * vCloud.x, p = side / clamp(pixels * 0.6, 1.6, 8.0) + vCloud.z * vec2(3.7, 5.3);
     // Smoke turns over while it rises.
     p += vec2(sin(p.y * 0.7 + vNature.w * 0.8) * 0.25, vNature.w * mix(0.35, 0.9, hot));
     // No two of them have the same outline.
     q += (vec2(billow(p * 0.5 + 3.0), billow(p * 0.5 + 29.0)) - 0.5) * mix(0.75, 0.25, hot);
-    vec3 heap = billows(p);
-    float way = dot(q, q), dense = 1.0 - way + (heap.x - 0.42) * mix(1.0, 1.7, rest) - thin * 0.4;
+    float way = dot(q, q), left = 1.0 - way - thin * 0.4;
+    // Beyond the reach of the highest heaps.
+    if (left + ${(HIGHEST_HEAP - 0.42).toFixed(2)} * torn < -0.02) {
+        return vec4(0.0);
+    }
+    vec3 heap = heapsAt(p, vPuff.z);
+    float dense = left + (heap.x - 0.42) * torn;
     float fire = smoothstep(0.0, mix(0.55, 1.05, rest), dense) * mix(1.0, 0.72, thin);
     // Black smoke hides what is behind it, dust and steam are only a veil.
-    float black = 1.0 - smoothstep(0.14, 0.42, dot(readBoth(4.5), vec3(0.3, 0.6, 0.1))), column = max(dense + 0.1, 0.0);
+    float black = vPuff.x, column = max(dense + 0.1, 0.0);
     float smoke = (1.0 - exp(-column * column * mix(1.6, 4.0, black))) * mix(1.0, 0.55, thin * (1.0 - 0.5 * black));
-    float body = mix(smoke, fire, hot) * (1.0 - exp(-sqrt(reach.x * reach.y) * vCloud.x * 0.26)) * smoothstep(0.0, 0.06, age) * smoothstep(1.0, 0.7, age);
+    float body = mix(smoke, fire, hot) * vPuff.y;
     if (body < 0.01) {
         return vec4(0.0);
     }
     float light = shed(normalize(vec3(side / max(pixels, length(side) * 1.05) * 0.85 - heap.yz * 0.25, sqrt(max(1.0 - way, 0.0)) * 0.75 + 0.25)));
     float cool = vNature.z + 0.9 - 1.9 * black + (light - 0.1) * 2.5 + (heap.x - 0.4) * 1.3 + (1.0 - smoke) * 0.7;
-    float warm = min(vNature.z, 6.7) + (0.6 - way) * 2.2 - (heap.x - 0.36) * mix(1.6, 4.2, smoothstep(0.05, 0.45, age));
+    float warm = min(vNature.z, 6.7) + (0.6 - way) * 2.2 - (heap.x - 0.36) * mix(1.6, 4.2, smoothstep(0.05, 0.45, vNature.y));
     float tone = clamp(mix(cool, warm, hot), 1.0, 8.0), glow = hot * smoothstep(3.2, 6.2, tone);
-    vec3 color = hot > 0.99 ? readBoth(tone) : mix(readAiry(tone, true), readBoth(tone), hot);
+    vec3 color = hot > 0.99 ? readBoth(tone) : hot < 0.01 ? readAiry(tone, true) : mix(readAiry(tone, true), readBoth(tone), hot);
     return vec4(color * vTint.rgb * (1.0 + 0.25 * glow), 1.0 - 0.6 * glow) * body * findRoom(pixels * 4.0);
 }
+#endif
 /** Gas that burns while it rises: a round foot, a white heart, and red tongues that tear off at the top. */
 vec4 paintFlame(vec2 middle) {
     vec2 size = vRect.zw * vCloud.x, p = vec2(middle.x, -middle.y) * vCloud.x;
@@ -441,9 +429,6 @@ vec4 paintCloud(vec2 middle) {
     int matter = int(vNature.x + 0.5);
     if (matter == ${CloudKind.Scrap}) {
         return paintScrap();
-    }
-    if (matter == ${CloudKind.Puff}) {
-        return paintPuff(middle);
     }
     if (matter == ${CloudKind.Flame}) {
         return paintFlame(middle);

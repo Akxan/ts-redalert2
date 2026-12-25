@@ -46,7 +46,7 @@ export async function playTogether({ map, options, bots, direct, ways, ticks, wa
     const due: { at: number; run(): void }[] = [], splits: number[] = [], timing = turnTiming(options.gameSpeed ?? 4), gone = new Set<number>();
     let now = 0;
     const at = (time: number, run: () => void): void => { const place = due.findIndex((other) => other.at > time); due.splice(place < 0 ? due.length : place, 0, { at: time, run }); };
-    const authority = new MatchAuthority({ timing, playerCount: ways.length, reconnectMillis: 60000, loadMillis: 60000, events: { split: (turn) => void splits.push(turn) } }, 0), seats: Seat[] = [];
+    const authority = new MatchAuthority({ timing, playerCount: ways.length, reconnectMillis: 60000, patienceMillis: 60000, events: { split: (turn) => void splits.push(turn) } }, 0), seats: Seat[] = [];
     for (const [slot, way] of ways.entries()) {
         const match = await startMatch(map, options, bots), { game } = match, { name } = game.gameOpts.humanPlayers[slot], actions = new ActionFactory(), queue = new ActionQueue(), replay = createReplay(game);
         (game as any).localPlayer = game.getPlayerByName(name);

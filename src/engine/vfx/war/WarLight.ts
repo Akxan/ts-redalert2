@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { TheaterType } from "@/engine/TheaterType";
 import { EffectsQuality } from "@/performance/quality/VisualQuality";
+import { waver } from "../core/fireLight";
 import type { VfxContext } from "../core/VfxContext";
 import { getGloom } from "../life/gloom";
 import { WeatherLayer } from "../weather/layers/WeatherLayer";
@@ -46,6 +47,8 @@ void main() {
 }`;
 /** Less than this is not worth a pass over the screen. */
 const LEAST_HEAT = 0.04;
+/** Share of its strength that an explosion shines with, on average. */
+const SHINE = 0.86;
 interface Lamp {
     x: number;
     z: number;
@@ -158,12 +161,11 @@ void main() {
         this.layer.dispose();
     }
 }
-/** Bright at once, then it flickers out. */
-function getBrightness({ age, seconds, strength }: Lamp): number {
+/** Bright at once, then it goes out evenly: light that goes up and down on its way makes all the ground around an explosion flicker. */
+function getBrightness({ x, z, age, seconds, strength }: Lamp): number {
     if (seconds === Infinity) {
         return strength;
     }
     const rest = 1 - age / seconds;
-    const flicker = 0.86 + 0.14 * Math.sin(Math.floor(age * 22) * 2.4);
-    return strength * rest * rest * flicker;
+    return SHINE * strength * rest * rest * waver(age, x + z);
 }

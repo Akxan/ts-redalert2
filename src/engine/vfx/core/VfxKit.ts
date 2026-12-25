@@ -9,8 +9,6 @@ import type { VfxRandom } from "./VfxRandom";
 /** Blood in the water of a crater from which on it splashes red. */
 const BLOODY = 0.5;
 export type LightColor = "fire" | "gold" | "electric" | "toxic" | "acid" | "blood" | "steam";
-/** Life of what is there anew with every frame, in shares of this frame. */
-export const ONE_FRAME = 1.02;
 /** Sprites and particle types that more than one effect needs. */
 export class VfxKit {
     readonly sprites: KitSprites;
@@ -127,7 +125,7 @@ export class VfxKit {
     }
     /**
      * Lights up the ground and everything on it for a moment.
-     * @param isSteady Does not fade: for what glows on its way and is lit anew with every frame
+     * @param isSteady Does not fade and is there for one frame only: for what glows on its way and is lit anew with every frame
      */
     flash(x: number, y: number, z: number, radius: number, color: LightColor, seconds: number, strength: number = 1, isSteady = false): void {
         const { pool } = this.sprites;
@@ -141,6 +139,8 @@ export class VfxKit {
             type = new ParticleType({
                 sprite: pool[index], palettes: [this.palette.row(color)], mode: BatchMode.Light, life: [1, 1],
                 coverage: isSteady ? [strength] : [strength, strength * 0.7, strength * 0.35, 0],
+                // Where there is no room for more it would go on and off.
+                isMomentary: isSteady, priority: isSteady ? 2 : 1,
             });
             this.lightTypes.set(key, type);
         }
@@ -150,7 +150,7 @@ export class VfxKit {
     /** Light that stays as long as it is asked for with every frame. @param dt Of this frame. Nothing new is needed while the match is paused */
     glow(x: number, y: number, z: number, radius: number, color: LightColor, dt: number, strength: number): void {
         if (dt > 0 && strength > 0.02) {
-            this.flash(x, y, z, radius, color, dt * ONE_FRAME, strength, true);
+            this.flash(x, y, z, radius, color, 1, strength, true);
         }
     }
 }

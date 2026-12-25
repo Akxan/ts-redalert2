@@ -116,7 +116,7 @@ export class FireModule implements VfxModule {
         this.stage.end();
     }
     onQualityChange(profile: QualityProfile): void {
-        for (const part of [this.stage, this.glow, this.burnt, this.grass]) {
+        for (const part of [this.stage, this.glow, this.burnt, this.grass, this.grassView.lights]) {
             part.applyQuality(profile);
         }
     }

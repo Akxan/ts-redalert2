@@ -90,8 +90,8 @@ describe('rock that breaks in a match', () => {
         fall();
         expect(tremors).toBe(1);
         expect(kinds()).toContain('fall');
-        // The blocks are made in the next frame, when the wall still stands before them.
-        run(1 / 30);
+        // They are made in the next frames, when the wall still stands before them.
+        run(0.2);
         // The blocks of the wall, and what the hit has thrown into the open.
         expect(stones()).toBe(2);
         run(4);
@@ -208,7 +208,7 @@ describe('rock that breaks in a match', () => {
                 const { crack, fall, crush, run, stones, kinds } = createCliffScene({ tier, is3D });
                 crack(3);
                 fall();
-                run(1 / 30);
+                run(0.2);
                 is3D && expect(stones()).toBe(tier === EffectsQuality.Minimal ? 0 : 2);
                 run(1);
                 crush();

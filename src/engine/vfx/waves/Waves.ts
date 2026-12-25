@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import * as THREE from "three";
 import { skipMeasuring } from "@/engine/view3d/material/SolidMaterial";
 import type { viewFrame } from "../core/ViewFrame";
@@ -43,6 +44,7 @@ export class Waves {
         mesh.matrixAutoUpdate = false;
         mesh.visible = false;
         mesh.raycast = () => { };
+        setLate(mesh, true);
         late.add(mesh);
     }
     begin(): void {

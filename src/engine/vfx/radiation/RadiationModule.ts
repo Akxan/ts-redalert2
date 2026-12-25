@@ -20,6 +20,7 @@ const HULL_REACH = 330;
 /** What radiation does to the land, to the air above it and to everybody in it. The match only knows a level per tile. */
 export class RadiationModule implements VfxModule {
     readonly name = "radiation";
+    readonly comesLate = true;
     land!: Contamination;
     private ctx!: VfxContext;
     private floor!: DataTexture;

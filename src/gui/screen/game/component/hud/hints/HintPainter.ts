@@ -21,7 +21,7 @@ const MOUSE_ROWS = [7, 9, 11, 11, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 11, 11
 const BUTTON_ROWS = 8;
 const TILE_WIDTH = 28;
 const BOX_SIZE = 14;
-const { ink, steel, olive, blue } = PixelRamps;
+const { ink, steel, olive, blue, green } = PixelRamps;
 const checkIcon: PixelIcon = [
     "......a",
     ".....aa",
@@ -64,6 +64,14 @@ export class HintPainter {
         strokeNotched(ctx, x + 1, top + 1, TILE_WIDTH - 2, CAP_HEIGHT - 2, 1, metal[4]);
         drawPixelIcon(ctx, PixelIcons.soldier, x + 4, top + 3, 2, [steel[4]]);
         drawPixelText(ctx, "5", x + TILE_WIDTH - 4, top + 4, { align: "right", color: digits[3] });
+        return x + TILE_WIDTH;
+    }
+    /** Small copy of an icon of the sidebar with the sign of the repetition. */
+    paintRepeat(x: number): number {
+        const { ctx } = this, { metal } = getActiveHudTheme(), top = this.middle - CAP_HEIGHT / 2;
+        fillNotched(ctx, x, top, TILE_WIDTH, CAP_HEIGHT, 1, ink[0]);
+        strokeNotched(ctx, x + 1, top + 1, TILE_WIDTH - 2, CAP_HEIGHT - 2, 1, metal[4]);
+        drawPixelIcon(ctx, PixelIcons.repeat, x + Math.round((TILE_WIDTH - PixelIcons.repeat[0].length) / 2), top + Math.round((CAP_HEIGHT - PixelIcons.repeat.length) / 2), 1, [green[4]]);
         return x + TILE_WIDTH;
     }
     /** Small copy of the minimap: land, a river, and the marks of the view. */
