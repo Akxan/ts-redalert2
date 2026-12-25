@@ -2,6 +2,7 @@ import { GameSpeed } from "@/game/GameSpeed";
 import { formatTimeDuration } from "@/util/format";
 import { PixelIcons } from "@/engine/gfx/pixel/PixelIcons";
 import { SidebarItemStatus, SidebarItemTargetType } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
+import { RepeatState } from "@/gui/screen/game/production/RepeatState";
 import type { TooltipDetails } from "@/gui/screen/game/worldInteraction/TooltipDetails";
 const MIN_BUILD_TICKS = 54;
 interface BuildableRules {
@@ -30,6 +31,7 @@ interface SidebarItem {
     };
     progress: number;
     status: SidebarItemStatus;
+    repeat?: RepeatState;
 }
 interface StringsSource {
     get(key: string, ...args: unknown[]): string;
@@ -71,6 +73,12 @@ export function describeSidebarItem(item: SidebarItem, sidebarModel: any, string
     }
     if (rules.power) {
         details.rows.push({ icon: PixelIcons.bolt, text: rules.power > 0 ? "+" + rules.power : String(rules.power), tone: rules.power > 0 ? "good" : "bad" });
+    }
+    if (item.repeat === RepeatState.On) {
+        details.note = { icon: PixelIcons.repeat, text: strings.get("TS:RepeatOn"), tone: "good" };
+    }
+    else if (item.repeat === RepeatState.Waiting) {
+        details.note = { icon: PixelIcons.repeat, text: strings.get("TS:RepeatWaiting"), tone: "cost" };
     }
     return details;
 }

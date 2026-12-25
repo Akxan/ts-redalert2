@@ -19,6 +19,7 @@ interface Known { x: number; z: number; front: number }
 /** Hot and pressed air: what it does to flames, and how it bends what is seen through it. */
 export class HazeModule implements VfxModule {
     readonly name = "haze";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     private readonly calm = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
     private readonly tone = new THREE.Color();

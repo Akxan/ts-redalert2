@@ -147,7 +147,7 @@ export class WorldView {
         this.initEffects(localPlayer, { theater, worldScene, worldSound, lighting, lightingDirector, mapRenderable, renderableManager, imageFinder, palettes, voxels, voxelAnims, explosions: warheadFx });
         this.initView3D(playerShroud);
         // They stay as long as the world does. Otherwise the graphics card would forget and learn them again with every selection.
-        const marks = PipMarks.acquire(worldScene.scene), samples = new SpriteSamples(worldScene.camera, useInstancing);
+        const marks = PipMarks.acquire(worldScene.scene), samples = new SpriteSamples(worldScene.camera, useInstancing, !!this.battlefield3D);
         worldScene.scene.add(samples.group);
         this.disposables.add(() => marks?.release(), samples);
         const { view } = this.generalOptions.graphics;
@@ -211,7 +211,7 @@ export class WorldView {
         if (this.isPlaying) {
             pages.push({ title: 'TS:HintUnits', lessons: [Lesson.SameKind, Lesson.Roster, Lesson.AttackMove, Lesson.Queue, ...this.game.breachTrait ? [Lesson.Breach] : []] });
         }
-        const match = [...this.isPlaying ? [] : [Lesson.PlayerView], ...this.hasPace ? [Lesson.Pause, Lesson.Speed] : [], ...this.isPlaying ? [Lesson.IdleMiner] : []];
+        const match = [...this.isPlaying ? [] : [Lesson.PlayerView], ...this.hasPace ? [Lesson.Pause, Lesson.Speed] : [], ...this.isPlaying ? [Lesson.Repeat, Lesson.IdleMiner] : []];
         if (match.length) {
             pages.push({ title: 'TS:HintMatch', lessons: match });
         }

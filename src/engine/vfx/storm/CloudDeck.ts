@@ -1,3 +1,4 @@
+import { setHelper } from "@/engine/gfx/rehearsal/cues";
 import * as THREE from "three";
 import { skipMeasuring } from "@/engine/view3d/material/SolidMaterial";
 import { FullScreen } from "@/engine/view3d/pipeline/FullScreen";
@@ -58,6 +59,7 @@ export class CloudDeck {
         mesh.visible = false;
         mesh.raycast = () => { };
         mesh.onBeforeRender = (renderer) => this.paint(renderer);
+        setHelper(mesh, (renderer) => this.painter.requestShader(renderer));
         late.add(mesh);
     }
     /**

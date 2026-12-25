@@ -1,3 +1,4 @@
+import { createHudSample } from '@/gui/screen/game/component/hud/createHudSample';
 import { tellRehearsal } from '@/gui/screen/game/loadingScreen/tellRehearsal';
 import { EntryGuard, PROOF_MILLIS } from '@/performance/quality/EntryGuard';
 import { RootScreen } from '@/gui/screen/RootScreen';
@@ -277,7 +278,9 @@ export class GameScreen extends RootScreen {
         this.disposables.add(() => this.renderer.stopRehearsal());
         guard.begin();
         this.disposables.add(guard.end);
-        await this.renderer.rehearse(uiInitResult.worldViewInitResult.worldScene, tellRehearsal(loadingScreenApi, this.strings));
+        const { hudSample } = uiInitResult;
+        await this.renderer.rehearse(uiInitResult.worldViewInitResult.worldScene, tellRehearsal(loadingScreenApi, this.strings), hudSample);
+        hudSample?.destroy();
         const proof = setTimeout(guard.end, PROOF_MILLIS);
         this.disposables.add(() => clearTimeout(proof));
         if (cancellationToken.isCancelled()) {
@@ -536,6 +539,8 @@ export class GameScreen extends RootScreen {
         }
         this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, localPlayer.isObserver ? undefined : localPlayer, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, commandBarButtonList.buttons, this.runtimeVars.persistentHoverTags, this.generalOptions?.graphics.hdIcons);
         this.disposables.add(() => this.hudFactory = undefined);
+        // Before the real one, which then is the last to say that it is there, see `showMobileTouchControls`.
+        const hudSample = createHudSample(this.hudFactory, this.viewport.value);
         const hud = this.hudFactory.create();
         this.hud = hud;
         const minimap = this.minimap = new Minimap(game, localPlayer, hud.getTextColor(), game.rules.general.radar);
@@ -556,7 +561,8 @@ export class GameScreen extends RootScreen {
             worldViewInitResult: worldViewInit,
             messageList,
             chatHistory,
-            minimap
+            minimap,
+            hudSample
         };
     }
     private onGameStart(localPlayer: any, game: any, uiInitResult: any, actionQueue: any, actionFactory: any, replay: any, hudSide: SideType): void {

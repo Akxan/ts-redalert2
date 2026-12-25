@@ -144,7 +144,7 @@ export class TooltipHandler {
     /** Shows the tooltip, or shows it again in the same place when its content has changed. */
     private showTooltip(): void {
         const details = this.getTooltipDetails();
-        const key = details && [details.title, details.health?.toFixed(2), ...details.rows.map((row) => row.text)].join('\n');
+        const key = details && [details.title, details.health?.toFixed(2), ...details.rows.map((row) => row.text), details.note?.text].join('\n');
         if (key === this.tooltipKey) {
             return;
         }

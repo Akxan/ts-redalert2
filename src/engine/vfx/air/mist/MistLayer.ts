@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import * as THREE from "three";
 import { EffectsQuality, type QualityTier } from "@/performance/quality/VisualQuality";
 import { COVERING_IN_VEIL, type Veil } from "@/engine/view3d/pipeline/Veil";
@@ -28,8 +29,6 @@ export interface MistStyle {
 export class MistLayer {
     private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.RawShaderMaterial>;
     private readonly uniforms: SceneUniforms;
-    /** Drawn once with nothing in it, so that its shader is ready when the first fog comes. */
-    private isReady = false;
     /** @param wayX Where the wind blows during the whole match, a direction of length 1 */
     constructor(veil: Veil, field: MistField, mapWidth: number, mapHeight: number, wayX: number, wayZ: number, renderOrder: number) {
         this.uniforms = {
@@ -48,6 +47,7 @@ export class MistLayer {
         this.mesh.matrixAutoUpdate = false;
         this.mesh.visible = false;
         this.mesh.renderOrder = renderOrder;
+        setLate(this.mesh, true);
         veil.scene.add(this.mesh);
         this.mesh.onBeforeRender = () => {
             updateScene(this.uniforms);
@@ -59,7 +59,6 @@ export class MistLayer {
         material.defines = tier >= EffectsQuality.Medium ? { STEPS: steps, LIT: 1 } : { STEPS: steps };
         material.needsUpdate = true;
         this.uniforms.uLevels.value = Array.from({ length: steps }, (_, i) => -Math.log(1 - (i + 0.5) / steps));
-        this.isReady = false;
     }
     /**
      * @param amount 0 to 1
@@ -68,12 +67,11 @@ export class MistLayer {
      */
     update(amount: number, { depth, cover, torn, size, stretch, color }: MistStyle, way: number, time: number): void {
         const { uniforms, mesh } = this, isShown = viewFrame.isSolid && !!viewFrame.surfaces, along = way / (size * stretch);
-        mesh.visible = isShown && (amount > 0.01 || !this.isReady);
+        mesh.visible = isShown && amount > 0.01;
         if (!mesh.visible) {
             return;
         }
-        this.isReady = true;
-        uniforms.uMist.value.set(amount, depth, amount > 0.01 ? cover : 0.0001, torn);
+        uniforms.uMist.value.set(amount, depth, cover, torn);
         uniforms.uAlbedo.value.set(...color);
         uniforms.uGrain.value.z = stretch;
         uniforms.uGrain.value.w = 1 / size;

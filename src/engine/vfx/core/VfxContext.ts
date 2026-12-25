@@ -143,6 +143,12 @@ export interface VfxModule {
      * know their shaders behind the loading screen. They have to stay until the match is over. Not called without a loading screen.
      */
     rehearse?(): void;
+    /**
+     * Most matches never show it, or only after minutes: the loading screen does not wait for the shaders of what is still hidden then, see
+     * `setLate`. Not for what draws into the surfaces of the ground and the things: Direct3D builds such shaders twice, the second time
+     * when something is drawn, and that would be in the middle of the match.
+     */
+    readonly comesLate?: boolean;
     /** Runs in every frame, before particles and bodies move. */
     update?(frame: VfxFrame): void;
     /**

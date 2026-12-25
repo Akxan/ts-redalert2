@@ -17,6 +17,8 @@ import { getActiveHudTheme } from "@/gui/screen/game/component/hud/HudTheme";
 import { SidebarItemStatus } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
 import { getSidebarIcons } from "@/gui/screen/game/component/hud/icons/SidebarIcons";
 import { SlotIcon } from "@/gui/screen/game/component/hud/icons/SlotIcon";
+import { RepeatState } from "@/gui/screen/game/production/RepeatState";
+import { isRepeatClick } from "@/gui/screen/game/production/repeatClick";
 const HORIZONTAL_SPACING = 3;
 const VERTICAL_SPACING = 2;
 const READY_PULSE_INTERVAL = 180;
@@ -69,6 +71,10 @@ interface SlotState {
     tag?: CameoTag;
     paintedTag?: CameoTag;
     captionTop?: number;
+}
+/** A unit that cannot be built now can still be switched on for later, or off again. */
+function isForRepetition({ repeat = RepeatState.Impossible }: any, event: SlotClickEvent): boolean {
+    return repeat !== RepeatState.Impossible && isRepeatClick(event) || repeat > RepeatState.Off && event.button === 2;
 }
 export class SidebarCard extends HudPart<SidebarCardProps> {
     static readonly MAX_QUANTITY = MAX_QUANTITY;
@@ -143,12 +149,7 @@ export class SidebarCard extends HudPart<SidebarCardProps> {
                 zIndex: zIndex,
                 ref: (element: any) => this.slotContainers.push(element),
                 onWheel: this.handleWheel,
-                onClick: (event: any) => {
-                    const item = this.getItemAtSlot(slotIndex);
-                    if (item && !item.disabled) {
-                        this.props.onSlotClick?.(this.createSlotClickEvent(item, event));
-                    }
-                },
+                onClick: (event: any) => this.clickSlot(slotIndex, event),
                 onMouseEnter: (event: any) => {
                     if (!event.isTouch && this.getItemAtSlot(slotIndex)) {
                         this.hoverSlotIndex = slotIndex;
@@ -176,6 +177,12 @@ export class SidebarCard extends HudPart<SidebarCardProps> {
             })));
         }
         return children;
+    }
+    private clickSlot(slotIndex: number, event: any): void {
+        const item = this.getItemAtSlot(slotIndex);
+        if (item && (!item.disabled || isForRepetition(item, event))) {
+            this.props.onSlotClick?.(this.createSlotClickEvent(item, event));
+        }
     }
     createSlotClickEvent(item: any, event: any): SlotClickEvent {
         return {

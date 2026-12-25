@@ -1,3 +1,4 @@
+import { setLate } from '@/engine/gfx/rehearsal/cues';
 import * as THREE from 'three';
 import type { VfxContext } from '@/engine/vfx/core/VfxContext';
 import type { Blast } from '@/engine/vfx/core/VfxSignals';
@@ -80,6 +81,7 @@ export class BankLife {
             this.fish.matrixAutoUpdate = false;
             this.fish.renderOrder = -12;
             this.fish.raycast = () => { };
+            setLate(this.fish, true);
             pipeline.water.add(this.fish);
         }
         this.stops = [ctx.signals.blast.on(this.frighten), ctx.signals.step.on(({ x, z }) => this.disturb(x, z))];

@@ -1,3 +1,4 @@
+import { setSpare } from '@/engine/gfx/rehearsal/cues';
 import { Coords } from '@/game/Coords';
 import { BridgeOverlayTypes } from '@/game/map/BridgeOverlayTypes';
 import { landPoison } from '@/engine/vfx/terrain/paint/LandPoison';
@@ -72,6 +73,7 @@ export abstract class ScenerySkin extends FigureSkin {
         if (picture) {
             this.wasVisible.set(picture, this.wasVisible.get(picture) ?? picture.visible);
             picture.visible = isShown && this.wasVisible.get(picture)!;
+            setSpare(picture, !isShown);
         }
     }
 }

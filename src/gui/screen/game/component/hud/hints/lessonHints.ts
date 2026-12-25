@@ -14,6 +14,7 @@ const key = (name: string): HintPart => (painter, x) => painter.paintCap(name, x
 const command = (type: KeyCommandType): HintPart => (painter, x) => painter.paintCap(painter.getKeyName(type) ?? "?", x);
 const mouse = (gesture: Gesture): HintPart => (painter, x) => painter.paintMouse(gesture, x);
 const tile: HintPart = (painter, x) => painter.paintTile(x);
+const icon: HintPart = (painter, x) => painter.paintRepeat(x);
 const map: HintPart = (painter, x) => painter.paintMap(x);
 const twice: HintPart = (painter, x) => painter.write("× 2", x);
 const plus: HintPart = (painter, x) => painter.write("+", x);
@@ -34,6 +35,7 @@ export function getLessonHints(): Record<Lesson, LessonHint> {
         [Lesson.Speed]: { label: "TS:HintSpeed", parts: [command(KeyCommandType.SlowDown), or, command(KeyCommandType.SpeedUp)] },
         [Lesson.PlayerView]: { label: "TS:HintPlayerView", parts: [command(KeyCommandType.TeamSelect_1), upTo, command(KeyCommandType.TeamSelect_8)] },
         [Lesson.IdleMiner]: { label: "TS:HintIdleMiner", parts: [command(KeyCommandType.NextIdleMiner)] },
+        [Lesson.Repeat]: { label: "TS:HintRepeat", parts: [key("Alt"), plus, icon, mouse(Gesture.Click)] },
         [Lesson.Queue]: { label: "TS:HintQueue", parts: [key("Shift"), plus, mouse(Gesture.Click)] },
         [Lesson.Breach]: { label: "TS:HintBreach", parts: [key("Ctrl"), plus, mouse(Gesture.Click)] },
         [Lesson.AttackMove]: { label: "TS:HintAttackMove", parts: [command(KeyCommandType.ToggleAlliance), then, mouse(Gesture.Click)] },

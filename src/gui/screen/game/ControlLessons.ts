@@ -28,7 +28,9 @@ export enum Lesson {
     /** Ctrl and a click fire at rocks and cliffs until they break. */
     Breach = 12,
     /** Whoever only watches sees what one player sees with a number key, and everything again with the same key. */
-    PlayerView = 13
+    PlayerView = 13,
+    /** Alt and a click on an icon of the sidebar build a unit again and again. */
+    Repeat = 14
 }
 /** Lessons that belong together. */
 export interface LessonPage {

@@ -4,6 +4,7 @@ import { ObjectType } from "@/engine/type/ObjectType";
 import { DockTrait } from "@/game/gameobject/trait/DockTrait";
 import { SidebarModel, SidebarItemTargetType, SidebarItemStatus, SidebarCategory } from "./SidebarModel";
 import { SuperWeaponStatus } from "@/game/SuperWeapon";
+import type { RepeatState } from "@/gui/screen/game/production/RepeatState";
 type SidebarTechnoItem = {
     target: {
         type: SidebarItemTargetType.Techno;
@@ -14,6 +15,7 @@ type SidebarTechnoItem = {
     progress: number;
     quantity: number;
     status: SidebarItemStatus;
+    repeat?: RepeatState;
 };
 type SidebarSpecialItem = {
     target: {
@@ -33,6 +35,8 @@ const superWeaponStatusToSidebarStatus = new Map<SuperWeaponStatus, SidebarItemS
 export class CombatantSidebarModel extends SidebarModel {
     player: any;
     rules: any;
+    /** Which units are built again and again. */
+    repeats?: { getState(rules: any): RepeatState };
     get credits(): number {
         return Math.floor(this.player.credits);
     }
@@ -184,6 +188,7 @@ export class CombatantSidebarModel extends SidebarModel {
         item.progress = found.length ? found[0].progress : 0;
         item.quantity = found.reduce((sum: number, q: any) => sum + q.quantity, 0);
         item.status = this.computeStatus(queue, found[0]);
+        item.repeat = this.repeats?.getState(rules);
         item.disabled =
             (queue.maxSize === 1 && found[0] !== queue.getFirst()) ||
                 buildLimitReached ||

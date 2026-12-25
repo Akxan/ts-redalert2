@@ -19,7 +19,7 @@ export interface OptionsPageProps {
     /** Something was written into the storage or deleted there. */
     onFilesChange(): void;
 }
-const NAMES: Record<OptionsTab, string> = { game: 'TS:OptionsGame', picture: 'TS:OptionsPicture', sound: 'TS:OptionsSound', keys: 'TS:OptionsKeys', report: 'TS:ReportTitle', storage: 'TS:OptionsStorage' };
+const NAMES: Record<OptionsTab, string> = { game: 'TS:OptionsGame', picture: 'TS:OptionsPicture', sound: 'TS:OptionsSound', keys: 'TS:OptionsKeys', report: 'TS:OptionsReport', storage: 'TS:OptionsStorage' };
 /** The parts of the options in a column at the left, the open one beside it. */
 export const OptionsPage: React.FC<OptionsPageProps> = ({ needs, tab, onTab, onSay, startIn, isWeatherGiven, onFilesChange }) => {
     const place = useRef<HTMLDivElement>(null), { strings, isInMatch } = needs;

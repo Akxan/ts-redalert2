@@ -14,6 +14,7 @@ import { ShadowRenderable } from '../ShadowRenderable';
 import { createLampMaterial } from '../entity/building/lampMaterial';
 import { createLabelMaterial, createPipMaterial } from '../entity/pip/PipSprites';
 import { BlobShadow } from '../entity/unit/BlobShadow';
+import { setLate } from '@/engine/gfx/rehearsal/cues';
 import { ShpBuilder } from './ShpBuilder';
 import { createVoxelMaterial } from './VxlBatchedBuilder';
 /** What units, effects and the map are drawn with. The rest looks the same to a graphics card. */
@@ -28,13 +29,14 @@ export class SpriteSamples {
     private readonly palette = new Palette(new Array(768).fill(0));
     private readonly batches: MeshBatch[] = [];
     private readonly sources: { dispose(): void }[] = [];
-    constructor(private readonly camera: THREE.Camera, useInstancing: boolean) {
+    /** @param isSolid In the 3D view models stand for trees, walls and ships */
+    constructor(private readonly camera: THREE.Camera, useInstancing: boolean, isSolid = false) {
         const { group } = this;
         group.name = 'sprite_samples';
         group.visible = group.matrixAutoUpdate = false;
         for (const isTransparent of [false, true]) {
-            HOLDS.forEach((hold) => this.add(this.createPicture(isTransparent, hold, true)));
-            this.add(this.createPicture(isTransparent, SnowHold.None, false));
+            HOLDS.forEach((hold) => this.add(this.createPicture(isTransparent, hold, true), isSolid && (hold === SnowHold.Leaves || isTransparent && hold === SnowHold.Roofs)));
+            this.add(this.createPicture(isTransparent, SnowHold.None, false), isSolid && !isTransparent);
         }
         [new ShadowRenderable(this.file, camera, { x: 0, y: 0 }), new AlphaRenderable(this.file, camera, { x: 0, y: 0 })].forEach((picture) => this.addPicture(picture));
         // What a player does for the first time during a fight: selects somebody, looks how far a tower reaches, builds something with a lamp.
@@ -44,7 +46,7 @@ export class SpriteSamples {
         this.sources.push(square, ...labels, circle.geometry, circle.material as THREE.Material);
         if (useInstancing) {
             // A ship ends at the water, which makes another shader of it.
-            [[], [new THREE.Plane()]].forEach((planes) => this.add(this.createModel(planes)));
+            [[], [new THREE.Plane()]].forEach((planes) => this.add(this.createModel(planes), isSolid && planes.length > 0));
             const blob = new BlobShadow(undefined, 1, true);
             blob.create3DObject();
             this.add(blob.get3DObject()!);
@@ -84,19 +86,24 @@ export class SpriteSamples {
         this.sources.push(geometry, material);
         return mesh;
     }
-    /** What is drawn together with others is put into a batch as in the match. */
-    private add(mesh: THREE.Mesh | THREE.Line): void {
-        if (!(mesh instanceof BatchedMesh)) {
-            this.group.add(mesh);
-            return;
-        }
+    /**
+     * What is drawn together with others is put into a batch as in the match.
+     * @param comesLate See `setLate`
+     */
+    private add(mesh: THREE.Mesh | THREE.Line, comesLate = false): void {
+        const object = mesh instanceof BatchedMesh ? this.createBatch(mesh) : mesh;
+        object.visible = !comesLate;
+        setLate(object, comesLate);
+        this.group.add(object);
+    }
+    private createBatch(mesh: BatchedMesh): THREE.Object3D {
         const batch = new (mesh.batchMode === BatchMode.Instancing ? MeshInstancingBatch : MeshMergingBatch)(1);
         batch.castShadow = mesh.castShadow;
         batch.clippingPlanes = mesh.getClippingPlanes();
         batch.create3DObject();
         batch.setMeshes([mesh]);
         this.batches.push(batch);
-        this.group.add(batch.get3DObject()!);
+        return batch.get3DObject()!;
     }
 }
 /** The second image is the shadow of the first one. */

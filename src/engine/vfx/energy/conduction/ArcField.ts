@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import * as THREE from "three";
 import { viewFrame } from "../../core/ViewFrame";
 import { createPrimer } from "../shaderPrimer";
@@ -44,6 +45,7 @@ class Slot {
         mesh.renderOrder = ORDER;
         mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
         mesh.raycast = () => { };
+        setLate(mesh, true);
         mesh.onBeforeRender = () => {
             material.uniforms.uStrike.value.copy(this.strike);
             material.uniforms.uChannel.value.copy(this.channel);

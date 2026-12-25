@@ -1,3 +1,4 @@
+import { setLate } from '@/engine/gfx/rehearsal/cues';
 import * as THREE from 'three';
 import type { LightState } from '../light/LightState';
 import { SUN_DIRECTION } from '../light/Sun';
@@ -304,6 +305,7 @@ export class Rotors {
             this.geometries.push(geometry);
             this.group.add(mesh);
         });
+        setLate(this.group, true);
     }
     /** For the next picture only. */
     add(figure: Figure, { axis: turnsAround, part }: SpinDef, blades: BladesDef, turns: number, speed: number, groundAt: (x: number, z: number) => number): void {

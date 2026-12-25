@@ -1,3 +1,4 @@
+import { createHudSample } from '@/gui/screen/game/component/hud/createHudSample';
 import { tellRehearsal } from '@/gui/screen/game/loadingScreen/tellRehearsal';
 import { Engine } from '@/engine/Engine';
 import { SidebarModel } from '@/gui/screen/game/component/hud/viewmodel/SidebarModel';
@@ -77,7 +78,7 @@ interface Strings {
 interface Renderer {
     removeScene(scene: any): void;
     addScene(scene: any): void;
-    rehearse(scene: any, onProgress: (share: number, isBuilding: boolean) => void): Promise<void>;
+    rehearse(scene: any, onProgress: (share: number) => void, above?: any): Promise<void>;
     readonly isRehearsing: boolean;
     stopRehearsal(): void;
 }
@@ -323,6 +324,8 @@ export class ReplayScreen extends RootScreen {
         ];
         this.hudFactory = new HudFactory(hudSide, this.viewport.value, sidebarModel, messageList, chatHistory, game.debugText, this.runtimeVars.debugText, undefined, game.getCombatants(), game.stalemateDetectTrait, game.countdownTimer, cameoFilenames, this.jsxRenderer, this.strings, replayCommandButtons, undefined, this.generalOptions?.graphics.hdIcons);
         this.disposables.add(() => (this.hudFactory = undefined));
+        // Before the real one, which then is the last to say that it is there, see `showMobileTouchControls`.
+        const hudSample = createHudSample(this.hudFactory, this.viewport.value);
         const hud = this.hudFactory.create();
         this.hud = hud;
         const minimap = this.minimap = new Minimap(game, undefined, hud.getTextColor() as any, game.rules.general.radar as any);
@@ -357,7 +360,8 @@ export class ReplayScreen extends RootScreen {
         this.watchCourse(gameTurnMgr, messageList);
         // Behind the loading screen: in the match the picture would stand still for it.
         this.disposables.add(() => this.renderer.stopRehearsal());
-        await this.renderer.rehearse(worldScene, tellRehearsal(loadingScreenApi, this.strings));
+        await this.renderer.rehearse(worldScene, tellRehearsal(loadingScreenApi, this.strings), hudSample);
+        hudSample?.destroy();
         if (this.worldView !== worldView) {
             return;
         }

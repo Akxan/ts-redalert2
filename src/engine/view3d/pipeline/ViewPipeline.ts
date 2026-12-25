@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { withoutLate } from '@/engine/gfx/rehearsal/LateRehearsal';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality, type QualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
 import { getFlightRecorder } from '@/engine/gfx/recovery/FlightRecorder';
@@ -81,7 +82,7 @@ export class ViewPipeline implements ScenePipeline {
     readonly lamps: Lamps;
     readonly sun = new Sun();
     readonly area = new ViewArea();
-    readonly scenes: readonly THREE.Scene[];
+    private readonly fixed: readonly THREE.Scene[];
     lens?: Lens;
     /** Soft things that are drawn in larger pixels. Their covers belong into the scene of the effects. */
     readonly veils = new Set<Veil>();
@@ -137,7 +138,7 @@ export class ViewPipeline implements ScenePipeline {
             uFrame: { value: new THREE.Vector3() },
         };
         this.lamps = new Lamps(this.surfaceUniforms);
-        this.scenes = [this.land, this.solids, this.lamps.scene, this.water, this.late];
+        this.fixed = [this.land, this.solids, this.lamps.scene, this.water, this.late];
         const { lightState } = this;
         this.light = new FullScreen(LIGHT_SHADER, {
             ...this.surfaceUniforms, ...landPoison.uniforms, uTime: this.uniforms.uTime, uClimate: this.uniforms.uClimate,
@@ -155,6 +156,10 @@ export class ViewPipeline implements ScenePipeline {
     /** Pixels that the battlefield is drawn with. */
     get pictureSize(): readonly [number, number] {
         return [this.targets.width, this.targets.height];
+    }
+    /** All that make up the picture besides the scene of the match. A veil is here from the first turn of what is in it. */
+    get scenes(): readonly THREE.Scene[] {
+        return [...this.fixed, ...[...this.veils].map(({ scene }) => scene)];
     }
     /** False as long as the battlefield waits for its pictures. */
     get isReady(): boolean {
@@ -194,7 +199,11 @@ export class ViewPipeline implements ScenePipeline {
     }
     render(renderer: THREE.WebGLRenderer, viewport: Readonly<Area>, pixelScale: number, gpuTime?: number): void {
         const { targets, land, solids, sun, view } = this;
-        this.listShaders(renderer).forEach((request) => request());
+        if (this.hasNewShaders && !this.isCareful) {
+            [...this.listPasses(renderer), ...this.listShaders(renderer)].forEach((request) => request());
+            const { scenes } = this;
+            withoutLate(scenes, () => scenes.forEach((scene) => void renderer.compile(scene, this.camera)));
+        }
         this.uploadPictures(renderer);
         if (this.isEmpty) {
             return;
@@ -236,21 +245,24 @@ export class ViewPipeline implements ScenePipeline {
         this.show(renderer, viewport, pixel);
     }
     /**
-     * What asks for all shaders before the first one is needed, so that the card builds them side by side. Each at its first use,
-     * one after the other, they take twice as long. A card that has given up once is not burdened with that.
+     * What asks for the shaders of the steps before the first one is needed, so that the card builds them side by side. Each at its first
+     * use, one after the other, they take twice as long. A card that has given up once is not burdened with that.
      */
-    listShaders(renderer: THREE.WebGLRenderer): (() => void)[] {
-        if (!this.hasNewShaders || this.isCareful) {
+    listPasses(renderer: THREE.WebGLRenderer): (() => void)[] {
+        if (this.isCareful) {
             return [];
         }
         this.hasNewShaders = false;
-        const scenes = [...this.scenes, ...this.lens ? [this.lens.scene] : [], ...[...this.veils].map(({ scene }) => scene)];
+        const { lens } = this;
         return [
-            ...this.sun.listShaders(renderer, this.land, this.solids),
-            ...scenes.map((scene) => () => void renderer.compile(scene, this.camera)),
+            ...lens ? [() => void renderer.compile(lens.scene, this.camera)] : [],
             () => this.landPicture.requestShader(renderer),
             ...[this.lay, this.light, this.present, ...(this.bloom ? [this.bright, this.blur] : [])].map((pass) => () => pass.requestShader(renderer)),
         ];
+    }
+    /** The same for the shadows. What is in the scenes has to be asked for besides. */
+    listShaders(renderer: THREE.WebGLRenderer): (() => void)[] {
+        return this.isCareful ? [] : this.sun.listShaders(renderer, this.land, this.solids);
     }
     /**
      * All of them behind the loading screen, later a few per frame so that nobody notices. A card that has given up once

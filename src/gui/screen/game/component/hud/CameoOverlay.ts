@@ -1,7 +1,9 @@
-import { drawGlowFrame, HUD_FONT } from "@/engine/gfx/pixel/PixelPainter";
+import { drawGlowFrame, drawPixelIcon, HUD_FONT } from "@/engine/gfx/pixel/PixelPainter";
+import { PixelIcons } from "@/engine/gfx/pixel/PixelIcons";
 import { PixelRamps, type PixelRamp } from "@/engine/gfx/pixel/PixelRamps";
 import { SidebarItemStatus } from "@/gui/screen/game/component/hud/viewmodel/SidebarModel";
 import type { HudTheme } from "@/gui/screen/game/component/hud/HudTheme";
+import { RepeatState } from "@/gui/screen/game/production/RepeatState";
 export const SWEEP_STEPS = 144;
 export const MAX_QUANTITY = 99;
 export const READY_PULSE_FRAMES = 4;
@@ -20,6 +22,8 @@ const READY_GLOW = 6;
 /** A banner may be written this much narrower before its sign has to stand for the text. */
 const MIN_TEXT_SCALE = 0.8;
 const { ink, amber, green } = PixelRamps;
+const { repeat } = PixelIcons;
+const REPEAT_RIM = 2;
 const READY_COLORS = [green[3], green[4], green[5], green[4]];
 /** What the overlay of one build icon shows. Equal keys mean an equal picture. */
 export interface CameoView {
@@ -29,6 +33,8 @@ export interface CameoView {
     percent: number;
     quantity: number;
     pulse: number;
+    /** Only a repetition that is switched on has a sign. */
+    repeat?: RepeatState;
 }
 export interface CameoLabels {
     ready: string;
@@ -39,7 +45,7 @@ export interface CameoTag {
     name: string;
     cost?: number;
 }
-export function readCameoView(item: { status: SidebarItemStatus; progress: number; quantity: number }, pulse: number, target: CameoView): CameoView {
+export function readCameoView(item: { status: SidebarItemStatus; progress: number; quantity: number; repeat?: RepeatState }, pulse: number, target: CameoView): CameoView {
     const building = item.status === SidebarItemStatus.Started || item.status === SidebarItemStatus.OnHold;
     const progress = Math.min(1, Math.max(0, item.progress));
     const threshold = item.status === SidebarItemStatus.InQueue ? 0 : 1;
@@ -48,13 +54,14 @@ export function readCameoView(item: { status: SidebarItemStatus; progress: numbe
     target.percent = building ? Math.floor(progress * 100) : 0;
     target.quantity = item.quantity > threshold ? Math.min(item.quantity, MAX_QUANTITY + 1) : 0;
     target.pulse = item.status === SidebarItemStatus.Ready ? pulse : 0;
+    target.repeat = item.repeat === RepeatState.On || item.repeat === RepeatState.Waiting ? item.repeat : undefined;
     return target;
 }
 export function getCameoKey(view: CameoView): number {
-    return ((((view.status * 256) + view.sweep) * 128 + view.percent) * 128 + view.quantity) * 8 + view.pulse;
+    return (((((view.status * 256) + view.sweep) * 128 + view.percent) * 128 + view.quantity) * 8 + view.pulse) * 4 + (view.repeat ?? 0);
 }
 export function isCameoViewEmpty(view: CameoView): boolean {
-    return view.quantity === 0 && (view.status === SidebarItemStatus.Idle || view.status === SidebarItemStatus.InQueue);
+    return view.quantity === 0 && !view.repeat && (view.status === SidebarItemStatus.Idle || view.status === SidebarItemStatus.InQueue);
 }
 function setFont(ctx: CanvasRenderingContext2D, size: number): void {
     ctx.font = `700 ${size}px ${HUD_FONT}`;
@@ -166,6 +173,14 @@ function paintQuantity(ctx: CanvasRenderingContext2D, width: number, quantity: n
     ctx.textAlign = "center";
     ctx.fillText(getQuantityText(quantity), left + plateWidth / 2 + 0.5, BADGE_HEIGHT - 3);
 }
+/** An arrow in a circle, in the corner across from the number of the queue. */
+function paintRepeat(ctx: CanvasRenderingContext2D, bottom: number, state: RepeatState): void {
+    const size = repeat.length + 2 * REPEAT_RIM, top = bottom - size;
+    ctx.fillStyle = "rgba(5, 7, 11, 0.86)";
+    ctx.fillRect(0, top + 1, size, size - 1);
+    ctx.fillRect(0, top, size - 1, 1);
+    drawPixelIcon(ctx, repeat, REPEAT_RIM, top + REPEAT_RIM, 1, [state === RepeatState.On ? green[5] : amber[4]]);
+}
 function writeOutlined(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string, maxWidth?: number): void {
     ctx.lineJoin = "round";
     ctx.lineWidth = 3;
@@ -219,6 +234,9 @@ export function paintCameoOverlay(ctx: CanvasRenderingContext2D, width: number, 
         ctx.lineWidth = 1.5;
         ctx.strokeRect(0.75, 0.75, width - 1.5, height - 1.5);
         paintBanner(ctx, bannerRoom, labels.ready, green, false);
+    }
+    if (view.repeat) {
+        paintRepeat(ctx, Math.round(captionTop), view.repeat);
     }
     if (view.quantity) {
         paintQuantity(ctx, width, view.quantity, view.status === SidebarItemStatus.InQueue ? theme.textDim : theme.text);

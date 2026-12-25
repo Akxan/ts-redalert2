@@ -2084,6 +2084,9 @@
     "ts:hintmatch": "操作提示：对局",
     "ts:hintpause": "暂停，照样能看图下令",
     "ts:hintspeed": "放慢 / 加快对局",
+    "ts:hintrepeat": "点图标：连续生产",
+    "ts:repeaton": "连续生产中。Alt + 左键点击停止。",
+    "ts:repeatwaiting": "连续生产：现在造不了，能造时自动继续。Alt + 左键点击停止。",
     "ts:hintidleminer": "找到闲着的矿车",
     "ts:hintplayerview": "只看一名玩家的视野",
     "ts:idleminer": "下一辆闲着的矿车",
@@ -2226,6 +2229,7 @@
     "ts:framelimit60": "60 帧",
     "ts:framelimit120": "120 帧",
     "ts:framelimitnone": "不限",
+    "ts:optionsreport": "性能报告",
     "ts:reporttitle": "性能报告",
     "ts:reportmatch": "对局",
     "ts:reportempty": "还没有记录。每场对局每 10 秒记录一次帧率和耗时，打完一场后在这里查看。",
@@ -2258,5 +2262,5 @@
     "ts:reportturns": "规则",
     "ts:reportdraw": "画面",
     "ts:reportcardms": "显卡",
-    "ts:reportlevel": "特效质量"
+    "ts:reportlevel": "画质"
 }

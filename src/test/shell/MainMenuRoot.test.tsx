@@ -108,7 +108,7 @@ describe('the menu from the first key to a match and back', () => {
             ['LAN Game', MainMenuScreenType.LanSetup, ['Create Room', 'Join Room'], '.shell-menu .th-title, .shell-menu button:not(.first) > span'],
             // Its list is fetched first, and there is nothing in it.
             ['Replays', MainMenuScreenType.ReplaySelection, ['Import...', 'Play']],
-            ['Options', MainMenuScreenType.Options, ['General', 'Graphics', 'Sound', 'Keyboard', 'Performance Report', 'Storage'], '.shell-wide .th-tab'],
+            ['Options', MainMenuScreenType.Options, ['General', 'Graphics', 'Sound', 'Keyboard', 'Performance', 'Storage'], '.shell-wide .th-tab'],
             // The rest of its buttons are fields for the broadcast.
             ['Live Stream', MainMenuScreenType.Live, ['Start the Battle']],
             // The groups are tabs beside the list now, the button opens the chosen tool.
@@ -134,7 +134,7 @@ describe('the menu from the first key to a match and back', () => {
     });
     test('has all options on one page: going through its parts is no step, and one Esc leads home', async () => {
         await choose('Options');
-        for (const name of ['Graphics', 'Sound', 'Keyboard', 'Performance Report', 'Storage']) {
+        for (const name of ['Graphics', 'Sound', 'Keyboard', 'Performance', 'Storage']) {
             await press('ArrowDown');
             page.document.activeElement.click();
             await settled();

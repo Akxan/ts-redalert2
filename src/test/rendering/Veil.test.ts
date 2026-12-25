@@ -5,6 +5,7 @@ import { ViewWindow } from '../../engine/vfx/core/ViewWindow';
 import { QuadLayer } from '../../engine/vfx/weather/layers/WeatherLayer';
 import { createScene } from '../vfx/fixture';
 import { Veil } from '../../engine/view3d/pipeline/Veil';
+import { isLate, setLate } from '../../engine/gfx/rehearsal/cues';
 
 const surfaces = { uDepth: { value: null }, uEye: { value: new THREE.Vector4(0, 0, 0, 1000) } };
 
@@ -62,4 +63,28 @@ test('a layer goes into its veil with the 3D view and comes back with the classi
     expect(layer.mesh.parent).toBe(root);
     layer.dispose();
     veil.dispose();
+});
+
+test('the loading screen waits for its cover only when something is to be seen in it from the start', () => {
+    const veil = new Veil(5), thing = new THREE.Object3D(), stage = { veils: new Set<Veil>() };
+    veil.scene.add(thing);
+    setLate(thing, true);
+    thing.visible = false;
+    veil.follow(stage);
+    expect([stage.veils.has(veil), isLate(thing), isLate(veil.cover)]).toEqual([true, true, true]);
+    thing.visible = true;
+    veil.follow(stage);
+    expect([isLate(thing), isLate(veil.cover)]).toEqual([false, false]);
+    veil.follow(undefined);
+    expect(veil.cover.visible).toBe(false);
+    veil.scene.remove(thing);
+    const empty = new THREE.Mesh(new THREE.InstancedBufferGeometry());
+    empty.geometry.instanceCount = 0;
+    veil.scene.add(empty);
+    veil.follow(stage);
+    expect(veil.cover.visible).toBe(false);
+    empty.geometry.instanceCount = 1;
+    veil.follow(stage);
+    expect(veil.cover.visible).toBe(true);
+    veil.dispose(stage);
 });

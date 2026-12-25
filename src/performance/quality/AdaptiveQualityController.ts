@@ -22,8 +22,9 @@ const HOPELESS = 2.4, LOAD_AFTER_JUMP = 0.6;
 /** Load at which a picture that still loses some frames in every second is too much for good. */
 const UNEVEN_LOAD = 0.5;
 /**
- * Work per frame of each level as a share of that of Ultra, for the graphics card and for the main thread. Measured in a battle in the rain,
- * see `guides/performance.md`. They only have to tell how far to go at once.
+ * Work per frame of each level as a share of that of Ultra, for the graphics card (a battle in the rain) and for the main thread (the same
+ * battle under clouds; rain changes these shares by two hundredths at most). See the table in `guides/performance.md`. They only have to tell
+ * how far to go at once.
  */
 const CARD_WORK: Record<QualityTier, number> = { 1: 0.14, 2: 0.2, 3: 0.6, 4: 0.7, 5: 1 };
 const THREAD_WORK: Record<QualityTier, number> = { 1: 0.26, 2: 0.42, 3: 0.57, 4: 0.83, 5: 1 };
@@ -149,6 +150,12 @@ export class AdaptiveQualityController {
         this.trialWindows = 0;
         this.descent = undefined;
         this.settle(SETTLE_AFTER_START_MS);
+    }
+    /** The level that it has chosen a while ago is to be seen only now. */
+    begin(): void {
+        this.lastTimestamp = undefined;
+        this.gaps = 0;
+        this.settle(SETTLE_AFTER_CHANGE_MS);
     }
     addFrame({ timestamp, simulationMs, visualMs, gpuMs }: FrameTiming, playing: boolean): void {
         const interval = this.lastTimestamp === undefined ? 0 : timestamp - this.lastTimestamp;

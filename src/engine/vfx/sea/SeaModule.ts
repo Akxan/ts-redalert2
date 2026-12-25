@@ -51,6 +51,7 @@ const ALARMING = 330;
 /** What lies on open water after a fight: blood, oil, and everything that swims. */
 export class SeaModule implements VfxModule {
     readonly name = "sea";
+    readonly comesLate = true;
     private ctx!: VfxContext;
     private coast!: Coastline;
     private hulls!: Hulls;

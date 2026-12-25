@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import type { QualityProfile } from "@/performance/quality/VisualQuality";
 import { BatchMode, SpriteBatch } from "../core/SpriteBatch";
 import type { VfxContext } from "../core/VfxContext";
@@ -18,6 +19,7 @@ export class FireStage {
     constructor(private ctx: VfxContext, burnPainter: string, maxTrees: number) {
         const { sprites, palette, root, quality, lamps } = ctx;
         this.trees = new SpriteBatch(maxTrees, sprites, palette, BatchMode.Solid, 3, { painter: burnPainter });
+        setLate(this.trees.mesh, true);
         this.flames = new SpriteBatch(MAX_FLAMES, sprites, palette, BatchMode.Solid, 3);
         this.lights = new SpriteBatch(MAX_LIGHTS, sprites, palette, BatchMode.Light, 6, { depthTest: false, lamps });
         this.batches = [this.trees, this.flames, this.lights];

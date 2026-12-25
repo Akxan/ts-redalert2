@@ -1,3 +1,4 @@
+import { setLate } from '@/engine/gfx/rehearsal/cues';
 import * as THREE from 'three';
 import type { RiverFlow } from '@/engine/vfx/terrain/water/RiverFlow';
 import { shoreAt, type ShoreField } from '@/engine/vfx/terrain/water/ShoreField';
@@ -104,6 +105,7 @@ export class BankWakes {
             this.mesh.matrixAutoUpdate = false;
             this.mesh.renderOrder = -11;
             this.mesh.raycast = () => { };
+            setLate(this.mesh, true);
             pipeline.water.add(this.mesh);
         }
     }

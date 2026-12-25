@@ -1,3 +1,4 @@
+import { setLate } from "@/engine/gfx/rehearsal/cues";
 import * as THREE from "three";
 import { viewFrame } from "../../core/ViewFrame";
 import type { VfxRandom } from "../../core/VfxRandom";
@@ -51,6 +52,7 @@ class Pool {
         mesh.renderOrder = ORDER;
         mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
         mesh.raycast = () => { };
+        setLate(mesh, true);
         mesh.onBeforeRender = () => {
             const { uMap, uSpot, uGlow, uSpread } = material.uniforms;
             uMap.value = map;

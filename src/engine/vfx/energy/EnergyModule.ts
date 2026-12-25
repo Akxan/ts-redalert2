@@ -16,6 +16,7 @@ import type { ObjectShape } from "./weaponEnergy";
 /** Beams, electricity, jumps through time and super weapons. */
 export class EnergyModule implements VfxModule {
     readonly name = "energy";
+    readonly comesLate = true;
     stage!: Stage;
     shots!: Shots;
     superWeapons!: SuperWeapons;

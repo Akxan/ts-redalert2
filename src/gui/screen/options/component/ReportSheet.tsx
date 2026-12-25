@@ -16,6 +16,12 @@ interface ReportSheetProps {
     store?: Pick<ReportStore, 'load' | 'clear'>;
     getCurrent?(): MatchReport | undefined;
 }
+const HEADS = ['TS:ReportTime', 'TS:ReportFps', 'TS:ReportLongest', 'TS:ReportTurns', 'TS:ReportDraw', 'TS:ReportCardMs', 'TS:ReportLevel'];
+/** Why it was not faster. */
+const WHY: Readonly<Record<Brake, string>> = {
+    [Brake.None]: 'TS:ReportWhy:none', [Brake.Limit]: 'TS:ReportWhy:limit', [Brake.Card]: 'TS:ReportWhy:card', [Brake.Picture]: 'TS:ReportWhy:picture',
+    [Brake.Turns]: 'TS:ReportWhy:turns', [Brake.Others]: 'TS:ReportWhy:others',
+};
 /** Milliseconds after which the lines of a match that goes on are read again. */
 const REFRESH = 5000;
 /** Newest first, the match of now as it is right now. */
@@ -26,7 +32,7 @@ function readReports(store: Pick<ReportStore, 'load'>, current: MatchReport | un
 const whole = (value: number): string => formatDecimal(value, 0), fine = (value: number | undefined): string => value === undefined ? '—' : formatDecimal(value, 1);
 /** How smoothly the last matches ran on this computer, and why not better. */
 export const ReportSheet: React.FC<ReportSheetProps> = ({ strings, onSay, store: given, getCurrent = () => getMatchRecorder().current }) => {
-    const t = (key: string, ...args: unknown[]): string => strings.get(`TS:Report${key}`, ...args), [store] = useState(() => given ?? new ReportStore());
+    const t = (key: string, ...args: unknown[]): string => strings.get(key, ...args), [store] = useState(() => given ?? new ReportStore());
     const [reports, setReports] = useState(() => readReports(store, getCurrent())), [chosen, setChosen] = useState<number>();
     useEffect(() => {
         const timer = setInterval(() => getCurrent() && setReports(readReports(store, getCurrent())), REFRESH);
@@ -35,41 +41,41 @@ export const ReportSheet: React.FC<ReportSheetProps> = ({ strings, onSay, store:
     const report = reports.find(({ at }) => at === chosen) ?? reports[0], summary = report && summarize(report);
     if (!report || !summary) {
         return (<Plate className="options-sheet fit one"><div>
-          <h2 className="th-heading">{t('Title')}</h2>
-          <p className="options-about">{t('Empty')}</p>
-          <p className="options-report-note">{t('Private')}</p>
+          <h2 className="th-heading">{t('TS:ReportTitle')}</h2>
+          <p className="options-about">{t('TS:ReportEmpty')}</p>
+          <p className="options-report-note">{t('TS:ReportPrivate')}</p>
         </div></Plate>);
     }
     const levelOf = (name: string): string => strings.get(TIER_LABELS[EffectsQuality[name as keyof typeof EffectsQuality] as QualityTier] ?? 'TS:GfxQualityHigh').replace(/\s*[（(].*$/, '');
     const say = (action: Promise<unknown>, done: string, failed: string): void => void action.then(() => onSay(t(done)), () => onSay(t(failed)));
     const lines: [name: string, text: string][] = [
-        ['Rate', t('RateText', whole(summary.fps), whole(summary.worst))],
-        ['Gaps', t('GapsText', fine(summary.p95), whole(summary.longest))],
-        ['Work', t('WorkText', fine(summary.turns), fine(summary.draw), fine(summary.gpu))],
+        ['TS:ReportRate', t('TS:ReportRateText', whole(summary.fps), whole(summary.worst))],
+        ['TS:ReportGaps', t('TS:ReportGapsText', fine(summary.p95), whole(summary.longest))],
+        ['TS:ReportWork', t('TS:ReportWorkText', fine(summary.turns), fine(summary.draw), fine(summary.gpu))],
     ];
     return (<Plate className="options-sheet options-report">
       <div>
-        <h2 className="th-heading">{t('Title')}</h2>
-        <Setting label={t('Match')}>
-          <Select label={t('Match')} value={report.at} options={reports.map(({ at, map }) => ({ value: at, text: `${formatRecent(at)}　${map}` }))} onChange={setChosen}/>
+        <h2 className="th-heading">{t('TS:ReportTitle')}</h2>
+        <Setting label={t('TS:ReportMatch')}>
+          <Select label={t('TS:ReportMatch')} value={report.at} options={reports.map(({ at, map }) => ({ value: at, text: `${formatRecent(at)}　${map}` }))} onChange={setChosen}/>
         </Setting>
         {lines.map(([name, text]) => <p key={name} className="options-report-line"><b>{t(name)}</b><span>{text}</span></p>)}
-        <p className="options-report-line"><b>{t('Card')}</b><span>{report.device.gpu || '—'}</span></p>
-        <p className={`options-report-why${summary.brake === Brake.None || summary.brake === Brake.Limit ? ' good' : ''}`}>{t(`Why:${summary.brake}`)}{summary.losses ? ` ${t('Lost', summary.losses)}` : ''}</p>
+        <p className="options-report-line"><b>{t('TS:ReportCard')}</b><span>{report.device.gpu || '—'}</span></p>
+        <p className={`options-report-why${summary.brake === Brake.None || summary.brake === Brake.Limit ? ' good' : ''}`}>{t(WHY[summary.brake])}{summary.losses ? ` ${t('TS:ReportLost', summary.losses)}` : ''}</p>
         <div className="options-pair">
-          <Button label={t('Copy')} onClick={() => say(copyText(writeReport(report)), 'Copied', 'NotCopied')}/>
-          <Button onClick={() => say(giveFile(`performance-${new Date(report.at).toISOString().slice(0, 16).replace(/\D/g, '-')}.txt`, new Blob([writeReport(report)], { type: 'text/plain' })), 'Saved', 'NotSaved')} label={t('Save')}/>
-          <Button label={t('Clear')} onClick={() => {
+          <Button label={t('TS:ReportCopy')} onClick={() => say(copyText(writeReport(report)), 'TS:ReportCopied', 'TS:ReportNotCopied')}/>
+          <Button onClick={() => say(giveFile(`performance-${new Date(report.at).toISOString().slice(0, 16).replace(/\D/g, '-')}.txt`, new Blob([writeReport(report)], { type: 'text/plain' })), 'TS:ReportSaved', 'TS:ReportNotSaved')} label={t('TS:ReportSave')}/>
+          <Button label={t('TS:ReportClear')} onClick={() => {
                 store.clear();
                 setReports(readReports(store, getCurrent()));
             }}/>
         </div>
-        <p className="options-report-note">{t('Private')}</p>
+        <p className="options-report-note">{t('TS:ReportPrivate')}</p>
       </div>
       <div>
-        <h2 className="th-heading">{t('Course')}</h2>
+        <h2 className="th-heading">{t('TS:ReportCourse')}</h2>
         <ScrollArea className="options-report-rows">
-          <Table lines label={t('Course')} columns="3.4rem 3.6rem 4.4rem 3.6rem 3.6rem 3.6rem minmax(0, 1fr)" head={['Time', 'Fps', 'Longest', 'Turns', 'Draw', 'CardMs', 'Level'].map((name) => t(name))}>
+          <Table lines label={t('TS:ReportCourse')} columns="3.3rem 2.4rem 2.8rem 2.9rem 3.1rem 3.1rem minmax(0, 1fr)" head={HEADS.map((name) => t(name))}>
             {report.samples.map((sample) => (<Row key={sample.at}>
               <Cell>{`${Math.floor(sample.at / 60)}:${String(sample.at % 60).padStart(2, '0')}`}</Cell>
               <Cell strong={sample.fps < 40}>{whole(sample.fps)}</Cell>

@@ -35,6 +35,13 @@ export class QualityManager {
     private pace?: PaceSettings;
     /** Milliseconds between two pictures of the screen, as far as anybody knows. */
     private screenGap = USUAL_GOAL;
+    /** The next level, for which the graphics card is still getting ready. */
+    private pending?: QualityProfile;
+    /**
+     * Whoever draws has the graphics card get ready for another level, while the last one is still shown.
+     * @returns when that is done, undefined if nobody has to wait for it. `show` and `hide` put the new level on and off for a moment
+     */
+    prepare?: (show: () => void, hide: () => void) => Promise<void> | undefined;
     private readonly steps = new EventDispatcher<QualityManager, QualityStep>();
     constructor(private deviceTier: QualityTier = EffectsQuality.High) {
         this.profile = new BoxedVar(getQualityProfile(deviceTier));
@@ -146,6 +153,10 @@ export class QualityManager {
     }
     /** Fed once per drawn frame. Levels go up only while a match is played: an idle menu proves nothing. */
     recordFrame(timing: FrameTiming, playing: boolean): void {
+        // What is measured now says nothing about the level that comes.
+        if (this.pending) {
+            return;
+        }
         this.controller.addFrame(timing, playing);
         const from = this.profile.value.tier, to = this.controller.tier;
         if (to === from) {
@@ -179,8 +190,27 @@ export class QualityManager {
         this.showTier();
     }
     private showTier(): void {
-        const { tier } = this.controller;
-        this.profile.value = this.isCareful ? getCarefulProfile(tier) : getQualityProfile(tier);
+        const { controller: { tier }, isCareful, profile } = this, last = profile.value, next = isCareful ? getCarefulProfile(tier) : getQualityProfile(tier);
+        this.pending = undefined;
+        let ready: Promise<void> | undefined;
+        try {
+            ready = next === last || isCareful ? undefined : this.prepare?.(() => (profile.value = next), () => (profile.value = last));
+        }
+        catch (error) {
+            console.error('The graphics card could not get ready for the new quality level', error);
+        }
+        if (!ready) {
+            profile.value = next;
+            return;
+        }
+        this.pending = next;
+        void ready.then(() => {
+            if (this.pending === next) {
+                this.pending = undefined;
+                profile.value = next;
+                this.controller.begin();
+            }
+        });
     }
     private createController(): AdaptiveQualityController {
         const { setting, deviceTier, carefulTier } = this;

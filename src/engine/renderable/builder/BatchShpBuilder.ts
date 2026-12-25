@@ -1,3 +1,4 @@
+import { setLate } from '@/engine/gfx/rehearsal/cues';
 import * as THREE from 'three';
 import { ShpTextureAtlas } from './ShpTextureAtlas';
 import { SpriteUtils } from '../../gfx/SpriteUtils';
@@ -170,6 +171,8 @@ export class BatchShpBuilder {
         mesh.matrixAutoUpdate = false;
         mesh.frustumCulled = false;
         mesh.visible = false;
+        // It stays like that in the 3D view if there are models for all that it shows.
+        setLate(mesh, true);
         this.mesh = mesh;
         for (const item of this.slotByItem.keys()) {
             this.show(item);

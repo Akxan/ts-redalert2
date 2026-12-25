@@ -52,6 +52,7 @@ interface Shift {
  */
 export class ChronoModule implements VfxModule {
     readonly name = "chrono";
+    readonly comesLate = true;
     private ctx!: ChronoContext;
     private world?: VfxWorld;
     private dust!: AirDust;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isIdle, setLate } from '@/engine/gfx/rehearsal/cues';
 import { PIXEL_IN_WORLD } from '@/engine/vfx/core/SpriteBatch';
 import type { ViewWindow } from '@/engine/vfx/core/ViewWindow';
 import { EffectsQuality, type QualityTier } from '@/performance/quality/VisualQuality';
@@ -106,6 +107,11 @@ export class Veil {
         mesh.renderOrder = renderOrder;
         mesh.frustumCulled = mesh.matrixAutoUpdate = mesh.visible = false;
         mesh.raycast = () => { };
+        setLate(mesh, true);
+    }
+    /** There is something to be seen in it. Some layers without anything in them count as visible until they have been drawn once. */
+    private get isInUse(): boolean {
+        return this.scene.children.some((thing) => thing.visible && !isIdle(thing as THREE.Mesh));
     }
     /**
      * Before the picture is begun: draws what is in it, if there is anything.
@@ -113,7 +119,7 @@ export class Veil {
      */
     draw(renderer: THREE.WebGLRenderer, view: THREE.OrthographicCamera, width: number, height: number, { uDepth, uEye }: Surfaces): void {
         const { scene, camera, cover, grain, grid, box } = this;
-        if (!scene.children.some(({ visible }) => visible)) {
+        if (!this.isInUse) {
             cover.visible = false;
             if (this.target && ++this.idle > PATIENCE) {
                 this.release();
@@ -152,10 +158,9 @@ export class Veil {
     /** Every frame, with the stage of the 3D view: it draws what is in it from now on. Without one nothing is left of it. */
     follow(stage: { readonly veils: Set<Veil> } | undefined): void {
         stage?.veils.add(this);
-        if (!stage) {
-            this.cover.visible = false;
-            this.release();
-        }
+        // Known before the first picture is drawn: the loading screen has to tell whether this belongs to it, see `isLate`.
+        this.cover.visible = !!stage && this.isInUse;
+        stage || this.release();
     }
     /** From now on it fills only the places that are given to `include`. */
     beginBox(view: ViewWindow): void {
