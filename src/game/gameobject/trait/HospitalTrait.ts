@@ -33,6 +33,11 @@ export class HospitalTrait {
     }
     [NotifyTick.onTick](hospital: GameObject, world: World): void {
         this.healQueue = this.healQueue.filter((unit) => !unit.isDestroyed && !unit.isCrashing);
+        // A patient dies with his side, and the hospital of an ally stays.
+        if (this.unit?.isDestroyed) {
+            this.unit = undefined;
+            this.healTicks = undefined;
+        }
         if (this.unit && this.healTicks !== undefined) {
             if (this.healTicks > 0) {
                 this.healTicks--;
@@ -52,7 +57,7 @@ export class HospitalTrait {
         }
     }
     [NotifyDestroy.onDestroy](hospital: GameObject, world: World, source: any): void {
-        if (this.unit) {
+        if (this.unit && !this.unit.isDestroyed) {
             this.unit.deathType = hospital.deathType;
             world.destroyObject(this.unit, source, true);
             this.unit = undefined;

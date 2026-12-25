@@ -154,7 +154,8 @@ export class LooseThings implements Heavy {
         this.sources = 0;
         air.forEachSource(this.countSource);
         if (this.isWindy && journeys.length < MOST[this.ctx.quality.tier]) {
-            decals.browse(this.isWanted, this.take);
+            // A front stays over a thing for more than two frames.
+            decals.browse(this.isWanted, this.take, this.frame & 1, 2);
         }
         if (!journeys.length) {
             return;
@@ -213,10 +214,6 @@ export class LooseThings implements Heavy {
     };
     /** Would the wind move this if it lay loose? Asked for everything that lies on the ground, so the cheap questions come first. */
     private readonly isWanted = (type: BodyType, piece: LoosePiece, x: number, y: number, z: number, index: number): boolean => {
-        // A front stays over a thing for more than two frames.
-        if ((index + this.frame) & 1) {
-            return false;
-        }
         const { ctx: { air, ground, quality, view }, air: flow } = this;
         const isTurn = (index + this.frame) % ROUNDS === 0, pressure = !air.isShaken || air.isCalm(x, z) ? 1 : feelPressure(this.ctx, x, y, z);
         if (!isTurn && pressure < 1.16) {

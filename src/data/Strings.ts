@@ -110,7 +110,4 @@ export class Strings {
             console.warn(message);
         }
     }
-    public getKeys(): string[] {
-        return Object.keys(this.data);
-    }
 }

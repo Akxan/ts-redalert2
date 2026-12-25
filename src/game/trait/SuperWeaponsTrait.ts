@@ -1,5 +1,5 @@
 import { NotifyWarpChange } from "@/game/trait/interface/NotifyWarpChange";
-import { SuperWeapon, SuperWeaponStatus } from "@/game/SuperWeapon";
+import { SuperWeaponStatus } from "@/game/SuperWeapon";
 import { SuperWeaponEffect, EffectStatus } from "@/game/superweapon/SuperWeaponEffect";
 import { NotifyPower } from "@/game/trait/interface/NotifyPower";
 import { NotifyTick } from "@/game/trait/interface/NotifyTick";

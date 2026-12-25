@@ -1,4 +1,3 @@
-import { pad } from "./string";
 export class Color {
     public r: number;
     public g: number;

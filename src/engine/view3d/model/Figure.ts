@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { PlacedModel } from '@/engine/vfx/core/ModelPlaces';
 import type { Phase } from '../phase/Phase';
 import type { IronShell } from './IronShell';
+import type { ModelEntry } from './FigureField';
 import type { LoadedModel } from './ModelLibrary';
 import { addLean } from './cloth/addLean';
 import { Pose } from './Pose';
@@ -80,6 +81,8 @@ export class Figure implements PlacedModel {
     isInView = false;
     /** First part in the pose texture. */
     slot = -1;
+    /** What the field knows of its model, only for the field. */
+    entry?: ModelEntry;
     private ownPose?: Pose;
     private rusted = 0;
     private eatenAway = 0;

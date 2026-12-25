@@ -8,10 +8,11 @@ import { advanceFront, blowFront, getShock, startFront, type Skyline } from "./f
 import { advanceWash, blowWash, USUAL_DISC } from "./rotor";
 import { clamp } from "./shapes";
 import { SourceMap } from "./SourceMap";
-import { advanceTrail, blowHeat, blowJet, blowTrail, blowWhirl, getHotRise, getJetReach, getTrailReach, HEAT_REACH } from "./streams";
+import { advanceTrail, blowHeat, blowJet, blowTrail, blowWhirl, BOUNDS, getHotRise, getJetReach, getTrailReach, HEAT_REACH, writeBounds } from "./streams";
 import { WindGrid, type HasTree, type SteadyWind } from "./WindGrid";
 import { airShade } from "./airShader";
 export { AirKind, type AirSource, type Blower, type Flow };
+const MOST_SOURCES = Object.values(MOST).reduce((sum, most) => sum + most, 0);
 /** Gust that the wind has without its ups and downs, see `WindModel`. */
 const MEAN_GUST = 0.2;
 const INTENSITY_STEP = 0.15;
@@ -63,6 +64,8 @@ export class AirField {
     private readonly spare: AirSource[] = [];
     private readonly counts = [0, 0, 0, 0, 0, 0];
     private readonly map = new SourceMap();
+    /** How far each of them reaches, see `writeBounds`. */
+    private readonly bounds = new Float64Array(MOST_SOURCES * BOUNDS);
     private ctx?: VfxContext;
     private kind?: WeatherKind;
     private intensity = 0;
@@ -215,14 +218,25 @@ export class AirField {
     }
     /** Adds what rotors, explosions, jets, trails, fires and small whirls do there. The weather is not in it. @returns False if none of them is felt */
     sourcesAt(x: number, y: number, z: number, flow: Flow, isHot = false): boolean {
-        const { map, live, time } = this;
+        const { map, live, time, bounds } = this;
         let link = map.first(x, z);
         if (link < 0) {
             return false;
         }
         let isFelt = false;
         for (; link >= 0; link = map.next(link)) {
-            const one = live[map.owner(link)];
+            const owner = map.owner(link), at = owner * BOUNDS;
+            if (y < bounds[at + 7] || y > bounds[at + 8]) {
+                continue;
+            }
+            let dx = x - bounds[at], dz = z - bounds[at + 1];
+            const along = dx * bounds[at + 2] + dz * bounds[at + 3], share = along > 0 ? along < 1 ? along : 1 : 0;
+            dx -= bounds[at + 4] * share;
+            dz -= bounds[at + 5] * share;
+            if (dx * dx + dz * dz >= bounds[at + 6]) {
+                continue;
+            }
+            const one = live[owner];
             switch (one.kind) {
                 case AirKind.Wash:
                     isFelt = blowWash(one, x, y, z, time, flow) || isFelt;
@@ -317,16 +331,6 @@ export class AirField {
     forEachBlast(visit: (blast: Readonly<AirSource>) => void): void {
         this.forEachOf(AirKind.Blast, visit);
     }
-    /** Jets of gas, and what drags the air along as it passes: not rotors, explosions and fires. */
-    forEachStream(visit: (x: number, z: number, reach: number, strength: number) => void): void {
-        if (this.counts[AirKind.Jet] + this.counts[AirKind.Wake] > 0) {
-            for (const one of this.live) {
-                if (one.kind === AirKind.Jet || one.kind === AirKind.Wake) {
-                    visit(one.x, one.z, one.kind === AirKind.Wake ? getTrailReach(one) : one.reach, one.strength);
-                }
-            }
-        }
-    }
     /** Whether a tornado stands somewhere on the battlefield. */
     get hasTornado(): boolean {
         return !!this.ctx?.weather.whirl;
@@ -366,6 +370,7 @@ export class AirField {
         map.begin();
         for (let i = 0; i < live.length; i++) {
             map.add(live[i], i, wind.x, wind.z);
+            writeBounds(live[i], wind.x, wind.z, this.bounds, i);
         }
         if (whirl) {
             map.mark(whirl.x, whirl.z, whirl.radius);

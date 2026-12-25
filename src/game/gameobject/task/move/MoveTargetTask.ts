@@ -1,5 +1,5 @@
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
-import { MoveTrait, MoveState } from "@/game/gameobject/trait/MoveTrait";
+import { MoveState } from "@/game/gameobject/trait/MoveTrait";
 export class MoveTargetTask extends MoveTask {
     private target: any;
     private tilesSinceTargetUpdate: number = 0;

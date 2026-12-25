@@ -236,6 +236,8 @@ export class PointerEvents {
         }
         else {
             const callback = () => {
+                // It begins once only, and from then on it has to be ended.
+                this.touchStartBuffer = undefined;
                 this.touchFingers = 1;
                 const fakeEvent = this.fakeMouseEventFromTouch(touches[0], event);
                 this.onMouseEvent('mousedown', fakeEvent as unknown as MouseEvent);

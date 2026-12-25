@@ -22,6 +22,7 @@ import { SceneScan } from "./SceneScan";
 import { SpriteBank } from "./SpriteBank";
 import { BatchMode, SpriteBatch } from "./SpriteBatch";
 import { Terrain } from "./Terrain";
+import { Turns } from "./Turns";
 import type { VfxContext, VfxFrame, VfxModule, VfxSource, VfxWorld } from "./VfxContext";
 import { VfxKit } from "./VfxKit";
 import { VfxPalette } from "./VfxPalette";
@@ -40,7 +41,12 @@ interface Slot {
     module: VfxModule;
     failed: boolean;
     cleanups: (() => void)[];
+    /** Whose turn it is with, and what has passed since its last one. Only of modules that can wait. */
+    group: number;
+    owed: { dt: number; time: number; realDt: number };
 }
+/** Who has a turn together with the bodies, so that both halves have about as much to do. */
+const LIGHT_HALF: ReadonlySet<string> = new Set(["traffic", "war", "patina"]);
 export type MatchView = Omit<VfxWorld, "on" | "guard" | "onDispose" | "isRevealed" | "scan">;
 /**
  * Runs all effects of the battlefield. It only ever reads from the match, and an
@@ -69,6 +75,9 @@ export class VfxSystem {
     private due?: number;
     /** The clock of the match: `time` and `dt` in seconds stand still while it is paused, `realDt` goes on. */
     readonly frame = { dt: 0, time: 0, realDt: 0 };
+    private readonly turns = new Turns();
+    /** Seconds that bodies and particles have still to go. */
+    private owed = 0;
     private failed = false;
     private world?: MatchView;
     private scan?: SceneScan;
@@ -136,7 +145,7 @@ export class VfxSystem {
         source.scene.onCameraUpdate?.subscribe(this.handleCamera);
     }
     add(module: VfxModule): void {
-        const slot: Slot = { module, failed: false, cleanups: [] };
+        const slot: Slot = { module, failed: false, cleanups: [], group: LIGHT_HALF.has(module.name) ? 0 : 1, owed: { dt: 0, time: 0, realDt: 0 } };
         this.slots.push(slot);
         this.run(slot, () => module.init(this.ctx));
     }
@@ -246,8 +255,10 @@ export class VfxSystem {
         frame.realDt = realDt;
         frame.dt = Math.min(MAX_STEP, realDt) * getEffectRate(this.source.speed.value);
         frame.time += frame.dt;
-        const { motion } = this.ground;
+        const { motion } = this.ground, { turns } = this;
         motion.advance(frame.dt);
+        // Whoever has to know what has moved in this frame must not miss it.
+        turns.advance(realDt, motion.touched.length > 0 || motion.turned.length > 0);
         this.light.forget(motion.turned);
         this.ride?.update();
         this.view.update();
@@ -256,7 +267,7 @@ export class VfxSystem {
         this.ore.update(frame.dt);
         for (const slot of this.slots) {
             if (!slot.failed && slot.module.update) {
-                this.run(slot, () => slot.module.update!(frame as VfxFrame));
+                this.updateSlot(slot, frame);
             }
         }
         this.zeros.update(frame.dt);
@@ -264,19 +275,43 @@ export class VfxSystem {
             const { weather } = this.ctx;
             this.decals.weather.snowfall = weather.snowfall;
             this.decals.weather.snow = this.ground.isSnowy ? 1 : weather.snow;
-            this.bodies.update(frame.dt);
-            this.particles.update(frame.dt);
-            this.decals.update(frame.dt);
+            this.owed += frame.dt;
+            if (turns.has(0)) {
+                this.bodies.update(this.owed);
+                this.particles.update(this.owed);
+                this.decals.update(this.owed);
+                this.owed = 0;
+            }
         }
         this.solid.begin();
         this.glow.begin();
         this.lights.begin();
         this.lights.limit = this.quality.profile.value.groundLights * (viewFrame.isSolid ? SOLID_LAMPS : 1);
-        this.bodies.draw(this.solid);
-        this.particles.draw(this.solid, this.glow, this.lights);
+        this.bodies.draw(this.solid, this.owed);
+        this.particles.draw(this.solid, this.glow, this.lights, this.owed);
         this.solid.end();
         this.glow.end();
         this.lights.end();
+    }
+    private updateSlot(slot: Slot, frame: VfxFrame): void {
+        const { module, owed, group } = slot;
+        let given = frame;
+        if (module.canWait) {
+            owed.dt += frame.dt;
+            owed.realDt += frame.realDt;
+            owed.time = frame.time;
+            if (!this.turns.has(group)) {
+                return;
+            }
+            given = owed;
+        }
+        try {
+            module.update!(given);
+        }
+        catch (error) {
+            this.giveUp(slot, error);
+        }
+        owed.dt = owed.realDt = 0;
     }
     private run<R>(slot: Slot, action: () => R): R | undefined {
         if (slot.failed) {
@@ -286,11 +321,14 @@ export class VfxSystem {
             return action();
         }
         catch (error) {
-            slot.failed = true;
-            console.error(`The effect module "${slot.module.name}" was switched off after an error`, error);
-            this.close(slot);
+            this.giveUp(slot, error);
             return undefined;
         }
+    }
+    private giveUp(slot: Slot, error: unknown): void {
+        slot.failed = true;
+        console.error(`The effect module "${slot.module.name}" was switched off after an error`, error);
+        this.close(slot);
     }
     private closeAll(): void {
         for (const slot of this.slots.splice(0)) {

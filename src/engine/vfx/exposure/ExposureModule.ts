@@ -43,6 +43,10 @@ interface Entry {
  */
 export class ExposureModule implements VfxModule {
     readonly name = "exposure";
+    /** In the classic view snow and drops are pictures that lie on whoever walks. */
+    get canWait(): boolean {
+        return viewFrame.isSolid;
+    }
     private ctx!: VfxContext;
     private elements!: Elements;
     private kit!: ExposureKit;

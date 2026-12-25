@@ -54,6 +54,8 @@ const others = [0, 0, 0, 0];
 const found = { mask: 0, lowest: 0, highest: 0, isDug: false };
 interface Upload {
     at: number;
+    /** When its waves were sent the last time, alone or with everything else. */
+    rippledAt: number;
     /** Box of the page as it was sent, see `TerrainPage`. */
     left: number;
     right: number;
@@ -399,22 +401,27 @@ export class TerrainPicture {
         const pages = [...this.grid.pages.values()], first = this.cursor;
         for (let checked = 1; checked <= pages.length; checked++) {
             const at = (first + checked) % pages.length, page = pages[at];
-            const last = this.uploads.get(page);
-            if (!page.dirty && !page.seamDirty) {
+            const last = this.uploads.get(page), isChanged = page.dirty || page.seamDirty;
+            if (!isChanged && !page.rippled) {
                 continue;
             }
             if (last) {
                 const wait = page.moving ? MOVING_UPLOAD : !page.dirty ? SEAM_UPLOAD : page.flowing ? FLOW_UPLOAD : FADE_UPLOAD;
-                if (budget <= 0 || this.clock - last.at < wait || !this.isVisible(page)) {
+                const isDue = isChanged && this.clock - last.at >= wait;
+                if (budget <= 0 || !(isDue || (page.rippled && this.clock - last.rippledAt >= MOVING_UPLOAD)) || !this.isVisible(page)) {
                     continue;
                 }
                 budget--;
                 // The next frame goes on behind it, or pages that never rest would keep the others waiting.
                 this.cursor = at;
+                if (!isDue) {
+                    this.writeWaves(page, last);
+                    continue;
+                }
             }
             this.grid.pullBorder(page);
             this.writePage(page, last);
-            page.dirty = page.seamDirty = false;
+            page.dirty = page.seamDirty = page.rippled = false;
         }
         if (this.entriesOutdated) {
             this.entriesOutdated = false;
@@ -457,17 +464,30 @@ export class TerrainPicture {
             }
         }
         this.uploads.set(page, {
-            at: this.clock, left: page.left, right: page.right, top: page.top, bottom: page.bottom,
+            at: this.clock, rippledAt: this.clock, left: page.left, right: page.right, top: page.top, bottom: page.bottom,
             mask: found.mask, depth: Math.ceil(-found.lowest), rim: Math.ceil(found.highest), isDug: found.isDug,
         });
         this.entriesOutdated = true;
         for (const texture of this.layers) {
-            // Before the first upload the whole texture is sent anyway, single layers would replace that.
-            if (this.isUploaded(texture)) {
-                texture.addLayerUpdate(page.slot);
-            }
-            texture.needsUpdate = true;
+            this.send(texture, page);
         }
+    }
+    /** Waves change nothing but the height of the water, which is in the layer of the pits. */
+    private writeWaves(page: TerrainPage, last: Upload): void {
+        this.grid.pullWaves(page);
+        for (let row = Math.max(0, page.top - 1); row <= Math.min(STRIDE - 1, page.bottom + 1); row++) {
+            this.pits.write(page, Math.max(0, page.left - 1), Math.min(STRIDE - 1, page.right + 1), row);
+        }
+        this.send(this.pits.texture, page);
+        last.rippledAt = this.clock;
+        page.rippled = false;
+    }
+    private send(texture: THREE.DataArrayTexture, page: TerrainPage): void {
+        // Before the first upload the whole texture is sent anyway, single layers would replace that.
+        if (this.isUploaded(texture)) {
+            texture.addLayerUpdate(page.slot);
+        }
+        texture.needsUpdate = true;
     }
     private writeCells(page: TerrainPage, from: number, to: number, row: number): void {
         const { relief, fill, water, blood, oil, stain, soot, soil, cover, redSnow, grit } = page;

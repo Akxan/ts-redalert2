@@ -28,8 +28,6 @@ interface RulesBase {
 interface BuildingRules extends RulesBase {
     numberOfDocks: number;
 }
-interface IniSection {
-}
 interface Rotor {
     name: string;
     axis: Vector3;
@@ -493,9 +491,6 @@ export class ObjectArt {
     }
     get fireUp(): number {
         return this.art.getNumber("FireUp", 0) || this.art.getNumber("DelayedFireDelay", 0);
-    }
-    get isAnimDelayedFire(): boolean {
-        return this.art.getBool("IsAnimDelayedFire", false);
     }
     get zShapePointMove(): number[] {
         return this.art.getNumberArray("ZShapePointMove");

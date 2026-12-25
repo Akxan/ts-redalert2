@@ -64,10 +64,6 @@ class PerformanceTelemetry {
         this.resetFrames();
     }
 
-    resetMetrics(): void {
-        this.metrics.clear();
-    }
-
     private resetFrames(): void {
         this.uiFrame.lastTimestamp = undefined;
         this.uiFrame.averageMs = undefined;
@@ -144,19 +140,6 @@ class PerformanceTelemetry {
         }
     }
 
-    async measureAsync<T>(metricName: string, callback: () => Promise<T>): Promise<T> {
-        if (!this.isEnabled()) {
-            return callback();
-        }
-        const start = this.now();
-        try {
-            return await callback();
-        }
-        finally {
-            this.recordMetric(metricName, this.now() - start);
-        }
-    }
-
     snapshot(options: PerformanceOptionVars): PerformanceTelemetrySnapshot {
         const metrics = Array.from(this.metrics.entries()).reduce((acc, [key, metric]) => {
             acc[key] = {
@@ -205,10 +188,6 @@ export function attachPerformanceOptions(options: PerformanceOptionVars): void {
     performanceOptions = options;
 }
 
-export function getPerformanceOptions(): PerformanceOptionVars {
-    return performanceOptions;
-}
-
 export function snapshotPerformanceConfig(): PerformanceOptionSnapshot {
     return snapshotPerformanceOptions(performanceOptions);
 }
@@ -225,10 +204,6 @@ export function measurePerformanceMetric<T>(metricName: string, callback: () => 
     return telemetry.measure(metricName, callback);
 }
 
-export async function measurePerformanceMetricAsync<T>(metricName: string, callback: () => Promise<T>): Promise<T> {
-    return telemetry.measureAsync(metricName, callback);
-}
-
 export function recordUiPerformanceFrame(timestamp: number): void {
     telemetry.recordFrame('ui', timestamp);
 }
@@ -243,10 +218,6 @@ export function recordGameFrameCost(simulationMs: number, visualMs: number): voi
 
 export function resetPerformanceTelemetry(): void {
     telemetry.reset();
-}
-
-export function resetPerformanceMetricSamples(): void {
-    telemetry.resetMetrics();
 }
 
 export function snapshotPerformanceTelemetry(): PerformanceTelemetrySnapshot {

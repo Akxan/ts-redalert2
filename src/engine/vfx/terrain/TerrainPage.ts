@@ -85,8 +85,10 @@ export class TerrainPage {
     flowing = true;
     /** Only soot, dried blood and bare earth are left, which take many minutes to go. */
     isCalm = false;
-    /** Earth slides or waves run: the picture has to keep up. */
+    /** Earth slides: the picture has to keep up. */
     moving = false;
+    /** Waves have run over the water in it since the last upload. They are in one layer of the picture only. */
+    rippled = false;
     /** Has a crater. Such pages are kept longer. */
     dug = false;
     /** Water stands in a hole of it, and match seconds when the turf has been told so the last time. */

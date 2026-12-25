@@ -34,6 +34,7 @@ import { MainMenuScreenType, ScreenType } from '@/gui/screen/ScreenType';
 import { MainMenuRoute } from '@/gui/screen/mainMenu/MainMenuRoute';
 import type { ScoreScreenParams } from '@/gui/screen/mainMenu/score/ScoreScreen';
 import { LoadingScreenApiFactory, LoadingScreenType } from '@/gui/screen/game/loadingScreen/LoadingScreenApiFactory';
+import { forgetMatch } from '@/gui/screen/game/debugReferences';
 import { PictureLossCare } from '@/gui/screen/game/PictureLossCare';
 import { MapFile } from '@/data/MapFile';
 import { MapDigest } from '@/engine/MapDigest';
@@ -374,7 +375,8 @@ export class ReplayScreen extends RootScreen {
         this.hud = hud;
         hud.setMinimap(this.minimap!);
         this.worldView?.handleViewportChange(this.viewport.value);
-        if (this.worldView) {
+        // Before the match has begun `initUi` does the same for it, and every button would count twice.
+        if (this.playerUi) {
             this.uiScene.add(hud);
             this.menu?.handleHudChange(hud);
             this.playerUi?.handleHudChange(hud);
@@ -526,6 +528,7 @@ export class ReplayScreen extends RootScreen {
         this.gameTurnMgr?.dispose();
         this.gameTurnMgr = undefined;
         this.disposables.dispose();
+        forgetMatch();
     }
     /** The same way as after a match: a word over the battle, then what everybody has reached. */
     private async onReplayEnd(game: Game): Promise<void> {

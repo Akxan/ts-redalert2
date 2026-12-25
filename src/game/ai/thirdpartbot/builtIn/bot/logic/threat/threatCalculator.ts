@@ -1,13 +1,4 @@
-import {
-    GameApi,
-    GameMath,
-    MovementZone,
-    ObjectType,
-    PlayerData,
-    ProjectileRules,
-    UnitData,
-    WeaponRules,
-} from "../../../game-api";
+import { GameApi, GameMath, MovementZone, ObjectType, PlayerData, ProjectileRules, WeaponRules } from "../../../game-api";
 import { GlobalThreat } from "./threat";
 import { getCachedTechnoRules } from "../common/rulesCache";
 

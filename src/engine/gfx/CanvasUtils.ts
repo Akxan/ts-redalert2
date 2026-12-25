@@ -1,4 +1,3 @@
-import { Palette } from '../../data/Palette';
 interface DrawTextOptions {
     color?: string;
     backgroundColor?: string;
@@ -40,26 +39,6 @@ export class CanvasUtils {
             imageData.data[dataIndex + 1] = data[i + 1];
             imageData.data[dataIndex + 2] = data[i + 2];
             imageData.data[dataIndex + 3] = data[i + 3];
-            dataIndex += 4;
-        }
-        ctx.putImageData(imageData, 0, 0);
-        return canvas;
-    }
-    static canvasFromRgbImageData(data: Uint8Array, width: number, height: number): HTMLCanvasElement {
-        const canvas = document.createElement('canvas');
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            throw new Error("Couldn't acquire canvas 2d context");
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const imageData = ctx.createImageData(width, height);
-        let dataIndex = 0;
-        for (let i = 0; i < data.length; i += 3) {
-            imageData.data[dataIndex] = data[i];
-            imageData.data[dataIndex + 1] = data[i + 1];
-            imageData.data[dataIndex + 2] = data[i + 2];
-            imageData.data[dataIndex + 3] = 255;
             dataIndex += 4;
         }
         ctx.putImageData(imageData, 0, 0);

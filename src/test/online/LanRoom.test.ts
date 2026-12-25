@@ -81,7 +81,7 @@ class Computer implements LanRoomMesh {
                 { id: this.id, name: this.name, isSelf: true, isConnected: true },
                 ...[...this.lines.values()].map(({ id, name }) => ({ id, name, isSelf: false, isConnected: true })),
             ],
-            activeQrPayloadText: "",
+            activeCodeText: "",
         };
     }
 

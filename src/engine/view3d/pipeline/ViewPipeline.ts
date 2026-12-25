@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality, type QualityProfile, type QualityTier } from '@/performance/quality/VisualQuality';
 import { getFlightRecorder } from '@/engine/gfx/recovery/FlightRecorder';
 import type { ScenePipeline } from '@/engine/gfx/Renderer';
@@ -93,10 +94,13 @@ export class ViewPipeline implements ScenePipeline {
     private readonly blur: FullScreen;
     private readonly present: FullScreen;
     private tier: QualityTier = EffectsQuality.Medium;
-    private readonly sharpness = new Sharpness(getScreenRate());
+    private readonly quality = getVisualQuality();
+    private readonly sharpness = new Sharpness(getScreenRate(), true, this.quality);
     private readonly recorder = getFlightRecorder();
     private pixels?: PixelSizes;
     private bloom = 0;
+    /** Milliseconds for which the shadows may stay as they are. */
+    private shadowInterval = 0;
     private hasShroud = false;
     private isCareful = false;
     /** The graphics card has nothing of what is to be drawn. */
@@ -142,6 +146,10 @@ export class ViewPipeline implements ScenePipeline {
             uShift: { value: this.shift }, uLens: texture(), uBend: { value: 0 },
         });
     }
+    /** Pixels that the battlefield is drawn with. */
+    get pictureSize(): readonly [number, number] {
+        return [this.targets.width, this.targets.height];
+    }
     /** False as long as the battlefield waits for its pictures. */
     get isReady(): boolean {
         return !this.isEmpty;
@@ -151,6 +159,7 @@ export class ViewPipeline implements ScenePipeline {
         this.tier = profile.tier;
         this.isCareful = !!profile.isCareful;
         this.bloom = profile.tier <= EffectsQuality.Low || this.isCareful ? 0 : 0.8;
+        this.shadowInterval = profile.shadowInterval;
         this.sun.setSize(Math.min(shadowSize, profile.maxShadowMapSize) * SHADOW_SHARE);
         this.light.defines = this.sun.target ? { SHADOWS: profile.tier >= EffectsQuality.High ? 2 : 1 } : {};
         this.definePresent();
@@ -184,23 +193,28 @@ export class ViewPipeline implements ScenePipeline {
             return;
         }
         const { things: pixel, land: landPixel } = this.pixels = this.sharpness.find(this.tier, pixelScale, gpuTime, performance.now(), this.isCareful);
+        this.quality.setRoom(this.sharpness);
         this.fineness = pixelScale / pixel;
         this.frame(viewport, pixel);
         // For shaders that count in game pixels, like the lines that show where units go.
         this.camera.userData.pixelScale = this.fineness;
         this.updateUniforms();
-        this.sun.fit(view.rig, this.focus, this.area.halfWidth, this.area.halfHeight);
-        this.recorder.enter('sun');
-        sun.render(renderer, land, solids);
-        this.recorder.enter('land and solids');
+        if (sun.fit(view.rig, this.focus, this.area.halfWidth, this.area.halfHeight, performance.now(), this.shadowInterval)) {
+            this.recorder.enter('sun');
+            sun.render(renderer, land, solids);
+        }
+        this.recorder.enter('land');
         this.drawLand(renderer, landPixel / pixel);
+        this.recorder.mark('solids');
         renderer.render(solids, this.camera);
         this.bindSurfaces();
-        this.recorder.enter('light, water, effects');
+        this.recorder.enter('light');
         beginTarget(renderer, targets.picture);
         this.light.render(renderer, targets.picture);
         renderer.render(this.lamps.scene, this.camera);
+        this.recorder.mark('water');
         renderer.render(this.water, this.camera);
+        this.recorder.mark('effects');
         renderer.render(view.scene, this.camera);
         renderer.render(this.late, this.camera);
         forget(renderer, 'depth');
@@ -245,6 +259,7 @@ export class ViewPipeline implements ScenePipeline {
     }
     handleContextRestored(): void {
         this.isEmpty = this.hasNewShaders = true;
+        this.sun.forget();
         // Three.js makes new targets by itself, but only when they are used as new ones.
         const { width, height } = this.targets;
         this.targets.dispose();
@@ -252,6 +267,7 @@ export class ViewPipeline implements ScenePipeline {
         this.onContextRestored?.();
     }
     dispose(): void {
+        this.quality.setRoom(undefined);
         this.targets.dispose();
         this.sun.dispose();
         this.lamps.dispose();

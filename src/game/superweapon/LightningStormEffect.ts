@@ -8,7 +8,6 @@ import { RandomTileFinder } from "@/game/map/tileFinder/RandomTileFinder";
 import { Warhead } from "@/game/Warhead";
 import { SuperWeaponEffect, TileCoord } from "@/game/superweapon/SuperWeaponEffect";
 import { Game } from "@/game/Game";
-import { Vector3 } from "@/game/math/Vector3";
 import { SpecialWarheadType } from '@/game/SpecialWarheadType';
 enum LightningStormState {
     Approaching,

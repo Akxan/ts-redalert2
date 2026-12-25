@@ -1,3 +1,4 @@
+import { FramePacer } from './gfx/FramePacer';
 import { Renderer } from './gfx/Renderer';
 import { getScreenRate } from './gfx/ScreenRate';
 import { getGraphicsHealth } from './gfx/recovery/GraphicsHealth';
@@ -9,6 +10,7 @@ export class UiAnimationLoop {
     private paused: boolean = false;
     private rafId?: number;
     private backgroundIntervalId?: number;
+    private readonly pacer = new FramePacer();
     private readonly frameTiming = { timestamp: 0, simulationMs: 0, visualMs: 0 };
     constructor(renderer: Renderer) {
         this.renderer = renderer;
@@ -20,8 +22,13 @@ export class UiAnimationLoop {
     };
     private doFrame = (timestamp: number): void => {
         if (this.isStarted && !this.paused) {
-            recordUiPerformanceFrame(timestamp);
             getScreenRate().addFrame(timestamp, false);
+            // Whoever waits for a match to load wants it to go as fast as it can.
+            if (!this.pacer.take(timestamp) && !this.renderer.isRehearsing) {
+                this.rafId = requestAnimationFrame(this.doFrame);
+                return;
+            }
+            recordUiPerformanceFrame(timestamp);
             const frameStart = performance.now();
             const stats = this.renderer.getStats();
             if (stats) {

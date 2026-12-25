@@ -1,7 +1,7 @@
 // A sector is a uniform-sized segment of the map.
 
 import { MapApi, Size, SpeedType, Tile } from "../../../game-api";
-import { BasicIncrementalGridCache, DiagonalMapBounds, IncrementalGridCache, IncrementalGridCell, SequentialScanStrategy, StagedScanStrategy, toHeatmapColor, toRGBNum } from "./incrementalGridCache";
+import { BasicIncrementalGridCache, DiagonalMapBounds, IncrementalGridCache, IncrementalGridCell, SequentialScanStrategy, StagedScanStrategy, toHeatmapColor } from "./incrementalGridCache";
 import { getDirectionToSector, getNeighbourTiles, getSectorTilesInDirection, OPPOSITE_DIRECTION, Sector, SECTOR_SIZE, SectorAndDist } from "./sectorUtils";
 
 /**

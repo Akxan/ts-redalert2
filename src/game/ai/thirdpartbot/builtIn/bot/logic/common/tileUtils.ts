@@ -1,15 +1,4 @@
-import {
-    GameApi,
-    GameObjectData,
-    LandType,
-    Rectangle,
-    Size,
-    SpeedType,
-    TerrainType,
-    Tile,
-    Vector2,
-} from "../../../game-api";
-import { getAdjacencyTiles } from "../building/buildingRules";
+import { GameApi, LandType, Rectangle, Size, SpeedType, TerrainType, Tile, Vector2 } from "../../../game-api";
 
 const FLAT_RAMP_TYPE = 0;
 

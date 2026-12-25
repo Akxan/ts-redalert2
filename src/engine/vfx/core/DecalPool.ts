@@ -290,8 +290,8 @@ export class DecalPool {
         });
     }
     /** Shows all loose models that lie, one after the other, and hands those that are wanted to `launch`. Costs next to nothing for the others. */
-    browse(isWanted: (type: BodyType, piece: LoosePiece, x: number, y: number, z: number, index: number) => boolean, launch: Launch): void {
-        for (let index = 0; index < this.decals.length; index++) {
+    browse(isWanted: (type: BodyType, piece: LoosePiece, x: number, y: number, z: number, index: number) => boolean, launch: Launch, first = 0, step = 1): void {
+        for (let index = first; index < this.decals.length; index += step) {
             const { alive, loose, lying, x, y, z } = this.decals[index];
             if (alive && loose && lying && isWanted(loose, lying.piece, x, y, z, index)) {
                 this.launch(index, launch);

@@ -143,6 +143,11 @@ export interface VfxModule {
      * know their shaders behind the loading screen. They have to stay until the match is over. Not called without a loading screen.
      */
     rehearse?(): void;
+    /**
+     * Whoever has this set gets a turn sixty times a second and not in every frame of a faster screen, see `Turns`. Not for what clings to a
+     * unit or follows the camera, nor for what asks where the front of an explosion was in the last frame.
+     */
+    readonly canWait?: boolean;
     /** Runs before particles and bodies move. */
     update?(frame: VfxFrame): void;
     onQualityChange?(profile: QualityProfile): void;

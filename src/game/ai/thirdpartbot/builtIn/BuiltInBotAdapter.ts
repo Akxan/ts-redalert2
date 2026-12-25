@@ -41,10 +41,8 @@ export class BuiltInBotAdapter extends Bot {
     }
 
     override onGameStart(event: any): void {
-        console.log(`[BuiltInBotAdapter] onGameStart called for "${this.name}" country="${this.country}"`);
         try {
             this.innerBot.onGameStart(event);
-            console.log(`[BuiltInBotAdapter] onGameStart completed for "${this.name}"`);
         } catch (e) {
             console.error(`[BuiltInBotAdapter] onGameStart FAILED for "${this.name}":`, e);
             throw e;

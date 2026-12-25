@@ -4,11 +4,11 @@ import { RadialTileFinder } from "@/game/map/tileFinder/RadialTileFinder";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { TurnTask } from "@/game/gameobject/task/TurnTask";
 import { WaitMinutesTask } from "@/game/gameobject/task/system/WaitMinutesTask";
-import { HarvesterTrait, HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
+import { HarvesterStatus } from "@/game/gameobject/trait/HarvesterTrait";
 import { TeleportMoveToRefineryTask } from "@/game/gameobject/task/harvester/TeleportMoveToRefineryTask";
 import { GatherOreTask } from "@/game/gameobject/task/harvester/GatherOreTask";
 import { CallbackTask } from "@/game/gameobject/task/system/CallbackTask";
-import { MoveTrait, MoveResult } from "@/game/gameobject/trait/MoveTrait";
+import { MoveResult } from "@/game/gameobject/trait/MoveTrait";
 import { ZoneType } from "@/game/gameobject/unit/ZoneType";
 import { Vector2 } from "@/game/math/Vector2";
 export class ReturnOreTask extends Task {

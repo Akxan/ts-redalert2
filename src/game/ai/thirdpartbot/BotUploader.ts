@@ -30,7 +30,6 @@ export class BotUploader {
             const arrayBuffer = await file.arrayBuffer();
             const files = await this.extractZip(arrayBuffer);
 
-            console.log(`[BotUploader] Extracted ${files.length} files:`, files.map(f => `${f.name} (${f.content.length}B)`));
 
             // Validate zip content
             const contentViolations = BotSandbox.validateZipContent(

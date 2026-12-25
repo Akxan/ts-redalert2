@@ -84,5 +84,3 @@ export function getBillows(): THREE.Data3DTexture {
     }
     return texture;
 }
-/** Texels per side. */
-export const BILLOWS_SIZE = SIZE;

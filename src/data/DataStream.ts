@@ -66,10 +66,6 @@ export class DataStream {
         this._dataView = new DataView(this._buffer, this._byteOffset);
         this._byteLength = this._byteOffset + newDataView.byteLength;
     }
-    public bigEndian(): this {
-        this.endianness = DataStream.BIG_ENDIAN;
-        return this;
-    }
     public littleEndian(): this {
         this.endianness = DataStream.LITTLE_ENDIAN;
         return this;
@@ -121,9 +117,6 @@ export class DataStream {
         const newPosition = Math.max(0, Math.min(offset, this.byteLength));
         this.position = isNaN(newPosition) || !isFinite(newPosition) ? 0 : newPosition;
     }
-    public isEof(): boolean {
-        return this.position >= this.byteLength;
-    }
     public readInt8(): number {
         const value = this._dataView.getInt8(this.position);
         this.position += 1;
@@ -164,30 +157,15 @@ export class DataStream {
         this.position += 8;
         return value;
     }
-    public writeInt8(value: number): void {
-        this._realloc(1);
-        this._dataView.setInt8(this.position, value);
-        this.position += 1;
-    }
     public writeUint8(value: number): void {
         this._realloc(1);
         this._dataView.setUint8(this.position, value);
         this.position += 1;
     }
-    public writeInt16(value: number, endianness?: boolean): void {
-        this._realloc(2);
-        this._dataView.setInt16(this.position, value, endianness ?? this.endianness);
-        this.position += 2;
-    }
     public writeUint16(value: number, endianness?: boolean): void {
         this._realloc(2);
         this._dataView.setUint16(this.position, value, endianness ?? this.endianness);
         this.position += 2;
-    }
-    public writeInt32(value: number, endianness?: boolean): void {
-        this._realloc(4);
-        this._dataView.setInt32(this.position, value, endianness ?? this.endianness);
-        this.position += 4;
     }
     public writeUint32(value: number, endianness?: boolean): void {
         this._realloc(4);
@@ -199,86 +177,10 @@ export class DataStream {
         this._dataView.setFloat32(this.position, value, endianness ?? this.endianness);
         this.position += 4;
     }
-    public writeFloat64(value: number, endianness?: boolean): void {
-        this._realloc(8);
-        this._dataView.setFloat64(this.position, value, endianness ?? this.endianness);
-        this.position += 8;
-    }
-    public mapInt32Array(count: number, endianness?: boolean): Int32Array {
-        this._realloc(4 * count);
-        const result = new Int32Array(this._buffer, this.byteOffset + this.position, count);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += 4 * count;
-        return result;
-    }
-    public mapInt16Array(count: number, endianness?: boolean): Int16Array {
-        this._realloc(2 * count);
-        const result = new Int16Array(this._buffer, this.byteOffset + this.position, count);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += 2 * count;
-        return result;
-    }
-    public mapInt8Array(count: number): Int8Array {
-        this._realloc(count);
-        const result = new Int8Array(this._buffer, this.byteOffset + this.position, count);
-        this.position += count;
-        return result;
-    }
-    public mapUint32Array(count: number, endianness?: boolean): Uint32Array {
-        this._realloc(4 * count);
-        const result = new Uint32Array(this._buffer, this.byteOffset + this.position, count);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += 4 * count;
-        return result;
-    }
-    public mapUint16Array(count: number, endianness?: boolean): Uint16Array {
-        this._realloc(2 * count);
-        const result = new Uint16Array(this._buffer, this.byteOffset + this.position, count);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += 2 * count;
-        return result;
-    }
     public mapUint8Array(count: number): Uint8Array {
         this._realloc(count);
         const result = new Uint8Array(this._buffer, this.byteOffset + this.position, count);
         this.position += count;
-        return result;
-    }
-    public mapFloat64Array(count: number, endianness?: boolean): Float64Array {
-        this._realloc(8 * count);
-        const result = new Float64Array(this._buffer, this.byteOffset + this.position, count);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += 8 * count;
-        return result;
-    }
-    public mapFloat32Array(count: number, endianness?: boolean): Float32Array {
-        this._realloc(4 * count);
-        const result = new Float32Array(this._buffer, this.byteOffset + this.position, count);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += 4 * count;
-        return result;
-    }
-    public readInt32Array(count?: number, endianness?: boolean): Int32Array {
-        const actualCount = count === undefined ? this.byteLength - this.position / 4 : count;
-        const result = new Int32Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += result.byteLength;
-        return result;
-    }
-    public readInt16Array(count?: number, endianness?: boolean): Int16Array {
-        const actualCount = count === undefined ? this.byteLength - this.position / 2 : count;
-        const result = new Int16Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
-        this.position += result.byteLength;
-        return result;
-    }
-    public readInt8Array(count?: number): Int8Array {
-        const actualCount = count === undefined ? this.byteLength - this.position : count;
-        const result = new Int8Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
-        this.position += result.byteLength;
         return result;
     }
     public readUint32Array(count?: number, endianness?: boolean): Uint32Array {
@@ -301,14 +203,6 @@ export class DataStream {
         const actualCount = count === undefined ? this.byteLength - this.position : count;
         const result = new Uint8Array(actualCount);
         DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
-        this.position += result.byteLength;
-        return result;
-    }
-    public readFloat64Array(count?: number, endianness?: boolean): Float64Array {
-        const actualCount = count === undefined ? this.byteLength - this.position / 8 : count;
-        const result = new Float64Array(actualCount);
-        DataStream.memcpy(result.buffer, 0, this.buffer, this.byteOffset + this.position, actualCount * result.BYTES_PER_ELEMENT);
-        DataStream.arrayToNative(result, endianness ?? this.endianness);
         this.position += result.byteLength;
         return result;
     }
@@ -382,26 +276,6 @@ export class DataStream {
         }
         this.writeUint8(0);
     }
-    public readUCS2String(length: number, endianness?: boolean): string {
-        return DataStream.createStringFromArray(this.readUint16Array(length, endianness));
-    }
-    public writeUCS2String(str: string, endianness?: boolean, fixedLength?: number): this {
-        const actualLength = fixedLength ?? str.length;
-        let i = 0;
-        for (; i < str.length && i < actualLength; i++) {
-            this.writeUint16(str.charCodeAt(i), endianness);
-        }
-        for (; i < actualLength; i++) {
-            this.writeUint16(0);
-        }
-        return this;
-    }
-    public writeUtf8WithLen(str: string): this {
-        const encoded = new TextEncoder().encode(str);
-        this.writeUint16(encoded.length);
-        this.writeUint8Array(encoded);
-        return this;
-    }
     public readUtf8WithLen(): string {
         const length = this.readUint16();
         return new TextDecoder().decode(this.mapUint8Array(length));
@@ -436,9 +310,6 @@ export class DataStream {
     }
     public static arrayToNative(array: TypedArray, endianness: boolean): TypedArray {
         return endianness === this.endianness ? array : this.flipArrayEndianness(array);
-    }
-    public static nativeToEndian(array: TypedArray, endianness: boolean): TypedArray {
-        return this.endianness === endianness ? array : this.flipArrayEndianness(array);
     }
     public static createStringFromArray(array: Uint8Array | Uint16Array): string {
         const chunks: string[] = [];

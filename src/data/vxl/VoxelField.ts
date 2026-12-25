@@ -27,16 +27,4 @@ export class VoxelField {
         }
         return this.arr[x + y * this.sizeX + z * this.sizeX * this.sizeY];
     }
-    forEachVoxel(callback: (voxel: Voxel, x: number, y: number, z: number) => void): void {
-        for (let z = 0; z < this.sizeZ; z++) {
-            for (let y = 0; y < this.sizeY; y++) {
-                for (let x = 0; x < this.sizeX; x++) {
-                    const voxel = this.get(x, y, z);
-                    if (voxel) {
-                        callback(voxel, x, y, z);
-                    }
-                }
-            }
-        }
-    }
 }

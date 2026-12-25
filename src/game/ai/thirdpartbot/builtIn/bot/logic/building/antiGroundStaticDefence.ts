@@ -1,7 +1,6 @@
-import { GameApi, PlayerData, TechnoRules, Vector2 } from "../../../game-api";
-import { getPointTowardsOtherPoint } from "../map/map";
+import { GameApi, PlayerData, TechnoRules } from "../../../game-api";
 import { GlobalThreat } from "../threat/threat";
-import { AiBuildingRules, getDefaultPlacementLocation, numBuildingsOwnedOfType } from "./buildingRules";
+import { AiBuildingRules, numBuildingsOwnedOfType } from "./buildingRules";
 import { getStaticDefencePlacement } from "./common";
 
 export class AntiGroundStaticDefence implements AiBuildingRules {

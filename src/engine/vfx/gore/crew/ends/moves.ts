@@ -7,7 +7,6 @@ import { hurl, type Death } from "../../dying/moves";
 import { Gesture, Lay } from "../../dying/postures";
 import type { Victim } from "../../dying/Victim";
 import { steer, type Stage } from "./Stage";
-import type { Course } from "./Wreck";
 /** Does something and tells in the end whether he still can go on. */
 export type Move = Generator<number, boolean, number>;
 /** How far somebody is out of his hatch or door. */
@@ -238,11 +237,4 @@ export function singe(victim: Victim, share: number): void {
     victim.burning = 0;
     victim.smoking = 6;
     victim.doll?.singe(share);
-}
-/** Turns round on the spot, to look at something. */
-export function* lookTo(victim: Victim, to: Readonly<Course>, seconds: number, gesture = Gesture.None): Death {
-    victim.faceTo(to.x, to.z);
-    victim.push(0, 0);
-    victim.perform("Ready", gesture);
-    yield seconds;
 }

@@ -1,5 +1,5 @@
 import { ObjectType } from "@/engine/type/ObjectType";
-import { TileCollection, TileDirection } from "@/game/map/TileCollection";
+import { TileDirection } from "@/game/map/TileCollection";
 import { LandType } from "@/game/type/LandType";
 import { TiberiumTrait } from "@/game/gameobject/trait/TiberiumTrait";
 export class AnimTerrainEffect {

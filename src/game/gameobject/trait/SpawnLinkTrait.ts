@@ -1,7 +1,7 @@
 import { AttackTask } from '@/game/gameobject/task/AttackTask';
 import { MoveTask } from '@/game/gameobject/task/move/MoveTask';
 import { RangeHelper } from '@/game/gameobject/unit/RangeHelper';
-import { AttackTrait, AttackState } from '@/game/gameobject/trait/AttackTrait';
+import { AttackState } from '@/game/gameobject/trait/AttackTrait';
 import { NotifyTick } from '@/game/gameobject/trait/interface/NotifyTick';
 import { GameObject } from '@/game/gameobject/GameObject';
 import { World } from '@/game/World';

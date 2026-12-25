@@ -1,6 +1,6 @@
 import { Action } from './Action';
 import { DataStream } from '@/data/DataStream';
-import { Building, BuildStatus } from '../gameobject/Building';
+import { BuildStatus } from '../gameobject/Building';
 import { ActionType } from './ActionType';
 import { DockableTrait } from '../gameobject/trait/DockableTrait';
 import { Game } from '../Game';

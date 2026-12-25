@@ -5,7 +5,6 @@ export const RANDOM_START_POS = -2;
 export const NO_TEAM_ID = -2;
 export const OBS_TEAM_ID = -3;
 export const OBS_COUNTRY_ID = -3;
-export const OBS_COLOR_ID = -2;
 export const RANDOM_COUNTRY_NAME = "Random";
 export const OBS_COUNTRY_NAME = "Observer";
 /** Computer players that a new match offers, the one that only stands there at the end. `Normal` is here no more: it only plays on in old recordings. */

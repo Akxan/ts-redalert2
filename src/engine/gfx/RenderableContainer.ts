@@ -91,9 +91,6 @@ export class RenderableContainer {
             }
         }
     }
-    removeAll(): void {
-        this.remove(...this.children.keys());
-    }
     processRenderQueue(): void {
         if (!this.get3DObject()) {
             throw new Error('A THREE.Object3D must be passed in the constructor or using the setter.');

@@ -590,6 +590,18 @@ export class TerrainGrid implements TerrainSurface {
             }
         }
     }
+    /** The same for the waves alone. */
+    pullWaves({ px, pz, swell }: TerrainPage): void {
+        for (let s = 0; s < SIDES.length; s++) {
+            const { dx, dz, start, step, count, shift } = SIDES[s];
+            const other = this.pages.get(this.key(px + dx, pz + dz));
+            if (other && reachesSide(other, -dx, -dz)) {
+                for (let k = 0, i = start; k < count; k++, i += step) {
+                    swell[i] = other.swell[i + shift];
+                }
+            }
+        }
+    }
     neighbour(page: TerrainPage, side: Side): TerrainPage | undefined {
         return this.pages.get(this.key(page.px + side.dx, page.pz + side.dz));
     }

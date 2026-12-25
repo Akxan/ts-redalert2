@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { ActionFactory } from '@/game/action/ActionFactory';
 import { ActionFactoryReg } from '@/game/action/ActionFactoryReg';
-import { ActionPayloadDecoder } from '@/game/action/ActionPayloadDecoder';
 import { ActionQueue } from '@/game/action/ActionQueue';
 import { ActionType } from '@/game/action/ActionType';
 import { PickWeatherAction } from '@/game/action/PickWeatherAction';
@@ -93,7 +92,7 @@ describe('the weather of a match, as an option', () => {
         for (const mode of ALL_MODES) {
             const payload = PickWeatherAction.encodePayload({ mode });
             expect(payload).toHaveLength(1);
-            expect(ActionPayloadDecoder.decode(ActionType.PickWeather, payload).payload).toEqual({ mode });
+            expect(PickWeatherAction.decodePayload(payload)).toEqual({ mode });
         }
     });
 

@@ -91,7 +91,20 @@ describe('the library', () => {
         expect(shares.at(-1)).toBeCloseTo(1);
         expect([library.get('HTNK'), library.get('MTNK')?.name]).toEqual([undefined, 'MTNK']);
         expect(complaint).toHaveBeenCalledTimes(1);
+        // The network failed for a moment only.
+        server.missing.clear();
+        await library.need(['HTNK']);
+        expect(library.get('HTNK')?.name).toBe('HTNK');
         complaint.mockRestore();
+    });
+
+    test('asks for the list again if it could not be read once', async () => {
+        const { server, library } = setup();
+        server.missing.add('packs.json');
+        await expect(library.open()).rejects.toThrow('404');
+        server.missing.clear();
+        await library.need(['HTNK']);
+        expect(library.get('HTNK')?.name).toBe('HTNK');
     });
 
     test('brings what may be needed later into the memory of the browser, one after the other, as long as the match lasts', async () => {

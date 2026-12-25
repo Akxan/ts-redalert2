@@ -1,6 +1,5 @@
 import { Rhythm } from "@/engine/gfx/RenderableContainer";
 import { WithPosition } from "@/engine/renderable/WithPosition";
-import * as ImageFinder from "@/engine/ImageFinder";
 import { MissingImageError } from "@/engine/ImageFinder";
 import { DebugUtils } from "@/engine/gfx/DebugUtils";
 import { ShpRenderable } from "@/engine/renderable/ShpRenderable";

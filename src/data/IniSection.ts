@@ -85,10 +85,6 @@ export class IniSection {
         }
         return defaultValue;
     }
-    public getKeyArray(key: string, defaultValue: string[] = []): string[] {
-        const value = this.get(key);
-        return Array.isArray(value) ? value : defaultValue;
-    }
     public getArray(key: string, separator: RegExp = /,\s*/, defaultValue: string[] = []): string[] {
         let valueStr = this.getString(key).trim();
         valueStr = valueStr.replace(/,$/, "").replace(/,+/g, ",");

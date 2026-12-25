@@ -1,5 +1,5 @@
 import { OperationCanceledError, type CancellationToken } from '@puzzl/core/lib/async/cancellation';
-import { HttpRequest, DownloadError } from '../network/HttpRequest';
+import { HttpRequest } from '../network/HttpRequest';
 import { resourceConfigs, ResourceType, type ResourceConfig, type ResourceId } from './resourceConfigs';
 interface FetchResourceOptions {
     onProgress?: (loadedBytes: number) => void;
@@ -44,49 +44,6 @@ export class ResourceLoader {
     constructor(resourceBaseUrl: string) {
         this.resourceBaseUrl = resourceBaseUrl.endsWith('/') ? resourceBaseUrl : resourceBaseUrl + '/';
         this.httpRequest = new HttpRequest();
-    }
-    async prefetchResource(resourceType: ResourceType, cancellationToken?: CancellationToken): Promise<void> {
-        const resourceConfig = resourceConfigs.get(resourceType);
-        if (!resourceConfig) {
-            throw new Error(`Missing resourceConfig for resType ${ResourceType[resourceType]}`);
-        }
-        const url = this.resourceBaseUrl + resourceConfig.src;
-        const link = document.createElement("link");
-        link.rel = "prefetch";
-        link.as = "fetch";
-        link.href = url;
-        link.crossOrigin = "anonymous";
-        return new Promise<void>((resolve, reject) => {
-            const cleanupAndReject = (error: Error) => {
-                if (link.parentNode) {
-                    document.head.removeChild(link);
-                }
-                reject(error);
-            };
-            const cleanupAndResolve = () => {
-                if (link.parentNode) {
-                    document.head.removeChild(link);
-                }
-                resolve();
-            };
-            cancellationToken?.register(() => {
-                cleanupAndReject(new OperationCanceledError(cancellationToken));
-            });
-            if ("onload" in link) {
-                link.onload = cleanupAndResolve;
-            }
-            else {
-                document.head.appendChild(link);
-                cleanupAndResolve();
-                return;
-            }
-            if ("onerror" in link) {
-                link.onerror = () => cleanupAndReject(new Error(`Couldn't prefetch URL "${url}"`));
-            }
-            else {
-            }
-            document.head.appendChild(link);
-        });
     }
     getResourceUrl(resourceTypeOrConfig: ResourceType | ResourceConfig): string {
         const config = typeof resourceTypeOrConfig === 'object' ? resourceTypeOrConfig : resourceConfigs.get(resourceTypeOrConfig);

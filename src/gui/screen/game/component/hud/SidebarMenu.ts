@@ -100,4 +100,3 @@ export class SidebarMenu extends HudPart<SidebarMenuProps> {
         this.removeReleaseListeners();
     }
 }
-export default SidebarMenu;

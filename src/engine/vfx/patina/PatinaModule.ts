@@ -29,6 +29,7 @@ const DECK_HEIGHT = 50;
 /** Rust, snow, rain and dirt on everything that is built. The materials do the drawing, see `weathering`. */
 export class PatinaModule implements VfxModule {
     readonly name = "patina";
+    readonly canWait = true;
     private ctx!: VfxContext;
     private lastSnow = 0;
     private marks = 0;

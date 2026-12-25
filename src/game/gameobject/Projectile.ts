@@ -256,6 +256,10 @@ export class Projectile extends GameObject {
                 throw new Error("Limbo launch projectile must be fired from a unit");
             }
             if (this.fromObject.isDestroyed) {
+                // A drone that is lost with its side in the middle of the leap comes aboard nowhere.
+                if (this.fromWeapon.warhead.rules.parasite && this.target.obj?.parasiteableTrait) {
+                    this.target.obj.parasiteableTrait.beingBoarded = false;
+                }
                 game.destroyObject(this);
                 return;
             }

@@ -1,7 +1,7 @@
 import { Task } from "@/game/gameobject/task/system/Task";
 import { MovePositionHelper } from "@/game/gameobject/unit/MovePositionHelper";
 import { WaitTicksTask } from "@/game/gameobject/task/system/WaitTicksTask";
-import { MoveTrait, CollisionState, MoveState } from "@/game/gameobject/trait/MoveTrait";
+import { CollisionState, MoveState } from "@/game/gameobject/trait/MoveTrait";
 import { MoveTask } from "@/game/gameobject/task/move/MoveTask";
 import { rotateVec2 } from "@/game/math/geometry";
 import { MovementZone } from "@/game/type/MovementZone";

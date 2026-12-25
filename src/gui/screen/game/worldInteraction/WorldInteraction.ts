@@ -83,7 +83,7 @@ export class WorldInteraction {
         this.pointerEvents.addEventListener('canvas', 'wheel', this.handleWheel);
         this.document.addEventListener('keydown', this.handleKeyDown);
         this.document.addEventListener('keyup', this.handleKeyUp);
-        this.document.defaultView?.addEventListener('blur', this.releaseKeys);
+        this.document.defaultView?.addEventListener('blur', this.releaseAll);
         this.document.defaultView?.addEventListener('mouseup', this.handleWindowMouseUp);
         if (this.document.defaultView) {
             this.viewTurnHandler.init(this.document.defaultView);
@@ -105,7 +105,7 @@ export class WorldInteraction {
         this.pointerEvents.removeEventListener('canvas', 'wheel', this.handleWheel);
         this.document.removeEventListener('keydown', this.handleKeyDown);
         this.document.removeEventListener('keyup', this.handleKeyUp);
-        this.document.defaultView?.removeEventListener('blur', this.releaseKeys);
+        this.document.defaultView?.removeEventListener('blur', this.releaseAll);
         this.document.defaultView?.removeEventListener('mouseup', this.handleWindowMouseUp);
         this.viewTurnHandler.dispose();
         this.zoomKeyPress = undefined;
@@ -338,9 +338,11 @@ export class WorldInteraction {
         this.chatTypingHandler?.handleKeyUp?.(event);
         this.tooltipHandler.reset();
     };
-    /** Also when the window loses the focus: the browser does not tell that the key was released meanwhile. */
-    private readonly releaseKeys = (): void => {
+    /** When the window loses the focus: the browser does not tell that a key or a button was released meanwhile. */
+    private readonly releaseAll = (): void => {
         this.zoomKeyPress = undefined;
+        this.arrowScrollHandler.cancel();
+        this.cancelMouseUp();
         this.keyboardHandler.releaseAll();
         if (this.isArmedForMore) {
             this.armOrder(undefined);

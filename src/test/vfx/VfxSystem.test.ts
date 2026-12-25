@@ -101,6 +101,19 @@ describe('VfxSystem', () => {
         expect(steps[4]).toBeLessThan(0.1);
     });
 
+    test('on a fast screen whoever can wait gets every second frame, and all the time that has passed', () => {
+        const { system } = createSystem(), seen = { eager: [] as number[], patient: [] as number[] };
+        system.add({ name: 'eager', init: () => { }, update: ({ dt }) => seen.eager.push(dt) });
+        system.add({ name: 'patient', canWait: true, init: () => { }, update: ({ dt }) => seen.patient.push(dt) });
+        for (let i = 0; i <= 480; i++) {
+            system.update(1000 + i * 1000 / 120);
+        }
+        const sum = (steps: number[]) => steps.reduce((all, dt) => all + dt, 0);
+        expect(seen.patient.length).toBeLessThan(0.55 * seen.eager.length);
+        expect(seen.patient.at(-1)).toBeCloseTo(2 * seen.eager.at(-1)!, 6);
+        expect(Math.abs(sum(seen.patient) - sum(seen.eager))).toBeLessThan(0.01);
+    });
+
     test('every module hears of a restored GL context until the match ends, an error of one is not that of the others', () => {
         const { system, match } = createSystem();
         const canvas = new EventTarget();

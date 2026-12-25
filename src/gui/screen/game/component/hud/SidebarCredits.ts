@@ -88,4 +88,3 @@ export class SidebarCredits extends HudPart<SidebarCreditsProps> {
         this.layer.dispose();
     }
 }
-export default SidebarCredits;

@@ -5,7 +5,6 @@ import * as Coords from "@/game/Coords";
 import * as WithPosition from "@/engine/renderable/WithPosition";
 import * as DebugUtils from "@/engine/gfx/DebugUtils";
 import * as ShpRenderable from "@/engine/renderable/ShpRenderable";
-import * as ImageFinder from "@/engine/ImageFinder";
 import { MissingImageError } from "@/engine/ImageFinder";
 import * as MapSpriteTranslation from "@/engine/renderable/MapSpriteTranslation";
 import * as Animation from "@/engine/Animation";
@@ -36,7 +35,6 @@ const S = Coords;
 const y = WithPosition;
 const n = DebugUtils;
 const p = ShpRenderable;
-const m = ImageFinder;
 const f = MapSpriteTranslation;
 const w = Animation;
 const C = AnimProps;
@@ -60,7 +58,6 @@ const b = DebugRenderable;
 const R = GfxMathUtils;
 let P: number;
 let I: any;
-let k: any;
 P = Math.PI / 4;
 enum SquidGrabAnimType {
     Grab = 0,

@@ -22,13 +22,10 @@ interface VirtualFileSystemDirectory {
     }>;
     getRawFile(fileName: string): Promise<string>;
 }
-interface SentryService {
-    captureException(error: Error, callback?: (event: any) => any): void;
-}
 export class ReplayStorageFileSystem {
     public static readonly manifestFileName = '_index.json';
     public static readonly unsavedReplayPrefix = 'Unsaved_';
-    constructor(private dir: VirtualFileSystemDirectory, private sentry?: SentryService) { }
+    constructor(private dir: VirtualFileSystemDirectory) { }
     async getManifest(rebuild: boolean = false): Promise<ReplayMeta[]> {
         if (rebuild) {
             return await this.rebuildManifest();
@@ -45,13 +42,6 @@ export class ReplayStorageFileSystem {
         }
         catch (error) {
             console.error('Replay manifest is corrupt', error);
-            this.sentry?.captureException(error as Error, (event) => {
-                event.addAttachment({
-                    filename: ReplayStorageFileSystem.manifestFileName,
-                    data: manifestContent,
-                });
-                return event;
-            });
             await this.deleteManifest();
             return await this.rebuildManifest();
         }
@@ -141,14 +131,6 @@ export class ReplayStorageFileSystem {
         }
         console.info('Rebuild finished.');
         return newManifest;
-    }
-    async deleteAllReplays(): Promise<void> {
-        for await (const entry of this.dir.getEntries()) {
-            if (this.isReplayFile(entry)) {
-                await this.dir.deleteFile(entry);
-            }
-        }
-        await this.deleteManifest();
     }
     async getReplayData(meta: ReplayMeta): Promise<string> {
         for (const fileName of this.getReplayFileNames(meta)) {

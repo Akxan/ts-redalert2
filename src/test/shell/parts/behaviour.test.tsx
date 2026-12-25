@@ -186,11 +186,12 @@ describe('question', () => {
         find('.th-button').focus();
         api.show('first', 'ok', () => api.show('second', 'fine'));
         await rest();
-        expect([find('.th-saying').textContent, focused()]).toEqual(['first', 'ok']);
+        expect([find('.th-saying').textContent, focused(), api.current]).toEqual(['first', 'ok', 1]);
         await click(find('.th-answers').querySelector('button')!);
+        expect(api.current).toBe(2);
         expect([find('.th-saying').textContent, focused(), all('.th-shade').length]).toEqual(['second', 'fine', 1]);
         await press('Escape');
-        expect([all('.th-shade').length, focused()]).toEqual([0, 'below']);
+        expect([all('.th-shade').length, focused(), api.current]).toEqual([0, 'below', undefined]);
     });
     test('a press on nothing leaves the focus where it is', async () => {
         await show(h(Question, { title: 'Name', kind: 'input', buttons: [{ label: 'No' }] }, 'Really?'));

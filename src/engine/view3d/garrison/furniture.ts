@@ -141,6 +141,3 @@ export function putUp({ matrices }: Pose, { def: { parts } }: LoadedModel, part:
     matrices[at + 7] = pivot[1] + y;
     matrices[at + 11] = pivot[2] + z;
 }
-export function takeAway({ matrices }: Pose, part: number): void {
-    matrices.fill(0, part * 12, part * 12 + 12);
-}

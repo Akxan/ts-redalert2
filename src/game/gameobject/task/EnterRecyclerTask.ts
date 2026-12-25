@@ -1,4 +1,4 @@
-import { Building, BuildStatus } from "@/game/gameobject/Building";
+import { BuildStatus } from "@/game/gameobject/Building";
 import { LocomotorType } from "@/game/type/LocomotorType";
 import { MovementZone } from "@/game/type/MovementZone";
 import { UnitRecycleEvent } from "@/game/event/UnitRecycleEvent";

@@ -72,6 +72,10 @@ export class MudFlow {
         this.crustWash = Math.exp(-dt * (rain / CRUST_WASH_SECONDS + (mud < DAMP ? 1 / CRUST_SECONDS : 0)));
         this.flow = frozen ? 0 : dt * SLUMP;
     }
+    /** Whether nothing sinks that nobody has churned, however little grows there. */
+    get isFirm(): boolean {
+        return !this.flow || this.climateMud * SOFTENING <= SOFT;
+    }
     /**
      * Soaks, dries and moves the mud of one cell.
      * @param cold Snow on untouched ground here, 0 to 1

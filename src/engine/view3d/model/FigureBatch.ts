@@ -53,7 +53,10 @@ export class FigureBatch {
         }
         const { values } = this, { sway } = figure, at = this.count++ * this.floats;
         this.hasChanged = writeFigure(values, at, figure, slot, hasLine, this.isPiece) || this.hasChanged;
-        this.hasChanged = (sway ? put(values, at + FIGURE_FLOATS, sway.x, sway.y, sway.z, sway.w) : put(values, at + FIGURE_FLOATS, 0, 0, 0, 0)) || this.hasChanged;
+        // Only plants sway, and whoever has the place of one after it stands still.
+        if (sway || values[at + FIGURE_FLOATS] || values[at + FIGURE_FLOATS + 1] || values[at + FIGURE_FLOATS + 2] || values[at + FIGURE_FLOATS + 3]) {
+            this.hasChanged = (sway ? put(values, at + FIGURE_FLOATS, sway.x, sway.y, sway.z, sway.w) : put(values, at + FIGURE_FLOATS, 0, 0, 0, 0)) || this.hasChanged;
+        }
         if (this.hasIron) {
             figure.iron?.write(shell, 0);
             this.hasChanged = put(values, at + BATCH_FLOATS, shell[0], shell[1], shell[2], shell[3]) || this.hasChanged;

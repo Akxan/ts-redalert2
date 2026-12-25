@@ -3,7 +3,6 @@ import { IniFile } from '@/data/IniFile';
 import { UI_SOUNDS } from '@/engine/sound/uiRecordings';
 import { LOOPS, SINGLES } from '@/engine/vfx/sound/recordings';
 import { LOOPS as STORM_LOOPS, SINGLES as STORM_SINGLES } from '@/engine/vfx/sound/stormRecordings';
-import { LOOPS as MENU_LOOPS, SINGLES as MENU_SINGLES } from '@/gui/screen/mainMenu/backdrop/sound/recordings';
 import { FAMILIES } from '@/tools/sound/recordingNames';
 import { explainSound, listGameSounds, listMusic, listRecordings, readDialogs, sortCards, type SoundCard } from '@/tools/sound/soundCatalog';
 import { SOUND_GROUPS } from '@/tools/sound/soundNames';
@@ -76,7 +75,7 @@ test('the player\'s own files bring the words of the announcer', () => {
     ]);
 });
 test('every recording of our own has a name in both languages and is listed once', () => {
-    const tables = { match: { ...LOOPS, ...SINGLES }, storm: { ...STORM_LOOPS, ...STORM_SINGLES }, menu: { ...MENU_LOOPS, ...MENU_SINGLES }, keys: UI_SOUNDS };
+    const tables = { match: { ...LOOPS, ...SINGLES }, storm: { ...STORM_LOOPS, ...STORM_SINGLES }, keys: UI_SOUNDS };
     const kinds = Object.values(tables).flatMap((table) => Object.keys(table)), named = new Set(FAMILIES.flatMap(({ uses }) => Object.keys(uses)));
     expect(kinds.filter((kind) => !named.has(kind))).toEqual([]);
     for (const { owner, uses } of FAMILIES) {

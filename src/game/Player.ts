@@ -114,10 +114,6 @@ export class Player {
         }
         return ids;
     }
-    removeAllOwnedObjects(): void {
-        this.objectsByType.forEach(set => set.clear());
-        this.objectsById.clear();
-    }
     get buildings(): Set<PlayerOwnedObject> {
         return this.getOrCreateObjectsForType(ObjectType.Building);
     }
@@ -126,12 +122,6 @@ export class Player {
         if (object.buildLimit < 0) {
             this.limitedUnitsBuiltByName.set(object.name, (this.limitedUnitsBuiltByName.get(object.name) ?? 0) + count);
         }
-    }
-    getUnitsBuilt(type?: ObjectType): number {
-        if (type !== undefined) {
-            return this.unitsBuiltByType.get(type) ?? 0;
-        }
-        return [...this.unitsBuiltByType.values()].reduce((sum, count) => sum + count, 0);
     }
     getLimitedUnitsBuilt(name: string): number {
         return this.limitedUnitsBuiltByName.get(name) ?? 0;

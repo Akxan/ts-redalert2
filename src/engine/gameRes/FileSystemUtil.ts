@@ -1,28 +1,6 @@
 import { FileNotFoundError } from '../../data/vfs/FileNotFoundError';
 import { IOError } from '../../data/vfs/IOError';
 export class FileSystemUtil {
-    static async getDirContents(directoryHandle: FileSystemDirectoryHandle): Promise<FileSystemHandle[]> {
-        const entries: FileSystemHandle[] = [];
-        try {
-            for await (const handle of directoryHandle.values()) {
-                entries.push(handle);
-            }
-        }
-        catch (e: any) {
-            if (e.name === "NotFoundError") {
-                const err = new FileNotFoundError(`Directory "${directoryHandle.name}" not found while getting contents`);
-                (err as any).cause = e;
-                throw err;
-            }
-            if (e instanceof DOMException) {
-                const err = new IOError(`Directory "${directoryHandle.name}" could not be read (${e.name}) while getting contents`);
-                (err as any).cause = e;
-                throw err;
-            }
-            throw e;
-        }
-        return entries;
-    }
     static async listDir(directoryHandle: FileSystemDirectoryHandle): Promise<string[]> {
         const entries: string[] = [];
         try {
@@ -84,27 +62,6 @@ export class FileSystemUtil {
             }
             console.error("Error showing file picker:", e);
             throw e;
-        }
-    }
-    static polyfillGetFile(): void {
-        if (typeof FileSystemFileHandle !== 'undefined' && FileSystemFileHandle.prototype) {
-            const originalGetFile = FileSystemFileHandle.prototype.getFile;
-            if (originalGetFile && originalGetFile.toString().includes("this.name")) {
-                return;
-            }
-            if (originalGetFile) {
-                FileSystemFileHandle.prototype.getFile = function (this: FileSystemFileHandle): Promise<File> {
-                    const handleName = this.name;
-                    return originalGetFile.call(this).then((file: File) => new File([file], handleName, {
-                        type: file.type,
-                        lastModified: file.lastModified,
-                    }));
-                };
-            }
-            else {
-            }
-        }
-        else {
         }
     }
 }

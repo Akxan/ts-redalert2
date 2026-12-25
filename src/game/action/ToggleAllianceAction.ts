@@ -1,5 +1,5 @@
 import { Action } from './Action';
-import { Alliances, AllianceStatus } from '../Alliances';
+import { AllianceStatus } from '../Alliances';
 import { AllianceChangeEvent, AllianceEventType } from '../event/AllianceChangeEvent';
 import { NotifyAllianceChange } from '../trait/interface/NotifyAllianceChange';
 import { ActionType } from './ActionType';

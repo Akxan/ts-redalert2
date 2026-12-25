@@ -18,7 +18,7 @@ import { WeatherPlan } from '@/game/weather/WeatherPlan';
 import { getVisualQuality } from '@/performance/quality/QualityManager';
 import { EffectsQuality, PixelFilter, WeatherMode } from '@/performance/quality/VisualQuality';
 import { BoxedVar } from '@/util/BoxedVar';
-import { createBuilding, createLighting, createMap, createScene, createSurface, createWeather } from './fixture';
+import { createBuilding, createLighting, createMap, createScene, createSurface } from './fixture';
 
 const SIZE = 64;
 const TILE = 256;

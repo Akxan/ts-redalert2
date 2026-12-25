@@ -3,18 +3,6 @@ import { VoxelField } from "./VoxelField";
 import type { Voxel } from "./Voxel";
 import type { Span } from "./Span";
 import { Matrix4, Vector3 } from 'three';
-export interface PlainSection {
-    name: string;
-    normalsMode: number;
-    minBounds: number[];
-    maxBounds: number[];
-    sizeX: number;
-    sizeY: number;
-    sizeZ: number;
-    hvaMultiplier: number;
-    transfMatrix: number[];
-    spans: Span[];
-}
 export class Section {
     public name: string = "";
     public normalsMode: number = 1;
@@ -82,32 +70,5 @@ export class Section {
             newMatrix.elements[14] *= this.hvaMultiplier;
         }
         return newMatrix;
-    }
-    toPlain(): PlainSection {
-        return {
-            name: this.name,
-            normalsMode: this.normalsMode,
-            minBounds: this.minBounds.toArray ? this.minBounds.toArray() : [this.minBounds.x, this.minBounds.y, this.minBounds.z],
-            maxBounds: this.maxBounds.toArray ? this.maxBounds.toArray() : [this.maxBounds.x, this.maxBounds.y, this.maxBounds.z],
-            sizeX: this.sizeX,
-            sizeY: this.sizeY,
-            sizeZ: this.sizeZ,
-            hvaMultiplier: this.hvaMultiplier,
-            transfMatrix: this.transfMatrix.toArray ? this.transfMatrix.toArray() : [...this.transfMatrix.elements],
-            spans: this.spans,
-        };
-    }
-    fromPlain(plain: PlainSection): this {
-        this.name = plain.name;
-        this.normalsMode = plain.normalsMode;
-        this.minBounds = new Vector3().fromArray!(plain.minBounds);
-        this.maxBounds = new Vector3().fromArray!(plain.maxBounds);
-        this.sizeX = plain.sizeX;
-        this.sizeY = plain.sizeY;
-        this.sizeZ = plain.sizeZ;
-        this.hvaMultiplier = plain.hvaMultiplier;
-        this.transfMatrix = new Matrix4().fromArray!(plain.transfMatrix);
-        this.spans = plain.spans;
-        return this;
     }
 }

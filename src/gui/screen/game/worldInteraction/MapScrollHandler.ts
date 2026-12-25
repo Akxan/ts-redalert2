@@ -69,7 +69,13 @@ export class MapScrollHandler {
         }
     }
     cancelForceScroll(): void {
-        this.forceScrollCancelRequested = true;
+        if (this.isActive) {
+            this.forceScrollCancelRequested = true;
+        }
+        else {
+            // At the border of the map nothing moves any more, and the next scroll must not begin with this one.
+            this.forceScrollDirection = undefined;
+        }
     }
     update(pointer: {
         x: number;
@@ -102,12 +108,13 @@ export class MapScrollHandler {
         }
     }
     cancel(): void {
-        this.cancelForceScroll();
         if (this.isActive) {
             this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
             this.isActive = false;
             this.speed.stop();
         }
+        this.forceScrollCancelRequested = false;
+        this.forceScrollDirection = undefined;
     }
     dispose(): void {
         this.cancel();

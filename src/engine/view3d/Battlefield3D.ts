@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { RenderableManager } from '@/engine/RenderableManager';
 import { setSpare } from '@/engine/gfx/rehearsal/cues';
 import type { WorldScene } from '@/engine/renderable/WorldScene';
+import type { ModelQuality } from '@/engine/renderable/entity/unit/ModelQuality';
 import { ShadowQuality } from '@/engine/renderable/entity/unit/ShadowQuality';
 import { airLens } from '@/engine/vfx/air/AirLens';
 import { viewFrame } from '@/engine/vfx/core/ViewFrame';
@@ -44,6 +45,8 @@ export interface BattlefieldParts {
     renderableManager: RenderableManager;
     vfx: VfxSystem;
     shadows: BoxedVar<ShadowQuality>;
+    /** Cannot be changed during a match. */
+    models?: BoxedVar<ModelQuality>;
     shroud?: ShroudSource;
 }
 const SHADOW_SIZES: Record<ShadowQuality, number> = {
@@ -198,7 +201,7 @@ export class Battlefield3D {
     }
     private readonly applyQuality = (): void => {
         const profile = this.quality.profile.value;
-        this.view.setQuality(profile, SHADOW_SIZES[this.parts.shadows.value]);
+        this.view.setQuality(profile, SHADOW_SIZES[this.parts.shadows.value], this.parts.models?.value);
         this.ground.setQuality(profile);
         this.gems.setQuality(profile);
         this.stones.setQuality(profile);

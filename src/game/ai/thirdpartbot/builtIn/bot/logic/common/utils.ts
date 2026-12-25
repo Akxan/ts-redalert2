@@ -70,21 +70,6 @@ export function maxBy<T>(array: T[], predicate: (arg: T) => number | null): T | 
     return array[maxIdx];
 }
 
-export function uniqBy<T>(array: T[], predicate: (arg: T) => string | number): T[] {
-    return Object.values(
-        array.reduce(
-            (prev, newVal) => {
-                const val = predicate(newVal);
-                if (!prev[val]) {
-                    prev[val] = newVal;
-                }
-                return prev;
-            },
-            {} as Record<string, T>,
-        ),
-    );
-}
-
 export function countBy<T>(array: T[], predicate: (arg: T) => string | undefined): { [key: string]: number } {
     return array.reduce(
         (prev, newVal) => {

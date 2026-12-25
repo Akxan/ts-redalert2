@@ -92,20 +92,11 @@ export class MainMenuRootScreen extends RootScreen {
         });
     }
     createViewAndController(): MainMenuController {
-        console.log('[MainMenuRootScreen] Creating view and controller');
         this.createView();
         this.mainMenuCtrl = new MainMenuController(this.mainMenu, this.sound, this.music);
         const debugRoot = ((window as any).__ra2debug ??= {});
         debugRoot.mainMenu = this.mainMenu;
         debugRoot.mainMenuController = this.mainMenuCtrl;
-        this.mainMenuCtrl.onScreenChange.subscribe((screenType, _controller) => {
-            if (screenType !== undefined) {
-                console.log(`[MainMenuRootScreen] Navigated to screen: ${screenType}`);
-            }
-            else {
-                console.log('[MainMenuRootScreen] Navigated to previous screen');
-            }
-        });
         return this.mainMenuCtrl;
     }
     /** Every page lays itself out anew in the window it finds. */
@@ -113,7 +104,6 @@ export class MainMenuRootScreen extends RootScreen {
         this.mainMenu?.setViewport(this.uiScene.menuViewport);
     }
     async onEnter(params?: any): Promise<void> {
-        console.log('[MainMenuRootScreen] Entering main menu root screen');
         const controller = this.createViewAndController();
         // So that the main menu knows all its entries when it opens.
         void this.onlineLobby?.checkServer();
@@ -154,7 +144,6 @@ export class MainMenuRootScreen extends RootScreen {
             }, optionsTab);
         }
         else if (screenType === MainMenuScreenType.Skirmish) {
-            console.log('[MainMenuRootScreen] Creating SkirmishScreen with real dependencies');
             const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
             const rules = this.getRules();
             const mapResourceLoader = new ResourceLoader(this.config.mapsBaseUrl ?? '');
@@ -164,7 +153,6 @@ export class MainMenuRootScreen extends RootScreen {
             screen = new screenClass(this.rootController, errorHandler, this.messageBoxApi, this.strings, rules, mapFileLoader, mapList, gameModes, this.localPrefs, this.generalOptions);
         }
         else if (screenType === MainMenuScreenType.MapSelection) {
-            console.log('[MainMenuRootScreen] Creating MapSelScreen with real dependencies');
             const errorHandler = new ErrorHandler(this.messageBoxApi, this.strings);
             const mapResourceLoader = new ResourceLoader(this.config.mapsBaseUrl ?? '');
             const mapFileLoader = new MapFileLoader(mapResourceLoader, Engine.vfs);
@@ -181,8 +169,7 @@ export class MainMenuRootScreen extends RootScreen {
                 console.error("[MainMenuRootScreen] Couldn't get map dir", e);
             }
             const fsAccessLib = browserFileSystemAccess;
-            const sentry = undefined as any;
-            screen = new screenClass(this.strings, mapFileLoader, errorHandler, this.messageBoxApi, this.localPrefs, mapList, gameModes, mapDir, fsAccessLib, sentry);
+            screen = new screenClass(this.strings, mapFileLoader, errorHandler, this.messageBoxApi, this.localPrefs, mapList, gameModes, mapDir, fsAccessLib);
         }
         else if (screenType === MainMenuScreenType.Score) {
             screen = new screenClass(this.strings, (this as any).wolService);
@@ -271,10 +258,9 @@ export class MainMenuRootScreen extends RootScreen {
         return this.rules ??= new Rules(Engine.getRules());
     }
     async onLeave(): Promise<void> {
-        console.log('[MainMenuRootScreen] Leaving main menu root screen');
         await this.mainMenu?.depart();
         if (this.mainMenuCtrl) {
-            await this.mainMenuCtrl.leaveCurrentScreen();
+            await this.mainMenuCtrl.leaveAllScreens();
             this.mainMenuCtrl.destroy();
             this.mainMenuCtrl = undefined;
         }
@@ -303,7 +289,6 @@ export class MainMenuRootScreen extends RootScreen {
         }
     }
     destroy(): void {
-        console.log('[MainMenuRootScreen] Destroying');
         this.lanSetupScreen?.dispose();
         this.dropLeftMenu();
         if (this.mainMenuCtrl) {

@@ -63,9 +63,6 @@ interface GameCreationOptions {
     artOverrides?: IniFile;
     specialFlags: string[];
 }
-interface StartingLocations {
-    [key: number]: any;
-}
 interface MultiplayerCountry {
     name: string;
 }

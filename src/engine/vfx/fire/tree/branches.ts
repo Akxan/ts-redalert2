@@ -1,7 +1,5 @@
 import { IndexedCanvas } from "../../core/IndexedCanvas";
 import type { VfxRandom } from "../../core/VfxRandom";
-/** Tones of burnt wood, dark to light. */
-export const WOOD_TONES = 3;
 /** A tree lower than this many pixels is a bush without a trunk. */
 const BUSH_HEIGHT = 34;
 /** The part of a crown that stands on a trunk is wider than this share of its widest row. */

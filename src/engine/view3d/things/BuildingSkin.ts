@@ -42,8 +42,6 @@ const LARGEST_HOUSE = 5;
 const HOUSES = 3;
 const LAMPS = [['lamp', 420, 0xffc070, 0.8], ['beacon', 260, 0xff5030, 0.5], ['window', 210, 0xffd9a0, 0.4]] as const;
 const MOST_LAMPS = 5;
-/** World units. Something flat is still easy to hit with the mouse. */
-const LOWEST_TARGET = 40;
 const place = new THREE.Vector3();
 export class BuildingSkin extends FigureSkin {
     /** What people have done to it. */

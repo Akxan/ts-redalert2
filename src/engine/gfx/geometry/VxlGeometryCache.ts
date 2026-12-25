@@ -50,9 +50,6 @@ export class VxlGeometryCache {
         }
         await this.cacheDir?.writeFile(new VirtualFile(new DataStream(data), this.getCacheFileName(filename, vxlFile.name)));
     }
-    async clearStorage(): Promise<void> {
-        await this.clearStorageFiles();
-    }
     async clearOtherModStorage(): Promise<void> {
         const prefix = VxlGeometryCache.cacheFilePrefix + this.getModPrefix();
         await this.clearStorageFiles((filename) => !filename.startsWith(prefix));

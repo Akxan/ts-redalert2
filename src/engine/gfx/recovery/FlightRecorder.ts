@@ -44,6 +44,8 @@ export class FlightRecorder {
     private readonly shaders = new Map<WebGLProgram, number>();
     private readonly shaderNames: string[] = [];
     private readonly signatures = new WeakMap<WebGLShader, string>();
+    /** Somebody else who wants to know what is drawn from now on. */
+    onStep?: (name: string) => void;
     private gl?: WebGL2RenderingContext;
     private count = 0;
     private shader = 0;
@@ -124,6 +126,11 @@ export class FlightRecorder {
             this.raise(this.step.name);
         }
         this.step = clear(frame.steps[frame.used++] ??= createStep(name), name);
+        this.onStep?.(name);
+    }
+    /** A part of a step that has no fence of its own because it goes on in the same target. */
+    mark(name: string): void {
+        this.onStep?.(name);
     }
     end(): void {
         const { frame } = this;

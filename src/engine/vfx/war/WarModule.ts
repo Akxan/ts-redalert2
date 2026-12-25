@@ -43,6 +43,7 @@ const TRACER_CHANCE = 0.7;
 /** The atmosphere of war: what many small fights add up to, and the war beyond the edge of the map. */
 export class WarModule implements VfxModule {
     readonly name = "war";
+    readonly canWait = true;
     map!: WarMap;
     columns!: SmokeColumns;
     houses!: BurningHouses;

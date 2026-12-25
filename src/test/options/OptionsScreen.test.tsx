@@ -142,7 +142,7 @@ describe('the page of the options', () => {
     });
     test('in a match it has no storage, says why models wait, and goes back instead of home', async () => {
         await open(true);
-        expect(all('.th-tab').map(nameOf)).toEqual(['General', 'Graphics', 'Sound', 'Keyboard']);
+        expect(all('.th-tab').map(nameOf)).toEqual(['General', 'Graphics', 'Sound', 'Keyboard', 'Performance Report']);
         await goTo('Graphics');
         expect(choiceOf(texts.get('TS:GfxModels')).getAttribute('aria-disabled')).toBe('true');
         expect(shown.back!.label).toBe(texts.get('TS:ShellBack'));

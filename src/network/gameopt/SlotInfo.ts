@@ -11,7 +11,3 @@ export interface SlotInfo {
     difficulty?: number;
     customBotId?: string;
 }
-export interface PingInfo {
-    playerName: string;
-    ping: number;
-}

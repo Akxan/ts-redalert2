@@ -1,5 +1,5 @@
 import { MixFile } from '../../data/MixFile';
-import { Engine, EngineType } from '../Engine';
+import { Engine } from '../Engine';
 import { sleep } from '../../util/time';
 import { ChecksumError } from './importError/ChecksumError';
 import { FileNotFoundError as GameResFileNotFoundError } from './importError/FileNotFoundError';
@@ -11,7 +11,6 @@ import { ShpFile } from '../../data/ShpFile';
 import { ImageUtils } from '../gfx/ImageUtils';
 import * as stringUtils from '../../util/string';
 import { MediaConverter } from './MediaConverter';
-import { InvalidArchiveError } from './importError/InvalidArchiveError';
 import { FileNotFoundError as VfsFileNotFoundError } from '../../data/vfs/FileNotFoundError';
 import { IOError } from '../../data/vfs/IOError';
 import { RealFileSystemDir } from '../../data/vfs/RealFileSystemDir';
@@ -37,40 +36,16 @@ const REQUIRED_MIX_SIZES = new Map<string, number>()
 function formatMib(bytes: number): number {
     return bytes / 1024 / 1024;
 }
-function wrapFsOpen(originalFsOpen: any, prefilledContents: Map<string, Uint8Array>) {
-    return function (this: any, path: string, flags: string, mode?: any, unknown1?: any, unknown2?: any) {
-        let stream = originalFsOpen.call(this, path, flags, mode, unknown1, unknown2);
-        const prefilledData = prefilledContents.get(stream.node.name);
-        if (prefilledData) {
-            stream.node.contents = new Uint8Array(prefilledData);
-            const originalWrite = stream.stream_ops.write;
-            stream.stream_ops = { ...stream.stream_ops };
-            stream.stream_ops.write = function (this: any, str: any, buffer: any, offset: number, length: number, position?: number, canOwn?: boolean) {
-                if (!position) {
-                    str.node.usedBytes = str.node.contents.byteLength;
-                }
-                const bytesWritten = originalWrite.call(this, str, buffer, offset, length, position, canOwn);
-                if (!position) {
-                    str.node.usedBytes = bytesWritten;
-                }
-                return bytesWritten;
-            };
-        }
-        return stream;
-    };
-}
 export type ImportProgressCallback = (text?: string, backgroundImage?: Blob | string) => void;
 export type ImportSource = URL | File | FileSystemDirectoryHandle | FileSystemFileHandle;
 const MP3_OPTIONS = ["-vn", "-ar", "22050", "-q:a", "5"];
 export class GameResImporter {
     private appConfig: Config;
     private strings: Strings;
-    private sentry?: any;
     private readonly converter = new MediaConverter();
-    constructor(appConfig: Config, strings: Strings, sentry?: any) {
+    constructor(appConfig: Config, strings: Strings) {
         this.appConfig = appConfig;
         this.strings = strings;
-        this.sentry = sentry;
     }
     async import(source: ImportSource | undefined, targetRfsRootDir: RealFileSystemDir, onProgress: ImportProgressCallback): Promise<void> {
         try {
@@ -85,28 +60,20 @@ export class GameResImporter {
         const optionalMixes = new Set(["theme.mix"]);
         const tauntsDirName = Engine.rfsSettings.tauntsDir;
         const S = this.strings;
-        console.log('[GameResImporter] Starting import process');
-        console.log('[GameResImporter] Source:', source);
-        console.log('[GameResImporter] WebAssembly available:', typeof WebAssembly);
-        console.log('[GameResImporter] Dynamic import supported: true');
         onProgress(S.get("ts:import_preparing_for_import"));
         if (!source) {
             throw new Error("Import source is undefined.");
         }
         if (source instanceof URL || source instanceof File || (source as any).kind === "file") {
-            console.log('[GameResImporter] Processing archive file');
             if (typeof WebAssembly !== 'object' || typeof WebAssembly.instantiate !== 'function') {
                 throw new NoWebAssemblyError("WebAssembly is not available or not an object.");
             }
-            console.log('[GameResImporter] WebAssembly check passed');
             let sevenZipModule: SevenZipWasmModule;
             let sevenZipExitCode: number | undefined;
             let sevenZipErrorMessage: string | undefined;
             try {
-                console.log('[GameResImporter] Attempting to load 7z-wasm module');
                 const sevenZipWasmModule = await import("7z-wasm");
                 const sevenZipFactory = sevenZipWasmModule.default as any;
-                console.log('[GameResImporter] 7z-wasm module loaded, creating instance');
                 sevenZipModule = await sevenZipFactory({
                     locateFile: (path: string, scriptDirectory: string) => {
                         if (path === '7zz.wasm') {
@@ -117,10 +84,8 @@ export class GameResImporter {
                     quit: (code: number, exitStatus: any) => {
                         sevenZipExitCode = code;
                         sevenZipErrorMessage = exitStatus?.message || String(exitStatus);
-                        console.log('[GameResImporter] 7z quit callback:', code, exitStatus);
                     },
                 });
-                console.log('[GameResImporter] 7z-wasm instance created successfully');
             }
             catch (e: any) {
                 console.error('[GameResImporter] Failed to load/create 7z-wasm:', e);
@@ -403,11 +368,9 @@ export class GameResImporter {
                     }
                     catch (e) {
                         console.warn(`Failed to convert music file "${wavFileNameInMix}" to MP3. Skipping.`, e);
-                        this.sentry?.captureException(new Error(`FFmpeg conversion failed for ${wavFileNameInMix}`), { extra: { error: e } });
                         continue;
                     }
                     if (mp3Data) {
-                        const mp3Blob = new Blob([mp3Data as any], { type: "audio/mpeg" });
                         try {
                             const virtualMp3 = VirtualFile.fromBytes(mp3Data, mp3FileName);
                             await targetMusicDir.writeFile(virtualMp3);
@@ -427,12 +390,10 @@ export class GameResImporter {
         }
     }
     private async importSplashImage(ra2MixVirtualFile: VirtualFile, targetRfsRootDir: RealFileSystemDir): Promise<Blob | undefined> {
-        console.log('[GameResImporter] Starting splash image import from ra2.mix...');
         const ra2Mix = new MixFile(ra2MixVirtualFile.stream as DataStream);
         if (!ra2Mix.containsFile("local.mix")) {
             throw new GameResFileNotFoundError("local.mix");
         }
-        console.log('[GameResImporter] Found local.mix, opening...');
         const localMixFile = ra2Mix.openFile("local.mix");
         const localMix = new MixFile(localMixFile.stream);
         if (!localMix.containsFile("glsl.shp")) {
@@ -441,29 +402,22 @@ export class GameResImporter {
         if (!localMix.containsFile("gls.pal")) {
             throw new GameResFileNotFoundError("gls.pal");
         }
-        console.log('[GameResImporter] Found glsl.shp and gls.pal, extracting...');
         const glslShpFile = localMix.openFile("glsl.shp");
         const glsPalFile = localMix.openFile("gls.pal");
-        console.log('[GameResImporter] Parsing SHP and palette...');
         const shpFile = new ShpFile(glslShpFile);
         const palette = new Palette(glsPalFile);
-        console.log('[GameResImporter] Converting SHP to PNG...');
         const pngBlob = await ImageUtils.convertShpToPng(shpFile, palette);
         const splashImgFileName = Engine.rfsSettings.splashImgFileName;
-        console.log(`[GameResImporter] Creating file "${splashImgFileName}" for RFS...`);
         let splashFile: File | undefined;
         try {
             splashFile = new File([pngBlob], splashImgFileName, { type: pngBlob.type });
         }
         catch (e) {
             console.error('[GameResImporter] Failed to create splash image file. Skipping.', e);
-            this.sentry?.captureException(new Error(`Failed to create splash image file (type=${pngBlob.type})`), { extra: { error: e } });
         }
         if (splashFile) {
-            console.log(`[GameResImporter] Writing "${splashImgFileName}" to RFS...`);
             const virtualSplashFile = VirtualFile.fromBytes(new Uint8Array(await splashFile.arrayBuffer()), splashImgFileName);
             await targetRfsRootDir.writeFile(virtualSplashFile);
-            console.log(`[GameResImporter] ✅ Successfully wrote "${splashImgFileName}" to RFS`);
         }
         return pngBlob;
     }

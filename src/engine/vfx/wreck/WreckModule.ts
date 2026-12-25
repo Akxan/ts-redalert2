@@ -45,6 +45,7 @@ const SMALL_COST = 1 / 12;
 /** Damaged and destroyed vehicles, ships, aircraft, buildings and trees. */
 export class WreckModule implements VfxModule {
     readonly name = "wreck";
+    readonly canWait = true;
     /** Smoke and sparks of what is damaged. */
     damage!: DamageFx;
     /** Smoke and fire behind aircraft on their way down. */

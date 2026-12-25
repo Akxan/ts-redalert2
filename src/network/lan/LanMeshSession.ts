@@ -4,9 +4,9 @@ import { EventDispatcher } from '@/util/event';
 import { createUuid } from '@/util/uuid';
 import { LanError } from './LanError';
 import {
-    cleanDescription, cleanPeer, decodeLanQrPacket, encodeLanQrPacket, type LanInvitePacket, type LanJoinResponsePacket,
+    cleanDescription, cleanPeer, decodeLanPacket, encodeLanPacket, type LanInvitePacket, type LanJoinResponsePacket,
     type LanPeerIdentity,
-} from './LanQrPayload';
+} from './lanPackets';
 import { createRoomCode } from './roomCode';
 import { findAddressProblem, nameAddress, type AddressProblem } from './SdpCandidateDiagnostics';
 
@@ -47,8 +47,8 @@ export interface LanMeshSnapshot {
     isInRoom: boolean;
     directPeerCount: number;
     members: LanMemberSnapshot[];
-    activeQrPayloadText: string;
-    activeQrPayloadKind?: 'invite' | 'join-response';
+    activeCodeText: string;
+    activeCodeKind?: 'invite' | 'join-response';
 }
 
 export type LanMeshNotice =
@@ -107,8 +107,8 @@ export class LanMeshSession {
             isInRoom: this.roomId !== undefined,
             directPeerCount: others.filter((member) => member.isConnected).length,
             members: [{ ...this.self, isSelf: true, isConnected: true }, ...others],
-            activeQrPayloadText: this.activeCode?.text ?? '',
-            activeQrPayloadKind: this.activeCode?.kind,
+            activeCodeText: this.activeCode?.text ?? '',
+            activeCodeKind: this.activeCode?.kind,
         };
     }
 
@@ -164,7 +164,7 @@ export class LanMeshSession {
 
     /** @param address Of the other computer, if somebody knows it: browsers do not write it into their description */
     async importPayload(text: string, address?: string): Promise<void> {
-        const packet = decodeLanQrPacket(text);
+        const packet = decodeLanPacket(text);
         packet.description.sdp = nameAddress(packet.description.sdp ?? '', address);
         if (packet.kind === 'invite') {
             await this.acceptInvite(packet);
@@ -311,7 +311,7 @@ export class LanMeshSession {
         if (problem) {
             this.onNotice.dispatch(this, { kind: problem });
         }
-        this.activeCode = { kind: packet.kind, text: encodeLanQrPacket(packet) };
+        this.activeCode = { kind: packet.kind, text: encodeLanPacket(packet) };
         this.dispatchSnapshot();
     }
 

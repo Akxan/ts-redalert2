@@ -56,7 +56,7 @@ export class PackServer {
     private async answer({ pathname, search }: URL): Promise<Response> {
         const name = /\/res\/models\/(.+)$/.exec(pathname)?.[1];
         if (name === 'packs.json') {
-            return new Response(this.list);
+            return this.missing.has(name) ? new Response(null, { status: 404 }) : new Response(this.list);
         }
         const pack = name?.replace(/\.pack$/, '') ?? '', file = this.files.get(pack);
         this.asked.push(pack);

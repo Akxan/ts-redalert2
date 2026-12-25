@@ -183,9 +183,6 @@ export class UiObject implements Renderable {
         });
         this.container.remove(...children);
     }
-    removeAll(): void {
-        this.container.removeAll();
-    }
     destroy(): void {
         this.container.getChildren().forEach((child) => child.destroy?.());
         this.htmlContainer?.unrender();

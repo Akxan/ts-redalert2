@@ -1,9 +1,9 @@
 import { FactoryType } from "@/game/rules/TechnoRules";
-import { ProductionQueue, QueueType, QueueStatus } from "@/game/player/production/ProductionQueue";
+import { QueueType, QueueStatus } from "@/game/player/production/ProductionQueue";
 import { ObjectType } from "@/engine/type/ObjectType";
 import { DockTrait } from "@/game/gameobject/trait/DockTrait";
 import { SidebarModel, SidebarItemTargetType, SidebarItemStatus, SidebarCategory } from "./SidebarModel";
-import { SuperWeapon, SuperWeaponStatus } from "@/game/SuperWeapon";
+import { SuperWeaponStatus } from "@/game/SuperWeapon";
 type SidebarTechnoItem = {
     target: {
         type: SidebarItemTargetType.Techno;

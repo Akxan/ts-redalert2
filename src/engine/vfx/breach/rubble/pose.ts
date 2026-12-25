@@ -1,7 +1,6 @@
 import type { StoneShape } from './stoneShapes';
 /** A turn in space: x, y, z, w. */
 export type Turn = [number, number, number, number];
-export const STANDING: Readonly<Turn> = [0, 0, 0, 1];
 /** @param x Axis of unit length @param angle Radians */
 export function turnAround(x: number, y: number, z: number, angle: number, target: Turn = [0, 0, 0, 1]): Turn {
     const sin = Math.sin(angle / 2);

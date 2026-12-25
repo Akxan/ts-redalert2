@@ -34,10 +34,6 @@ export class SoloPlayTurnManager {
         this.errorState = true;
     }
 
-    getErrorState(): boolean {
-        return this.errorState;
-    }
-
     getTurnMillis(): number {
         return this.gameTurnMillis;
     }

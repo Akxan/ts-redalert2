@@ -18,7 +18,7 @@ npm run build                                 # 网页版，输出 dist/
 npm run release                               # 网页 + 联机服务器，输出 release/（服务器默认端口 8080）
 bun test ./src/test/vfx/Crowns.test.ts        # 单个测试，路径以 ./ 开头
 bun test ./src/test/sim                       # 一个目录
-npm run test:rendering                        # 画面对比，需要浏览器
+npm run test:rendering                        # 绘制和着色器的检查，用 Node 运行，不需要浏览器
 node scripts/strings/audit.mjs                # 列出玩家会看到的所有文字
 node scripts/models/build.mjs allied --each --model GAPOWR   # 重做一个模型包
 ```

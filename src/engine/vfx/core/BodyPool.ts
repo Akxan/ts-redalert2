@@ -674,13 +674,15 @@ export class BodyPool {
             }
         }
     }
-    draw(batch: SpriteBatch): void {
+    /** @param ahead Seconds since the last `update`, in which whatever flies has gone straight on */
+    draw(batch: SpriteBatch, ahead = 0): void {
         const { shown } = this;
         for (let i = 0; i < this.count; i++) {
             const type = this.types[i];
-            const x = this.x[i];
-            const y = this.y[i];
-            const z = this.z[i];
+            const way = this.state[i] === State.Flying ? ahead : 0;
+            const x = this.x[i] + this.vx[i] * way;
+            const y = this.y[i] + this.vy[i] * way;
+            const z = this.z[i] + this.vz[i] * way;
             const piece = this.pieces[i];
             if (piece) {
                 if (this.state[i] !== State.Resting) {

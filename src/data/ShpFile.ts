@@ -48,8 +48,6 @@ export class ShpFile {
             return;
         }
         const frameHeaders: ShpFrameHeader[] = [];
-        const frameHeaderBaseOffset = s.position;
-        const frameDescriptorSize = 2 + 2 + 2 + 2 + 1 + 3 + 4 + 4 + 4;
         for (let i = 0; i < this.numImages; ++i) {
             frameHeaders.push(this.readFrameHeader(s));
         }

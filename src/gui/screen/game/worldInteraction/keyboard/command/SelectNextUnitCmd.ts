@@ -46,8 +46,7 @@ export class SelectNextUnitCmd {
             if (sortedUnits.length) {
                 let index = this.reverse ? sortedUnits.length : -1;
                 const selectedUnits = this.unitSelectionHandler.getSelectedUnits();
-                if (selectedUnits.length > 1 &&
-                    selectedUnits[0].isUnit()) {
+                if (selectedUnits[0]?.isUnit()) {
                     const foundIndex = sortedUnits.indexOf(selectedUnits[0]);
                     // After the last one it goes on with the first.
                     if (foundIndex !== -1 && foundIndex !== (this.reverse ? 0 : sortedUnits.length - 1)) {

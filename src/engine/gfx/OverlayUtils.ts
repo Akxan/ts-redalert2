@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { CanvasUtils } from './CanvasUtils';
 export class OverlayUtils {
     static createGroundCircle(radius: number, color: THREE.ColorRepresentation): THREE.Line {
         const material = new THREE.LineBasicMaterial({
@@ -19,17 +18,5 @@ export class OverlayUtils {
         line.rotation.x = Math.PI / 2;
         line.renderOrder = 1000000;
         return line;
-    }
-    static createTextBox(text: string, options: any): HTMLCanvasElement {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 0;
-        const context = canvas.getContext('2d', {
-            alpha: !options.backgroundColor || !!options.backgroundColor.match(/^rgba/),
-        });
-        CanvasUtils.drawText(context, text, 0, 0, {
-            ...options,
-            autoEnlargeCanvas: true,
-        });
-        return canvas;
     }
 }
